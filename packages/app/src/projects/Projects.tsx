@@ -58,6 +58,7 @@ export function ProjectsPage(props: ProjectsPageProps) {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [findings, setFindings] = useState<DisplayFinding[]>([]);
   const [attempt, setAttempt] = useState(0);
+  const [loaded, setLoaded] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [name, setName] = useState('');
   const [priority, setPriority] = useState<ProjectPriority>('normal');
@@ -73,6 +74,7 @@ export function ProjectsPage(props: ProjectsPageProps) {
           return;
         }
         setProjects(sortProjectsByPriority(loaded));
+        setLoaded(true);
         setFindings([]);
         setLoadFailed(false);
       })
@@ -80,6 +82,7 @@ export function ProjectsPage(props: ProjectsPageProps) {
         if (cancelled) {
           return;
         }
+        setLoaded(true);
         setLoadFailed(true);
         setFindings(
           displayFindingsForError(
@@ -146,6 +149,10 @@ export function ProjectsPage(props: ProjectsPageProps) {
             {t('common.retry')}
           </button>
         </div>
+      ) : !loaded ? (
+        <p className="loading-state" data-testid="projects-loading" role="status">
+          {t('common.loading')}
+        </p>
       ) : projects.length === 0 ? (
         <div data-testid="projects-empty">
           <p>{t('projects.emptyTitle')}</p>
@@ -171,7 +178,7 @@ export function ProjectsPage(props: ProjectsPageProps) {
       <form onSubmit={onCreate}>
         <h2>{t('projects.newTitle')}</h2>
         {formError !== null ? (
-          <p role="alert" data-testid="project-form-error">
+          <p role="alert" id="project-create-error" data-testid="project-form-error">
             {formError}
           </p>
         ) : null}
@@ -180,6 +187,8 @@ export function ProjectsPage(props: ProjectsPageProps) {
           <input
             name="projectName"
             value={name}
+            aria-invalid={formError !== null}
+            aria-describedby={formError === null ? undefined : 'project-create-error'}
             onChange={(event) => {
               setName(event.target.value);
             }}
@@ -304,7 +313,9 @@ export function ProjectPage(props: ProjectPageProps) {
   if (project === undefined) {
     return (
       <section>
-        <p role="status">{t('common.loading')}</p>
+        <p className="loading-state" data-testid="project-loading" role="status">
+          {t('common.loading')}
+        </p>
       </section>
     );
   }
@@ -396,7 +407,7 @@ export function ProjectPage(props: ProjectPageProps) {
         <form onSubmit={onSave}>
           <h2>{t('projects.editTitle')}</h2>
           {formError !== null ? (
-            <p role="alert" data-testid="project-form-error">
+            <p role="alert" id="project-edit-error" data-testid="project-form-error">
               {formError}
             </p>
           ) : null}
@@ -405,6 +416,8 @@ export function ProjectPage(props: ProjectPageProps) {
             <input
               name="projectName"
               value={draftName}
+              aria-invalid={formError !== null}
+              aria-describedby={formError === null ? undefined : 'project-edit-error'}
               onChange={(event) => {
                 setDraftName(event.target.value);
               }}
@@ -445,7 +458,7 @@ export function ProjectPage(props: ProjectPageProps) {
         <form onSubmit={onAddMember}>
           <h3>{t('projects.addMemberTitle')}</h3>
           {memberFormError !== null ? (
-            <p role="alert" data-testid="project-member-form-error">
+            <p role="alert" id="project-member-error" data-testid="project-member-form-error">
               {memberFormError}
             </p>
           ) : null}
@@ -454,6 +467,8 @@ export function ProjectPage(props: ProjectPageProps) {
             <input
               name="memberUserId"
               value={memberUserId}
+              aria-invalid={memberFormError !== null}
+              aria-describedby={memberFormError === null ? undefined : 'project-member-error'}
               onChange={(event) => {
                 setMemberUserId(event.target.value);
               }}

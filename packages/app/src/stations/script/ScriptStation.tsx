@@ -308,7 +308,7 @@ export function ScriptStation(props: ScriptStationProps) {
       ) : null}
 
       {scriptLoadPending ? (
-        <p data-testid="script-loading" role="status">
+        <p className="loading-state" data-testid="script-loading" role="status">
           {t('script.editor.loading')}
         </p>
       ) : null}

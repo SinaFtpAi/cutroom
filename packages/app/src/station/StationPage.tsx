@@ -133,7 +133,9 @@ export function StationPage(props: StationPageProps) {
   if (loaded === undefined) {
     return (
       <section>
-        <p role="status">{t('common.loading')}</p>
+        <p className="loading-state" data-testid="station-page-loading" role="status">
+          {t('common.loading')}
+        </p>
       </section>
     );
   }

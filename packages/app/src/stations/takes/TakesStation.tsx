@@ -209,10 +209,10 @@ export function TakesStation(props: TakesStationProps) {
 
   return (
     <section ref={rootRef} data-testid="takes-station" aria-label={t('takes.title')}>
-      <h3>{t('takes.title')}</h3>
+      <h2>{t('takes.title')}</h2>
       {actionError !== null ? (
         <div role="alert" data-testid="takes-action-error">
-          <h4>{t(actionError.titleKey)}</h4>
+          <h3>{t(actionError.titleKey)}</h3>
           {actionError.findings.map((finding) => (
             <p key={`${finding.code}-${finding.message}`}>
               <strong>{finding.code}:</strong> {finding.message} {finding.hint}
@@ -233,7 +233,7 @@ export function TakesStation(props: TakesStationProps) {
             data-changed={changedRanges === undefined ? undefined : 'true'}
             aria-label={t('takes.line', { id: line.id })}
           >
-            <h4>
+            <h3>
               {t('takes.line', { id: line.id })}
               {line.optional ? (
                 <>
@@ -247,7 +247,7 @@ export function TakesStation(props: TakesStationProps) {
                   <span data-testid="take-line-changed">{t('takes.changed')}</span>
                 </>
               ) : null}
-            </h4>
+            </h3>
             <p dir="auto">{line.script}</p>
             {changedRanges !== undefined && changedRanges.length > 0 ? (
               <ul data-testid="take-changed-ranges">

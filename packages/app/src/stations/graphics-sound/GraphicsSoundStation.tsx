@@ -260,7 +260,7 @@ export function GraphicsSoundStation(props: GraphicsSoundStationProps) {
 
   return (
     <section data-testid="graphics-sound-station" aria-label={t('gs.title')}>
-      <h3>{t('gs.title')}</h3>
+      <h2>{t('gs.title')}</h2>
       <Player
         rate={rate}
         totalFrames={totalFrames}
@@ -297,7 +297,7 @@ export function GraphicsSoundStation(props: GraphicsSoundStationProps) {
       />
 
       <section aria-label={t('gs.cuesTitle')}>
-        <h4>{t('gs.cuesTitle')}</h4>
+        <h3>{t('gs.cuesTitle')}</h3>
         {cues.length === 0 ? (
           <p>{t('gs.noCues')}</p>
         ) : (

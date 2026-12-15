@@ -185,7 +185,13 @@ async function installFakeApi(page: Page, backend: FakeBackend): Promise<void> {
       await route.fulfill({
         contentType: 'application/json',
         body: envelope({
-          project: { id: 'p-2', name: input.name, priority: input.priority, role: 'owner', memberCount: 1 },
+          project: {
+            id: 'p-2',
+            name: input.name,
+            priority: input.priority,
+            role: 'owner',
+            memberCount: 1,
+          },
         }),
       });
       return;
@@ -256,7 +262,10 @@ async function installFakeApi(page: Page, backend: FakeBackend): Promise<void> {
     });
   });
   await page.route('**/api/edits/edit-1', async (route) => {
-    await route.fulfill({ contentType: 'application/json', body: envelope({ edit: fakeEdit(backend) }) });
+    await route.fulfill({
+      contentType: 'application/json',
+      body: envelope({ edit: fakeEdit(backend) }),
+    });
   });
   await page.route('**/api/stations/*/notes', async (route) => {
     const stationId = route.request().url().split('/').at(-2) ?? 'station-script';
@@ -289,7 +298,7 @@ async function installFakeApi(page: Page, backend: FakeBackend): Promise<void> {
     if (current !== undefined) {
       current.state = 'approved';
     }
-    if (next !== undefined && next.state === 'queued') {
+    if (next?.state === 'queued') {
       next.state = 'awaiting-approval';
     }
     if (next === undefined) {
@@ -424,12 +433,18 @@ async function expectHeadingStructure(page: Page): Promise<void> {
       })
       .map((element) => Number(element.tagName.slice(1))),
   );
-  expect(levels.filter((level) => level === 1), 'exactly one h1').toHaveLength(1);
+  expect(
+    levels.filter((level) => level === 1),
+    'exactly one h1',
+  ).toHaveLength(1);
   expect(levels[0], 'page starts at h1').toBe(1);
   for (let index = 1; index < levels.length; index += 1) {
     const current = levels[index] ?? 1;
     const previous = levels[index - 1] ?? 1;
-    expect(current - previous, `heading jumps from h${String(previous)} to h${String(current)}`).toBeLessThanOrEqual(1);
+    expect(
+      current - previous,
+      `heading jumps from h${String(previous)} to h${String(current)}`,
+    ).toBeLessThanOrEqual(1);
   }
 }
 
@@ -454,12 +469,12 @@ async function expectTouchTargets(page: Page): Promise<void> {
       if (rect.width === 0 || rect.height === 0) {
         continue;
       }
-      if ((element as HTMLButtonElement).disabled === true) {
+      if ((element as HTMLButtonElement).disabled) {
         continue;
       }
       if (rect.height < 43.5) {
         const label =
-          element.getAttribute('data-testid') ?? element.textContent?.trim().slice(0, 30) ?? '';
+          element.getAttribute('data-testid') ?? element.textContent.trim().slice(0, 30);
         results.push(`${element.tagName.toLowerCase()} ${label}: ${String(rect.height)}px`);
       }
     }
@@ -576,7 +591,9 @@ test('selects a range and opens a note on it using only the keyboard', async ({ 
         '<script type="module" src="/test/player-harness.tsx"></script>',
     });
   });
-  await page.goto('/player-harness?station=station-captions&lang=en&total=480&rateNum=30&rateDen=1');
+  await page.goto(
+    '/player-harness?station=station-captions&lang=en&total=480&rateNum=30&rateDen=1',
+  );
   await expect(page.getByTestId('player')).toBeVisible();
 
   await page.getByTestId('player').focus();
@@ -595,9 +612,7 @@ test('selects a range and opens a note on it using only the keyboard', async ({ 
   }
   await expect
     .poll(() =>
-      page.evaluate(
-        () => (document.activeElement as HTMLElement | null)?.dataset.testid ?? '',
-      ),
+      page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.testid ?? ''),
     )
     .toBe('timeline-track');
   await page.keyboard.press('i');
@@ -619,9 +634,7 @@ test('selects a range and opens a note on it using only the keyboard', async ({ 
   }
   await expect
     .poll(() =>
-      page.evaluate(
-        () => (document.activeElement as HTMLElement | null)?.dataset.testid ?? '',
-      ),
+      page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.testid ?? ''),
     )
     .toBe('timeline-track');
   await page.keyboard.press('o');
@@ -647,6 +660,7 @@ test('every page fits its viewport, has one h1, a skip link and a visible focus 
   await installFakeApi(page, backend);
 
   await page.goto('/login');
+  await expect(page.getByRole('heading', { name: 'Sign in to Cutroom' })).toBeVisible();
   await page.keyboard.press('Tab');
   const skipLink = page.locator('.skip-link');
   await expect(skipLink).toBeFocused();
@@ -669,24 +683,32 @@ test('every page fits its viewport, has one h1, a skip link and a visible focus 
   }
 
   await signIn(page);
-  const pages = [
-    { path: '/', ready: 'inbox-item' },
-    { path: '/projects', ready: 'projects-list' },
-    { path: '/projects/p-1', ready: 'project-members' },
-    { path: '/edits/new', ready: 'edit-create' },
-    { path: '/edits/edit-1', ready: 'station-strip' },
-    { path: '/edits/edit-1/upload', ready: 'upload-input' },
-    { path: '/stations/station-script?edit=edit-1', ready: 'station-frame' },
-  ];
-  for (const entry of pages) {
-    await page.goto(entry.path);
-    await expect(page.getByTestId(entry.ready)).toBeVisible();
+  const checkPage = async (ready: string): Promise<void> => {
+    await expect(page.getByTestId(ready)).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await expectHeadingStructure(page);
     if (testInfo.project.name === 'phone') {
       await expectTouchTargets(page);
     }
-  }
+  };
+  const nav = page.getByTestId('app-nav');
+
+  await checkPage('inbox-item');
+  await nav.getByRole('link', { name: 'Projects' }).click();
+  await checkPage('projects-list');
+  await page.getByRole('link', { name: 'Launch series' }).click();
+  await checkPage('project-members');
+  await nav.getByRole('link', { name: 'New edit' }).click();
+  await checkPage('edit-create');
+  await nav.getByRole('link', { name: 'Inbox' }).click();
+  await page.getByTestId('inbox-item').getByRole('link').click();
+  await checkPage('station-strip');
+  await page.getByTestId('edit-upload-link').click();
+  await checkPage('upload-input');
+  await nav.getByRole('link', { name: 'Inbox' }).click();
+  await page.getByTestId('inbox-item').getByRole('link').click();
+  await page.getByTestId('station-link').first().click();
+  await checkPage('station-frame');
 });
 
 test('Persian pages render right to left at every viewport without horizontal overflow', async ({
@@ -701,7 +723,7 @@ test('Persian pages render right to left at every viewport without horizontal ov
   await expect(page.getByTestId('inbox-item')).toContainText('Reel 16');
   await expectNoHorizontalOverflow(page);
   await expectHeadingStructure(page);
-  await page.goto('/edits/edit-1');
+  await page.getByTestId('inbox-item').getByRole('link').click();
   await expect(page.getByTestId('station-strip')).toBeVisible();
   await expectNoHorizontalOverflow(page);
   await expectHeadingStructure(page);
@@ -726,7 +748,7 @@ test('inbox shows loading, then the empty state with its New edit action; new ed
   await expect(page.getByTestId('inbox-new-edit')).toHaveAttribute('href', '/edits/new');
 
   backend.projectsFail = true;
-  await page.goto('/edits/new');
+  await page.getByTestId('inbox-new-edit').click();
   await expect(page.getByTestId('new-edit-error')).toBeVisible();
   await expect(page.getByTestId('new-edit-retry')).toBeVisible();
   backend.projectsFail = false;

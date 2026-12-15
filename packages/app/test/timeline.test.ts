@@ -11,6 +11,7 @@ import {
   normalizeTimelineItems,
   percentToFrame,
   spanPercent,
+  timelineSelectionForKey,
   toggleTimelineLane,
   DEFAULT_TIMELINE_VISIBLE_LANES,
 } from '../src/timeline/timeline.js';
@@ -205,6 +206,50 @@ describe('layer toggles', () => {
     expect(hidden.cues).toBe(false);
     expect(hidden.captions).toBe(true);
     expect(toggleTimelineLane(hidden, 'cues').cues).toBe(true);
+  });
+});
+
+describe('timeline keyboard selection', () => {
+  it('sets the range start and end at the playhead with I and O', () => {
+    expect(
+      timelineSelectionForKey(
+        { key: 'i' },
+        { currentFrame: 120, totalFrames: 480, selection: undefined },
+      ),
+    ).toEqual({ handled: true, selection: { start: 120, end: 121 } });
+    expect(
+      timelineSelectionForKey(
+        { key: 'o' },
+        { currentFrame: 240, totalFrames: 480, selection: { start: 120, end: 121 } },
+      ),
+    ).toEqual({ handled: true, selection: { start: 120, end: 241 } });
+  });
+
+  it('moves the near edge instead of inverting and ignores fields and other keys', () => {
+    expect(
+      timelineSelectionForKey(
+        { key: 'i' },
+        { currentFrame: 300, totalFrames: 480, selection: { start: 120, end: 240 } },
+      ),
+    ).toEqual({ handled: true, selection: { start: 300, end: 301 } });
+    expect(
+      timelineSelectionForKey(
+        { key: 'o' },
+        { currentFrame: 50, totalFrames: 480, selection: { start: 120, end: 240 } },
+      ),
+    ).toEqual({ handled: true, selection: { start: 50, end: 51 } });
+    expect(
+      timelineSelectionForKey(
+        { key: 'i', targetIsField: true },
+        { currentFrame: 120, totalFrames: 480 },
+      ),
+    ).toEqual({ handled: false });
+    expect(
+      timelineSelectionForKey({ key: 'i', ctrlKey: true }, { currentFrame: 120, totalFrames: 480 }),
+    ).toEqual({ handled: false });
+    expect(timelineSelectionForKey({ key: 'x' }, { currentFrame: 120, totalFrames: 480 })).toEqual({
+      handled: false,
+    });
   });
 });
 

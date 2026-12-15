@@ -27,6 +27,7 @@ export type AppLanguage = (typeof APP_LANGUAGES)[number];
  */
 export const englishMessages = {
   'app.title': 'Cutroom',
+  'a11y.skipToContent': 'Skip to content',
   'auth.signInTitle': 'Sign in to Cutroom',
   'auth.email': 'Name or email',
   'auth.password': 'Password',
@@ -67,7 +68,7 @@ export const englishMessages = {
   'projects.noDeadline': 'No deadline',
   'projects.overdue': 'Overdue',
   'projects.editTitle': 'Edit project',
-  'projects.save': 'Save',
+  'projects.save': 'Save changes',
   'projects.ownerOnlyHint': 'Only the project owner can edit this project.',
   'projects.addMemberTitle': 'Add a member',
   'projects.memberUserId': 'User ID',
@@ -96,6 +97,7 @@ export const englishMessages = {
   'edits.eta': 'about',
   'edits.uploadButton': 'Upload footage',
   'edits.loadFailedTitle': 'The edit could not be loaded.',
+  'edits.newLoadFailedTitle': 'The new-edit form could not be loaded.',
   'edits.stationLoadFailedTitle': 'The station could not be loaded.',
   'edits.titleRequired': 'Write an edit title.',
   'edits.projectRequired': 'Choose a project.',
@@ -166,6 +168,7 @@ export type MessageKey = keyof typeof englishMessages;
  */
 export const persianMessages: Record<MessageKey, string> = {
   'app.title': 'کات‌روم',
+  'a11y.skipToContent': 'رفتن به محتوای اصلی',
   'auth.signInTitle': 'ورود به کات‌روم',
   'auth.email': 'نام یا ایمیل',
   'auth.password': 'گذرواژه',
@@ -206,7 +209,7 @@ export const persianMessages: Record<MessageKey, string> = {
   'projects.noDeadline': 'مهلتی ندارد',
   'projects.overdue': 'مهلت گذشته است',
   'projects.editTitle': 'ویرایش پروژه',
-  'projects.save': 'ذخیره',
+  'projects.save': 'ذخیره تغییرات',
   'projects.ownerOnlyHint': 'فقط مالک پروژه می‌تواند این پروژه را ویرایش کند.',
   'projects.addMemberTitle': 'افزودن عضو',
   'projects.memberUserId': 'شناسه کاربر',
@@ -235,6 +238,7 @@ export const persianMessages: Record<MessageKey, string> = {
   'edits.eta': 'حدود',
   'edits.uploadButton': 'بارگذاری فیلم',
   'edits.loadFailedTitle': 'بارگذاری ویرایش ممکن نشد.',
+  'edits.newLoadFailedTitle': 'بارگذاری فرم ویرایش تازه ممکن نشد.',
   'edits.stationLoadFailedTitle': 'بارگذاری ایستگاه ممکن نشد.',
   'edits.titleRequired': 'عنوان ویرایش را بنویسید.',
   'edits.projectRequired': 'یک پروژه انتخاب کنید.',
@@ -277,7 +281,7 @@ export const persianMessages: Record<MessageKey, string> = {
   'connection.reconnecting': 'در حال اتصال دوباره',
   'connection.offline': 'اتصال قطع شد. دوباره متصل می‌شود.',
   'common.loading': 'در حال بارگذاری.',
-  'common.retry': 'تلاش دوباره',
+  'common.retry': 'تلاش مجدد',
   'error.network.message': 'اتصال به سرور برقرار نشد.',
   'error.network.hint': 'اتصال را بررسی کنید و دوباره تلاش کنید.',
   'error.unreadable.message': 'خواندن پاسخ سرور ممکن نشد.',

@@ -364,8 +364,8 @@ test('an operator uploads to a new edit, interrupts and resumes, and the edit re
   await signIn(page);
   await expect(page.getByTestId('inbox-empty')).toBeVisible();
 
-  // New edit from a format.
-  await page.getByRole('link', { name: 'New edit' }).click();
+  // New edit from a format, through the empty inbox's own action.
+  await page.getByTestId('inbox-new-edit').click();
   await page.getByLabel(/Title/u).fill('Reel 16');
   await page.getByTestId('edit-create').click();
   await expect(page.getByTestId('station-strip')).toBeVisible();

@@ -63,6 +63,7 @@ export function App(props: AppProps) {
   const [theme, setTheme] = useState<Theme>(() => resolveTheme());
   const [connectionState, setConnectionState] = useState<ConnectionState>('connecting');
   const [inboxItems, setInboxItems] = useState<InboxItem[]>([]);
+  const [inboxLoaded, setInboxLoaded] = useState(false);
   const [inboxFindings, setInboxFindings] = useState<DisplayFinding[]>([]);
   const [instanceFindings, setInstanceFindings] = useState<DisplayFinding[]>([]);
   const [instanceAttempt, setInstanceAttempt] = useState(0);
@@ -183,9 +184,11 @@ export function App(props: AppProps) {
       .inbox()
       .then((items) => {
         setInboxItems(items);
+        setInboxLoaded(true);
         setInboxFindings([]);
       })
       .catch((caught: unknown) => {
+        setInboxLoaded(true);
         setInboxFindings(
           displayFindingsForError(
             caught,
@@ -299,6 +302,8 @@ export function App(props: AppProps) {
       .then(() => {
         clearSession(storage);
         setPassword('');
+        setInboxItems([]);
+        setInboxLoaded(false);
         dispatch({ type: 'signOut' });
         window.history.replaceState(null, '', '/login');
         setPathname('/login');
@@ -337,8 +342,13 @@ export function App(props: AppProps) {
         ? t('connection.offline')
         : t('connection.connecting');
 
+  const signInErrorId = session.status === 'signInFailed' ? 'sign-in-findings' : undefined;
+
   return (
     <div data-testid="app-shell" lang={language}>
+      <a href="#main" className="skip-link">
+        {t('a11y.skipToContent')}
+      </a>
       <header>
         <img src={theme.logo.src} alt={theme.logo.alt} data-testid="theme-logo" height={32} />
         <span>{t('app.title')}</span>
@@ -347,6 +357,7 @@ export function App(props: AppProps) {
         </span>
         <button
           type="button"
+          aria-pressed={language === 'en'}
           onClick={() => {
             onSwitchLanguage('en');
           }}
@@ -355,6 +366,7 @@ export function App(props: AppProps) {
         </button>
         <button
           type="button"
+          aria-pressed={language === 'fa'}
           onClick={() => {
             onSwitchLanguage('fa');
           }}
@@ -398,7 +410,7 @@ export function App(props: AppProps) {
           </>
         ) : null}
       </header>
-      <main>
+      <main id="main" tabIndex={-1}>
         {instanceFindings.length > 0 ? (
           <div data-testid="instance-error">
             <h2>{t('instance.failedTitle')}</h2>
@@ -417,7 +429,9 @@ export function App(props: AppProps) {
         {resolvedRoute.name === 'login' ? (
           <form onSubmit={onSignIn}>
             <h1>{t('auth.signInTitle')}</h1>
-            {session.status === 'signInFailed' ? <FindingList findings={session.findings} /> : null}
+            {session.status === 'signInFailed' ? (
+              <FindingList findings={session.findings} id={signInErrorId} />
+            ) : null}
             <label>
               {t('auth.email')}{' '}
               <input
@@ -427,6 +441,8 @@ export function App(props: AppProps) {
                   setNameOrEmail(event.target.value);
                 }}
                 autoComplete="username"
+                aria-invalid={session.status === 'signInFailed'}
+                aria-describedby={signInErrorId}
                 required
               />
             </label>
@@ -440,6 +456,8 @@ export function App(props: AppProps) {
                   setPassword(event.target.value);
                 }}
                 autoComplete="current-password"
+                aria-invalid={session.status === 'signInFailed'}
+                aria-describedby={signInErrorId}
                 required
               />
             </label>
@@ -505,10 +523,26 @@ export function App(props: AppProps) {
                   {t('common.retry')}
                 </button>
               </div>
+            ) : !inboxLoaded ? (
+              <p className="loading-state" data-testid="inbox-loading" role="status">
+                {t('common.loading')}
+              </p>
             ) : inboxItems.length === 0 ? (
               <div data-testid="inbox-empty">
                 <p>{t('inbox.emptyTitle')}</p>
                 <p>{t('inbox.emptyBody')}</p>
+                <p>
+                  <a
+                    href="/edits/new"
+                    data-testid="inbox-new-edit"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      navigate('/edits/new');
+                    }}
+                  >
+                    {t('nav.newEdit')}
+                  </a>
+                </p>
               </div>
             ) : (
               <InboxList

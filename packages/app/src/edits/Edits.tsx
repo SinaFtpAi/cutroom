@@ -115,7 +115,9 @@ export function EditPage(props: EditPageProps) {
   if (edit === undefined) {
     return (
       <section>
-        <p role="status">{t('common.loading')}</p>
+        <p className="loading-state" data-testid="edit-loading" role="status">
+          {t('common.loading')}
+        </p>
       </section>
     );
   }
@@ -202,6 +204,9 @@ export function NewEditPage(props: NewEditPageProps) {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [formats, setFormats] = useState<FormatSummary[]>([]);
   const [findings, setFindings] = useState<DisplayFinding[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [title, setTitle] = useState('');
   const [projectId, setProjectId] = useState('');
   const [formatId, setFormatId] = useState('');
@@ -220,12 +225,16 @@ export function NewEditPage(props: NewEditPageProps) {
         setFormats(loadedFormats);
         setProjectId((current) => (current === '' ? (loadedProjects[0]?.id ?? '') : current));
         setFormatId((current) => (current === '' ? (loadedFormats[0]?.id ?? '') : current));
+        setLoaded(true);
+        setLoadFailed(false);
         setFindings([]);
       })
       .catch((caught: unknown) => {
         if (cancelled) {
           return;
         }
+        setLoaded(true);
+        setLoadFailed(true);
         setFindings(
           displayFindingsForError(
             caught,
@@ -238,7 +247,7 @@ export function NewEditPage(props: NewEditPageProps) {
     return () => {
       cancelled = true;
     };
-  }, [api, language]);
+  }, [api, attempt, language]);
 
   /**
    * Creates the edit from the form and opens its page.
@@ -280,13 +289,47 @@ export function NewEditPage(props: NewEditPageProps) {
       });
   }
 
+  if (loadFailed) {
+    return (
+      <section>
+        <h1>{t('edits.newTitle')}</h1>
+        <FindingList findings={findings} />
+        <div data-testid="new-edit-error">
+          <h2>{t('edits.newLoadFailedTitle')}</h2>
+          <button
+            type="button"
+            data-testid="new-edit-retry"
+            onClick={() => {
+              setLoadFailed(false);
+              setLoaded(false);
+              setFindings([]);
+              setAttempt((count) => count + 1);
+            }}
+          >
+            {t('common.retry')}
+          </button>
+        </div>
+      </section>
+    );
+  }
+  if (!loaded) {
+    return (
+      <section>
+        <h1>{t('edits.newTitle')}</h1>
+        <p className="loading-state" data-testid="new-edit-loading" role="status">
+          {t('common.loading')}
+        </p>
+      </section>
+    );
+  }
+
   return (
     <section>
       <h1>{t('edits.newTitle')}</h1>
       <FindingList findings={findings} />
       <form onSubmit={onCreate}>
         {formError !== null ? (
-          <p role="alert" data-testid="edit-form-error">
+          <p role="alert" id="edit-form-error" data-testid="edit-form-error">
             {formError}
           </p>
         ) : null}
@@ -295,6 +338,8 @@ export function NewEditPage(props: NewEditPageProps) {
           <input
             name="editTitle"
             value={title}
+            aria-invalid={formError !== null}
+            aria-describedby={formError === null ? undefined : 'edit-form-error'}
             onChange={(event) => {
               setTitle(event.target.value);
             }}

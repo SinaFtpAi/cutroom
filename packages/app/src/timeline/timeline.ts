@@ -216,6 +216,76 @@ export function noteMarksForTimeline(notes: readonly Note[], totalFrames: number
 }
 
 /**
+ * One keyboard event as the timeline sees it (design spec section
+ * 12: I sets the range start and O sets the range end at the
+ * playhead while the timeline is focused).
+ */
+export interface TimelineKeyInput {
+  key: string;
+  altKey?: boolean | undefined;
+  ctrlKey?: boolean | undefined;
+  metaKey?: boolean | undefined;
+  targetIsField?: boolean | undefined;
+}
+
+/**
+ * What the timeline key handler decides: handled with the next
+ * selection, or not a timeline shortcut.
+ */
+export type TimelineKeyResult =
+  { handled: true; selection: FrameSelection | undefined } | { handled: false };
+
+/**
+ * The selection after I or O at the playhead, mirroring the
+ * player's set-in and set-out rules so both surfaces agree: without
+ * a selection a key makes a one-frame range, and a key on the far
+ * side of the range moves that edge instead of inverting it.
+ *
+ * @param input - The keyboard event fields.
+ * @param context - The playhead, length and current selection.
+ * @returns Handled with the next selection, or not handled.
+ */
+export function timelineSelectionForKey(
+  input: TimelineKeyInput,
+  context: {
+    currentFrame: number;
+    totalFrames: number;
+    selection?: FrameSelection | undefined;
+  },
+): TimelineKeyResult {
+  if (
+    input.targetIsField === true ||
+    input.altKey === true ||
+    input.ctrlKey === true ||
+    input.metaKey === true
+  ) {
+    return { handled: false };
+  }
+  const letter = input.key.toLowerCase();
+  if (letter !== 'i' && letter !== 'o') {
+    return { handled: false };
+  }
+  if (context.totalFrames <= 0) {
+    return { handled: true, selection: context.selection };
+  }
+  const frame = clampFrame(context.currentFrame, context.totalFrames);
+  const selection = context.selection;
+  if (letter === 'i') {
+    const next =
+      selection === undefined || frame >= selection.end
+        ? normalizeFrameRange(frame, frame + 1, context.totalFrames)
+        : { start: frame, end: selection.end };
+    return { handled: true, selection: next };
+  }
+  const end = frame + 1;
+  const next =
+    selection === undefined || end <= selection.start
+      ? normalizeFrameRange(frame, end, context.totalFrames)
+      : normalizeFrameRange(selection.start, end, context.totalFrames);
+  return { handled: true, selection: next };
+}
+
+/**
  * Flips one lane's visibility, leaving every other lane untouched.
  *
  * @param visible - The current visibility record.
