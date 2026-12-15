@@ -1,6 +1,6 @@
 import { STATION_NAMES } from '@cutroom/schema';
 
-import { ISSUE_VERDICTS } from '../../learn/src/issues/index.js';
+import { ISSUE_VERDICTS } from './commands/issues-vocabulary.js';
 
 /**
  * One command-line flag as data: its spelling, whether it takes a value,
