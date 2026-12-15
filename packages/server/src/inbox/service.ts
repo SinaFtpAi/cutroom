@@ -7,11 +7,15 @@ import type { NotifyInput } from '../notifications/service.js';
 import { computeQueueEtas } from '../scheduler/eta.js';
 import type { ProjectService } from '../projects/service.js';
 import type { ProjectEditRecord, ProjectRecord } from '../projects/store.js';
-import type { StationEventRecord, StationRecord } from '../stations/store.js';
+import type {
+  StationEventRecord,
+  StationHoldHistoryRecord,
+  StationRecord,
+} from '../stations/store.js';
 
 /**
  * Review-time estimate shown in the inbox when a station name has no
- * past awaiting period to learn from: ten minutes, the same span a
+ * past completed hold to learn from: ten minutes, the same span a
  * station hold idles before it expires (factory section 4a), so a first
  * review reads as one careful pass rather than an instant click.
  */
@@ -19,14 +23,17 @@ export const DEFAULT_REVIEW_ESTIMATE_SECONDS = 600;
 
 /**
  * The slice of the station service the inbox reads (P9.11): every
- * station in the line, and one station's recorded transitions (the
- * awaiting-since stamp and the past review waits live there).
+ * station in the line, one station's recorded transitions (the
+ * awaiting-since stamp lives there), and the completed hold history
+ * (review-time samples).
  */
 export interface InboxStationSource {
   /** Lists every station in every edit, any order. */
   listAllStations(): Promise<StationRecord[]>;
   /** Lists one station's recorded transitions in append order. */
   listEvents(stationId: string): Promise<StationEventRecord[]>;
+  /** Lists every finished hold (released, expired, taken over). */
+  listHoldHistory(): Promise<StationHoldHistoryRecord[]>;
 }
 
 /**
@@ -35,6 +42,11 @@ export interface InboxStationSource {
 export interface InboxNotifier {
   /** Stores one notification and streams it to its recipient. */
   notify(input: NotifyInput): Promise<AppNotification>;
+  /**
+   * Lists one user's notifications, newest first, when the sink can
+   * answer it (the durable dedup read); tests and simple sinks may omit it.
+   */
+  listForUser?(userId: string): Promise<AppNotification[]>;
 }
 
 /**
@@ -81,7 +93,7 @@ export interface InboxItem {
   waitingSince: string;
   /** Seconds waited so far at the service clock. */
   waitingSeconds: number;
-  /** Estimated review time in seconds, from past waits of this station. */
+  /** Estimated review time in seconds, from past holds of this station. */
   estimatedReviewSeconds: number;
 }
 
@@ -127,19 +139,21 @@ export interface DeadlineRisk {
  * The one inbox per person (P9.11, `plan/factory.md` section 4a): every
  * station waiting for that person's approval across all their projects,
  * ordered by project priority, then edit deadline, then waiting time.
- * Review-time estimates come from past awaiting periods of the same
- * station name — the recorded waits between a draft reaching approval
- * and a person's decision — with a ten-minute default before any exist.
+ * Review-time estimates come from the completed holds of the same
+ * station name — their acquired-to-ended durations — with a ten-minute
+ * default before any exist.
  */
 export class InboxService {
   /** Projects, members, edits and priorities. */
   readonly #projects: ProjectService;
-  /** Stations and their transition history. */
+  /** Stations, transition history and completed holds. */
   readonly #stations: InboxStationSource;
   /** Deadline-risk notifier, when wired. */
   readonly #notifications: InboxNotifier | undefined;
   /** Clock used for waiting times and deadline math. */
   readonly #now: () => Date;
+  /** In-process fallback dedup when the notifier cannot list notifications. */
+  readonly #notifiedDeadlineRisks = new Set<string>();
 
   /**
    * @param options - Project and station sources, notifier and clock.
@@ -165,32 +179,29 @@ export class InboxService {
   }
 
   /**
-   * Median past review waits (seconds) per station name: each completed
-   * awaiting period — entered `awaiting-approval`, then left by an
-   * approve, request-changes, redo or direct-change event — is one
-   * sample of how long this station's review actually took.
+   * Median past hold durations (seconds) per station name: each
+   * completed hold — released, expired or taken over — is one sample of
+   * how long a person actually held this station's review, unlike an
+   * awaiting period which also includes idle queue time.
    *
-   * @param stations - Every station, for its events.
-   * @returns Waiting seconds by station name.
+   * @param stations - Every station, for its id-to-name mapping.
+   * @returns Hold seconds by station name.
    */
   async #reviewEstimates(stations: readonly StationRecord[]): Promise<Map<string, number>> {
+    const nameByStationId = new Map(stations.map((station) => [station.id, station.name] as const));
     const samplesByName = new Map<string, number[]>();
-    for (const station of stations) {
-      const events = await this.#stations.listEvents(station.id);
-      let awaitingSinceMs: number | null = null;
-      for (const event of events) {
-        if (event.toState === 'awaiting-approval') {
-          awaitingSinceMs = Date.parse(event.at);
-          continue;
-        }
-        if (awaitingSinceMs !== null && event.fromState === 'awaiting-approval') {
-          const sample = Math.max(0, Math.round((Date.parse(event.at) - awaitingSinceMs) / 1000));
-          const samples = samplesByName.get(station.name) ?? [];
-          samples.push(sample);
-          samplesByName.set(station.name, samples);
-          awaitingSinceMs = null;
-        }
+    for (const hold of await this.#stations.listHoldHistory()) {
+      const name = nameByStationId.get(hold.stationId);
+      if (name === undefined) {
+        continue;
       }
+      const sample = Math.max(
+        0,
+        Math.round((Date.parse(hold.endedAt) - Date.parse(hold.acquiredAt)) / 1000),
+      );
+      const samples = samplesByName.get(name) ?? [];
+      samples.push(sample);
+      samplesByName.set(name, samples);
     }
     const estimates = new Map<string, number>();
     for (const [name, samples] of samplesByName) {
@@ -211,9 +222,11 @@ export class InboxService {
    * (earliest first, none last), then waiting time (longest first).
    * An assigned station waits only in its assignee's inbox; an
    * unassigned one waits in every project approver's (and owner's).
-   * Operators and viewers approve nothing, so their inboxes are empty;
-   * admins see unassigned stations everywhere plus their own assigned.
-   * This query runs past the roughly 50-line guide on purpose: the
+   * Role limits apply to both: an assignee re-roled to operator or
+   * viewer, or removed from the project, loses the row. Operators and
+   * viewers approve nothing, so their inboxes are empty; admins pass
+   * role checks and see unassigned stations everywhere plus their own
+   * assigned. This query runs past the roughly 50-line guide on purpose: the
    * eligibility pass, the project/edit joins and the three-key ordering
    * are one read over the same station list, and splitting them would
    * re-list and re-join per key with no gain.
@@ -232,18 +245,18 @@ export class InboxService {
     const estimates = await this.#reviewEstimates(stations);
     const items: InboxItem[] = [];
     for (const station of awaiting) {
-      // Assignment decides first: an assigned station is that one
-      // person's work, whatever their role (they needed approver rights
-      // to be assignable at all).
-      if (station.assigneeId !== null) {
-        if (station.assigneeId !== userId) {
-          continue;
-        }
-      } else if (!viewer.isAdmin) {
+      // Role limits come first for assigned and unassigned stations
+      // alike: a re-roled or removed assignee loses the inbox row.
+      if (!viewer.isAdmin) {
         const role = await this.#projects.roleOf(station.projectId, userId);
         if (role !== 'approver' && role !== 'owner') {
           continue;
         }
+      }
+      // Assignment then narrows to the assignee; admins also see every
+      // unassigned station, not someone else's assigned work.
+      if (station.assigneeId !== null && station.assigneeId !== userId) {
+        continue;
       }
       let project: ProjectRecord | undefined;
       try {
@@ -381,18 +394,59 @@ export class InboxService {
           .filter((member) => member.role === 'owner' || member.role === 'approver')
           .map((member) => member.userId)
           .sort();
+        const ref = `edit:${risk.editId}`;
         for (const userId of recipients) {
-          await this.#notifications.notify({
-            userId,
-            kind: 'deadline.at-risk',
-            ref: `edit:${risk.editId}`,
-            text:
-              `Edit ${risk.editId} is at risk: queued work is estimated to finish at ` +
-              `${risk.estimatedFinishAt}, after its ${risk.deadline} deadline.`,
-          });
+          await this.#notifyAtRiskOnce(userId, risk, ref);
         }
       }
     }
     return risks;
+  }
+
+  /**
+   * Sends one recipient's `deadline.at-risk` notification for an edit
+   * at most once: an existing notification with the same kind and
+   * `edit:<id>` ref (or the in-process seen set when the sink cannot
+   * list them) suppresses repeats from later deadline polls.
+   *
+   * @param userId - Recipient account id.
+   * @param risk - The at-risk edit and its estimate.
+   * @param ref - The notification ref, `edit:<editId>`.
+   */
+  async #notifyAtRiskOnce(userId: string, risk: DeadlineRisk, ref: string): Promise<void> {
+    if (this.#notifications === undefined) {
+      return;
+    }
+    const seenKey = `${userId}\u0000${risk.editId}`;
+    if (this.#notifiedDeadlineRisks.has(seenKey)) {
+      return;
+    }
+    // Claim the key before the first await: two polls that overlap on
+    // the notification store must not both pass the check and send.
+    this.#notifiedDeadlineRisks.add(seenKey);
+    try {
+      if (this.#notifications.listForUser !== undefined) {
+        const existing = await this.#notifications.listForUser(userId);
+        if (
+          existing.some(
+            (notification) => notification.kind === 'deadline.at-risk' && notification.ref === ref,
+          )
+        ) {
+          return;
+        }
+      }
+      await this.#notifications.notify({
+        userId,
+        kind: 'deadline.at-risk',
+        ref,
+        text:
+          `Edit ${risk.editId} is at risk: queued work is estimated to finish at ` +
+          `${risk.estimatedFinishAt}, after its ${risk.deadline} deadline.`,
+      });
+    } catch (error) {
+      // A failed read or send must not suppress the next poll's retry.
+      this.#notifiedDeadlineRisks.delete(seenKey);
+      throw error;
+    }
   }
 }

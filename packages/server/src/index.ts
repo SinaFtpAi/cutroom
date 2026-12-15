@@ -136,6 +136,7 @@ export {
   compareQueueJobs,
   computeFairShareDebts,
   computeQueueEtas,
+  createDatabaseDailyLimits,
   deriveHeavySlots,
   derivePoolSlots,
   estimateCorrectionFactor,
@@ -153,15 +154,21 @@ export {
 } from './scheduler/index.js';
 export type {
   BenchEstimateInput,
+  DailyLimitSnapshot,
+  DailyLimitWaitingJob,
   EstimateSample,
   JobPool,
   JobState,
   MachineCapacity,
+  NextQueuedJobSelection,
   PressureSnapshot,
   PressureThresholds,
+  ProjectDailySlotLimit,
   QueueJobView,
+  SchedulerDailyLimits,
   SchedulerEvent,
   SchedulerOptions,
+  SelectNextOptions,
 } from './scheduler/index.js';
 
 export {
@@ -241,6 +248,7 @@ export type {
   StationDraftOptions,
   StationEditRecord,
   StationEventRecord,
+  StationHoldHistoryRecord,
   StationRecord,
   StationServiceOptions,
   StationStore,
@@ -256,22 +264,18 @@ export {
   ProjectService,
   dailyLimitWaitReason,
   isOverDailyLimit,
-  selectNextClaimableJob,
   utcDayKey,
 } from './projects/index.js';
 export type {
-  ClaimableJobSelection,
   CreateProjectEditInput,
   CreateProjectInput,
   DailyLimitStatus,
-  DailyLimitWaitingJob,
   ProjectActor,
   ProjectEditRecord,
   ProjectMemberRecord,
   ProjectRecord,
   ProjectServiceOptions,
   ProjectStore,
-  SelectNextClaimableOptions,
   StationAssignmentStore,
 } from './projects/index.js';
 export { DEFAULT_REVIEW_ESTIMATE_SECONDS, InboxService } from './inbox/index.js';

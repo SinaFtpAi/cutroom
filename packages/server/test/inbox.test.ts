@@ -7,7 +7,7 @@ import {
   ProjectService,
   StationService,
 } from '../src/index.js';
-import type { DeadlineCheckJob, NotifyInput } from '../src/index.js';
+import type { AppNotification, DeadlineCheckJob, NotifyInput } from '../src/index.js';
 
 /** Mutable clock reading shared by one test's services. */
 interface TestClock {
@@ -20,7 +20,7 @@ interface SeededFactory {
   projects: ProjectService;
   stations: StationService;
   inbox: InboxService;
-  notifications: NotifyInput[];
+  notifications: AppNotification[];
 }
 
 /** Builds one empty factory on one clock. */
@@ -33,24 +33,29 @@ function makeFactory(): SeededFactory {
     now: () => clock.now,
     stationStore,
   });
-  const notifications: NotifyInput[] = [];
+  const notifications: AppNotification[] = [];
   const inbox = new InboxService({
     projects,
     stations,
     now: () => clock.now,
     notifications: {
       notify: (input: NotifyInput) => {
-        notifications.push(input);
-        return Promise.resolve({
-          id: `note-${String(notifications.length)}`,
+        const stored: AppNotification = {
+          id: `note-${String(notifications.length + 1)}`,
           userId: input.userId,
           kind: input.kind,
           ref: input.ref ?? null,
           text: input.text,
           readAt: null,
           createdAt: clock.now.toISOString(),
-        });
+        };
+        notifications.push(stored);
+        return Promise.resolve({ ...stored });
       },
+      listForUser: (userId: string) =>
+        Promise.resolve(
+          notifications.filter((note) => note.userId === userId).map((note) => ({ ...note })),
+        ),
     },
   });
   return { clock, projects, stations, inbox, notifications };
@@ -200,7 +205,7 @@ describe('seeded factory inbox (P9.11)', () => {
     ).toEqual([stationId]);
   });
 
-  it('estimates review time from past awaiting periods of the same station', async () => {
+  it('estimates review time from past holds of the same station', async () => {
     const factory = makeFactory();
     const { clock } = factory;
     const project = await factory.projects.createProject({
@@ -209,18 +214,41 @@ describe('seeded factory inbox (P9.11)', () => {
     });
     await factory.projects.addMember(project.id, 'user-owner', false, 'user-a', 'approver');
 
-    // First edit: script waits 20 minutes, then is approved by the owner.
+    // First edit: the owner holds script for 7 minutes, then releases it.
     const firstStation = await seedDraftedEdit(factory, project.id, 'edit-1', 'Reel 1');
-    clock.now = new Date('2026-12-14T09:20:00.000Z');
-    await factory.stations.approveStation(firstStation, 'user-owner');
+    await factory.stations.acquireHold(firstStation, 'user-owner');
+    clock.now = new Date('2026-12-14T09:07:00.000Z');
+    await factory.stations.releaseHold(firstStation, 'user-owner');
 
-    // Second edit: its awaiting script should carry the 20-minute estimate.
+    // Second edit: its awaiting script should carry the 7-minute estimate.
     clock.now = new Date('2026-12-14T10:00:00.000Z');
     const secondStation = await seedDraftedEdit(factory, project.id, 'edit-2', 'Reel 2');
     const items = await factory.inbox.inboxForUser('user-a', { isAdmin: false });
     const second = items.find((item) => item.id === secondStation);
-    expect(second?.estimatedReviewSeconds).toBe(1200);
+    expect(second?.estimatedReviewSeconds).toBe(420);
     expect(second?.waitingSince).toBe('2026-12-14T10:00:00.000Z');
+  });
+
+  it('drops an assigned station when the assignee loses approver rights', async () => {
+    const factory = makeFactory();
+    const project = await factory.projects.createProject({
+      name: 'Series',
+      createdBy: 'user-owner',
+    });
+    await factory.projects.addMember(project.id, 'user-owner', false, 'user-b', 'approver');
+    const stationId = await seedDraftedEdit(factory, project.id, 'edit-1', 'Reel 1');
+    await factory.projects.assignStation(stationId, 'user-b', {
+      userId: 'user-owner',
+      isAdmin: false,
+    });
+    expect(
+      (await factory.inbox.inboxForUser('user-b', { isAdmin: false })).map((item) => item.id),
+    ).toContain(stationId);
+
+    await factory.projects.addMember(project.id, 'user-owner', false, 'user-b', 'operator');
+    expect(await factory.inbox.inboxForUser('user-b', { isAdmin: false })).toEqual([]);
+    await factory.projects.addMember(project.id, 'user-owner', false, 'user-b', 'viewer');
+    expect(await factory.inbox.inboxForUser('user-b', { isAdmin: false })).toEqual([]);
   });
 
   it('notifies approvers when the queue ETA passes an edit deadline', async () => {
@@ -278,5 +306,14 @@ describe('seeded factory inbox (P9.11)', () => {
     expect(recipients).toEqual(['user-a', 'user-owner']);
     expect(factory.notifications[0]?.kind).toBe('deadline.at-risk');
     expect(factory.notifications[0]?.ref).toBe('edit:edit-soon');
+
+    // A second consecutive poll reports the same risk but notifies nobody again.
+    const repeated = await factory.inbox.checkDeadlinesAtRisk({
+      jobs,
+      slotsByPool: { render: 1 },
+      estimateForJob: () => 7200,
+    });
+    expect(repeated.map((risk) => risk.editId)).toContain('edit-soon');
+    expect(factory.notifications).toHaveLength(2);
   });
 });

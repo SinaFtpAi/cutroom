@@ -9,7 +9,7 @@ import {
   StationService,
   dailyLimitWaitReason,
   isOverDailyLimit,
-  selectNextClaimableJob,
+  selectNextQueuedJob,
   utcDayKey,
 } from '../src/index.js';
 import type { ProjectServiceOptions } from '../src/index.js';
@@ -315,17 +315,26 @@ describe('per-project daily slot limit (P9.11)', () => {
         createdAt: now,
       },
     ];
-    const result = selectNextClaimableJob(jobs, {
+    const limitsByProject = new Map([
+      ['project-over', { name: 'Over project', dailySlotSeconds: 600 }],
+      ['project-other', { name: 'Other project', dailySlotSeconds: 3600 }],
+    ]);
+    const usedSlotSecondsByProject = new Map([
+      ['project-over', 900],
+      ['project-other', 10],
+    ]);
+    const result = selectNextQueuedJob(jobs, {
       pool: 'render',
       now,
-      limitsByProject: new Map([
-        ['project-over', { name: 'Over project', dailySlotSeconds: 600 }],
-        ['project-other', { name: 'Other project', dailySlotSeconds: 3600 }],
-      ]),
-      usedSlotSecondsByProject: new Map([
-        ['project-over', 900],
-        ['project-other', 10],
-      ]),
+      dailyLimitWaitReason: (job) => {
+        const limit = job.projectId === null ? undefined : limitsByProject.get(job.projectId);
+        if (limit === undefined) {
+          return null;
+        }
+        const used =
+          job.projectId === null ? 0 : (usedSlotSecondsByProject.get(job.projectId) ?? 0);
+        return dailyLimitWaitReason(limit, used);
+      },
     });
 
     // The urgent job of the spent project waits; the low-priority other job runs.
@@ -336,12 +345,7 @@ describe('per-project daily slot limit (P9.11)', () => {
     expect(result.waiting[0]?.reason).toContain('Over project');
 
     // Without the limit the urgent job claims first, as the frozen order says.
-    const unlimited = selectNextClaimableJob(jobs, {
-      pool: 'render',
-      now,
-      limitsByProject: new Map(),
-      usedSlotSecondsByProject: new Map(),
-    });
+    const unlimited = selectNextQueuedJob(jobs, { pool: 'render', now });
     expect(unlimited.job?.id).toBe('job-over');
     expect(unlimited.waiting).toEqual([]);
   });

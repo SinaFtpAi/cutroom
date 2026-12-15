@@ -231,6 +231,50 @@ export function sortQueueJobs(
 }
 
 /**
+ * One project's daily slot limit as claim selection and the scheduler
+ * see it (P9.11, `plan/factory.md` section 4a).
+ */
+export interface ProjectDailySlotLimit {
+  /** Human project name, shown in the wait reason. */
+  name: string;
+  /** Slot-seconds allowed per UTC day, or null for no limit. */
+  dailySlotSeconds: number | null;
+}
+
+/**
+ * Today's per-project daily-limit snapshot: the limits and the
+ * slot-seconds already used today (UTC), fed to the claim path.
+ */
+export interface DailyLimitSnapshot {
+  /** Daily slot limits by project id. */
+  limitsByProject: ReadonlyMap<string, ProjectDailySlotLimit>;
+  /** Slot-seconds used today (UTC) by project id. */
+  usedSlotSecondsByProject: ReadonlyMap<string, number>;
+}
+
+/**
+ * One queued job held back only by its project's daily limit.
+ */
+export interface DailyLimitWaitingJob {
+  /** The held job's id. */
+  jobId: string;
+  /** Owning project id, or null for a project-less job (never held). */
+  projectId: string | null;
+  /** Why it waits, for the Queue page and soak harness. */
+  reason: string;
+}
+
+/**
+ * The outcome of one daily-limit-aware claim selection.
+ */
+export interface NextQueuedJobSelection {
+  /** The next job that may claim in the frozen queue order, if any. */
+  job: QueueJobView | undefined;
+  /** Jobs ahead of it held back by daily limits, with their reasons. */
+  waiting: DailyLimitWaitingJob[];
+}
+
+/**
  * Options for {@link selectNextQueuedJob}.
  */
 export interface SelectNextOptions {
@@ -240,24 +284,34 @@ export interface SelectNextOptions {
   fairShareDebt?: ReadonlyMap<string, number>;
   /** True while host pressure is above a threshold (section 13). */
   pressureBlocked?: boolean;
+  /**
+   * Optional daily-limit filter (P9.11): returns the visible wait reason
+   * for a candidate job, or null when the job may claim. Held jobs are
+   * reported in `waiting` and the next job of another project claims.
+   */
+  dailyLimitWaitReason?: (job: QueueJobView) => string | null;
 }
 
 /**
  * Picks the next claimable job from an in-memory list, applying every
  * section 13 eligibility rule the SQL claim also applies: right pool,
  * queued, due (`not_before` reached), no background job while foreground
- * work waits, and no heavy or background job under pressure. Running
- * (leased) jobs are never picked or altered here; pressure never kills
- * work that is already running.
+ * work waits, and no heavy or background job under pressure. The
+ * optional daily-limit filter then holds back jobs of spent projects
+ * with a visible reason while other projects run; background work never
+ * jumps ahead of due foreground work, even when that foreground job is
+ * waiting on its daily limit. Running (leased) jobs are never picked or
+ * altered here; pressure never kills work that is already running.
  *
  * @param jobs - Candidate jobs (any state; ineligible ones are skipped).
- * @param options - Pool, clock, debts and pressure state.
- * @returns The winning job, or undefined when nothing may be claimed.
+ * @param options - Pool, clock, debts, pressure state and optional
+ *   daily-limit filter.
+ * @returns The winning job and the jobs ahead of it held by daily limits.
  */
 export function selectNextQueuedJob(
   jobs: readonly QueueJobView[],
   options: SelectNextOptions,
-): QueueJobView | undefined {
+): NextQueuedJobSelection {
   const nowMillis = options.now.getTime();
   const eligible = jobs.filter((job) => {
     if (job.pool !== options.pool || job.state !== 'queued') {
@@ -273,7 +327,19 @@ export function selectNextQueuedJob(
   });
   const hasForeground = eligible.some((job) => !job.background);
   const candidates = hasForeground ? eligible.filter((job) => !job.background) : eligible;
-  return sortQueueJobs(candidates, options.fairShareDebt ?? new Map())[0];
+  const ordered = sortQueueJobs(candidates, options.fairShareDebt ?? new Map());
+  const waiting: DailyLimitWaitingJob[] = [];
+  for (const job of ordered) {
+    const reason = options.dailyLimitWaitReason?.(job) ?? null;
+    if (reason !== null) {
+      waiting.push({ jobId: job.id, projectId: job.projectId, reason });
+      continue;
+    }
+    // The first claimable job wins; held jobs behind it are not listed,
+    // because the claim never had to judge them.
+    return { job, waiting };
+  }
+  return { job: undefined, waiting };
 }
 
 /**

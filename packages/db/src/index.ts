@@ -26,6 +26,7 @@ export {
   jobFailureFingerprint,
   listQueuedJobs,
   projectSlotSeconds,
+  readDailyLimitSnapshot,
   reclaimExpiredLeases,
   renewLease,
   retryDelaySeconds,
@@ -35,6 +36,8 @@ export {
 } from './queue/index.js';
 export type {
   ClaimOptions,
+  DailyLimitSnapshot,
+  DailyLimitWaitingJob,
   DatabaseConnection,
   EnqueueJobInput,
   FailJobResult,
@@ -42,6 +45,8 @@ export type {
   JobPool,
   JobRow,
   JobState,
+  NextQueuedJobSelection,
+  ProjectDailySlotLimit,
   QueueJobView,
   ReclaimResult,
   SelectNextOptions,

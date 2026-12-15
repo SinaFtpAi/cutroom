@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { CutroomError, finding } from '@cutroom/core';
+import type { DailyLimitSnapshot } from '@cutroom/db';
 import type { ProjectPriority, ProjectRole } from '@cutroom/schema';
 
 import type { ProjectMembershipProvider } from '../events/membership.js';
@@ -576,6 +577,34 @@ export class ProjectService implements ProjectMembershipProvider {
       overLimit: isOverDailyLimit(project.dailySlotSeconds, usedSeconds),
       reason: dailyLimitWaitReason(project, usedSeconds),
     };
+  }
+
+  /**
+   * Reads every project's daily slot limit and today's (UTC) usage for
+   * the scheduler's claim predicate and Queue page. The scheduler's
+   * daily-limit source calls this; the service uses the same clock day
+   * key as {@link recordSlotUsage}.
+   *
+   * @param now - Instant whose UTC day bounds the usage window; defaults
+   *   to the service clock.
+   * @returns Limits and used slot-seconds by project id.
+   */
+  async dailyLimitSnapshot(now: Date = this.#now()): Promise<DailyLimitSnapshot> {
+    const day = utcDayKey(now);
+    const projects = await this.#store.listProjects();
+    const limitsByProject = new Map<string, { name: string; dailySlotSeconds: number | null }>();
+    const usedSlotSecondsByProject = new Map<string, number>();
+    for (const project of projects) {
+      limitsByProject.set(project.id, {
+        name: project.name,
+        dailySlotSeconds: project.dailySlotSeconds,
+      });
+      usedSlotSecondsByProject.set(
+        project.id,
+        await this.#store.dailyUsageSeconds(project.id, day),
+      );
+    }
+    return { limitsByProject, usedSlotSecondsByProject };
   }
 
   /**
