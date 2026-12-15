@@ -91,9 +91,7 @@ function metricBucket(overrides: Partial<MetricBucket> = {}): MetricBucket {
       tokensIn: 100,
       tokensOut: 20,
       seconds: 30,
-      byAccount: [
-        { account: 'main', runs: 12, tokensIn: 100, tokensOut: 20, seconds: 30 },
-      ],
+      byAccount: [{ account: 'main', runs: 12, tokensIn: 100, tokensOut: 20, seconds: 30 }],
     },
     ...overrides,
   };
@@ -123,9 +121,7 @@ function dashboardReport(overrides: Partial<DashboardReport> = {}): DashboardRep
       tokensIn: 100,
       tokensOut: 20,
       seconds: 30,
-      byAccount: [
-        { account: 'main', runs: 12, tokensIn: 100, tokensOut: 20, seconds: 30 },
-      ],
+      byAccount: [{ account: 'main', runs: 12, tokensIn: 100, tokensOut: 20, seconds: 30 }],
     },
     legacyMetrics: {},
     ...overrides,
@@ -196,9 +192,7 @@ describe('dashboard API client', () => {
           tokensIn: 100,
           tokensOut: 20,
           seconds: 30,
-          byAccount: [
-            { account: 'main', runs: 12, tokensIn: 100, tokensOut: 20, seconds: 30 },
-          ],
+          byAccount: [{ account: 'main', runs: 12, tokensIn: 100, tokensOut: 20, seconds: 30 }],
         },
       }),
     );
@@ -241,7 +235,7 @@ describe('dashboard aggregates', () => {
         dashboardReport({
           edits: [
             editMetric({ approverActiveMinutes: 2 }),
-            editMetric({ id: 'edit-2', approverActiveMinutes: 4 }),
+            editMetric({ editId: 'edit-2', approverActiveMinutes: 4 }),
           ],
         }),
       ),
@@ -279,6 +273,7 @@ describe('dashboard aggregates', () => {
           weekStart: '2026-12-08',
           editsCompleted: 4,
           averageUploadToFinalSeconds: 1200,
+          stations: [],
         }),
       ],
     });

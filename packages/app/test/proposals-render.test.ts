@@ -106,7 +106,7 @@ describe('ProposalsPage render', () => {
     expect(html).toContain('Playbook');
     expect(html).toContain('Ready');
     expect(html).toContain('data-testid="proposal-change"');
-    expect(html).toContain('station: captions');
+    expect(html).toContain('>station</span>: captions');
     expect(html).toContain('data-testid="proposal-evidence"');
     expect(html).toContain('3 feedback events');
     expect(html).toContain('data-testid="proposal-evidence-id"');

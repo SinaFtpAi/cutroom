@@ -240,15 +240,13 @@ describe('proposal ordering and decidability', () => {
   it('names every reason a proposal cannot be decided yet', () => {
     const ready = proposalView();
     expect(proposalDecisionBlockers(ready)).toEqual([]);
-    expect(
-      proposalDecisionBlockers(proposalView({ evidenceEventIds: [] })),
-    ).toEqual(['proposals.evidenceMissing']);
+    expect(proposalDecisionBlockers(proposalView({ evidenceEventIds: [] }))).toEqual([
+      'proposals.evidenceMissing',
+    ]);
     expect(proposalDecisionBlockers(proposalView({ evals: [] }))).toEqual([
       'proposals.replayMissing',
     ]);
-    expect(
-      proposalDecisionBlockers(proposalView({ kind: 'golden', evals: [] })),
-    ).toEqual([]);
+    expect(proposalDecisionBlockers(proposalView({ kind: 'golden', evals: [] }))).toEqual([]);
     expect(proposalDecisionBlockers(proposalView({ state: 'draft' }))).toEqual([
       'proposals.notReady',
     ]);
@@ -295,10 +293,34 @@ describe('proposal display helpers', () => {
       evalView({ id: 'd', metric: 'caption-edit-distance', baseline: 2, candidate: 3 }),
       evalView({ id: 'e', metric: 'take-agreement', baseline: 0.5, candidate: 0.8 }),
       evalView({ id: 'f', metric: 'take-agreement', baseline: 0.7, candidate: 0.9 }),
-      evalView({ id: 'g', metric: 'judge-preference', baseline: null, candidate: null, judgePreference: 'candidate' }),
-      evalView({ id: 'h', metric: 'judge-preference', baseline: null, candidate: null, judgePreference: 'candidate' }),
-      evalView({ id: 'i', metric: 'judge-preference', baseline: null, candidate: null, judgePreference: 'baseline' }),
-      evalView({ id: 'j', metric: 'judge-preference', baseline: null, candidate: null, judgePreference: 'tie' }),
+      evalView({
+        id: 'g',
+        metric: 'judge-preference',
+        baseline: null,
+        candidate: null,
+        judgePreference: 'candidate',
+      }),
+      evalView({
+        id: 'h',
+        metric: 'judge-preference',
+        baseline: null,
+        candidate: null,
+        judgePreference: 'candidate',
+      }),
+      evalView({
+        id: 'i',
+        metric: 'judge-preference',
+        baseline: null,
+        candidate: null,
+        judgePreference: 'baseline',
+      }),
+      evalView({
+        id: 'j',
+        metric: 'judge-preference',
+        baseline: null,
+        candidate: null,
+        judgePreference: 'tie',
+      }),
     ]);
     expect(summary).toHaveLength(4);
     expect(summary[0]).toMatchObject({
@@ -317,10 +339,10 @@ describe('proposal display helpers', () => {
     expect(summary[2]).toMatchObject({
       metric: 'take-agreement',
       direction: 'higher-is-better',
-      baseline: 0.6,
-      candidate: 0.85,
       verdict: 'better',
     });
+    expect(summary[2]?.baseline).toBeCloseTo(0.6);
+    expect(summary[2]?.candidate).toBeCloseTo(0.85);
     expect(summary[3]).toMatchObject({
       metric: 'judge-preference',
       baseline: 1,
