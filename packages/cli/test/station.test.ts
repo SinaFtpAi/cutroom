@@ -152,4 +152,45 @@ describe('cutroom station (P9.09)', () => {
     expect(envelope.findings[0]?.code).toBe('CR-E9505');
     expect(envelope.findings[0]?.message).toContain('colour');
   });
+
+  it('supports frame and whole-station notes and rejects malformed range or frame flags', async () => {
+    const { baseUrl } = await seededServer();
+
+    const frameCapture = cliAgainst(baseUrl);
+    expect(
+      await runCli(
+        ['station', 'note', EDIT_ID, 'script', '--frame', '42', 'fix pacing', '--json'],
+        frameCapture.io,
+      ),
+    ).toBe(0);
+
+    const wholeCapture = cliAgainst(baseUrl);
+    expect(
+      await runCli(['station', 'note', EDIT_ID, 'script', 'trim intro', '--json'], wholeCapture.io),
+    ).toBe(0);
+
+    const badRange = cliAgainst(baseUrl);
+    expect(
+      await runCli(
+        ['station', 'note', EDIT_ID, 'script', '--range', '200-100', 'bad', '--json'],
+        badRange.io,
+      ),
+    ).toBe(1);
+    expect(parseEnvelopeJson(badRange.stdoutText()).findings[0]?.code).toBe('CR-E9505');
+
+    const badFrame = cliAgainst(baseUrl);
+    expect(
+      await runCli(
+        ['station', 'note', EDIT_ID, 'script', '--frame', '-1', 'bad', '--json'],
+        badFrame.io,
+      ),
+    ).toBe(1);
+    expect(parseEnvelopeJson(badFrame.stdoutText()).findings[0]?.code).toBe('CR-E9505');
+
+    const unknownStation = cliAgainst(baseUrl);
+    expect(
+      await runCli(['station', 'note', EDIT_ID, 'colour', 'bad', '--json'], unknownStation.io),
+    ).toBe(1);
+    expect(parseEnvelopeJson(unknownStation.stdoutText()).findings[0]?.code).toBe('CR-E9505');
+  });
 });
