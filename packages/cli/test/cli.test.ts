@@ -105,6 +105,8 @@ describe('CLI shell: help, usage errors and exit codes', () => {
     const exitCode = await runCli(['bogus-command'], captured.io);
     expect(exitCode).toBe(2);
     expect(captured.stderrText()).toContain('bogus-command');
+    expect(captured.stderrText()).toContain('CR-E8001');
+    expect(captured.stderrText()).toContain('Hint:');
   });
 
   it('rejects a missing required argument with usage exit 2 in human mode', async () => {

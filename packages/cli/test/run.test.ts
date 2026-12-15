@@ -16,7 +16,7 @@ import {
 } from '@cutroom/core';
 import type { RunOutcome } from '@cutroom/core';
 import { finishNode } from '@cutroom/nodes';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildRunRegistry, runCommand } from '../src/commands/run.js';
 import { resolveFinalGeneration } from '../src/render.js';
@@ -255,12 +255,14 @@ describe('cutroom run (P3.09)', () => {
       cached: [],
       estimatedDiskBytes: Buffer.byteLength(SOURCE_BYTES),
     });
+    expect((asRecord(result.summary, 'summary').estimatedSeconds as number) >= 0).toBe(true);
     // Finding 14: the summary is a structured stderr event emitted
     // before execution, never part of the final human lines.
     expect(summarySeenBeforeExecutor).toBe(true);
     const summaryEvent = JSON.parse(stderrLines[0] ?? '{}') as Record<string, unknown>;
     expect(summaryEvent.type).toBe('plan-summary');
     expect(summaryEvent.nodesToRun).toEqual(['ingest:source-A']);
+    expect(typeof summaryEvent.estimatedSeconds).toBe('number');
     expect(outcome.humanLines?.join('\n')).not.toContain('Plan summary');
     expect(outcome.humanLines?.join('\n')).toContain('ingest:source-A done');
     // Fix round, finding 16: an `--until ingest` partial run must not
@@ -350,9 +352,45 @@ describe('cutroom run (P3.09)', () => {
     expect(outcome.findings).toEqual([]);
     const streamed = stderrLines.join('');
     expect(streamed).toContain('ingest:source-A running');
-    expect(streamed).toContain('ingest:source-A 10/100 frames');
+    expect(streamed).toContain('Plan summary:');
+    expect(streamed).toContain('estimated time');
+    expect(streamed).toMatch(/\ringest:source-A 10\/100 frames, ETA \d+s/);
     expect(streamed).not.toContain('20/100');
-    expect(streamed).toContain('ingest:source-A done');
+    expect(streamed).toContain('\ringest:source-A done\n');
+  });
+
+  it('estimates ETA from elapsed time on the updating progress line', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+      const stderrLines: string[] = [];
+      const context = runContext(
+        (_plan, options) => {
+          options.progress?.emit({ type: 'node-start', nodeId: 'ingest:source-A' });
+          vi.advanceTimersByTime(2_000);
+          options.progress?.emit({
+            type: 'node-progress',
+            nodeId: 'ingest:source-A',
+            framesDone: 10,
+            framesTotal: 50,
+          });
+          const outcome: RunOutcome = {
+            exitCode: 0,
+            state: { nodes: {} },
+            assets: {},
+            findings: [],
+          };
+          return Promise.resolve(outcome);
+        },
+        stderrLines,
+        false,
+      );
+      const outcome = await runCommand({ path: editDir, until: 'ingest:source-A' }, context);
+      expect(outcome.findings).toEqual([]);
+      expect(stderrLines.join('')).toContain('ingest:source-A 10/50 frames, ETA 8s');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('exits 3 with the exact next command at a human gate', async () => {

@@ -122,6 +122,34 @@ describe('cutroom new (P3.09)', () => {
     expect(parseEnvelopeJson(stdout).findings[0]?.code).toBe('CR-E8001');
   });
 
+  it('suggests the nearest workspace creator for an unknown creator', async () => {
+    const { exitCode, stdout } = await runNew(['new', '--json', 'story', 'sinna', 'ok-slug']);
+    expect(exitCode).toBe(1);
+    const finding = parseEnvelopeJson(stdout).findings[0];
+    expect(finding?.code).toBe('CR-E1104');
+    expect(finding?.message).toContain('sinna');
+    expect(finding?.hint).toContain("Did you mean 'sina'?");
+    expect(finding?.location?.file).toContain('cutroom.workspace.yaml');
+    expect(finding?.location?.keyPath).toBe('creators');
+  });
+
+  it('allows a valid creator when the workspace declares no creators yet', async () => {
+    writeTextFile(
+      join(workspaceDir, 'cutroom.workspace.yaml'),
+      [
+        'version: 1',
+        'name: new-fixture',
+        'creators: []',
+        'paths:',
+        '  presets: presets',
+        '  blocks: blocks',
+        '',
+      ].join('\n'),
+    );
+    const { exitCode } = await runNew(['new', '--json', 'story', 'fresh', 'first-story']);
+    expect(exitCode).toBe(0);
+  });
+
   it('refuses to run outside a workspace', async () => {
     const emptyDir = makeTempDir('cutroom-new-empty-');
     try {

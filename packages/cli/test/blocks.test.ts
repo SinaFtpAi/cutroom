@@ -947,6 +947,23 @@ describe('cutroom blocks check (P5.14)', () => {
     }
   });
 
+  it('suggests the nearest block name for a near miss in blocks check', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      writeCounterBlock(fixtureDir);
+      const outcome = await blocksCheckCommand(
+        { name: 'series/countr' },
+        blocksContext(fixtureDir),
+        () => Promise.resolve({ status: 'ran', ok: true, findings: [] }),
+      );
+      expect(outcome.findings[0]?.hint).toContain("Did you mean 'series/counter'?");
+      expect(outcome.findings[0]?.data?.suggestions).toContain('series/counter');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
   it('flattens per-section findings from the real check runner JSON', async () => {
     const fixtureDir = makeTempDir();
     try {
@@ -1001,7 +1018,7 @@ describe('cutroom blocks check (P5.14)', () => {
 });
 
 describe('cutroom blocks dev (P5.14)', () => {
-  it('previews one staged block and reports the staging project', async () => {
+  it('previews one staged block and reports the staging folder', async () => {
     const fixtureDir = makeTempDir();
     let stagingDir: string | undefined;
     try {
@@ -1024,6 +1041,7 @@ describe('cutroom blocks dev (P5.14)', () => {
       expect(result.mode).toBe('preview');
       stagingDir = String(result.stagingDir);
       expect(existsSync(stagingDir)).toBe(true);
+      expect(outcome.humanLines?.join('\n')).toContain('Staging folder:');
       expect(outcome.humanLines?.join('\n')).toContain('preview started');
       expect(outcome.humanLines?.join('\n')).toContain('--stop');
     } finally {
@@ -1067,6 +1085,23 @@ describe('cutroom blocks dev (P5.14)', () => {
       );
       expect(outcome.findings.map((item) => item.code)).toEqual(['CR-E1104']);
       expect(outcome.findings[0]?.message).toContain('series/missing');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('suggests the nearest block name for a near miss in blocks dev', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir);
+      writeCounterBlock(fixtureDir);
+      const outcome = await blocksDevCommand(
+        { name: 'series/countr' },
+        blocksContext(fixtureDir),
+        () => Promise.resolve({ status: 'ran', detail: 'unreachable' }),
+      );
+      expect(outcome.findings[0]?.hint).toContain("Did you mean 'series/counter'?");
+      expect(outcome.findings[0]?.data?.suggestions).toContain('series/counter');
     } finally {
       removeTempDir(fixtureDir);
     }
