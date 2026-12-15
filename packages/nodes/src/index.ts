@@ -501,6 +501,16 @@ export type {
 //   Node kinds: composite, music follow-ups, sfx, mix, loudness, encode, stills, contact-sheet,
 //   cover, review-pack.
 export {
+  COMPOSITE_MEMORY_MB,
+  CompositeParamsSchema,
+  alphaModeAtFrame,
+  buildCompositeArgs,
+  compositeNode,
+  compositeSegments,
+  createCompositeNode,
+} from './composite.js';
+export type { CompositeParams, CompositeSegment } from './composite.js';
+export {
   ASSET_KINDS,
   AssetSourceParamsSchema,
   CREDITS_MEMORY_MB,

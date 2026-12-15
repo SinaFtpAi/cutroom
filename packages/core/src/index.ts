@@ -185,6 +185,8 @@ export {
   sourceAudioAssetKey,
 } from './compile.js';
 export type { CompileOptions, CompileShapeEntry } from './compile.js';
+export { summarizePlan } from './compile/reel.js';
+export type { PlanHeavyStep, PlanSummary } from './compile/reel.js';
 export {
   EDIT_RUNNING_CODE,
   EXECUTOR_ARGUMENT_CODE,

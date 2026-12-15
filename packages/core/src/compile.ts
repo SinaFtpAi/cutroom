@@ -492,16 +492,32 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
     memoryMb: 2048,
     heavy: true,
   },
+  // The composite entry mirrors the real P6.01 kind: one base video
+  // plus the optional layer and matte sockets, heavy with the single
+  // 4K decoder slot at 2048 MB.
   composite: {
     inputs: { video: 'video' },
+    optionalInputs: {
+      back: 'video',
+      matte: 'matte',
+      wall: 'video',
+      occluder: 'matte',
+      front: 'video',
+      full: 'video',
+    },
     outputs: { video: 'video' },
     memoryMb: 2048,
     heavy: true,
+    decodes4k: true,
   },
+  // The music entry mirrors the real P6.02 kind: it reads the music
+  // source on its audio port and writes the prepared bed plus its
+  // beat hits as a side branch feeding mix, never the picture chain.
   music: {
-    inputs: { video: 'video' },
-    outputs: { video: 'video' },
-    memoryMb: 512,
+    inputs: { audio: 'audio' },
+    outputs: { bed: 'audio', hits: 'json' },
+    memoryMb: 2048,
+    heavy: true,
   },
   sfx: {
     inputs: { video: 'video' },
@@ -528,6 +544,7 @@ const PLANNED_KIND_PORTS: Record<string, PlannedKindPorts> = {
   },
   encode: {
     inputs: { video: 'video' },
+    optionalInputs: { windows: 'json' },
     outputs: { video: 'video' },
     memoryMb: 2048,
     heavy: true,
@@ -1937,24 +1954,20 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
       return { rate: rateParam };
     case 'composite':
       return { rate: rateParam };
-    case 'music':
+    case 'music': {
+      // Real music params (task P6.09): the P6.02 node takes the picked
+      // section in source seconds (it crosses the bridge edge to the
+      // Python tool) and stamps the edit frame rate for its hit frames;
+      // the source audio arrives on its wired audio port, so no path
+      // travels in params.
+      const bedSection = edit.sound?.bed?.section;
       return {
-        underVoiceLu: bed.under_voice_lu,
-        highpassHz: bed.highpass_hz,
-        ...(edit.sound?.bed === undefined
+        fps: rate.num / rate.den,
+        ...(bedSection === undefined
           ? {}
-          : {
-              bedPath: resolveEditPath(editDir, edit.sound.bed.path),
-              ...(edit.sound.bed.section === undefined
-                ? {}
-                : {
-                    sectionFrames: {
-                      startFrame: secondsToFrame(edit.sound.bed.section[0], rate, 'nearest'),
-                      endFrame: secondsToFrame(edit.sound.bed.section[1], rate, 'nearest'),
-                    },
-                  }),
-            }),
+          : { sectionStartSeconds: bedSection[0], sectionEndSeconds: bedSection[1] }),
       };
+    }
     case 'sfx':
       return {
         sfx: (edit.sound?.sfx ?? []).map((effect) => ({
@@ -2421,11 +2434,18 @@ function wireChain(
         inputs.video = predecessorOutput(concrete, 'video');
         inputs.timeline = outputOf(nodeIdByKind.get('cut-plan'), 'timeline', concrete.id);
         break;
+      case 'music':
+        // The music build is a side branch (task P6.09): it reads the
+        // edit's music source through the declared external and feeds
+        // the mix bed, so the picture chain keeps flowing to sfx.
+        inputs.audio = MUSIC_BED_ASSET_KEY;
+        break;
       case 'mix':
-        // The picture stays on the chain; the bed is the declared
+        // The picture stays on the chain; the bed is the prepared music
+        // output when a music node is planned, else the declared
         // music-bed external (see MUSIC_BED_ASSET_KEY).
         inputs.video = predecessorOutput(concrete, 'video');
-        inputs.bed = MUSIC_BED_ASSET_KEY;
+        inputs.bed = outputOf(nodeIdByKind.get('music'), 'bed', concrete.id);
         break;
       case 'encode-final':
         inputs.video = outputOf(nodeIdByKind.get('audio-chain'), 'video', concrete.id);
@@ -2464,6 +2484,23 @@ function wireChain(
     }
     nodes.push({ id: concrete.id, kind: concrete.kind, params, inputs });
     nodeIdByKind.set(concrete.kind, concrete.id);
+    // The music build is a side branch fed by the external music
+    // source (task P6.09), not a picture step: keeping the previous
+    // single-chain predecessor lets sfx read the composited picture,
+    // while ordering edges keep the music step in its declared place
+    // ahead of sfx and mix and inside every target slice.
+    if (concrete.kind === 'music') {
+      if (previousSingle !== undefined) {
+        orderingEdges.push([previousSingle.nodeId, concrete.id]);
+      }
+      return;
+    }
+    if (concrete.kind === 'sfx') {
+      const musicNodeId = nodeIdByKind.get('music');
+      if (musicNodeId !== undefined) {
+        orderingEdges.push([musicNodeId, concrete.id]);
+      }
+    }
     if (concrete.kind === 'ingest' && concrete.sourceId !== undefined) {
       ingestBySourceId.set(concrete.sourceId, concrete.id);
     }
@@ -2584,11 +2621,20 @@ function declaredShape(edit: Edit, preset: CompletePreset): CompileShapeEntry[] 
     // preset names its engine (task P8.11), and both voice tools sit
     // after cut-reel, so they clean the cut audio rather than the raw
     // takes.
-    return compileReelShape
-      .filter((entry) => entry.kind !== 'matte' || matteEnabled)
-      .filter((entry) => entry.kind !== 'voice-enhance' || enhanceEngine !== undefined)
-      .filter((entry) => entry.kind !== 'finish' || finishPlanned)
-      .map((entry) => ({ id: entry.id, kind: entry.kind }));
+    return (
+      compileReelShape
+        .filter((entry) => entry.kind !== 'matte' || matteEnabled)
+        .filter((entry) => entry.kind !== 'voice-enhance' || enhanceEngine !== undefined)
+        .filter((entry) => entry.kind !== 'finish' || finishPlanned)
+        // A reel with no music bed skips the music build and the mix
+        // step: mix places a bed under the voice and the real mix kind
+        // refuses a silent bed, so loudness masters the voice directly.
+        .filter(
+          (entry) =>
+            (entry.kind !== 'music' && entry.kind !== 'mix') || edit.sound?.bed !== undefined,
+        )
+        .map((entry) => ({ id: entry.id, kind: entry.kind }))
+    );
   }
   const wantsTakesGate =
     edit.choices !== undefined || (edit.takes !== undefined && edit.takes.from !== 'auto');
@@ -2777,9 +2823,10 @@ export function compile(
       sha256: externalAssetKeyHash(HEAD_TRACK_ASSET_KEY),
     });
   }
-  // The music-bed external for the mix node's `bed` port, declared
-  // whenever a mix node is planned (audit #1, major 2).
-  if (nodes.some((node) => node.kind === 'mix')) {
+  // The music-source external for the music build's `audio` port,
+  // declared whenever a music or mix node is planned (audit #1, major
+  // 2; task P6.09 side-branch wiring).
+  if (nodes.some((node) => node.kind === 'music' || node.kind === 'mix')) {
     externalAssetByKey.set(MUSIC_BED_ASSET_KEY, {
       key: MUSIC_BED_ASSET_KEY,
       type: 'audio',

@@ -9,6 +9,7 @@ import {
   fontManifestForDir,
   plannedRegistry,
   selectTargets,
+  summarizePlan,
 } from '@cutroom/core';
 import type { Finding, Plan } from '@cutroom/core';
 
@@ -164,9 +165,19 @@ export function planCommand(
 
   const explanation =
     args.explain === true ? explainPlan(shownPlan, { registry: plannedRegistry }) : undefined;
+  // Task P6.09: the plan summary names the heavy steps and the
+  // estimated memory budget, so a dry plan shows the expensive nodes
+  // before any work starts.
+  const planSummary = summarizePlan(shownPlan, plannedRegistry);
+  const heavyKinds = [...new Set(planSummary.heavySteps.map((step) => step.kind))];
+  const heavySummary =
+    planSummary.heavySteps.length === 0
+      ? 'no heavy steps'
+      : `${String(planSummary.heavySteps.length)} heavy step(s): ${heavyKinds.join(', ')}`;
 
   const humanLines: string[] = [
     `Plan for ${located.editFile}: ${String(shownPlan.nodes.length)} nodes.`,
+    `Heavy steps: ${heavySummary}; estimated memory ${String(planSummary.estimatedMemoryMb)} MB.`,
     ...shownPlan.nodes.map((node, index) => `${String(index + 1)}. ${node.id} (${node.kind})`),
   ];
   if (explanation !== undefined) {
@@ -186,6 +197,7 @@ export function planCommand(
       nodes: shownPlan.nodes.map((node) => ({ id: node.id, kind: node.kind, params: node.params })),
       edges: shownPlan.edges,
       targets: shownPlan.targets,
+      summary: planSummary,
       ...(selectedNodes !== undefined ? { selectedNodes } : {}),
       ...(explanation !== undefined ? { explanation } : {}),
     },

@@ -39,13 +39,25 @@ cut:
   join_fade_s: 0.008
   setup_atempo: 1.0
 
-# Camera drift values are architecture section 3.2. Layout geometry (zoom
-# and anchor offsets per layout) lands with the camera work; the layout ids
-# F (full) and S (second) already exist so presets can name them.
+# Camera drift values are architecture section 3.2. Layout eye tables are
+# the kit defaults of the camera node (packages/nodes/src/camera.ts:
+# CAMERA_DEFAULT_EYE_F and CAMERA_DEFAULT_EYE_S, reel 15 cut.yaml camera
+# block): output eye y per zoom for layout F/P and layout S, where the face
+# sits lower under the top band.
 camera:
   layouts:
-    F: {}
-    S: {}
+    F:
+      eye:
+        '1': 690
+        '1.08': 740
+        '1.16': 760
+        '1.24': 770
+        '1.3': 780
+    S:
+      eye:
+        '1': 990
+        '1.08': 1000
+        '1.16': 1015
   drift:
     rate: 0.005
     cap: 0.03
@@ -69,15 +81,22 @@ matte:
   feather_px: 1.5
 
 # Caption engine, style and grouping from architecture section 3.2. Caption
-# geometry (position) and the highlight swatches are per-style data landing
-# with the caption styles, so they stay unset here.
+# geometry and highlight swatches are the band style's final values, shared
+# with the base story preset so both formats colour phrases alike
+# (blocks/captions/story/style.css tones; libass reads the same position).
 captions:
   engine: hyperframes
   style: band
   font: Vazirmatn
   weight: 800
   words: [3, 5]
-  position: {}
+  position:
+    marginV: 165
+  highlights:
+    bad: '#ff7a7a'
+    safe: '#71e39b'
+    blue: '#7ec8ff'
+    brand: '#ffd166'
 
 # Graphics defaults of architecture section 3.2: the series block glob, an
 # empty palette creators fill, and the reel safe zone (feature F-53).
@@ -118,6 +137,16 @@ transcribe:
 review:
   stills: [cuts, anchors, '0.5s']
   critic: false
+
+# Render profiles (architecture section 3.2, task P8.08): draft renders at
+# 720 px height with the veryfast x264 preset for quick review, final keeps
+# the full 1080x1920 delivery size with the slow preset.
+render:
+  draft:
+    height: 720
+    encode: veryfast
+  final:
+    encode: slow
 
 # The factory line this format runs (factory.md section 3): every station
 # in order; stories drop takes and look.

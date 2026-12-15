@@ -2,21 +2,26 @@ import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
-import { extname, join, resolve, sep } from 'node:path';
+import { extname, isAbsolute, join, resolve, sep } from 'node:path';
 
 import {
   alignNode,
   audioChainNode,
   captionsNode,
   chaptersNode,
+  compositeNode,
   cutPlanNode,
   cutReelNode,
   encodeFinalNode,
+  exportNode,
   exportQaNode,
   finishNode,
   hashFileSha256,
   headTrackNode,
   ingestNode,
+  loudnessNode,
+  mixNode,
+  musicNode,
   punchNode,
   thumbnailNode,
   transcribeNode,
@@ -27,6 +32,7 @@ import {
   FileLocks,
   IssueStore,
   HEAD_TRACK_ASSET_KEY,
+  MUSIC_BED_ASSET_KEY,
   NodeKindRegistry,
   cacheKey,
   compile,
@@ -34,6 +40,7 @@ import {
   explainPlan,
   finding,
   fontManifestForDir,
+  summarizePlan,
   loadRunState,
   outputAssetKey,
   plannedRegistry,
@@ -233,11 +240,27 @@ const RUN_REAL_KINDS = [
   chaptersNode,
   thumbnailNode,
   exportQaNode,
+  // P6.09 reel finish wiring: the P6.05 export encode, the P6.04
+  // mix and loudness tail and the P6.01 compositor have real kinds
+  // whose compiled params already match their strict schemas; the
+  // remaining P6/P4 kinds stay planned until their wiring lands.
+  exportNode,
+  mixNode,
+  loudnessNode,
+  compositeNode,
 ];
 
-/** Names of the implemented kinds in {@link RUN_REAL_KINDS}. */
+/**
+ * Implemented kinds registered only for reel runs (task P6.09): the
+ * music build feeds the reel mix tail, while a story still treats its
+ * music kind as a planned pass-through placeholder until the story
+ * sound path lands (the P4.02-style refusal test pins that contract).
+ */
+const RUN_REEL_ONLY_KINDS = [musicNode];
+
+/** Names of the implemented kinds in {@link RUN_REAL_KINDS} and the reel-only kinds. */
 export const RUN_IMPLEMENTED_KIND_NAMES: ReadonlySet<string> = new Set(
-  RUN_REAL_KINDS.map((kind) => kind.kind),
+  [...RUN_REAL_KINDS, ...RUN_REEL_ONLY_KINDS].map((kind) => kind.kind),
 );
 
 /**
@@ -254,7 +277,10 @@ export const RUN_IMPLEMENTED_KIND_NAMES: ReadonlySet<string> = new Set(
  * @returns The run registry.
  */
 export function buildRunRegistry(editKind?: string): NodeKindRegistry {
-  const realKinds = RUN_REAL_KINDS;
+  const realKinds =
+    editKind === 'story' || editKind === 'youtube'
+      ? RUN_REAL_KINDS
+      : [...RUN_REAL_KINDS, ...RUN_REEL_ONLY_KINDS];
   const realKindNames = new Set(realKinds.map((kind) => kind.kind));
   const plannedKinds = plannedRegistry.list().filter((kind) => !realKindNames.has(kind.kind));
   const effectivePlanned =
@@ -284,7 +310,9 @@ export function buildRunRegistry(editKind?: string): NodeKindRegistry {
  * @returns True when executing the kind would only copy its input.
  */
 function isPassThroughKind(kindName: string, registry: NodeKindRegistry): boolean {
-  if (RUN_REAL_KINDS.some((kind) => kind.kind === kindName)) {
+  // A real kind executes, so it never passes through, including the
+  // reel-only music build registered beside the shared kinds (P6.09).
+  if (RUN_IMPLEMENTED_KIND_NAMES.has(kindName)) {
     return false;
   }
   const plannedKind = plannedRegistry.get(kindName);
@@ -749,17 +777,22 @@ export async function runCommand(
       const passThroughWarnings: Finding[] = [];
       const requestedPassThroughFindings: Finding[] = [];
       for (const node of selectedPlan.nodes) {
-        if (!isPassThroughKind(node.kind, registry)) {
+        const passThrough = isPassThroughKind(node.kind, registry);
+        // A planned multi-port kind (the P6.09 story music build, for
+        // example) cannot be passed through unchanged, but a request
+        // for its processing still refuses before execution instead of
+        // failing mid-run at the executor.
+        const plannedOnly = node.kind === 'music' && registry.get(node.kind)?.version === '0';
+        if (!passThrough && !plannedOnly) {
           continue;
         }
-        if (
-          passThroughProcessingRequested(
-            node.kind,
-            edit,
-            resolution.resolved.value,
-            resolution.resolved.origin,
-          )
-        ) {
+        const requested = passThroughProcessingRequested(
+          node.kind,
+          edit,
+          resolution.resolved.value,
+          resolution.resolved.origin,
+        );
+        if (requested) {
           requestedPassThroughFindings.push(
             finding(PASS_THROUGH_REQUESTED_CODE, {
               message: `Node kind "${node.kind}" is planned but not implemented yet, and the preset or edit requests its processing.`,
@@ -768,7 +801,7 @@ export async function runCommand(
               data: { kind: node.kind, node: node.id },
             }),
           );
-        } else {
+        } else if (passThrough) {
           passThroughWarnings.push(
             finding(PASS_THROUGH_WARNING_CODE, {
               message: `Node kind "${node.kind}" is not implemented yet; the run passes its input through unchanged.`,
@@ -889,6 +922,42 @@ export async function runCommand(
           producedBy: { node: 'run-external', kind: 'external', kindVersion: '1', inputs: [] },
         };
         externalHashes[HEAD_TRACK_ASSET_KEY] = headTrackHash.sha256;
+        // The music-source external the music build's audio port reads
+        // (task P6.09): resolve the edit's bed path and hash its bytes
+        // so the prepared bed and mix cache keys follow the file. Only
+        // a slice that keeps the music build or the mix needs the file:
+        // a partial run before the sound tail must not fail on a bed it
+        // never reads.
+        const bedPath = edit.sound?.bed?.path;
+        const selectedPlanNeedsMusicBed = selectedPlan.nodes.some(
+          (node) => node.kind === 'music' || node.kind === 'mix',
+        );
+        if (bedPath !== undefined && selectedPlanNeedsMusicBed) {
+          const resolvedBedPath = isAbsolute(bedPath) ? bedPath : join(editDir, bedPath);
+          if (!existsSync(resolvedBedPath)) {
+            return {
+              command,
+              findings: [
+                finding(PATH_NOT_FOUND_CODE, {
+                  message: `Music bed was not found: ${resolvedBedPath}.`,
+                  hint: 'Place the music bed file at that path, or fix sound.bed.path in edit.yaml.',
+                  location: { file: resolvedBedPath, keyPath: 'sound.bed.path' },
+                  data: { path: resolvedBedPath },
+                }),
+              ],
+            };
+          }
+          const bedHash = await hashFileSha256(resolvedBedPath);
+          inputAssets[MUSIC_BED_ASSET_KEY] = {
+            key: MUSIC_BED_ASSET_KEY,
+            type: 'audio',
+            path: resolvedBedPath,
+            sha256: bedHash.sha256,
+            bytes: bedHash.bytes,
+            producedBy: { node: 'run-external', kind: 'external', kindVersion: '1', inputs: [] },
+          };
+          externalHashes[MUSIC_BED_ASSET_KEY] = bedHash.sha256;
+        }
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
         return {
@@ -1213,16 +1282,30 @@ export async function runCommand(
       const cachedNodes = explanation
         .filter((entry) => entry.decision === 'cached')
         .map((entry) => entry.nodeId);
-      const summaryHumanLine = `Plan summary: ${String(nodesToRun.length)} node(s) to run, ${String(cachedNodes.length)} cached; estimated disk at least ${String(estimatedDiskBytes)} bytes (source footage).`;
+      // Task P6.09: the summary also names the heavy steps and the
+      // estimated memory budget before any work starts, so the plan
+      // summary shows the expensive nodes and what they reserve.
+      const planSummary = summarizePlan(selectedPlanWithHashes, registry);
+      const heavyKinds = [...new Set(planSummary.heavySteps.map((step) => step.kind))];
+      const heavySummary =
+        planSummary.heavySteps.length === 0
+          ? 'no heavy steps'
+          : `${String(planSummary.heavySteps.length)} heavy step(s): ${heavyKinds.join(', ')}`;
+      const summaryHumanLine = `Plan summary: ${String(nodesToRun.length)} node(s) to run, ${String(cachedNodes.length)} cached; ${heavySummary}; estimated memory ${String(planSummary.estimatedMemoryMb)} MB; estimated disk at least ${String(estimatedDiskBytes)} bytes (source footage).`;
+      const summaryPayload = {
+        nodesToRun,
+        cached: cachedNodes,
+        estimatedDiskBytes,
+        heavySteps: planSummary.heavySteps,
+        estimatedMemoryMb: planSummary.estimatedMemoryMb,
+      };
       // The summary is emitted before any execution starts (finding
       // 14): human mode streams it to stderr ahead of progress lines,
       // JSON mode as one structured stderr event, while stdout stays
       // reserved for the single final envelope.
       if (context.writeErr !== undefined) {
         if (context.json === true) {
-          context.writeErr(
-            `${JSON.stringify({ type: 'plan-summary', nodesToRun, cached: cachedNodes, estimatedDiskBytes })}\n`,
-          );
+          context.writeErr(`${JSON.stringify({ type: 'plan-summary', ...summaryPayload })}\n`);
         } else {
           context.writeErr(`${summaryHumanLine}\n`);
         }
@@ -1394,7 +1477,7 @@ export async function runCommand(
         edit: located.editFile,
         preset: edit.preset,
         runId: RUN_ID,
-        summary: { nodesToRun, cached: cachedNodes, estimatedDiskBytes },
+        summary: summaryPayload,
         selectedNodes: selectedPlanWithHashes.nodes.map((node) => node.id),
         state: statusByNode,
         assets,
