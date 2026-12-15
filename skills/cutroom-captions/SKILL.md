@@ -33,9 +33,10 @@ cutroom lint examples/story-min
 ## Steps
 
 1. Read the live truth and the format's taste.
-   - Read the edit's `captions.overrides`, the resolved preset caption values (`engine`, `style`, `font`, `weight`, `words`, `highlights`), the preset digit style (`language.digits`) and the format playbook's caption rules.
+   - Read the edit's `captions.overrides`, the resolved preset caption values (`engine`, `style`, `font`, `weight`, `words`, `position`, `highlights`), the preset digit style (`language.digits`) and the format playbook's caption rules.
+   - Keep captions clear of the face inside the format's caption zone, keep graphics above them, and keep a word plain in the caption when a block already shows it as a headline (2026-11-27). The format playbook sets the exact zone and values.
    - Treat the playbook as the creator's taste and this skill as generic craft and guards. A guard or finding wins over taste; when a playbook rule conflicts with a guard, fix the data and report the conflict.
-   - Done when you can name the caption engine, style, word range, highlight swatches, digit style and the playbook rules for this edit.
+   - Done when you can name the caption engine, style, word range, position settings, highlight swatches, digit style and the playbook rules for this edit.
 
 2. Check that on-screen text is what was said.
    - Captions and cards use only words the speaker actually said, on their speech, or facts present in the brief and sources. Never add a fact, number, price, city, name or artifact the speaker did not say. Keep emoji out of caption and on-screen text unless the format playbook asks for them.
@@ -44,17 +45,17 @@ cutroom lint examples/story-min
    - Done when every on-screen word traces to spoken words or a source fact, and no word removed by the cut remains.
 
 3. Let chunking and timing follow the preset and the cut.
-   - Automatic grouping runs a dynamic program per segment over the preset `captions.words` range (3 to 5 words in the base reel preset), keeping multi-word terms and highlighted phrases whole. Greedy chunking leaves one-word groups, so prefer the automatic grouping or a deliberate override, and fail a bad group rather than accepting it (2026-10-21).
+   - Automatic grouping runs a dynamic program per segment over the preset `captions.words` range (3 to 5 words in the base reel preset) and follows only that word range; automatic groups carry no highlights. Deliberate overrides in step 4 control multi-word terms and highlighted phrases. Greedy chunking leaves one-word groups, so prefer the automatic grouping or a deliberate override, and fail a bad group rather than accepting it (2026-10-21).
    - A group never crosses a cut. Times are integer frames: starts round up and ends down so a caption cannot leak across a cut (2026-11-06). Judge the on-screen span, first word start to the group's real end including the tail and the next group's start, not single word spans (2026-10-21).
    - Inspect the final at `f-1` and `f` on both sides of every take boundary to catch a one-frame caption flash (2026-11-06).
-   - Done when every group sits inside one segment, stays near the preset word range, keeps terms whole and has no frame overlap.
+   - Done when every group sits inside one segment, stays near the preset word range and has no frame overlap, and any multi-word term or highlighted phrase is kept whole in a deliberate override.
 
 4. Fix text with `captions.overrides`.
-   - Add `captions.overrides.<segmentId>` as an ordered list of groups shaped `[wordCount, displayText]` or `[wordCount, displayText, { highlight: { "<phrase>": <swatch> } }]`. Word counts must add up to the segment's aligned word count and each group needs at least one word (`CR-E5301`).
+   - Add `captions.overrides.<segmentId>` as an ordered list of groups shaped `[wordCount, displayText]` or `[wordCount, displayText, { highlight: { "<phrase>": <swatch> } }]`. Word counts must add up to the segment's aligned word count and each group needs at least one word (`CR-E5301`, raised by the captions node during `cutroom run`, not by `cutroom lint`).
    - Override text is shown verbatim after Persian normalisation and digit conversion, so write the spelling you want: keep ZWNJ, use Persian letters, follow `language.digits`, and keep Latin terms as Latin. Never put a thousands separator inside a Persian number (`CR-E5201`); write four-digit numbers without one, such as ۱۴۰۰ not ۱٬۴۰۰, and check every number in the final at full size (2026-11-27).
    - No em dash or en dash in caption or on-screen text (`CR-E5202`); use a comma, colon, space or plain hyphen.
    - Each highlight phrase must occur in its group text (`CR-E5301`). Highlight only what the format playbook says to highlight, and keep a highlighted phrase inside its group text. In a Latin run, keep the whole run together and colour spans inside it; a highlight covering only part of a Latin run raises the warning `CR-W5203` as a reminder not to emit separate elements (2026-11-16).
-   - Done when `cutroom lint <path> --json` exits 0 with no error findings and every override reads naturally at phone width.
+   - Done when every override's word counts add up to the segment's aligned word count, every group has at least one word, every highlight phrase appears in its group text (verified against the aligned transcript), `cutroom lint <path> --json` exits 0 with no error findings, and every override reads naturally at phone width.
 
 5. Keep every language and mixed line in the right order.
    - Follow [references/persian.md](references/persian.md) for every Persian or mixed line.
@@ -63,7 +64,7 @@ cutroom lint examples/story-min
    - Done when Persian, mixed and numeric lines read in the intended order on rendered frames.
 
 6. Run the guards before render and after.
-   - `cutroom lint <path> --json` catches text problems before heavy work: `CR-E5201` thousands separator in a Persian number, `CR-E5202` em or en dash, `CR-W5203` highlight splits a Latin run, `CR-E5301` caption override word count or missing highlight phrase.
+   - `cutroom lint <path> --json` catches text problems before heavy work: `CR-E5201` thousands separator in a Persian number, `CR-E5202` em or en dash, and `CR-W5203` highlight splits a Latin run. Lint does not check override word counts or highlight phrases; the captions node raises `CR-E5301` during `cutroom run` for a zero-word group, a count mismatch or a missing highlight phrase, so verify those against the aligned transcript in step 4.
    - `cutroom check <path> --json` runs the page audits: `CR-E7501` text overflows its box, `CR-E7502` element leaves the safe zone, `CR-E7503` caption contrast is too low, `CR-E7504` Persian caption run order is wrong, `CR-E7505` caption boxes overlap, `CR-E7506` page font is missing.
    - `cutroom qa <path> --json` checks the finished export. `cutroom stills <path> --at cut --at 0.5 --json` captures stills for the visual checks in steps 2 and 5.
    - Fix the source text, override, preset value or block, then rerun from the affected node. Never patch rendered output or suppress a finding. Read `docs/findings/<code>.md` or use `cutroom-debug` when the fix is unclear.
@@ -71,13 +72,14 @@ cutroom lint examples/story-min
 
 7. On a server, change captions through the registry.
    - Use `fix-caption-word`, `merge-captions` and `split-caption` through `cutroom-actions`, or fix `edit.yaml` on a local workspace. A one-chunk change saves a new version and re-renders only its frame range; a person approves every station and an agent never approves.
-   - Done when the action result names the new version and the changed frame range, and no station was approved by an agent.
+   - The actions return different fields: `fix-caption-word` returns `{stationId, target, versionId}`, `merge-captions` returns `{stationId, captionId}` and `split-caption` returns `{stationId, captionIds}`. None returns a frame range; check the action state and the station or action rows for the changed caption and frame range.
+   - Done when the action result matches the action's fields, the action and station state show the change on the intended caption and frame range, and no station was approved by an agent.
 
 ## Reference
 
 - **Engines.** The preset `captions.engine` picks `hyperframes` (caption blocks under `blocks/captions/`: `band`, `highlight`, `karaoke-box`, `pop`, `bold-stack`, `minimal` and `story`) or `libass` (ASS burn-in, auto base direction and trailing neutral punctuation stripped by default). Change the preset for a format-wide choice, never one line's engine.
 - **Highlights.** Preset `captions.highlights` names the colour swatches (`bad`, `safe`, `blue`, `brand`); a highlight in an override names the phrase and one swatch. The playbook decides which words earn a highlight.
-- **Style and placement.** `captions.style`, `font`, `weight`, `words` and `position` are preset data. Fix layout through the preset or block, not by editing rendered text.
+- **Style and placement.** `captions.style`, `font`, `weight`, `words` and `position` are preset data. Fix layout through the preset or block, not by editing rendered text. `captions.position` accepts only whole-number `marginV`, `marginL`, `marginR` (0 or more) and `alignment` (1 to 9); compile refuses other keys, and the libass style consumes them, while HyperFrames caption blocks take their layout from the block. Leave exact values to the format's taste.
 - **Server actions.** `fix-caption-word` takes `{stationId, caption, text}`, `merge-captions` takes `{stationId, captions: [first, second]}`, and `split-caption` takes `{stationId, caption, frame}`. Run them through the same action registry as every other server change.
 
 ## Never
