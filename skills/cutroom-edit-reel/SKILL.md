@@ -1,0 +1,91 @@
+---
+name: cutroom-edit-reel
+description: Use when editing a reel from footage to final in Cutroom: run the flow through the picks gate, write and refine edit.yaml, judge takes and cuts, apply the format playbook, and act on lint, check and QA findings.
+cutroom-version: '>=0.1.0'
+---
+
+# Cutroom edit reel
+
+Use this skill to edit a reel from raw footage to a checked final. Come back to the `cutroom` skill for core terms, the command map and the rest of the pack.
+
+This skill carries generic craft and guards. The creator's taste lives in the format playbook: read it before planning, not after a draft is rejected.
+
+## What to read
+
+| Read                                                           | When                                                                                        |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| [references/format-playbook.md](references/format-playbook.md) | Before planning, to find and read the format's taste rules, golden set and rubric sections. |
+| [references/picks-gate.md](references/picks-gate.md)           | Before the picks gate, while reading transcripts and chatter, and when reading the choices. |
+| [references/cut-craft.md](references/cut-craft.md)             | While writing segments, shots, cues and text, and before showing a draft.                   |
+| [references/check-failures.md](references/check-failures.md)   | When lint, check, run or QA reports a finding, or a check fails at review.                  |
+
+Load the skills for every part you will touch before starting: `cutroom-spec`, `cutroom-presets`, `cutroom-captions`, `cutroom-graphics`, `cutroom-blocks`, `cutroom-sound`, `cutroom-grade`, `cutroom-review`, `cutroom-debug` and, on a server, `cutroom-actions` and the station skill. A half-loaded pack causes avoidable review rejections.
+
+## Live commands
+
+Each command prints its JSON Schema or help and changes no files.
+
+```bash
+cutroom schema edit
+cutroom schema preset
+cutroom schema cues
+```
+
+## Steps
+
+1. Read the live truth and the format's taste.
+   - Read `cutroom.workspace.yaml`, the edit's `edit.yaml` and `script.yaml`, and the resolved preset with `cutroom preset explain <creator>/<kind> --json` (add `--key <keyPath>` for one key).
+   - Read `formats/<creator>/<kind>/playbook.md`, its `golden.yaml` and its `examples/`, following [references/format-playbook.md](references/format-playbook.md). Read the playbook section for each station or step you will touch.
+   - Treat playbook rules as the creator's taste and this skill as generic craft and guards. A guard or finding always wins over taste; when a playbook rule conflicts with a guard, fix the data and record the conflict.
+   - Done when you can name the format's taste rules for this edit and the exact schema and preset keys you will change.
+
+2. Start the edit and put footage in place.
+   - Create the edit with `cutroom new reel <creator> <slug>` when it does not exist, then drop footage into the edit's `footage/` folder.
+   - Write or refine `edit.yaml`: sources, script, markers, segments, shots, captions overrides, cues, sound and export. Keep every instruction the person gives in a living plan beside the edit, added the moment they say it.
+   - Run `cutroom doctor --json` once per session when the machine is unknown, and `cutroom lint <edit> --json` before any heavy work. Fix every error finding at its location before running.
+   - Done when lint exits 0 with no error findings and the living plan lists the person's current instructions.
+
+3. Run to the picks gate.
+   - Run `cutroom run <edit> --until picks` to ingest, transcribe, align, match takes and stop at the picks gate. Exit code 3 with `CR-I4307` means the gate is waiting; the finding names the exact next command.
+   - Open the page with `cutroom picks <edit> --open` and let the creator choose takes. Never pick takes for the person and never bypass the gate.
+   - Read the full transcript and the chatter before and while the choices are open; put verdicts, directions, slips and restarts in `edit/takes.yaml` (see [references/picks-gate.md](references/picks-gate.md)). Pick on picture and energy as well as wording.
+   - When the person says "read the choices", run `cutroom picks <edit> --read --json`. Notes are instructions. An `other` range is camera time; verify its first and last words against the raw audio before cutting.
+   - Done when `edit/choices.json` validates against `edit/takes.yaml`, the person said to read the choices, and the notes are applied to `edit.yaml`.
+
+4. Cut and refine the spec.
+   - Put segments and shots in `edit.yaml` using source seconds; the compiler converts to integer frames once. Put caption overrides, cues and sound in the same file.
+   - Apply [references/cut-craft.md](references/cut-craft.md): every cut needs a reason, cut edges sit in measured silence, never fill a pause with held or cloned frames or digital silence, every jump cut changes zoom, hard cuts only, and on-screen text says only what the speaker said.
+   - Set each segment's `expect` range and handles from the measured silence, then run `cutroom lint <edit> --json`.
+   - Done when every segment has a reason to follow the last, lint is clean, and every cue and caption anchors to aligned words or declared segments.
+
+5. Run the pipeline and check the draft.
+   - Run `cutroom plan <edit> --explain --json` to see nodes, cache hits and misses, then `cutroom run <edit>` to build cut, clean voice, grade, base, matte, captions, graphics, sound, render and QA. Use `--until`, `--from`, `--force`, `--jobs` or `--profile draft|final` only for a smaller step; cached nodes resume.
+   - Run `cutroom check <edit> --json` (add `--snapshots` when you need audit stills) and `cutroom qa <edit> --json`. Fix every error finding at its reported file, line, key path, node or frame.
+   - When a check fails, read [references/check-failures.md](references/check-failures.md), open `docs/findings/<code>.md`, and use the `cutroom-debug` skill for schema and machine codes.
+   - Done when lint, check and QA report no error findings and the plan shows only intended nodes ran.
+
+6. Judge the picture before showing it.
+   - Inspect `f-1` and `f` on both sides of every cut and shot change, assembled rather than standalone: framing, character, continuity and no one-frame flash at a take boundary. Check the hook and ending on their exact frames.
+   - Judge every graphic and hook at 360 px phone width and on 2x crops for hand and text clearance. Run the sound-off, eyes-closed test on the first 3 s and each graphic moment: picture and text alone must say the idea; voice alone must say the same idea.
+   - Watch the final once on a phone with sound. Fix anything the format's quality checklist or the person's notes name.
+   - Done when the cut stills, phone-width stills and final playback pass the craft checklist and the living plan has no open instruction.
+
+7. Open review and act on notes.
+   - Open the review page with `cutroom review <edit> --open` or in the app on a server. Keep notes tied to frames and answer each with what changed.
+   - Fix each note in `edit.yaml` or in the files the station allows, rerun the affected step, and update the living plan. Record repeatable taste in the format playbook as a new version; keep creator taste out of skills.
+   - Done when every note is resolved or answered, checks pass again, and the person approves the draft.
+
+8. Finish clean.
+   - Keep source footage, clean audio, edit inputs and one final with its cover and credits. Remove temporary drafts and scratch stills. Never commit footage, renders, audio masters or caches.
+   - Report the final paths and every `cutroom report <kind> "<text>" --edit <edit>` event you filed for a slow, missing, wrong or conflicting step; refer to secrets by name and location only.
+   - Done when the edit folder is clean and the person has the verified final.
+
+## Next
+
+- Read `../cutroom-review/SKILL.md` after the draft is built for stills, contact sheets, review pages and acting on notes.
+- Read `../cutroom-debug/SKILL.md` when any command fails or a finding code is unclear.
+
+## Related
+
+- `../cutroom/SKILL.md` for core terms and the command map.
+- `../cutroom-spec/SKILL.md` for `edit.yaml`, `../cutroom-presets/SKILL.md` for presets and formats, `../cutroom-captions/SKILL.md` for caption and RTL rules, `../cutroom-graphics/SKILL.md` and `../cutroom-blocks/SKILL.md` for cues and blocks, `../cutroom-sound/SKILL.md` and `../cutroom-grade/SKILL.md` for sound and colour, `../cutroom-reference/SKILL.md` for pacing study, `../cutroom-edit-story/SKILL.md` for stories, `../cutroom-actions/SKILL.md` for server changes.
