@@ -33,3 +33,60 @@ export type {
   ExportQaResult,
   ExportQaTarget,
 } from './export-qa.js';
+
+export {
+  COMPARE_MEMORY_MB,
+  compareImages,
+  compareVideoFrames,
+  probeVideoComparison,
+} from './compare.js';
+export type {
+  CompareCommandOptions,
+  CompareCommandOutput,
+  CompareCommandRunner,
+  CompareCrop,
+  CompareImagesOptions,
+  CompareRunOptions,
+  CompareVideoFramesOptions,
+  ComparedFramePair,
+  ComparedFrameRecord,
+  ExactFraction,
+  VideoCompareResult,
+  VideoComparisonProbe,
+  VideoFormat,
+  ImageCompareResult,
+} from './compare.js';
+
+export { STILLS_MEMORY_MB, buildStillExtractionArgs, captureStills, planStills } from './stills.js';
+export type {
+  BuildStillExtractionArgsOptions,
+  CaptureStillsOptions,
+  CapturedStill,
+  CustomStillTime,
+  NamedStillFrame,
+  PlanStillsOptions,
+  PlannedStill,
+  StillCommandOptions,
+  StillCommandRunner,
+} from './stills.js';
+
+export {
+  CONTACT_SHEET_MEMORY_MB,
+  DEFAULT_SHEET_BACKGROUND,
+  DEFAULT_SHEET_COLUMNS,
+  DEFAULT_SHEET_FONT_FILE,
+  DEFAULT_SHEET_FONT_SIZE,
+  DEFAULT_SHEET_LABEL_COLOR,
+  DEFAULT_SHEET_LABEL_HEIGHT,
+  DEFAULT_SHEET_PADDING,
+  DEFAULT_SHEET_TILE_WIDTH,
+  buildContactSheetArgs,
+  renderContactSheet,
+} from './sheet.js';
+export type {
+  BuildContactSheetArgsOptions,
+  ContactSheetOptions,
+  ContactSheetResult,
+  SheetCommandOptions,
+  SheetCommandRunner,
+} from './sheet.js';
