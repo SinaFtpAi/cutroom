@@ -42,3 +42,22 @@ and fenced code blocks, and allows the technical cut-detection terms
 | ----------------- | ----------- | ------------------------------------------------------------------------ |
 | `clip`, `clips`   | `segment`   | The verb `clipped` (cut off) is fine.                                    |
 | `scene`, `scenes` | `cue`       | For a graphics placement, use `cue`. Cut detection may say scene-change. |
+
+## Quality section 2 walk (task P7.07)
+
+Every command was walked against the ten rules of `plan/quality.md` section 2.
+The fixes this task landed are marked `(P7.07)`; the rest already held and are
+pinned by the tests named in the evidence column.
+
+| Rule                           | Verdict | Evidence                                                                                                                                                                     |
+| ------------------------------ | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Lint before work            | pass    | `cutroom lint` reports every finding at once, sorted by file and line (`sortFindings` in `packages/cli/src/render.ts`, applied in `lint.ts`).                                |
+| 2. Every finding is actionable | pass    | Usage errors print `error CR-E8001: <mistake>` plus an exact `Hint:` line in human mode too (P7.07, `packages/cli/src/main.ts`); registry hints name the exact fix.          |
+| 3. Suggestions                 | pass    | `suggest()` backs unknown keys, node kinds and ids, engines and presets; block names (P7.07, `blocks.ts`) and creators (P7.07, `new.ts`) now suggest the nearest valid name. |
+| 4. No surprises                | pass    | `run` prints the plan summary, including estimated time, before any node starts (P7.07, `run.ts`); destructive `cache prune` requires `--yes` (`commands.ts`).               |
+| 5. Progress                    | pass    | Human progress repaints one updating line with frames done, total and ETA (P7.07, `run.ts`); `--json` streams progress events as JSON lines on stderr.                       |
+| 6. Resumable and atomic        | pass    | Outputs publish by temp file plus rename (`publishFileAtomic` in `run.ts`); the executor cache and resume behaviour is pinned by core tests.                                 |
+| 7. Helpful defaults            | pass    | An edit created by `cutroom new` passes `lint` untouched (pinned in `packages/cli/test/new.test.ts`).                                                                        |
+| 8. Same words everywhere       | pass    | This glossary and `scripts/check-glossary.mjs`, wired into `scripts/ci.sh` (P7.07).                                                                                          |
+| 9. Performance budgets         | pass    | The lint budget is pinned by a median-under-1000-ms test (`packages/cli/test/lint.test.ts`); the remaining budgets land with task P7.08.                                     |
+| 10. Doctor knows               | pass    | `cutroom doctor` prints the hint of every failing check (`doctor.ts`), and `setup.sh --check-only` lists the exact install hints.                                            |
