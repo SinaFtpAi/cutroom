@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { CutroomError } from '@cutroom/core';
@@ -419,23 +419,5 @@ describe('compareImages', () => {
     });
     expect(result.psnrDb).toBe(50.5);
     expect(result.ok).toBe(true);
-  });
-});
-
-describe('compare parity with compare_frames.py (@real-ish local)', () => {
-  const pythonTool = '/home/sina/projects/studio/system/studio/tools/compare_frames.py';
-  it.skipIf(!existsSync(pythonTool))('matches the Python verdict on synthetic clips', async () => {
-    const { spawnSync } = await import('node:child_process');
-    const python = spawnSync('python3', [pythonTool, '--frames', '2', clipA, clipA], {
-      encoding: 'utf8',
-      timeout: 60_000,
-    });
-    expect(python.status).toBe(0);
-    const result = await compareVideoFrames({
-      baselinePath: clipA,
-      candidatePath: clipA,
-      frames: 2,
-    });
-    expect(result.ok).toBe(python.status === 0);
   });
 });

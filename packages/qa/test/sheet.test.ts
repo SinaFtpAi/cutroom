@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -32,6 +33,68 @@ beforeAll(() => {
 afterAll(() => {
   removeScratchDirs(scratchDirs);
 });
+
+/**
+ * Reads one RGB pixel from a PNG or a selected video frame at absolute
+ * coordinates, so sheet tests can prove the actual tile order.
+ *
+ * @param inputPath - PNG or video file accepted by FFmpeg.
+ * @param x - Pixel column from the left.
+ * @param y - Pixel row from the top.
+ * @param frame - Optional zero-based decoded video frame to select first.
+ * @returns Red, green and blue channel values.
+ */
+function readPixel(
+  inputPath: string,
+  x: number,
+  y: number,
+  frame?: number,
+): [number, number, number] {
+  const filters = [
+    ...(frame === undefined ? [] : [`select=eq(n\\,${String(frame)})`]),
+    // Convert first so a 1x1 crop on yuv420p is not rounded down to zero.
+    'format=rgb24',
+    `crop=1:1:${String(x)}:${String(y)}`,
+  ].join(',');
+  const result = spawnSync(
+    'ffmpeg',
+    [
+      '-nostdin',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-i',
+      inputPath,
+      '-vf',
+      filters,
+      '-frames:v',
+      '1',
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'rgb24',
+      '-',
+    ],
+    { timeout: 60_000 },
+  );
+  if (result.status !== 0) {
+    throw new Error(`Could not sample a pixel from ${inputPath}: ${result.stderr.toString()}`);
+  }
+  return [result.stdout[0] ?? 0, result.stdout[1] ?? 0, result.stdout[2] ?? 0];
+}
+
+/**
+ * Asserts two RGB triples are within the codec and colour-conversion
+ * rounding tolerance.
+ *
+ * @param actual - Sampled RGB triple.
+ * @param expected - Reference RGB triple.
+ */
+function expectColourClose(actual: readonly number[], expected: readonly number[]): void {
+  for (let channel = 0; channel < 3; channel += 1) {
+    expect(Math.abs((actual[channel] ?? 0) - (expected[channel] ?? 0))).toBeLessThanOrEqual(8);
+  }
+}
 
 /**
  * Wraps a call expected to throw a CutroomError.
@@ -139,18 +202,25 @@ describe('renderContactSheet', () => {
     expect(pngSize(result.path)).toEqual({ width: result.width, height: result.height });
   });
 
-  it('keeps duplicate frames once and preserves order', async () => {
+  it('drops duplicates, sorts frames ascending and burns that tile order', async () => {
     const result = await renderContactSheet({
       inputPath: clip,
       outputPath: join(scratch, 'sheet', 'dedupe.png'),
       frames: [2, 0, 2],
       columns: 2,
-      tileWidth: 64,
+      tileWidth: 160,
+      tileHeight: 120,
       labelHeight: 20,
       labelFontSize: 12,
+      padding: 8,
+      margin: 8,
     });
-    expect(result.frames).toEqual([2, 0]);
+    expect(result.frames).toEqual([0, 2]);
     expect(result.rows).toBe(1);
+    const firstTilePixel = readPixel(result.path, 8 + 80, 8 + 60);
+    const secondTilePixel = readPixel(result.path, 8 + 160 + 8 + 80, 8 + 60);
+    expectColourClose(firstTilePixel, readPixel(clip, 80, 60, 0));
+    expectColourClose(secondTilePixel, readPixel(clip, 80, 60, 2));
   });
 
   it('refuses bad options, missing font and out-of-range frames', async () => {

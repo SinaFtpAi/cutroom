@@ -88,7 +88,7 @@ export interface BuildContactSheetArgsOptions {
   inputPath: string;
   /** PNG output path (the temp path when called from render). */
   outputPath: string;
-  /** Selected frames in ascending order, at least one. */
+  /** Unique selected frames in ascending order, at least one. */
   frames: readonly number[];
   /** Grid columns. */
   columns: number;
@@ -122,7 +122,7 @@ export interface ContactSheetOptions {
   inputPath: string;
   /** Final PNG output path. */
   outputPath: string;
-  /** Frames to show, in sheet order; duplicates are dropped and order preserved. */
+  /** Frames to show; duplicates are dropped and the rest sorted ascending for sheet order. */
   frames: readonly number[];
   /** Grid columns; default {@link DEFAULT_SHEET_COLUMNS}. */
   columns?: number | undefined;
@@ -156,7 +156,7 @@ export interface ContactSheetOptions {
 export interface ContactSheetResult {
   /** Final PNG path written. */
   path: string;
-  /** Frames shown, in sheet order. */
+  /** Unique frames shown, in ascending sheet order. */
   frames: readonly number[];
   /** Grid columns. */
   columns: number;
@@ -364,7 +364,10 @@ export async function renderContactSheet(
       { frames: 0 },
     );
   }
-  const uniqueFrames = [...new Set(options.frames)];
+  // FFmpeg's select filter emits frames in ascending source order, so the
+  // sheet order is unique frames sorted ascending; returning caller order
+  // would label the sheet with the wrong frame numbers.
+  const uniqueFrames = [...new Set(options.frames)].sort((left, right) => left - right);
   const columns = requirePositiveInteger(options.columns ?? DEFAULT_SHEET_COLUMNS, 'columns');
   const tileWidth = requirePositiveInteger(
     options.tileWidth ?? DEFAULT_SHEET_TILE_WIDTH,
