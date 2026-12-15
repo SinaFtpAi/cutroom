@@ -16,6 +16,7 @@ import {
   blocksSearchCommand,
 } from './commands/blocks.js';
 import { brollIndexCommand, brollSearchCommand } from './commands/broll.js';
+import { cachePruneCommand, cacheStatsCommand, cacheVerifyCommand } from './commands/cache.js';
 import { doctorCommand } from './commands/doctor.js';
 import { initCommand } from './commands/init.js';
 import { issuesListCommand, issuesShowCommand } from './commands/issues.js';
@@ -231,7 +232,8 @@ function commandNameFromArgs(args: readonly string[]): string {
       first === 'user' ||
       first === 'reference' ||
       first === 'broll' ||
-      first === 'station') &&
+      first === 'station' ||
+      first === 'cache') &&
     second !== undefined
   ) {
     return `${first} ${second}`;
@@ -1395,6 +1397,47 @@ function buildProgram(io: CliIO, state: RunState): Command {
   );
   stationCmd.addCommand(stationNoteCmd);
   program.addCommand(stationCmd);
+
+  const cacheCmd = new Command('cache').description(
+    'Inspect, prune and verify the workspace cache',
+  );
+  const cacheStatsCmd = new Command('stats').description('Show cache size and counts');
+  addGlobalOptions(cacheStatsCmd);
+  cacheStatsCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(command, await cacheStatsCommand(buildContext(io, globals)));
+  });
+  cacheCmd.addCommand(cacheStatsCmd);
+  const cachePruneCmd = new Command('prune')
+    .description('Remove cache entries down to the size limit')
+    .option('--max-size <size>', 'Cache size limit to prune to, such as 20G')
+    .option('--yes', 'Confirm the destructive prune');
+  addGlobalOptions(cachePruneCmd);
+  cachePruneCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const maxSizeValue = globals.values.maxSize;
+    recordOutcome(
+      command,
+      await cachePruneCommand(
+        {
+          ...(typeof maxSizeValue === 'string' ? { maxSize: maxSizeValue } : {}),
+          yes: globals.values.yes === true,
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  cacheCmd.addCommand(cachePruneCmd);
+  const cacheVerifyCmd = new Command('verify').description(
+    'Re-hash cached blobs and report damage',
+  );
+  addGlobalOptions(cacheVerifyCmd);
+  cacheVerifyCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    recordOutcome(command, await cacheVerifyCommand(buildContext(io, globals)));
+  });
+  cacheCmd.addCommand(cacheVerifyCmd);
+  program.addCommand(cacheCmd);
 
   return program;
 }
