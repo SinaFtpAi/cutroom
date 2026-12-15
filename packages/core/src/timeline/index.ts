@@ -39,3 +39,13 @@ export { append, duration, flatten, insert, rangeOf, split, trim } from './ops.j
 export { assertValidTimeline, validateStack, validateTimeline, validateTrack } from './validate.js';
 export { toOtioJson, writeOtio } from './otio.js';
 export type { OtioObject } from './otio.js';
+export {
+  INTERCHANGE_WRITE_CODE,
+  collectDroppedFeatures,
+  enabledTimelineTracks,
+  interchangeWriteError,
+  writeEdl,
+} from './edl.js';
+export type { DroppedFeature, DroppedFeatureKind } from './edl.js';
+export { writeFcpxml } from './fcpxml.js';
+export type { FcpxmlOptions } from './fcpxml.js';

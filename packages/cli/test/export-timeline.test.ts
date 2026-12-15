@@ -66,8 +66,9 @@ async function runInWorkspace(
 }
 
 /**
- * Builds a measured timeline document with a transition and an adjustment
- * track, where every clip points at its own footage source.
+ * Builds a measured timeline document with a transition, an adjustment
+ * track and an audio track, where every clip points at its own footage
+ * source.
  *
  * @returns The timeline document.
  */
@@ -83,6 +84,7 @@ function timelineWithDrops() {
   });
   return createTimeline('measured drops', { num: 30, den: 1 }, [
     createTrack('V1', [clipA, createTransition('dissolve', 'SMPTE_Dissolve', 10, 10), clipB]),
+    createTrack('A1', [clipA, clipB], { kind: 'Audio' }),
     createTrack('adjustment', [adjustment]),
   ]);
 }
@@ -119,7 +121,11 @@ describe('cutroom export-timeline (P7.05)', () => {
     const otio = JSON.parse(readTextFile(outputPath)) as {
       OTIO_SCHEMA: string;
       name: string;
-      tracks: { children: { children: { name: string; media_references: { DEFAULT_MEDIA: { target_url: string } } }[] }[] };
+      tracks: {
+        children: {
+          children: { name: string; media_references: { DEFAULT_MEDIA: { target_url: string } } }[];
+        }[];
+      };
     };
     expect(otio.OTIO_SCHEMA).toBe('Timeline.1');
     expect(otio.name).toBe('CLI fixture reel');
@@ -389,10 +395,7 @@ describe('cutroom export-timeline (P7.05)', () => {
       ]),
     ]);
     const measured = createTimeline('nested', { num: 30, den: 1 }, [createTrack('V1', [nested])]);
-    writeTextFile(
-      join(workspace, 'edit', 'timeline.json'),
-      `${JSON.stringify(measured)}\n`,
-    );
+    writeTextFile(join(workspace, 'edit', 'timeline.json'), `${JSON.stringify(measured)}\n`);
 
     const { exitCode, stdout } = await runInWorkspace(workspace, [
       'export-timeline',
@@ -413,8 +416,6 @@ describe('cutroom export-timeline (P7.05)', () => {
         }[];
       };
     };
-    expect(otio.tracks.children[0]?.children[0]?.children[0]?.children[0]?.name).toBe(
-      'inner clip',
-    );
+    expect(otio.tracks.children[0]?.children[0]?.children[0]?.children[0]?.name).toBe('inner clip');
   });
 });

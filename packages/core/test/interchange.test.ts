@@ -54,6 +54,25 @@ function clipShape(value: Record<string, unknown>): Clip {
   return value as unknown as Clip;
 }
 
+/**
+ * Runs a writer expected to refuse and returns the registered finding
+ * code it threw, failing the test on success or a foreign error.
+ *
+ * @param run - Call expected to throw a `CutroomError`.
+ * @returns The thrown finding code.
+ */
+function findingCodeOf(run: () => unknown): string {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof CutroomError) {
+      return error.finding.code;
+    }
+    throw error;
+  }
+  throw new Error('expected a CutroomError');
+}
+
 describe('CMX 3600 EDL writer (P7.05)', () => {
   it('writes video and audio events with frame-exact source and record timecodes', () => {
     const clipA = mediaClip('A & "one"', 10, 100, 'footage/a one&.mov');
@@ -101,6 +120,7 @@ describe('CMX 3600 EDL writer (P7.05)', () => {
         mediaClip('first', 0, 30),
         createGap(15),
         mediaClip('second', 0, 45),
+        mediaClip('***', 0, 15),
       ]),
     ]);
 
@@ -112,7 +132,45 @@ describe('CMX 3600 EDL writer (P7.05)', () => {
     expect(lines).toContain(
       '002  SECOND   V     C        00:00:00:00 00:00:01:15 00:00:01:15 00:00:03:00',
     );
+    // A name with nothing usable falls back to the CMX unknown reel AX.
+    expect(lines).toContain(
+      '003  AX       V     C        00:00:00:00 00:00:00:15 00:00:03:00 00:00:03:15',
+    );
     expect(lines.join('\n')).not.toContain('* SOURCE FILE:');
+  });
+
+  it('orders video before audio for the same span even when audio comes first', () => {
+    const timeline = createTimeline('Order', RATE_30, [
+      createTrack('A1', [mediaClip('sound', 0, 30, 'footage/a.mov')], { kind: 'Audio' }),
+      createTrack('V1', [mediaClip('picture', 0, 30, 'footage/a.mov')]),
+    ]);
+
+    const eventLines = writeEdl(timeline)
+      .split('\n')
+      .filter((line) => /^\d{3}  /.test(line));
+
+    expect(eventLines).toHaveLength(2);
+    expect(eventLines[0]).toContain('V     C');
+    expect(eventLines[1]).toContain('AA    C');
+  });
+
+  it('walks a nested stack at the top level for EDL and the dropped list', () => {
+    const timeline = createTimeline(
+      'Stacked',
+      RATE_30,
+      createStack('tracks', [
+        createStack('outer', [
+          createTrack('V1', [
+            createStack('inner', [
+              createTrack('inner-v', [mediaClip('deep', 0, 30, 'footage/deep.mov')]),
+            ]),
+          ]),
+        ]),
+      ]),
+    );
+
+    expect(writeEdl(timeline)).toContain('* FROM CLIP NAME: deep');
+    expect(collectDroppedFeatures(timeline)).toEqual([]);
   });
 
   it('uses non-drop nominal timecode for NTSC rates', () => {
@@ -141,9 +199,7 @@ describe('CMX 3600 EDL writer (P7.05)', () => {
   });
 
   it('sanitises a multiline or blank title and writes an empty body for no clips', () => {
-    expect(writeEdl(createTimeline('First\nSecond', RATE_30, []))).toContain(
-      'TITLE: First Second',
-    );
+    expect(writeEdl(createTimeline('First\nSecond', RATE_30, []))).toContain('TITLE: First Second');
     expect(writeEdl(createTimeline('   ', RATE_30, []))).toContain('TITLE: Untitled');
     const empty = writeEdl(createTimeline('Empty', RATE_30, []));
     expect(empty).toBe('TITLE: Empty\nFCM: NON-DROP FRAME\n\n');
@@ -168,11 +224,7 @@ describe('CMX 3600 EDL writer (P7.05)', () => {
       mediaClip(`c${String(index)}`, 0, 1, 'footage/a.mov'),
     );
     const timeline = createTimeline('Too many', RATE_30, [createTrack('V1', clips)]);
-    expect(() => writeEdl(timeline)).toThrowError(
-      expect.objectContaining({
-        finding: expect.objectContaining({ code: 'CR-E8301' }),
-      }),
-    );
+    expect(findingCodeOf(() => writeEdl(timeline))).toBe('CR-E8301');
   });
 });
 
@@ -245,11 +297,11 @@ describe('FCPXML writer (P7.05)', () => {
 
     const xml = writeFcpxml(timeline);
     // Audio spans frames 0..90: the first piece runs 0..30 under v1 and the
-    // second 30..60 under v2; the tail 60..90 attaches under a trailing gap
-    // because the video spine ends at frame 60.
+    // second 30..90 under v2; the trailing gap covers the video spine's
+    // remaining 60..90 frames.
     expect(xml.match(/lane="-1"/g)).toHaveLength(2);
     expect(xml).toContain('offset="0s" duration="1s"');
-    expect(xml).toContain('offset="0s" duration="2s"');
+    expect(xml).toContain('start="3/2s" duration="2s"');
     expect(xml).toContain('<gap name="Gap" offset="2s" start="3600s" duration="1s"');
   });
 
@@ -293,18 +345,36 @@ describe('FCPXML writer (P7.05)', () => {
     const timeline = createTimeline('Frame', RATE_30, [
       createTrack('V1', [mediaClip('a', 0, 30, 'a.mov')]),
     ]);
-    expect(() => writeFcpxml(timeline, { width: 0 })).toThrowError(
-      expect.objectContaining({
-        finding: expect.objectContaining({ code: 'CR-E8301' }),
-      }),
-    );
-    expect(() =>
-      writeFcpxml(createTimeline('Bad rate', { num: 0, den: 1 }, [])),
-    ).toThrowError(
-      expect.objectContaining({
-        finding: expect.objectContaining({ code: 'CR-E4102' }),
-      }),
-    );
+    expect(findingCodeOf(() => writeFcpxml(timeline, { width: 0 }))).toBe('CR-E8301');
+    expect(findingCodeOf(() => writeFcpxml(timeline, { height: 0 }))).toBe('CR-E8301');
+    expect(
+      findingCodeOf(() => writeFcpxml(createTimeline('Bad rate', { num: 0, den: 1 }, []))),
+    ).toBe('CR-E4102');
+  });
+
+  it('keeps an adjustment clip span as a gap in the video spine', () => {
+    const adjustment = createClip('grade', range(0, 30), { kind: 'adjustment' });
+    const timeline = createTimeline('Adjust', RATE_30, [
+      createTrack('V1', [adjustment, mediaClip('a', 0, 30, 'footage/a.mov')]),
+    ]);
+
+    const xml = writeFcpxml(timeline);
+    expect(xml).toContain('<gap name="Gap" offset="0s" start="3600s" duration="1s"/>');
+    expect(xml).toContain('offset="1s" name="a"');
+  });
+
+  it('shares an asset first used by audio with a later video clip', () => {
+    const timeline = createTimeline('Shared asset', RATE_30, [
+      createTrack('V1', [
+        mediaClip('v1', 0, 30, 'footage/a.mov'),
+        mediaClip('v2', 0, 30, 'footage/shared.mov'),
+      ]),
+      createTrack('A1', [mediaClip('audio', 0, 30, 'footage/shared.mov')], { kind: 'Audio' }),
+    ]);
+
+    const xml = writeFcpxml(timeline);
+    expect(xml).toContain('id="r3" name="shared"');
+    expect(xml).toContain('hasVideo="1" hasAudio="1"');
   });
 });
 
@@ -378,7 +448,7 @@ describe('interchange dropped-features collector (P7.05)', () => {
 
   it('returns an empty list for a clean cut-only timeline', () => {
     const timeline: Timeline = createTimeline('Clean', RATE_30, [
-      createTrack('V1', [mediaClip('a', 0, 30, 'a.mov')]),
+      createTrack('V1', [mediaClip('a', 0, 30, 'a.mov'), createGap(10)]),
     ]);
     // Cast a frozen object into a variable to prove the collector never
     // mutates or validates the timeline it inspects.
