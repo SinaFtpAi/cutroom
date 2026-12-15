@@ -43,10 +43,7 @@ export function makeFeedbackEvent(
  * @param overrides - Fields to replace on the default draft playbook proposal.
  * @returns The seeded proposal.
  */
-export function makeProposal(
-  id: string,
-  overrides: Partial<ProposalRow> = {},
-): ProposalRow {
+export function makeProposal(id: string, overrides: Partial<ProposalRow> = {}): ProposalRow {
   return {
     id,
     formatId: 'format-1',
@@ -88,9 +85,10 @@ export function makeCandidate(
  * @param reply - JSON text or a function of the bundle returning text.
  * @returns The scripted runner and a getter for the last bundle.
  */
-export function scriptedLearningAgent(
-  reply: string | ((bundle: LearningBundle) => string),
-): { agent: LearningAgentRunner; lastBundle: () => LearningBundle | undefined } {
+export function scriptedLearningAgent(reply: string | ((bundle: LearningBundle) => string)): {
+  agent: LearningAgentRunner;
+  lastBundle: () => LearningBundle | undefined;
+} {
   let captured: LearningBundle | undefined;
   const agent: LearningAgentRunner = {
     run: (bundle, signal) => {

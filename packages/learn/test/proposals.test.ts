@@ -300,9 +300,9 @@ describe('learning bundle (P13.05)', () => {
       makeFeedbackEvent('fb-other', { formatId: 'format-2' }),
     ];
     const proposals = [cited, rejectedA, rejectedB, otherRejected];
-    expect(selectOpenFeedbackEvents('format-1', events, proposals).map((event) => event.id)).toEqual(
-      ['fb-early', 'fb-late'],
-    );
+    expect(
+      selectOpenFeedbackEvents('format-1', events, proposals).map((event) => event.id),
+    ).toEqual(['fb-early', 'fb-late']);
     expect(selectRejectedProposals('format-1', proposals).map((proposal) => proposal.id)).toEqual([
       'rejected-b',
       'rejected-a',
@@ -380,7 +380,7 @@ describe('learning output validation (P13.05)', () => {
       return result.ok ? [] : result.issues.map((issue) => issue.path);
     };
     const mutate = (change: (proposal: Record<string, unknown>) => void): string[] => {
-      const output = structuredClone(base) as {
+      const output = structuredClone(base) as unknown as {
         proposals: Record<string, unknown>[];
       };
       const first = output.proposals[0];
@@ -458,13 +458,16 @@ describe('proposal matching against rejected ideas (P13.05)', () => {
     ).toBe(true);
     expect(
       proposalsMatch(
-        makeCandidate({ title: 'Different wording', change: { rule: 'Use blue', station: 'captions' } }),
+        makeCandidate({
+          title: 'Different wording',
+          change: { rule: 'Use blue', station: 'captions' },
+        }),
         rejected,
       ),
     ).toBe(true);
-    expect(
-      proposalsMatch(makeCandidate({ kind: 'preset', title: rejected.title }), rejected),
-    ).toBe(false);
+    expect(proposalsMatch(makeCandidate({ kind: 'preset', title: rejected.title }), rejected)).toBe(
+      false,
+    );
     expect(proposalsMatch(makeCandidate(), rejected)).toBe(false);
   });
 

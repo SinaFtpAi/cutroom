@@ -5,12 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { InMemoryProposalStore, runLearningPass } from '../src/proposals/index.js';
-import type {
-  LearningBundle,
-  LearningFeedbackEvent,
-  LearningProposalCandidate,
-  ProposalRow,
-} from '../src/proposals/index.js';
+import type { LearningBundle, LearningFeedbackEvent } from '../src/proposals/index.js';
 import {
   makeCandidate,
   makeFeedbackEvent,
@@ -52,7 +47,8 @@ function repeatedNoteReply(bundle: LearningBundle): string {
   const evidenceEventIds = bundle.openEvents
     .filter(
       (event) =>
-        event.station === 'captions' && event.text.trim().toLowerCase() === 'highlight numbers in red.',
+        event.station === 'captions' &&
+        event.text.trim().toLowerCase() === 'highlight numbers in red.',
     )
     .map((event) => event.id);
   return JSON.stringify({
@@ -185,7 +181,9 @@ describe('learning pass run (P13.05)', () => {
     const store = makeStore();
     const issueEvents = recordingIssueEvents();
     const scripted = scriptedLearningAgent(
-      JSON.stringify({ proposals: [candidate, makeCandidate({ title: ' highlight numbers in red ' })] }),
+      JSON.stringify({
+        proposals: [candidate, makeCandidate({ title: ' highlight numbers in red ' })],
+      }),
     );
     const result = await runLearningPass({
       formatId: 'format-1',
@@ -207,7 +205,7 @@ describe('learning pass run (P13.05)', () => {
     expect(result.skipped).toEqual([
       {
         reason: 'duplicate',
-        proposal: makeCandidate({ title: ' highlight numbers in red ' }),
+        proposal: makeCandidate({ title: 'highlight numbers in red' }),
       },
     ]);
   });
@@ -276,7 +274,14 @@ describe('learning pass run (P13.05)', () => {
     const issueEvents = recordingIssueEvents();
     const scripted = scriptedLearningAgent(
       JSON.stringify({
-        proposals: [makeCandidate({ kind: 'unknown', evidenceEventIds: ['fb-missing'] })],
+        proposals: [
+          {
+            kind: 'unknown',
+            title: 'Broken candidate',
+            change: { rule: 'Nope' },
+            evidenceEventIds: ['fb-missing'],
+          },
+        ],
       }),
     );
     const result = await runLearningPass({
