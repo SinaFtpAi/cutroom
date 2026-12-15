@@ -47,15 +47,15 @@ cutroom schema cues
 
 3. Run to the picks gate.
    - Run `cutroom run <edit> --until picks` to ingest, transcribe, align, match takes and stop at the picks gate. Exit code 3 with `CR-I4307` means the gate is waiting; the finding names the exact next command.
-   - Open the page with `cutroom picks <edit> --open` and let the creator choose takes. Never pick takes for the person and never bypass the gate.
-   - Read the full transcript and the chatter before and while the choices are open; put verdicts, directions, slips and restarts in `edit/takes.yaml` (see [references/picks-gate.md](references/picks-gate.md)). Pick on picture and energy as well as wording.
+   - Edit `edit/takes.yaml` before opening the page: read the full transcript and the chatter, then put verdicts, directions, slips and restarts there (see [references/picks-gate.md](references/picks-gate.md)). Pick on picture and energy as well as wording.
+   - Open the page with `cutroom picks <edit> --open` and let the creator choose takes. After any edit to `takes.yaml`, rerun `cutroom picks <edit> --open` (it replaces a stale server) before saving or reading choices. Never pick takes for the person and never bypass the gate.
    - When the person says "read the choices", run `cutroom picks <edit> --read --json`. Notes are instructions. An `other` range is camera time; verify its first and last words against the raw audio before cutting.
    - Done when `edit/choices.json` validates against `edit/takes.yaml`, the person said to read the choices, and the notes are applied to `edit.yaml`.
 
 4. Cut and refine the spec.
    - Put segments and shots in `edit.yaml` using source seconds; the compiler converts to integer frames once. Put caption overrides, cues and sound in the same file.
    - Apply [references/cut-craft.md](references/cut-craft.md): every cut needs a reason, cut edges sit in measured silence, never fill a pause with held or cloned frames or digital silence, every jump cut changes zoom, hard cuts only, and on-screen text says only what the speaker said.
-   - Set each segment's `expect` range and handles from the measured silence, then run `cutroom lint <edit> --json`.
+   - Set each segment's `expect` range and the preset cut handles (`cut.handle_in_s`, `cut.handle_out_s`) from measured silence, then run `cutroom lint <edit> --json`.
    - Done when every segment has a reason to follow the last, lint is clean, and every cue and caption anchors to aligned words or declared segments.
 
 5. Run the pipeline and check the draft.
@@ -70,9 +70,9 @@ cutroom schema cues
    - Watch the final once on a phone with sound. Fix anything the format's quality checklist or the person's notes name.
    - Done when the cut stills, phone-width stills and final playback pass the craft checklist and the living plan has no open instruction.
 
-7. Open review and act on notes.
-   - Open the review page with `cutroom review <edit> --open` or in the app on a server. Keep notes tied to frames and answer each with what changed.
-   - Fix each note in `edit.yaml` or in the files the station allows, rerun the affected step, and update the living plan. Record repeatable taste in the format playbook as a new version; keep creator taste out of skills.
+7. Review and act on notes.
+   - On a server, open the edit's final station in the app. Locally, capture stills with `cutroom stills <edit> --at cut` (or `--at anchor`, a frame or seconds) and judge them with the `cutroom-review` skill. Keep notes tied to frames and answer each with what changed.
+   - Fix each note in `edit.yaml` or in the files the station allows, rerun the affected step, and update the living plan. Record repeatable taste in the format playbook with its source: in a standalone workspace update the format files; on a server propose the change through `cutroom-actions` (`propose-format-change`) and let the owner decide; never save a format version directly. Keep creator taste out of skills.
    - Done when every note is resolved or answered, checks pass again, and the person approves the draft.
 
 8. Finish clean.

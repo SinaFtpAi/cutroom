@@ -9,6 +9,8 @@ These rules are generic craft: they hold for every creator. The format playbook 
 - Read every clip, including clips with no transcript, and open every screen, prop and shot at full size before planning. The best beat is often already on the monitor with no added text.
 - Start from approved formats and a real decision, observable consequence or measured result. Use the researched reference and the current brief, not an old heuristic. Open on one particular scene, state the problem or promise early, and give the viewer something to predict or check.
 - Build the arc at breath points: keep the incident, examples, reasoning and landing. Keep one example through all the beats instead of a flat line-by-line reading of the script.
+- Close every open loop in the same reel; vary the retention device across a batch of reels.
+- After an answer lands, raise the next concrete question and give the measured answer before a sequel tease.
 - One idea per reel. The feeling sets the length for a mood reel: do not force a shorter duration; hold each action through its landing. For a spoken reel, use the format's length target and the current brief, not an old heuristic. Do not speed up a build or a light change to fit a duration.
 - The main model does the edit itself: frame picks, cut list, grade, beat grid, mix and review. Delegate only mechanical chores with exact specs. Nothing reaches the creator before the quality gate.
 - Handing an edit to another agent means one brief run end to end with every decision up front and exact pick rules.
@@ -35,7 +37,7 @@ Before choosing a shot, write why it follows the last one. A shot that only fill
 ## Cuts, silence and pauses
 
 - Cut edges sit in measured silence on the raw mic, never on transcript times alone: no clipped onset or tail, no breath, click or verdict word across a join, and short fades at every join (guard `CR-E3301`).
-- Set each segment's `expect` range and handles from that measurement (guard `CR-E3201`). Check speech bursts against the raw audio wherever the transcript is uncertain.
+- Set each segment's `expect` range and the preset cut handles (`cut.handle_in_s`, `cut.handle_out_s`) from measured silence (guard `CR-E3201`). Check speech bursts against the raw audio wherever the transcript is uncertain.
 - When a speaker turns or laughs after a line, cut on the last word plus 1 to 2 frames; check character through the cut. A hook held 8 frames too long can catch the speaker turning back; check the last word plus 2 to 4 frames on `f-1` and `f`.
 - Never fill a pause with held or cloned frames or digital silence: take pauses from the speaker's own footage and room tone. Cover every splice with an alternating punch: every jump cut inside a line changes the zoom.
 - A long aligned word is a restart, not a pause. Transcribe each side of the pause splice in isolation and play the restart whole from two frames before its first word; never cut in the middle of a repeated word.

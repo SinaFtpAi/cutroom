@@ -11,6 +11,7 @@ The picks gate is a human gate: Cutroom transcribes, aligns, matches script line
    - Exit code 3 with info finding `CR-I4307` means the gate is waiting, not that something broke. The finding prints the exact next command.
    - Done when the runs before the gate finished and the gate is waiting or `edit/choices.json` already holds valid choices.
 2. Open the picks page with `cutroom picks <edit> --open`; `cutroom picks <edit> --status` shows the managed server and gate status.
+   - Edit `edit/takes.yaml` before opening: the server loads and hashes the file at `--open`, so an edit makes the page stale and saved choices can fail `CR-E3701` against the new file. After any edit, rerun `cutroom picks <edit> --open` (it replaces a stale server) before saving or reading choices.
    - The page shows each script line, its candidate takes as playable proxy clips with transcripts, the suggested pick, an other-range box, a leave-out option, notes and optional questions. It saves choices to `edit/choices.json`.
    - Branch decision: when the gate is already waiting with saved choices and the person has not asked for changes, skip opening and go to reading choices.
    - Done when the person can open the page and hear and see every candidate take.
