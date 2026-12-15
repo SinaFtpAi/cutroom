@@ -1,0 +1,87 @@
+/*
+ * Command box and action panel styles (task P12.09): logical properties
+ * only so the same sheet serves English LTR and Persian RTL, and theme
+ * tokens only so an instance theme restyles the box with no code change.
+ */
+
+[data-testid='command-box'] {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-block: 0.5rem;
+  color: var(--cutroom-text);
+  background-color: var(--cutroom-background);
+  font-family: var(--cutroom-font-sans);
+}
+
+[data-testid='command-box'] form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+[data-testid='command-input'] {
+  min-inline-size: 16rem;
+  flex: 1 1 16rem;
+}
+
+[data-testid='command-input']:focus-visible,
+[data-testid='command-box'] button:focus-visible,
+[data-testid='action-status-error'] button:focus-visible,
+[data-testid='command-box'] section button:focus-visible {
+  outline: 2px solid var(--cutroom-primary);
+  outline-offset: 2px;
+}
+
+[data-testid='command-proposals'],
+[data-testid='command-actions'],
+[data-testid='command-box'] section {
+  padding: 0.75rem;
+  background-color: var(--cutroom-surface);
+  border: 1px solid var(--cutroom-border);
+  border-radius: 0.5rem;
+}
+
+[data-testid='command-proposals'] ul,
+[data-testid='action-versions'] ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+[data-testid='command-proposal'] {
+  padding-block: 0.5rem;
+  border-block-start: 1px solid var(--cutroom-border);
+}
+
+[data-testid='command-proposal']:first-child {
+  border-block-start: 0;
+}
+
+[data-testid='command-needs-confirmation'] {
+  color: var(--cutroom-danger);
+}
+
+[data-testid^='action-status-'] {
+  padding-block: 0.5rem;
+}
+
+[data-testid^='action-status-'] header {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+[data-testid='action-result'] pre {
+  direction: ltr;
+  unicode-bidi: isolate;
+  overflow-x: auto;
+}
+
+@media (pointer: coarse), (max-width: 719px) {
+  [data-testid='command-box'] button {
+    min-block-size: 2.75rem;
+  }
+}

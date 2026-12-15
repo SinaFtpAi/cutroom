@@ -49,8 +49,7 @@ function HarnessRoot() {
     };
   }, []);
 
-  const context =
-    page === 'edit' ? { editId: 'edit-16' } : { projectId: 'project-16' };
+  const context = page === 'edit' ? { editId: 'edit-16' } : { projectId: 'project-16' };
 
   return (
     <ActionCenterProvider api={api} streamEvents={streamEvents}>

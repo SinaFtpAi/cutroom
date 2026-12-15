@@ -84,9 +84,9 @@ describe('action stream parsing', () => {
         version: VERSION,
       }),
     ).toMatchObject({ type: 'action.version', version: { versionId: 'version-1' } });
-    expect(
-      parseActionStreamEvent({ type: 'action.changed', action: ACTION_RECORD }),
-    ).toMatchObject({ type: 'action.changed', action: { id: 'action-1', state: 'queued' } });
+    expect(parseActionStreamEvent({ type: 'action.changed', action: ACTION_RECORD })).toMatchObject(
+      { type: 'action.changed', action: { id: 'action-1', state: 'queued' } },
+    );
   });
 
   it('parses SSE data text and drops non-JSON or unrelated events', () => {
@@ -188,7 +188,9 @@ describe('dispatching an action into the tracker', () => {
           state: 'done',
           result: {
             summary: 'Created Demo Series.',
-            steps: [{ action: 'create-project', actionId: 'child-1', result: { projectId: 'p-9' } }],
+            steps: [
+              { action: 'create-project', actionId: 'child-1', result: { projectId: 'p-9' } },
+            ],
             versions: [VERSION],
             output: { projectId: 'p-9' },
           },
@@ -259,10 +261,7 @@ describe('dispatching an action into the tracker', () => {
         input: {},
         plan: null,
         result: {
-          versions: [
-            VERSION,
-            { ...VERSION, versionId: 'version-2', reason: 'Second version.' },
-          ],
+          versions: [VERSION, { ...VERSION, versionId: 'version-2', reason: 'Second version.' }],
         },
       },
     });
@@ -281,7 +280,7 @@ describe('dispatching an action into the tracker', () => {
     expect(versionsFromActionResult(null)).toEqual([]);
   });
 
-  it('keeps actions in dispatch order and ignores unknown action lookups', async () => {
+  it('keeps actions in dispatch order and ignores unknown action lookups', () => {
     let state = trackDispatchedAction(createActionTrackerState(), {
       actionId: 'a-1',
       name: 'one',

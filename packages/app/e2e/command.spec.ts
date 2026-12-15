@@ -299,7 +299,7 @@ async function installFakeApi(
  * @param pageName - The simulated page name.
  */
 async function openHarness(page: Page, pageName: 'projects' | 'edit'): Promise<void> {
-  await page.route(/^http:\/\/127\.0\.0\.1:5173\/command-harness\?/, async (route) => {
+  await page.route(/\/command-harness\?/u, async (route) => {
     await route.fulfill({
       contentType: 'text/html',
       body:
@@ -322,9 +322,7 @@ test('types the two-action sentence, runs both proposed actions and undoes the v
   // Ctrl K focuses the command box on every page, including the edit page.
   await page.keyboard.press('Control+k');
   await expect(page.getByTestId('command-input')).toBeFocused();
-  await page
-    .getByTestId('command-input')
-    .fill('make reel 16 urgent and move it before 17');
+  await page.getByTestId('command-input').fill('make reel 16 urgent and move it before 17');
   await page.keyboard.press('Enter');
 
   await expect(page.getByTestId('command-proposal')).toHaveCount(2);
@@ -363,21 +361,6 @@ test('types the two-action sentence, runs both proposed actions and undoes the v
     name: 'undo-version',
     body: { input: { versionId: 'version-move' } },
   });
-
-  // The same command box is present on the projects page too.
-  await page.unroute('**/api/command');
-  await page.unroute('**/api/actions/*');
-  await page.unroute('**/api/events');
-  await page.route(/^http:\/\/127\.0\.0\.1:5173\/command-harness\?/, async (route) => {
-    await route.fulfill({
-      contentType: 'text/html',
-      body:
-        '<!doctype html><title>command harness</title><div id="root"></div>' +
-        '<script type="module" src="/test/command-harness.tsx"></script>',
-    });
-  });
-  await page.goto('/command-harness?page=projects&lang=en');
-  await expect(page.getByTestId('command-box')).toBeVisible();
 });
 
 test('asks for a second click before running a destructive proposed action', async ({ page }) => {
@@ -404,6 +387,7 @@ test('an agent button creates a project through the fake adapter with plan, prog
   const backend = makeBackend();
   await installFakeApi(page, backend);
   await openHarness(page, 'projects');
+  await expect(page.getByTestId('harness-page')).toHaveText('projects');
 
   await page.getByTestId('agent-new-project').click();
   const form = page.getByTestId('agent-new-project-form');

@@ -27,9 +27,12 @@ describe('agent action specs', () => {
   });
 
   it('builds the new-project input and refuses a blank name', () => {
-    expect(buildAgentActionInput(NEW_PROJECT_ACTION, { name: '  Demo Series  ', priority: 'high' }, {}))
-      .toEqual({ ok: true, input: { name: 'Demo Series', priority: 'high' } });
-    expect(buildAgentActionInput(NEW_PROJECT_ACTION, { name: '   ', priority: 'high' }, {})).toEqual({
+    expect(
+      buildAgentActionInput(NEW_PROJECT_ACTION, { name: '  Demo Series  ', priority: 'high' }, {}),
+    ).toEqual({ ok: true, input: { name: 'Demo Series', priority: 'high' } });
+    expect(
+      buildAgentActionInput(NEW_PROJECT_ACTION, { name: '   ', priority: 'high' }, {}),
+    ).toEqual({
       ok: false,
       errorKey: 'actions.error.nameRequired',
     });
@@ -50,9 +53,10 @@ describe('agent action specs', () => {
       ok: true,
       input: { creatorId: 'creator-1', kind: 'story', reason: 'New series.' },
     });
-    expect(
-      buildAgentActionInput(ADD_FORMAT_ACTION, { creatorId: '', kind: 'reel' }, {}),
-    ).toEqual({ ok: false, errorKey: 'actions.error.creatorRequired' });
+    expect(buildAgentActionInput(ADD_FORMAT_ACTION, { creatorId: '', kind: 'reel' }, {})).toEqual({
+      ok: false,
+      errorKey: 'actions.error.creatorRequired',
+    });
     expect(
       buildAgentActionInput(ADD_FORMAT_ACTION, { creatorId: 'c1', kind: 'bogus' }, {}),
     ).toEqual({ ok: false, errorKey: 'actions.error.kindRequired' });
@@ -82,9 +86,10 @@ describe('agent action specs', () => {
       ok: true,
       input: { editId: 'edit-1', count: 3, reason: 'Shorter hooks.' },
     });
-    expect(
-      buildAgentActionInput(MAKE_STORY_VERSIONS_ACTION, { count: '3' }, {}),
-    ).toEqual({ ok: false, errorKey: 'actions.error.targetRequired' });
+    expect(buildAgentActionInput(MAKE_STORY_VERSIONS_ACTION, { count: '3' }, {})).toEqual({
+      ok: false,
+      errorKey: 'actions.error.targetRequired',
+    });
     for (const count of ['0', '11', '1.5', 'abc', '']) {
       expect(
         buildAgentActionInput(MAKE_STORY_VERSIONS_ACTION, { count }, { editId: 'edit-1' }),

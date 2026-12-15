@@ -140,7 +140,11 @@ describe('command proposals', () => {
       },
     ]);
     await expect(client.proposeCommand('make it high', {})).resolves.toEqual([
-      { action: 'set-priority', input: { projectId: 'p', priority: 'high' }, requiresConfirmation: false },
+      {
+        action: 'set-priority',
+        input: { projectId: 'p', priority: 'high' },
+        requiresConfirmation: false,
+      },
     ]);
   });
 
@@ -160,6 +164,14 @@ describe('command proposals', () => {
     const { fetchFn } = fakeFetch(() => envelopeJson({ proposals: [{ input: {} }] }));
     const client = clientWith(fetchFn);
     await expect(client.proposeCommand('do it', {})).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it('sends Persian command text unchanged to the server', async () => {
+    const { fetchFn, calls } = fakeFetch(() => envelopeJson({ proposals: [] }));
+    const client = clientWith(fetchFn);
+    const persianText = 'ریل ۱۶ را فوری کن و پیش از ۱۷ بگذار';
+    await expect(client.proposeCommand(persianText, {})).resolves.toEqual([]);
+    expect(calls[0]?.body).toEqual({ text: persianText, context: {} });
   });
 });
 
@@ -224,9 +236,7 @@ describe('action dispatch', () => {
       actionId: 'action-plain',
       name: 'move-edit',
     });
-    await expect(
-      client.dispatchAction('move-edit', { editId: 'edit-1' }),
-    ).resolves.toMatchObject({
+    await expect(client.dispatchAction('move-edit', { editId: 'edit-1' })).resolves.toMatchObject({
       actionId: 'action-wrapped',
       state: 'done',
     });
