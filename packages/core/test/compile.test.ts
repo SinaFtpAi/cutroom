@@ -23,6 +23,7 @@ import {
   plannedRegistry,
   resolvePreset,
   sourceAudioAssetKey,
+  summarizePlan,
 } from '../src/index.js';
 
 /**
@@ -493,6 +494,28 @@ describe('compile examples', () => {
     expect(plan.targets).toContain('review-pack');
   });
 
+  it('drops the music build and mix when a reel names no music bed', () => {
+    // The real mix kind refuses a silent bed, so a reel without one must
+    // master the voice directly instead of planning a mix that cannot run
+    // (task P6.09). The picture still reaches loudness through sfx.
+    const edit = loadRepoYaml<ReturnType<typeof EditSchema.parse>>(
+      'examples/reel-min/edit.yaml',
+      EditSchema,
+    );
+    const { sound, ...editWithoutBed } = edit;
+    expect(sound?.bed).toBeDefined();
+    const plan = compile(editWithoutBed, resolveExamplePreset('examples/reel-min'), {
+      editDir: exampleEditDir('examples/reel-min'),
+    });
+    const kinds = plan.nodes.map((node) => node.kind);
+    expect(kinds).not.toContain('music');
+    expect(kinds).not.toContain('mix');
+    expect(kinds).toContain('sfx');
+    expect(kinds).toContain('loudness');
+    expect(plan.edges).not.toContainEqual(['music', 'mix']);
+    expect(plan.edges).toContainEqual(['sfx', 'loudness']);
+  });
+
   it('builds valid plans from both examples through buildPlan', () => {
     for (const exampleDir of ['examples/story-min', 'examples/reel-min'] as const) {
       const plan = compileExample(exampleDir);
@@ -500,8 +523,31 @@ describe('compile examples', () => {
         externalAssets: sourceAssetsOf(plan),
         targets: plan.targets,
       });
-      expect(validated.nodes.map((node) => node.id)).toEqual(plan.nodes.map((node) => node.id));
-      expect(validated.edges).toEqual(plan.edges);
+      // Task P6.09: the music build is an audio side branch with ordering
+      // edges to its declared predecessor and sfx, which buildPlan cannot
+      // derive from node inputs alone; the port wiring and node set still
+      // have to match exactly. Pin the two extras by name so this stays
+      // an equality check, not a subset that would accept a lost edge.
+      const orderingEdges: [string, string][] = [
+        ['composite', 'music'],
+        ['music', 'sfx'],
+      ];
+      expect(validated.nodes.map((node) => node.id).sort()).toEqual(
+        plan.nodes.map((node) => node.id).sort(),
+      );
+      expect(plan.edges).toEqual(
+        [...validated.edges, ...orderingEdges].sort((firstEdge, secondEdge) =>
+          firstEdge[0] < secondEdge[0]
+            ? -1
+            : firstEdge[0] > secondEdge[0]
+              ? 1
+              : firstEdge[1] < secondEdge[1]
+                ? -1
+                : firstEdge[1] > secondEdge[1]
+                  ? 1
+                  : 0,
+        ),
+      );
     }
   });
 });
@@ -1138,6 +1184,102 @@ describe('compile graph shapes', () => {
     expect(reelKinds).toContain('matte');
     expect(reelKinds).toContain('head-track');
     expect(reelKinds.indexOf('matte')).toBe(reelKinds.indexOf('base') + 1);
+  });
+
+  it('declares the complete reel pipeline and its own P6 finish (P6.09)', () => {
+    // The reel graph is an explicit table (compile/reel.ts), so every
+    // architecture section 5 node appears at its wired position and
+    // the story finish kinds never leak in: reels end with the P6
+    // mix, loudness and export encode tail.
+    expect(compileReelShape.map((node) => node.kind)).toEqual([
+      'ingest',
+      'transcribe',
+      'align',
+      'match-takes',
+      'picks',
+      'cut-plan',
+      'cut-reel',
+      'punch',
+      'voice-clean',
+      'voice-enhance',
+      'tighten',
+      'grade',
+      'finish',
+      'base',
+      'matte',
+      'head-track',
+      'camera',
+      'reframe',
+      'captions',
+      'overlay',
+      'cues',
+      'compose-layers',
+      'render-layer',
+      'composite',
+      'music',
+      'sfx',
+      'mix',
+      'loudness',
+      'encode',
+      'export-qa',
+      'cue-qa',
+      'stills',
+      'contact-sheet',
+      'cover',
+      'review-pack',
+    ]);
+    expect(compileReelShape.map((node) => node.kind)).not.toContain('audio-chain');
+    expect(compileReelShape.map((node) => node.kind)).not.toContain('encode-final');
+    // The reel-only takes gate and matte chain sit where architecture
+    // section 5 puts them: between alignment and the cut plan, and
+    // between the base and the camera.
+    const reelKinds = compileReelShape.map((node) => node.kind);
+    expect(reelKinds.indexOf('match-takes')).toBe(reelKinds.indexOf('align') + 1);
+    expect(reelKinds.indexOf('picks')).toBe(reelKinds.indexOf('match-takes') + 1);
+    expect(reelKinds.indexOf('matte')).toBe(reelKinds.indexOf('base') + 1);
+    expect(reelKinds.indexOf('head-track')).toBe(reelKinds.indexOf('matte') + 1);
+    expect(reelKinds.indexOf('camera')).toBe(reelKinds.indexOf('head-track') + 1);
+  });
+
+  it('summarizes heavy steps and declared memory for a reel plan (P6.09)', () => {
+    const plan = compileExample('examples/reel-min');
+    const summary = summarizePlan(plan, plannedRegistry);
+    expect(summary.nodeCount).toBe(plan.nodes.length);
+    const heavyKinds = summary.heavySteps.map((step) => step.kind);
+    for (const kind of [
+      'cut-reel',
+      'grade',
+      'matte',
+      'head-track',
+      'composite',
+      'mix',
+      'loudness',
+      'encode',
+    ]) {
+      expect(heavyKinds).toContain(kind);
+    }
+    // Light kinds stay out of the heavy step list; every heavy step
+    // carries the guard declaration its planned kind publishes.
+    expect(heavyKinds).not.toContain('cues');
+    expect(heavyKinds).not.toContain('stills');
+    const expectedMemoryMb = plan.nodes.reduce(
+      (sum, node) => sum + (plannedRegistry.get(node.kind)?.resources.memoryMb ?? 0),
+      0,
+    );
+    expect(summary.estimatedMemoryMb).toBe(expectedMemoryMb);
+    expect(summary.estimatedMemoryMb).toBeGreaterThan(0);
+    const compositeStep = summary.heavySteps.find((step) => step.kind === 'composite');
+    expect(compositeStep).toMatchObject({ nodeId: 'composite', memoryMb: 2048 });
+  });
+
+  it('summarizes a plan without throwing for kinds the registry does not know', () => {
+    const plan = compileExample('examples/reel-min');
+    const registry = new NodeKindRegistry([]);
+    expect(summarizePlan(plan, registry)).toEqual({
+      nodeCount: plan.nodes.length,
+      heavySteps: [],
+      estimatedMemoryMb: 0,
+    });
   });
 
   it('does not mutate the edit or the resolved preset', () => {
@@ -2192,9 +2334,10 @@ describe('compile params carry frames for anchors, bed and skips', () => {
       cues: [{ block: 'series/counter', at: { frame: 45 }, layer: 'back', vars: { from: 1 } }],
       markers: [{ name: 'intro', frame: 15 }],
     });
-    expect(planNode(plan, 'music').params).toMatchObject({
-      bedPath: join('/tmp/cutroom-compile-test', 'audio/bed.wav'),
-      sectionFrames: { startFrame: 60, endFrame: 120 },
+    expect(planNode(plan, 'music').params).toEqual({
+      fps: 30,
+      sectionStartSeconds: 2,
+      sectionEndSeconds: 4,
     });
     expect(planNode(plan, 'sfx').params).toMatchObject({
       sfx: [{ at: { segment: 'L01' }, sound: 'click-soft', gainDb: -18 }],
@@ -2538,7 +2681,14 @@ describe('compile reel mix (audit #1, major 2)', () => {
       eqBands: [],
       dips: [],
     });
-    expect(mix.inputs).toEqual({ video: 'sfx:video', bed: MUSIC_BED_ASSET_KEY });
+    expect(mix.inputs).toEqual({ video: 'sfx:video', bed: 'music:bed' });
+    // P6.09: the music build is a side branch fed by the edit's music
+    // source external and feeds the mix bed; the picture chain skips
+    // from composite straight to sfx.
+    expect(planNode(plan, 'music').inputs).toEqual({ audio: MUSIC_BED_ASSET_KEY });
+    expect(planNode(plan, 'music').params).toEqual({ fps: 30 });
+    expect(planNode(plan, 'sfx').inputs).toEqual({ video: 'composite:video' });
+    expect(plan.edges).toContainEqual(['music', 'mix']);
     expect(plannedRegistry.get('mix')).toMatchObject({
       inputs: { video: 'video', bed: 'audio' },
       outputs: { video: 'video' },

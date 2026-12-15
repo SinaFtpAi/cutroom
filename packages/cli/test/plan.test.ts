@@ -9,10 +9,14 @@ import {
   HeadTrackParamsSchema,
   LoudnessParamsSchema,
   MixParamsSchema,
+  MusicParamsSchema,
   VoiceEnhanceParamsSchema,
+  compositeNode,
   createHeadTrackNode,
+  exportNode,
   loudnessNode,
   mixNode,
+  musicNode,
 } from '@cutroom/nodes';
 import { describe, expect, it } from 'vitest';
 
@@ -81,13 +85,24 @@ describe('cutroom plan', () => {
     expect(nodes.length).toBeGreaterThan(10);
     expect(nodes[0]).toMatchObject({ id: 'ingest:source-A', kind: 'ingest' });
     const edges = asArray(result.edges, 'plan edges');
-    // A pure chain plus the two multi-input edges the fix round
-    // added: picks to cut-plan's gate input, and cut-plan's timeline
-    // to punch.
-    expect(edges.length).toBe(nodes.length + 1);
+    // The chain, the two multi-input edges the fix round added (picks
+    // to cut-plan's gate input, cut-plan's timeline to punch), and the
+    // P6.09 ordering edge that keeps the music side branch in place.
+    expect(edges.length).toBe(nodes.length + 3);
     const targets = asArray(result.targets, 'plan targets');
     expect(targets).toHaveLength(1);
     expect(result.explanation).toBeUndefined();
+    // Task P6.09: the plan summary names the heavy steps and the
+    // estimated memory budget before any work starts.
+    const summary = asRecord(result.summary, 'plan summary');
+    expect(summary.nodeCount).toBe(nodes.length);
+    const heavySteps = asArray(summary.heavySteps, 'plan heavy steps').map((step) =>
+      asRecord(step, 'plan heavy step'),
+    );
+    const heavyKinds = heavySteps.map((step) => String(step.kind));
+    expect(heavyKinds).toEqual(expect.arrayContaining(['composite', 'mix', 'loudness', 'encode']));
+    expect(typeof summary.estimatedMemoryMb).toBe('number');
+    expect(Number(summary.estimatedMemoryMb)).toBeGreaterThan(0);
   });
 
   it('plans a story without the reel-only nodes', async () => {
@@ -142,11 +157,38 @@ describe('cutroom plan', () => {
           '    device: cuda',
           '',
         ].join('\n'),
+        // A music bed plans the real music and mix kinds (task P6.09),
+        // so this contract check covers both of them beside loudness
+        // and voice-enhance.
+        editYaml: [
+          'version: 1',
+          'kind: reel',
+          'preset: sina/reel',
+          'title: CLI fixture reel',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'script: script.yaml',
+          'takes:',
+          '  from: auto',
+          'segments:',
+          '  - id: L01',
+          '    source: A',
+          '    in: 0.0',
+          '    out: 4.2',
+          'sound:',
+          '  bed:',
+          '    path: music/bed.mp3',
+          'export:',
+          '  - reel',
+          '',
+        ].join('\n'),
       });
       const { exitCode, envelope, result } = await planJson([fixtureDir], fixtureDir);
       expect(exitCode, JSON.stringify(envelope.findings)).toBe(0);
       const nodesByKind = new Map(planNodes(result).map((node) => [String(node.kind), node]));
       const contractSchemas = [
+        ['music', MusicParamsSchema],
         ['mix', MixParamsSchema],
         ['loudness', LoudnessParamsSchema],
         ['voice-enhance', VoiceEnhanceParamsSchema],
@@ -167,7 +209,7 @@ describe('cutroom plan', () => {
       // The planned mix and loudness entries mirror the real kinds'
       // ports and heavy flag, so the compiled wiring holds once the
       // real kinds replace the planned ones.
-      for (const realKind of [mixNode, loudnessNode]) {
+      for (const realKind of [musicNode, mixNode, loudnessNode, exportNode, compositeNode]) {
         const plannedKind = plannedRegistry.require(realKind.kind);
         expect(plannedKind.inputs, realKind.kind).toEqual(realKind.inputs);
         expect(plannedKind.outputs, realKind.kind).toEqual(realKind.outputs);

@@ -8,6 +8,7 @@ import {
   ContentStore,
   CutroomError,
   IssueStore,
+  MUSIC_BED_ASSET_KEY,
   cacheKey,
   executePlan,
   finding,
@@ -254,6 +255,8 @@ describe('cutroom run (P3.09)', () => {
       nodesToRun: ['ingest:source-A'],
       cached: [],
       estimatedDiskBytes: Buffer.byteLength(SOURCE_BYTES),
+      estimatedMemoryMb: expect.any(Number) as number,
+      heavySteps: expect.any(Array) as unknown[],
     });
     // Finding 14: the summary is a structured stderr event emitted
     // before execution, never part of the final human lines.
@@ -272,6 +275,90 @@ describe('cutroom run (P3.09)', () => {
     expect(result.finalPath).toBeUndefined();
     expect(stderrLines.join('')).toContain('ingest:source-A');
   }, 120_000);
+
+  it('hashes the music bed the reel music build reads (P6.09)', async () => {
+    const bedBytes = 'fake music bed bytes for the run command fixture';
+    writeWorkspaceFixture(editDir, {
+      editYaml: [
+        'version: 1',
+        'kind: reel',
+        'preset: sina/reel',
+        'title: CLI fixture reel',
+        'sources:',
+        '  - id: A',
+        '    path: footage/fixture.mov',
+        'script: script.yaml',
+        'takes:',
+        '  from: auto',
+        'segments:',
+        '  - id: L01',
+        '    source: A',
+        '    in: 0.0',
+        '    out: 4.2',
+        'sound:',
+        '  bed:',
+        '    path: audio/music/bed.wav',
+        'export:',
+        '  - reel',
+        '',
+      ].join('\n'),
+    });
+    const bedPath = join(editDir, 'audio/music/bed.wav');
+    writeTextFile(bedPath, bedBytes);
+    let capturedInputs: Readonly<Record<string, { path: string; sha256: string }>> | undefined;
+    const context = runContext((_plan, options) => {
+      capturedInputs = options.inputAssets;
+      const outcome: RunOutcome = { exitCode: 0, state: { nodes: {} }, assets: {}, findings: [] };
+      return Promise.resolve(outcome);
+    });
+    const outcome = await runCommand({ path: editDir, until: 'music' }, context);
+    expect(outcome.findings.filter((item) => item.severity === 'error')).toEqual([]);
+    const bedAsset = capturedInputs?.[MUSIC_BED_ASSET_KEY];
+    expect(bedAsset).toMatchObject({
+      path: bedPath,
+      sha256: createHash('sha256').update(bedBytes).digest('hex'),
+    });
+  });
+
+  it('does not require the music bed for a slice before the sound tail (P6.09)', async () => {
+    // The compile keeps the music build out of a slice that stops at
+    // ingest, so a not-yet-placed bed must not fail the run before any
+    // work starts.
+    writeWorkspaceFixture(editDir, {
+      editYaml: [
+        'version: 1',
+        'kind: reel',
+        'preset: sina/reel',
+        'title: CLI fixture reel',
+        'sources:',
+        '  - id: A',
+        '    path: footage/fixture.mov',
+        'script: script.yaml',
+        'takes:',
+        '  from: auto',
+        'segments:',
+        '  - id: L01',
+        '    source: A',
+        '    in: 0.0',
+        '    out: 4.2',
+        'sound:',
+        '  bed:',
+        '    path: audio/music/not-placed-yet.wav',
+        'export:',
+        '  - reel',
+        '',
+      ].join('\n'),
+    });
+    let executed = false;
+    const context = runContext(() => {
+      executed = true;
+      const outcome: RunOutcome = { exitCode: 0, state: { nodes: {} }, assets: {}, findings: [] };
+      return Promise.resolve(outcome);
+    });
+    const outcome = await runCommand({ path: editDir, until: 'ingest:source-A' }, context);
+    expect(outcome.findings).toEqual([]);
+    expect(executed).toBe(true);
+  });
 
   it('publishes renders/final.mp4 only for an encode target', async () => {
     const videoPath = stubVideoPath();
@@ -1167,7 +1254,9 @@ describe('cutroom run (P3.09)', () => {
           "    brand: '#ffd166'",
         ],
       },
-      expectedKinds: ['compose-layers', 'render-layer', 'composite'],
+      // Composite is a real kind since P6.09, so only the still-passed-
+      // through compose layers refuse.
+      expectedKinds: ['compose-layers', 'render-layer'],
     },
     {
       // Audit #1, major 1: naming an enhancement engine plans the
@@ -1602,6 +1691,16 @@ describe('cutroom run (P3.09)', () => {
     expect(registry.get('cut-reel')?.version).toBe('3');
     expect(registry.get('captions')?.inputs).toEqual({ words: 'words', timeline: 'timeline' });
     expect(registry.get('export-qa')?.outputs).toEqual({ report: 'report' });
+    // Task P6.09: the P6 finish and compositor kinds are registered
+    // with their real ports and resources so a reel run executes them.
+    expect(registry.get('mix')?.inputs).toEqual({ video: 'video', bed: 'audio' });
+    expect(registry.get('loudness')?.outputs).toEqual({ video: 'video', report: 'json' });
+    expect(registry.get('encode')?.optionalInputs).toEqual({ windows: 'json' });
+    expect(registry.get('composite')?.optionalInputs).toMatchObject({
+      back: 'video',
+      front: 'video',
+    });
+    expect(registry.get('mix')?.version).not.toBe('0');
     // Kinds with no real node yet stay planned, so a reel run stops honestly.
     expect(registry.get('tighten')?.version).toBe('0');
 
