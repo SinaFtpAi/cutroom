@@ -211,7 +211,7 @@ export function pageExtractorSource(): string {
       function walk(node, inheritedDir) {
         if (node.nodeType === 3) {
           var content = node.textContent || '';
-          if (content.trim() === '') {
+          if (content === '') {
             return;
           }
           var range = document.createRange();

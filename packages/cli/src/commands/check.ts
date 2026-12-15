@@ -3,12 +3,21 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
-import { CutroomError, finding, rateFromFps, secondsToFrame, toFrame } from '@cutroom/core';
+import {
+  CutroomError,
+  finding,
+  frameToSeconds,
+  loadRunState,
+  rateFromFps,
+  secondsToFrame,
+  toFrame,
+} from '@cutroom/core';
 import type { Finding, Rate } from '@cutroom/core';
-import { discoverBlocks, generateLayerPage, resolveCues } from '@cutroom/graphics';
-import type { LayerBlockSource } from '@cutroom/graphics';
+import { generateLayerPage, resolveCues } from '@cutroom/graphics';
+import type { CueTimelineWord, LayerBlockSource } from '@cutroom/graphics';
 import { loudnormMeasure, parseLoudnormMeasurement, probeMedia, run } from '@cutroom/media';
 import type { MediaProbe } from '@cutroom/media';
+import { discoverBlockSources } from '@cutroom/nodes';
 import {
   CHECK_BROWSER_FAILED_CODE,
   CHECK_LOUDNESS_CODE,
@@ -23,11 +32,15 @@ import {
 } from '@cutroom/qa';
 import type { ExportEntryLike, MediaEdgeSample } from '@cutroom/qa';
 import type { Edit, Layer, Preset } from '@cutroom/schema';
+import { captionLinesToHtml } from '@cutroom/text';
+import type { CaptionLine } from '@cutroom/text';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { resolveFinalGeneration, sortFindings } from '../render.js';
 import { lintCommand, loadEditWithSegments, locateEditTarget } from './lint.js';
 import { findWorkspace, resolveNamedPreset } from './preset.js';
+import { declaredSegmentSpans } from './stills.js';
+import type { DeclaredSegmentSpan } from './stills.js';
 
 /**
  * `cutroom check` (task P7.01, feature F-60): runs the static lint
@@ -121,47 +134,10 @@ function parseAtFrame(value: string, rate: Rate): number | undefined {
 }
 
 /**
- * Places declared edit segments on the timeline in frames, exactly as
- * the compiler and `stills` place them: each segment contributes its
- * skip-trimmed span, so cue anchors and sample frames match the edit.
- *
- * @param edit - Loaded edit with inline segments.
- * @param rate - Timeline rate from the preset.
- * @returns Timeline segments and the total frame count.
- */
-function timelineSegmentsOf(
-  edit: Edit,
-  rate: Rate,
-): { segments: { id: string; startFrame: number; endFrame: number }[]; totalFrames: number } {
-  const declared = Array.isArray(edit.segments) ? edit.segments : [];
-  const segments: { id: string; startFrame: number; endFrame: number }[] = [];
-  let timelineFrame = 0;
-  for (const segment of declared) {
-    const skipBefore =
-      segment.skip_before_s === undefined
-        ? 0
-        : Number(secondsToFrame(segment.skip_before_s, rate, 'nearest'));
-    const skipAfter =
-      segment.skip_after_s === undefined
-        ? 0
-        : Number(secondsToFrame(segment.skip_after_s, rate, 'nearest'));
-    const startFrame = Number(secondsToFrame(segment.in, rate, 'ceil')) + skipBefore;
-    const endFrame = Number(secondsToFrame(segment.out, rate, 'floor')) - skipAfter;
-    const duration = Math.max(0, endFrame - startFrame);
-    segments.push({
-      id: segment.id,
-      startFrame: timelineFrame,
-      endFrame: timelineFrame + duration,
-    });
-    timelineFrame += duration;
-  }
-  return { segments, totalFrames: timelineFrame };
-}
-
-/**
- * Discovers the blocks one preset can mount, filtered by its
- * `graphics.blocks` globs, returning the clean block sources the
- * generator and cue resolver share.
+ * Discovers the blocks one preset can mount through the shared
+ * {@link discoverBlockSources} helper, so the check command admits the
+ * same blocks as the compose node: an omitted `graphics.blocks` list
+ * admits every block, and an explicit empty list admits none.
  *
  * @param preset - Resolved preset.
  * @param workspaceBlocksDir - Workspace blocks folder when a workspace was found.
@@ -175,29 +151,333 @@ function discoverPresetBlocks(
   repoRoot: string,
   env: Readonly<Record<string, string | undefined>>,
 ): Map<string, LayerBlockSource> {
-  const discovered = discoverBlocks(
-    {
-      builtinBlocksDir: join(repoRoot, 'blocks'),
-      ...(workspaceBlocksDir === undefined ? {} : { workspaceBlocksDir }),
-    },
+  return discoverBlockSources({
+    builtinBlocksDir: join(repoRoot, 'blocks'),
+    ...(workspaceBlocksDir === undefined ? {} : { workspaceBlocksDir }),
+    ...(preset.graphics?.blocks === undefined ? {} : { blocks: preset.graphics.blocks }),
     env,
-  );
-  const patterns = preset.graphics?.blocks ?? [];
-  const admitted = (name: string): boolean =>
-    patterns.length === 0 ||
-    patterns.some(
-      (pattern) =>
-        pattern === '*' ||
-        (pattern.endsWith('/*') ? name.startsWith(pattern.slice(0, -1)) : name === pattern),
-    );
-  const sources = new Map<string, LayerBlockSource>();
-  for (const block of discovered.blocks) {
-    if (block.manifest === undefined || block.findings.length > 0 || !admitted(block.name)) {
+  });
+}
+
+/**
+ * One aligned word as the align node's `words.json` document carries it,
+ * in source seconds.
+ */
+interface AlignedWordEntry {
+  /** Spoken word text. */
+  text: string;
+  /** Source start time in seconds. */
+  start: number;
+  /** Source end time in seconds. */
+  end: number;
+}
+
+/**
+ * One timed caption group as the captions node's JSON document carries
+ * it, already in timeline frames.
+ */
+interface PersistedCaptionGroup {
+  /** Display text shown on screen for this group. */
+  text: string;
+  /** Highlighted phrases inside the group text. */
+  highlights: readonly { text: string; tone?: string }[];
+  /** First timeline frame the group is on screen, inclusive. */
+  startFrame: number;
+  /** First timeline frame after the group, exclusive. */
+  endFrame: number;
+}
+
+/**
+ * Persisted align and captions data the page audit can read: aligned
+ * words in timeline frames and timed caption groups. Availability flags
+ * stay separate from the lists because an artifact that exists with no
+ * words is authoritative, while a missing artifact defers word anchors.
+ */
+interface PersistedTimelineArtifacts {
+  /** Aligned words in timeline frames, empty when no artifact was found. */
+  words: CueTimelineWord[];
+  /** True when a persisted align artifact was found and parsed. */
+  wordsAvailable: boolean;
+  /** Timed caption groups in timeline frames, empty when none were found. */
+  captionGroups: PersistedCaptionGroup[];
+}
+
+/** Run folder id `run.ts` writes the current run under, beside the edit. */
+const CHECK_RUN_ID = 'run-current';
+
+/**
+ * Parses one persisted `words.json` document at the file boundary:
+ * a JSON object with a `words` array whose entries carry text and
+ * non-negative start and end seconds. Returns undefined for any other
+ * shape so an unrelated or stale artifact defers word anchors instead
+ * of breaking the check.
+ *
+ * @param document - Parsed JSON value of a persisted artifact.
+ * @returns The aligned words, or undefined when the document is not a words file.
+ */
+function parsePersistedWords(document: unknown): AlignedWordEntry[] | undefined {
+  if (typeof document !== 'object' || document === null) {
+    return undefined;
+  }
+  const words = (document as { words?: unknown }).words;
+  if (!Array.isArray(words)) {
+    return undefined;
+  }
+  const parsed: AlignedWordEntry[] = [];
+  for (const entry of words) {
+    if (typeof entry !== 'object' || entry === null) {
+      return undefined;
+    }
+    const record = entry as Record<string, unknown>;
+    if (
+      typeof record.text !== 'string' ||
+      typeof record.start !== 'number' ||
+      typeof record.end !== 'number' ||
+      !Number.isFinite(record.start) ||
+      !Number.isFinite(record.end) ||
+      record.start < 0 ||
+      record.end < record.start
+    ) {
+      return undefined;
+    }
+    parsed.push({ text: record.text, start: record.start, end: record.end });
+  }
+  return parsed;
+}
+
+/**
+ * Parses one persisted captions JSON document at the file boundary: a
+ * JSON object with a `groups` array whose entries carry text, a frame
+ * range and optional phrase highlights. Groups whose range is invalid
+ * are skipped instead of failing the whole artifact.
+ *
+ * @param document - Parsed JSON value of a persisted captions file.
+ * @returns The caption groups, or undefined when the document is not a captions file.
+ */
+function parsePersistedCaptionGroups(document: unknown): PersistedCaptionGroup[] | undefined {
+  if (typeof document !== 'object' || document === null) {
+    return undefined;
+  }
+  const groups = (document as { groups?: unknown }).groups;
+  if (!Array.isArray(groups)) {
+    return undefined;
+  }
+  const parsed: PersistedCaptionGroup[] = [];
+  for (const entry of groups) {
+    if (typeof entry !== 'object' || entry === null) {
       continue;
     }
-    sources.set(block.manifest.name, { manifest: block.manifest, directory: block.directory });
+    const record = entry as Record<string, unknown>;
+    const range = record.range;
+    if (typeof record.text !== 'string' || typeof range !== 'object' || range === null) {
+      continue;
+    }
+    const startFrame = (range as { startFrame?: unknown }).startFrame;
+    const endFrame = (range as { endFrame?: unknown }).endFrame;
+    if (
+      typeof startFrame !== 'number' ||
+      typeof endFrame !== 'number' ||
+      !Number.isInteger(startFrame) ||
+      !Number.isInteger(endFrame) ||
+      startFrame < 0 ||
+      endFrame <= startFrame
+    ) {
+      continue;
+    }
+    const highlights: { text: string; tone?: string }[] = [];
+    if (Array.isArray(record.highlights)) {
+      for (const highlight of record.highlights) {
+        if (typeof highlight !== 'object' || highlight === null) {
+          continue;
+        }
+        const highlightRecord = highlight as Record<string, unknown>;
+        if (typeof highlightRecord.text !== 'string') {
+          continue;
+        }
+        highlights.push(
+          typeof highlightRecord.tone === 'string'
+            ? { text: highlightRecord.text, tone: highlightRecord.tone }
+            : { text: highlightRecord.text },
+        );
+      }
+    }
+    parsed.push({ text: record.text, highlights, startFrame, endFrame });
   }
-  return sources;
+  return parsed;
+}
+
+/**
+ * Reads one persisted artifact file as JSON, returning undefined when
+ * the file is missing, unreadable, or not valid JSON so the audit
+ * keeps running without it.
+ *
+ * @param filePath - Absolute artifact path from the run state.
+ * @returns The parsed JSON value, or undefined.
+ */
+function readJsonArtifact(filePath: string): unknown {
+  try {
+    return JSON.parse(readFileSync(filePath, 'utf8')) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Collects the persisted align and captions artifacts of the current
+ * run from the run state's recorded output paths. Later records win
+ * when a run persisted more than one artifact of the same kind.
+ *
+ * @param editDir - Edit folder holding `.cutroom/runs/`.
+ * @returns The persisted output paths by artifact port.
+ */
+async function persistedArtifactPaths(editDir: string): Promise<{
+  wordsPath?: string;
+  captionsPath?: string;
+}> {
+  let state;
+  try {
+    state = await loadRunState(editDir, CHECK_RUN_ID);
+  } catch {
+    // A corrupt or unreadable run state must not stop check; the page
+    // audit simply runs without persisted artifacts.
+    return {};
+  }
+  if (state === null) {
+    return {};
+  }
+  let wordsPath: string | undefined;
+  let captionsPath: string | undefined;
+  for (const nodeId of Object.keys(state.nodes).sort()) {
+    const record = state.nodes[nodeId];
+    const paths = record?.outputPaths;
+    if (paths === undefined) {
+      continue;
+    }
+    if (typeof paths.words === 'string' && existsSync(paths.words)) {
+      wordsPath = paths.words;
+    }
+    if (typeof paths.captionsAss === 'string' && existsSync(paths.captionsAss)) {
+      captionsPath = paths.captionsAss;
+    }
+  }
+  return {
+    ...(wordsPath === undefined ? {} : { wordsPath }),
+    ...(captionsPath === undefined ? {} : { captionsPath }),
+  };
+}
+
+/**
+ * Converts persisted aligned words from source seconds into timeline
+ * frames using the declared segment spans: each word belongs to the
+ * segment whose source window contains its start time, and its frame
+ * lands at the segment timeline start plus the offset into the window.
+ * Words outside every segment are dropped.
+ *
+ * @param words - Aligned words in source seconds.
+ * @param spans - Declared segment spans in timeline and source frames.
+ * @param rate - Timeline rate.
+ * @returns Aligned words in timeline frames.
+ */
+function wordsInTimelineFrames(
+  words: readonly AlignedWordEntry[],
+  spans: readonly DeclaredSegmentSpan[],
+  rate: Rate,
+): CueTimelineWord[] {
+  const result: CueTimelineWord[] = [];
+  for (const word of words) {
+    const span = spans.find(
+      (candidate) =>
+        word.start >= candidate.sourceStartSeconds && word.start < candidate.sourceEndSeconds,
+    );
+    if (span === undefined) {
+      continue;
+    }
+    const offsetSeconds =
+      frameToSeconds(toFrame(span.timelineStartFrame), rate) - span.sourceStartSeconds;
+    const startFrame = Math.max(
+      span.timelineStartFrame,
+      Number(secondsToFrame(Math.max(0, word.start + offsetSeconds), rate, 'nearest')),
+    );
+    const endFrame = Math.max(
+      startFrame,
+      Number(secondsToFrame(Math.max(0, word.end + offsetSeconds), rate, 'nearest')),
+    );
+    result.push({
+      segmentId: span.id,
+      text: word.text,
+      startFrame: toFrame(startFrame),
+      endFrame: toFrame(endFrame),
+    });
+  }
+  return result;
+}
+
+/**
+ * Loads the persisted align words and captions groups for one edit,
+ * converting words into timeline frames as {@link wordsInTimelineFrames}
+ * describes. A missing or unreadable artifact leaves the corresponding
+ * list empty and marks it unavailable.
+ *
+ * @param editDir - Edit folder holding `.cutroom/runs/`.
+ * @param spans - Declared segment spans in timeline and source frames.
+ * @param rate - Timeline rate.
+ * @returns The persisted words and caption groups.
+ */
+async function loadPersistedTimelineArtifacts(
+  editDir: string,
+  spans: readonly DeclaredSegmentSpan[],
+  rate: Rate,
+): Promise<PersistedTimelineArtifacts> {
+  const paths = await persistedArtifactPaths(editDir);
+  let words: CueTimelineWord[] = [];
+  let wordsAvailable = false;
+  if (paths.wordsPath !== undefined) {
+    const parsed = parsePersistedWords(readJsonArtifact(paths.wordsPath));
+    if (parsed !== undefined) {
+      words = wordsInTimelineFrames(parsed, spans, rate);
+      wordsAvailable = true;
+    }
+  }
+  let captionGroups: PersistedCaptionGroup[] = [];
+  if (paths.captionsPath !== undefined) {
+    const document = readJsonArtifact(paths.captionsPath);
+    captionGroups = parsePersistedCaptionGroups(document) ?? [];
+  }
+  return { words, wordsAvailable, captionGroups };
+}
+
+/**
+ * Builds the caption lines HTML for one caption-block cue from the
+ * persisted caption groups that overlap its frame window. Returns
+ * undefined when no group overlaps, so the block keeps its authored
+ * default, and falls back to plain text lines when a highlight phrase
+ * cannot resolve instead of failing the whole check.
+ *
+ * @param groups - Persisted caption groups in timeline frames.
+ * @param startFrame - Cue start frame, inclusive.
+ * @param endFrame - Cue end frame, exclusive.
+ * @returns Caption lines HTML, or undefined when the cue has no captions.
+ */
+function captionLinesHtmlFor(
+  groups: readonly PersistedCaptionGroup[],
+  startFrame: number,
+  endFrame: number,
+): string | undefined {
+  const lines: CaptionLine[] = groups
+    .filter((group) => group.startFrame < endFrame && group.endFrame > startFrame)
+    .sort((left, right) => left.startFrame - right.startFrame)
+    .map((group) => ({ text: group.text, highlights: group.highlights }));
+  if (lines.length === 0) {
+    return undefined;
+  }
+  try {
+    return captionLinesToHtml(lines);
+  } catch (error) {
+    if (!(error instanceof CutroomError)) {
+      throw error;
+    }
+    return captionLinesToHtml(lines.map((line) => ({ text: line.text })));
+  }
 }
 
 /**
@@ -309,12 +589,15 @@ async function mediaAuditFindings(
   if (!existsSync(finalPath)) {
     return { findings: [] };
   }
+  // Findings accumulate as each measurement completes so a later
+  // loudnorm failure keeps the edge findings already computed.
+  const findings: Finding[] = [];
   try {
     const probe = await probeMedia(finalPath, {
       ...(context.signal === undefined ? {} : { signal: context.signal }),
     });
     const samples = await edgeSamplesOf(finalPath, probe, scratchDir, context);
-    const findings = auditMediaEdges(samples);
+    findings.push(...auditMediaEdges(samples));
     if (probe.audio === null) {
       findings.push(
         finding(CHECK_LOUDNESS_CODE, {
@@ -366,6 +649,7 @@ async function mediaAuditFindings(
       if (error.finding.code === 'CR-E3003') {
         return {
           findings: [
+            ...findings,
             finding(CHECK_LOUDNESS_CODE, {
               message: 'The render audio is silent or too quiet to measure loudness.',
               hint: 'Re-master the final audio to the preset loudness and true-peak ceiling, then render it again.',
@@ -377,6 +661,7 @@ async function mediaAuditFindings(
       }
       return {
         findings: [
+          ...findings,
           finding(CHECK_MEDIA_FAILED_CODE, {
             message: `The render media audit could not run: ${error.finding.message}`,
             hint: 'Check the rendered final is a complete media file and ffmpeg is installed, then run check again.',
@@ -454,30 +739,83 @@ export async function checkCommand(
   for (const [name, source] of blocks) {
     manifests.set(name, source.manifest);
   }
-  const { segments, totalFrames } = timelineSegmentsOf(edit, rate);
+  // The declared segment spans come from the shared helper `stills`
+  // uses, so cue anchors and sample frames match every other command.
+  const declared = Array.isArray(edit.segments) ? edit.segments : [];
+  const spans = declaredSegmentSpans(declared, rate);
+  const segments = spans.map((span) => ({
+    id: span.id,
+    startFrame: span.timelineStartFrame,
+    endFrame: span.timelineEndFrame,
+  }));
+  const lastSpan = spans[spans.length - 1];
+  const totalFrames = lastSpan === undefined ? 0 : lastSpan.timelineEndFrame;
   const markers = (edit.markers ?? []).map((marker) => ({
     name: marker.name,
     frame: toFrame(Number(secondsToFrame(marker.at, rate, 'nearest'))),
   }));
-  const resolutionCues = resolveCues(edit.cues ?? [], manifests, {
+  const artifacts = await loadPersistedTimelineArtifacts(editDir, spans, rate);
+  const editCues = edit.cues ?? [];
+  const resolutionCues = resolveCues(editCues, manifests, {
     segments: segments.map((segment) => ({
       id: segment.id,
       startFrame: toFrame(segment.startFrame),
       endFrame: toFrame(segment.endFrame),
     })),
-    words: [],
+    words: artifacts.words,
     markers,
     rate,
   });
-  findings.push(...resolutionCues.findings);
-  const cues = resolutionCues.resolved.map((cue) => ({
-    block: cue.block,
-    layer: cue.layer,
-    startFrame: cue.startFrame,
-    endFrame: cue.endFrame,
-    vars: cue.vars,
-    cueIndex: cue.cueIndex,
-  }));
+  // Render resolves word anchors from the align output; when no
+  // persisted align artifact exists, a word match failure would be a
+  // false error, so those anchors are deferred rather than reported.
+  const deferredWordKeyPaths = new Set<string>();
+  if (!artifacts.wordsAvailable) {
+    editCues.forEach((cue, index) => {
+      if (cue.at.word !== undefined) {
+        deferredWordKeyPaths.add(`cues[${String(index)}].at.word`);
+      }
+    });
+  }
+  for (const item of resolutionCues.findings) {
+    const keyPath = item.location?.keyPath;
+    if (
+      !artifacts.wordsAvailable &&
+      item.code === 'CR-E6105' &&
+      typeof keyPath === 'string' &&
+      deferredWordKeyPaths.has(keyPath)
+    ) {
+      continue;
+    }
+    findings.push(item);
+  }
+  const cues = resolutionCues.resolved.map((cue) => {
+    const manifest = manifests.get(cue.block);
+    const currentLines = cue.vars.lines_html;
+    const wantsCaptionLines =
+      manifest !== undefined &&
+      manifest.variables.some((variable) => variable.id === 'lines_html') &&
+      (currentLines === undefined || currentLines === '');
+    if (!wantsCaptionLines) {
+      return {
+        block: cue.block,
+        layer: cue.layer,
+        startFrame: cue.startFrame,
+        endFrame: cue.endFrame,
+        vars: cue.vars,
+        cueIndex: cue.cueIndex,
+      };
+    }
+    const linesHtml = captionLinesHtmlFor(artifacts.captionGroups, cue.startFrame, cue.endFrame);
+    return {
+      block: cue.block,
+      layer: cue.layer,
+      startFrame: cue.startFrame,
+      endFrame: cue.endFrame,
+      vars: linesHtml === undefined ? cue.vars : { ...cue.vars, lines_html: linesHtml },
+      cueIndex: cue.cueIndex,
+    };
+  });
   const requestedFrames: number[] = [];
   const requestedFindings: Finding[] = [];
   for (const value of args.at ?? []) {
@@ -533,7 +871,13 @@ export async function checkCommand(
             startFrame: toFrame(segment.startFrame),
             endFrame: toFrame(segment.endFrame),
           })),
-          words: [],
+          words: artifacts.words,
+          captions: artifacts.captionGroups.map((group) => ({
+            text: group.text,
+            highlights: group.highlights,
+            startFrame: group.startFrame,
+            endFrame: group.endFrame,
+          })),
           markers,
           palette: preset.graphics?.palette ?? {},
           fontsDir: join(context.repoRoot, 'assets', 'fonts'),

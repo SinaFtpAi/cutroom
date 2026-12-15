@@ -100,10 +100,11 @@ describe('check page audits', () => {
     expect(safeZones.map((item) => item.data?.preset)).toEqual(['reel', 'feed45']);
   });
 
-  it('reports low contrast for body text but passes a large bold line at the AA ratio', () => {
+  it('reports low contrast for caption text but passes a large bold line at the AA ratio', () => {
     const low = auditPageSnapshot(
       snapshot([
         element({
+          isCaption: true,
           style: {
             ...STYLE,
             color: 'rgb(106, 106, 106)',
@@ -118,6 +119,7 @@ describe('check page audits', () => {
     const large = auditPageSnapshot(
       snapshot([
         element({
+          isCaption: true,
           style: {
             ...STYLE,
             color: 'rgb(120, 120, 120)',
@@ -130,6 +132,51 @@ describe('check page audits', () => {
       { safeZones: resolveExportSafeZones(undefined) },
     );
     expect(large.map((item) => item.code)).not.toContain(CHECK_CONTRAST_CODE);
+  });
+
+  it('skips contrast for non-caption text while the same caption fails', () => {
+    const lowStyle = {
+      ...STYLE,
+      color: 'rgb(106, 106, 106)',
+      background: 'rgb(122, 122, 122)',
+      fontSizePx: 18,
+    };
+    const nonCaption = auditPageSnapshot(
+      snapshot([element({ selector: '#card', isCaption: false, style: { ...lowStyle } })]),
+      { safeZones: resolveExportSafeZones(undefined) },
+    );
+    expect(nonCaption.map((item) => item.code)).not.toContain(CHECK_CONTRAST_CODE);
+    const caption = auditPageSnapshot(
+      snapshot([element({ selector: '#caption', isCaption: true, style: { ...lowStyle } })]),
+      { safeZones: resolveExportSafeZones(undefined) },
+    );
+    expect(caption.map((item) => item.code)).toContain(CHECK_CONTRAST_CODE);
+    expect(
+      caption
+        .filter((item) => item.code === CHECK_CONTRAST_CODE)
+        .map((item) => item.location?.selector),
+    ).toEqual(['#caption']);
+  });
+
+  it('reports a safe-zone violation in the snapshot pixel space for a differently sized export', () => {
+    const feed45 = safeZoneForPreset('feed45');
+    const insideOld = element({
+      selector: '#top-copy',
+      rect: { x: 60, y: 120, width: 960, height: 100 },
+    });
+    const findings = auditPageSnapshot(snapshot([insideOld]), { safeZones: [feed45] });
+    const safeZone = findings.find((item) => item.code === CHECK_SAFE_ZONE_CODE);
+    expect(safeZone?.data?.preset).toBe('feed45');
+    const scaled = auditPageSnapshot(
+      snapshot([
+        element({
+          selector: '#inside-scaled',
+          rect: { x: 60, y: 1300, width: 960, height: 100 },
+        }),
+      ]),
+      { safeZones: [feed45] },
+    );
+    expect(scaled.map((item) => item.code)).not.toContain(CHECK_SAFE_ZONE_CODE);
   });
 
   it('reports wrong Persian run order when a Latin run is not isolated', () => {
@@ -149,6 +196,61 @@ describe('check page audits', () => {
       'rtl',
       'ltr',
       'rtl',
+    ]);
+  });
+
+  it('accepts the shared bidi split for ZWNJ suffixes and @ handles', () => {
+    const zwnjLine = element({
+      selector: '#zwnj',
+      text: 'یه agent plan\u200Cت رو',
+      isCaption: true,
+      style: { ...STYLE, direction: 'rtl' },
+      runs: [
+        { text: 'یه ', dir: 'rtl', x: 800 },
+        { text: 'agent', dir: 'ltr', x: 500 },
+        { text: ' ', dir: 'rtl', x: 480 },
+        { text: 'plan', dir: 'ltr', x: 400 },
+        { text: '\u200Cت رو', dir: 'rtl', x: 300 },
+      ],
+    });
+    const handleLine = element({
+      selector: '#handle',
+      text: 'حساب plan@sina_codes را ببین',
+      isCaption: true,
+      style: { ...STYLE, direction: 'rtl' },
+      runs: [
+        { text: 'حساب ', dir: 'rtl', x: 800 },
+        { text: 'plan@sina_codes', dir: 'ltr', x: 500 },
+        { text: ' را ببین', dir: 'rtl', x: 300 },
+      ],
+    });
+    const findings = auditPageSnapshot(snapshot([zwnjLine, handleLine]), {
+      safeZones: resolveExportSafeZones(undefined),
+    });
+    expect(findings.map((item) => item.code)).not.toContain(CHECK_PERSIAN_ORDER_CODE);
+    expect(
+      expectedDirectionRuns('یه agent plan\u200Cت رو', 'rtl').map((run) => [run.dir, run.text]),
+    ).toEqual([
+      ['rtl', 'یه'],
+      ['ltr', 'agent'],
+      ['ltr', 'plan'],
+      ['rtl', '\u200Cت رو'],
+    ]);
+    expect(
+      expectedDirectionRuns('حساب plan@sina_codes را ببین', 'rtl').map((run) => [
+        run.dir,
+        run.text,
+      ]),
+    ).toEqual([
+      ['rtl', 'حساب'],
+      ['ltr', 'plan@sina_codes'],
+      ['rtl', 'را ببین'],
+    ]);
+  });
+
+  it('keeps the LTR base direction for non-Latin runs on an LTR line', () => {
+    expect(expectedDirectionRuns('hello دنیا', 'ltr')).toEqual([
+      { text: 'hello دنیا', dir: 'ltr' },
     ]);
   });
 

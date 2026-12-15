@@ -426,6 +426,9 @@ importers:
       '@cutroom/core':
         specifier: workspace:*
         version: link:../core
+      '@cutroom/text':
+        specifier: workspace:*
+        version: link:../text
 
   packages/render:
     dependencies:

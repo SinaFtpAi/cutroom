@@ -143,10 +143,12 @@ export type { CuesParams } from './cues.js';
 export {
   COMPOSE_LAYERS_MEMORY_MB,
   ComposeLayersParamsSchema,
+  blockMatchesPatterns,
   createComposeLayersNode,
   composeLayersNode,
+  discoverBlockSources,
 } from './compose-layers.js';
-export type { ComposeLayersParams } from './compose-layers.js';
+export type { ComposeLayersParams, DiscoverBlockSourcesOptions } from './compose-layers.js';
 export {
   RENDER_LAYER_MEMORY_MB,
   RenderLayerParamsSchema,

@@ -282,7 +282,14 @@ export async function openCheckBrowser(options: CheckBrowserOptions): Promise<Ch
     );
   }
   const profileDir = mkdtempSync(join(tmpdir(), 'cutroom-check-profile-'));
-  const { server, origin } = await startStaticServer(options.staticRoot, options.runtimeScriptPath);
+  let staticServer: { server: Server; origin: string };
+  try {
+    staticServer = await startStaticServer(options.staticRoot, options.runtimeScriptPath);
+  } catch (error) {
+    rmSync(profileDir, { recursive: true, force: true });
+    throw error;
+  }
+  const { server, origin } = staticServer;
   const child = spawn(
     options.executablePath,
     [
@@ -367,19 +374,31 @@ export async function openCheckBrowser(options: CheckBrowserOptions): Promise<Ch
   const socket = new WebSocket(socketUrl);
   const pending = new Map<number, PendingCall>();
   let nextMessageId = 1;
-  await new Promise<void>((resolveOpen, rejectOpen) => {
-    const timer = setTimeout(() => {
-      rejectOpen(browserFailure('The check browser DevTools socket did not open.'));
-    }, timeoutMs);
-    socket.addEventListener('open', () => {
-      clearTimeout(timer);
-      resolveOpen();
+  try {
+    await new Promise<void>((resolveOpen, rejectOpen) => {
+      const timer = setTimeout(() => {
+        rejectOpen(browserFailure('The check browser DevTools socket did not open.'));
+      }, timeoutMs);
+      socket.addEventListener('open', () => {
+        clearTimeout(timer);
+        resolveOpen();
+      });
+      socket.addEventListener('error', () => {
+        clearTimeout(timer);
+        rejectOpen(browserFailure('The check browser DevTools socket failed to open.'));
+      });
     });
-    socket.addEventListener('error', () => {
-      clearTimeout(timer);
-      rejectOpen(browserFailure('The check browser DevTools socket failed to open.'));
-    });
-  });
+  } catch (error) {
+    try {
+      socket.close();
+    } catch {
+      // Socket failed before it ever opened.
+    }
+    child.kill('SIGKILL');
+    server.close();
+    rmSync(profileDir, { recursive: true, force: true });
+    throw error;
+  }
   socket.addEventListener('message', (event) => {
     const data = typeof event.data === 'string' ? event.data : String(event.data);
     let message: CdpMessage;

@@ -21,8 +21,10 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   COMPOSE_LAYERS_MEMORY_MB,
   ComposeLayersParamsSchema,
+  blockMatchesPatterns,
   createComposeLayersNode,
   composeLayersNode,
+  discoverBlockSources,
 } from '../src/compose-layers.js';
 import type { ComposeLayersParams } from '../src/compose-layers.js';
 
@@ -570,5 +572,24 @@ describe('compose-layers node (P5.04)', () => {
       return readFileSync(assets.front.path, 'utf8');
     };
     expect(await runOnce()).toBe(await runOnce());
+  });
+
+  it('shares one block filter where omitted patterns admit all and an empty list admits none', () => {
+    expect(blockMatchesPatterns('series/counter', undefined)).toBe(true);
+    expect(blockMatchesPatterns('series/counter', [])).toBe(false);
+    expect(blockMatchesPatterns('series/counter', ['series/*'])).toBe(true);
+    expect(blockMatchesPatterns('series/counter', ['starter/*'])).toBe(false);
+    const root = scratchDir();
+    const blocksRoot = join(root, 'blocks');
+    writeBlock(blocksRoot, 'series/counter', ['back', 'front'], 'series-counter');
+    expect([...discoverBlockSources({ workspaceBlocksDir: blocksRoot }).keys()]).toEqual([
+      'series/counter',
+    ]);
+    expect([
+      ...discoverBlockSources({ workspaceBlocksDir: blocksRoot, blocks: [] }).keys(),
+    ]).toEqual([]);
+    expect([
+      ...discoverBlockSources({ workspaceBlocksDir: blocksRoot, blocks: ['series/*'] }).keys(),
+    ]).toEqual(['series/counter']);
   });
 });

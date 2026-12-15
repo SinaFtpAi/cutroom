@@ -1,5 +1,6 @@
 import { finding, toFrame } from '@cutroom/core';
 import type { Finding } from '@cutroom/core';
+import { bidiRuns } from '@cutroom/text';
 
 import { compositeOver, contrastRatio, minimumContrastRatio, parseCssColor } from './color.js';
 import { rectInsideSafeZone } from './safe-zones.js';
@@ -11,13 +12,16 @@ import {
   CHECK_SAFE_ZONE_CODE,
   CHECK_TEXT_OVERFLOW_CODE,
 } from './types.js';
-import type { CheckRect, PageAuditOptions, PageRun, PageSnapshot } from './types.js';
+import type {
+  CheckRect,
+  ExportSafeZone,
+  PageAuditOptions,
+  PageRun,
+  PageSnapshot,
+} from './types.js';
 
 /** Pixel tolerance for browser layout rounding in overflow and overlap checks. */
 const LAYOUT_TOLERANCE_PX = 1;
-
-/** Latin text sequence treated as one left-to-right run for the bidi order check. */
-const LATIN_RUN_PATTERN = /[A-Za-z0-9][A-Za-z0-9 .,'’_\-/:]*[A-Za-z0-9]|[A-Za-z0-9]/g;
 
 /** One expected or captured direction run for ordering comparisons. */
 interface DirectionRun {
@@ -25,6 +29,32 @@ interface DirectionRun {
   text: string;
   /** Run reading direction. */
   dir: 'ltr' | 'rtl';
+}
+
+/**
+ * Merges adjacent runs of one direction, trims them and drops
+ * whitespace-only runs, so DOM text split across highlight spans or
+ * browser text nodes compares equal to the runs the caption text
+ * implies. Whitespace-only runs separate two same-direction runs in
+ * both the browser extractor and `bidiRuns`, so they never merge
+ * across a dropped separator.
+ *
+ * @param runs - Runs in logical order.
+ * @returns Normalised direction runs.
+ */
+function normalizeDirectionRuns(runs: readonly DirectionRun[]): DirectionRun[] {
+  const merged: DirectionRun[] = [];
+  for (const run of runs) {
+    const previous = merged[merged.length - 1];
+    if (previous?.dir === run.dir) {
+      previous.text = `${previous.text}${run.text}`;
+    } else {
+      merged.push({ text: run.text, dir: run.dir });
+    }
+  }
+  return merged
+    .map((run) => ({ text: run.text.trim(), dir: run.dir }))
+    .filter((run) => run.text !== '');
 }
 
 /**
@@ -105,25 +135,15 @@ export function expectedDirectionRuns(
   text: string,
   baseDir: 'ltr' | 'rtl' = 'rtl',
 ): DirectionRun[] {
-  const runs: DirectionRun[] = [];
-  let cursor = 0;
-  for (const match of text.matchAll(LATIN_RUN_PATTERN)) {
-    const index = match.index;
-    const before = text.slice(cursor, index).trim();
-    if (before !== '') {
-      runs.push({ text: before, dir: baseDir });
-    }
-    const latin = match[0].trim();
-    if (latin !== '') {
-      runs.push({ text: latin, dir: 'ltr' });
-    }
-    cursor = index + match[0].length;
-  }
-  const after = text.slice(cursor).trim();
-  if (after !== '') {
-    runs.push({ text: after, dir: baseDir });
-  }
-  return runs;
+  // `bidiRuns` splits Latin sequences with the shared Persian typography
+  // rules (ZWNJ suffixes, handles, connectors) and marks the rest RTL;
+  // an LTR line maps those non-Latin runs onto its own base direction,
+  // which is how a plain LTR caption line was compared before.
+  const runs: DirectionRun[] = bidiRuns(text).map((run) => ({
+    text: run.text,
+    dir: run.dir === 'ltr' ? 'ltr' : baseDir,
+  }));
+  return normalizeDirectionRuns(runs);
 }
 
 /**
@@ -135,18 +155,7 @@ export function expectedDirectionRuns(
  * @returns Normalised direction runs.
  */
 function normalizeCapturedRuns(runs: readonly PageRun[]): DirectionRun[] {
-  const merged: DirectionRun[] = [];
-  for (const run of runs) {
-    const previous = merged[merged.length - 1];
-    if (previous?.dir === run.dir) {
-      previous.text = `${previous.text}${run.text}`;
-    } else {
-      merged.push({ text: run.text, dir: run.dir });
-    }
-  }
-  return merged
-    .map((run) => ({ text: run.text.trim(), dir: run.dir }))
-    .filter((run) => run.text !== '');
+  return normalizeDirectionRuns(runs.map((run) => ({ text: run.text, dir: run.dir })));
 }
 
 /**
@@ -236,6 +245,27 @@ function overflowFindings(snapshot: PageSnapshot, options: PageAuditOptions): Fi
 }
 
 /**
+ * Scales an export preset safe rectangle from the preset's delivery
+ * pixel space into the audited snapshot's pixel space, so a page
+ * generated at the preset format size is compared against every
+ * export zone in the same coordinates.
+ *
+ * @param zone - Export safe zone in output pixels.
+ * @param snapshot - Page snapshot whose width and height define the target space.
+ * @returns The safe rectangle in snapshot pixels.
+ */
+function safeZoneInSnapshotSpace(zone: ExportSafeZone, snapshot: PageSnapshot): CheckRect {
+  const scaleX = zone.width > 0 ? snapshot.width / zone.width : 1;
+  const scaleY = zone.height > 0 ? snapshot.height / zone.height : 1;
+  return {
+    x: zone.safe.x * scaleX,
+    y: zone.safe.y * scaleY,
+    width: zone.safe.width * scaleX,
+    height: zone.safe.height * scaleY,
+  };
+}
+
+/**
  * Audits every text-bearing element against each export preset's safe
  * zone.
  *
@@ -250,7 +280,8 @@ function safeZoneFindings(snapshot: PageSnapshot, options: PageAuditOptions): Fi
       continue;
     }
     for (const zone of options.safeZones) {
-      if (rectInsideSafeZone(element.rect, zone.safe)) {
+      const safe = safeZoneInSnapshotSpace(zone, snapshot);
+      if (rectInsideSafeZone(element.rect, safe)) {
         continue;
       }
       findings.push(
@@ -261,7 +292,7 @@ function safeZoneFindings(snapshot: PageSnapshot, options: PageAuditOptions): Fi
           `${element.selector} leaves the ${zone.preset} safe zone.`,
           `Move or shrink ${element.selector} so its box stays inside the ${zone.preset} safe zone.`,
           options,
-          { preset: zone.preset, rect: element.rect, safeZone: zone.safe },
+          { preset: zone.preset, rect: element.rect, safeZone: safe },
         ),
       );
     }
@@ -271,16 +302,18 @@ function safeZoneFindings(snapshot: PageSnapshot, options: PageAuditOptions): Fi
 
 /**
  * Audits caption text contrast against its effective background for
- * every text-bearing element.
+ * every caption element and root (task P7.01 names caption text).
+ * Nested word spans and non-caption text stay out so one caption line
+ * yields one finding rather than one per child span.
  *
  * @param snapshot - Page snapshot at one frame.
  * @param options - Still path and other audit options.
- * @returns One finding per text element below its WCAG AA ratio.
+ * @returns One finding per caption element below its WCAG AA ratio.
  */
 function contrastFindings(snapshot: PageSnapshot, options: PageAuditOptions): Finding[] {
   const findings: Finding[] = [];
   for (const element of snapshot.elements) {
-    if (element.text === '') {
+    if (element.text === '' || !element.isCaption) {
       continue;
     }
     const background = parseCssColor(element.style.background);

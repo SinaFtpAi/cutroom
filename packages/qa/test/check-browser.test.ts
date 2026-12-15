@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -119,6 +119,71 @@ describe('check browser audits', () => {
     });
     expect(CHECK_BLACK_EDGE_CODE).toBe('CR-E7601');
   });
+
+  it('cleans up the browser child, static server and profile when the DevTools socket fails', async () => {
+    const dir = scratchDir();
+    const pidFile = join(dir, 'pid.txt');
+    const profileFile = join(dir, 'profile.txt');
+    const fakeChrome = join(dir, 'fake-chrome.mjs');
+    writeFileSync(
+      fakeChrome,
+      `#!${process.execPath}\n` +
+        `import { writeFileSync } from 'node:fs';\n` +
+        `writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\n` +
+        `const profileArg = process.argv.find((arg) => arg.startsWith('--user-data-dir='));\n` +
+        `writeFileSync(${JSON.stringify(profileFile)}, profileArg.slice('--user-data-dir='.length));\n` +
+        `console.error('DevTools listening on ws://127.0.0.1:1/devtools/browser/dead');\n` +
+        `setInterval(() => {}, 1000);\n`,
+      { mode: 0o755 },
+    );
+    const profilesBefore = readdirSync(tmpdir()).filter((name) =>
+      name.startsWith('cutroom-check-profile-'),
+    );
+    await expect(
+      openCheckBrowser({
+        executablePath: fakeChrome,
+        staticRoot: FIXTURE_ROOT,
+        timeoutMs: 5000,
+      }),
+    ).rejects.toMatchObject({ finding: { code: CHECK_BROWSER_FAILED_CODE } });
+    const pid = Number(readFileSync(pidFile, 'utf8'));
+    const deadline = Date.now() + 3000;
+    let alive = true;
+    while (Date.now() < deadline) {
+      try {
+        process.kill(pid, 0);
+        await new Promise((resolveWait) => setTimeout(resolveWait, 25));
+      } catch {
+        alive = false;
+        break;
+      }
+    }
+    expect(alive).toBe(false);
+    const profileDir = readFileSync(profileFile, 'utf8');
+    expect(existsSync(profileDir)).toBe(false);
+    const profilesAfter = readdirSync(tmpdir()).filter((name) =>
+      name.startsWith('cutroom-check-profile-'),
+    );
+    expect(profilesAfter.length).toBeLessThanOrEqual(profilesBefore.length);
+  }, 30_000);
+
+  it('removes the temp profile when the static server cannot start', async () => {
+    const dir = scratchDir();
+    const profilesBefore = readdirSync(tmpdir()).filter((name) =>
+      name.startsWith('cutroom-check-profile-'),
+    );
+    await expect(
+      openCheckBrowser({
+        executablePath,
+        staticRoot: dir,
+        runtimeScriptPath: dir,
+      }),
+    ).rejects.toThrow();
+    const profilesAfter = readdirSync(tmpdir()).filter((name) =>
+      name.startsWith('cutroom-check-profile-'),
+    );
+    expect(profilesAfter.length).toBeLessThanOrEqual(profilesBefore.length);
+  }, 30_000);
 
   it('skips elements hidden by an ancestor opacity or visibility', async () => {
     const dir = scratchDir();

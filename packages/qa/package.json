@@ -13,6 +13,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@cutroom/core": "workspace:*"
+    "@cutroom/core": "workspace:*",
+    "@cutroom/text": "workspace:*"
   }
 }
