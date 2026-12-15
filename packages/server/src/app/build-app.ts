@@ -62,6 +62,7 @@ import type { ChunkChecksum, UploadRecord, UploadStore } from '../uploads/index.
 import { InMemorySyncEventStore } from '../sync/index.js';
 import type { SyncEventStore } from '../sync/index.js';
 import { SYNC_EVENT_CONFLICT_CODE } from '../sync/store.js';
+import { MetricsService } from '../../../learn/src/metrics/index.js';
 import {
   INTAKE_REFUSED_CODE,
   InMemoryIntakeStore,
@@ -159,6 +160,8 @@ export interface ServerAppOptions {
   backupMode?: HealthBackupMode;
   /** Pre-built version service (P9.13); shares the station store when unset. */
   versionService?: VersionService;
+  /** Pre-built factory metrics service (P13.07); an empty report when unset. */
+  metricsService?: MetricsService;
 }
 
 /**
@@ -200,6 +203,8 @@ export type ServerApp = FastifyInstance & {
   intakeStore: IntakeStore | undefined;
   /** Edit and format versions, diffs and undo (P9.13). */
   versionService: VersionService;
+  /** Factory metrics report service (P13.07). */
+  metricsService: MetricsService;
 };
 
 /** The tus protocol version this server speaks (tus 1.0.0). */
@@ -689,6 +694,14 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
       ...(options.now !== undefined ? { now: options.now } : {}),
     });
   app.versionService = versionService;
+  // P13.07: the dashboard reads the F-135 report; an unwired dev server
+  // answers honest zeroes from an empty in-memory source.
+  const metricsService =
+    options.metricsService ??
+    new MetricsService({
+      ...(options.now !== undefined ? { now: options.now } : {}),
+    });
+  app.metricsService = metricsService;
   // P9.11: the inbox reads the same stations and projects, and its
   // deadline risks notify through the same notification service.
   const inboxService =
@@ -1721,6 +1734,10 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
         reply,
         startedAtMs,
       );
+    }
+    if (route.id === 'metrics') {
+      const report = await metricsService.report();
+      return await sendEnvelope(reply, 200, route.id, report, [], startedAtMs);
     }
     if (route.id === 'edits.stations.list' || route.id.startsWith('stations.')) {
       const params = request.params as Record<string, string>;

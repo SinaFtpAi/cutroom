@@ -152,6 +152,8 @@ export type {
 } from './sync/index.js';
 export { ROUTES, buildOpenApiDocument } from './routes/index.js';
 export type { OpenApiDocument, RouteDefinition } from './routes/index.js';
+export { MetricsResultSchema } from './metrics/index.js';
+export type { MetricsResult } from './metrics/index.js';
 export {
   DEFAULT_PRESSURE_THRESHOLDS,
   PressureGate,

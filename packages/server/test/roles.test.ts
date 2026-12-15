@@ -380,6 +380,9 @@ describe('role matrix: every route times every caller kind', () => {
             }
           } else if (route.id === 'health') {
             expect(response.statusCode, label).toBe(200);
+          } else if (route.id === 'metrics') {
+            // Built by P13.07: the dev app answers the empty F-135 report.
+            expect(response.statusCode, label).toBe(200);
           } else if (route.id === 'uploads.create') {
             // Built by P9.06: a valid declaration is admitted (the
             // matrix app reads the real filesystem with no reserve).

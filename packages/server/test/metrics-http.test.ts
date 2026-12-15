@@ -1,9 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import {
-  InMemoryMetricsSource,
-  MetricsService,
-} from '../../learn/src/metrics/index.js';
+import { InMemoryMetricsSource, MetricsService } from '../../learn/src/metrics/index.js';
 import type { MetricsDataset } from '../../learn/src/metrics/index.js';
 import { ROUTES, createServerApp } from '../src/index.js';
 import type { ServerApp } from '../src/index.js';
@@ -30,9 +27,7 @@ afterEach(async () => {
  */
 function seededDataset(): MetricsDataset {
   return {
-    edits: [
-      { id: 'e1', projectId: 'p1', formatId: 'f1', createdAt: '2026-12-07T08:00:00.000Z' },
-    ],
+    edits: [{ id: 'e1', projectId: 'p1', formatId: 'f1', createdAt: '2026-12-07T08:00:00.000Z' }],
     stations: [{ id: 's1', editId: 'e1', name: 'final', ordinal: 0, state: 'approved' }],
     stationEvents: [{ stationId: 's1', event: 'approve', at: '2026-12-07T09:30:00.000Z' }],
     holds: [
