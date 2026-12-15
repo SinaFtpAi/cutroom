@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
 import { CutroomError } from '@cutroom/core';
+import { ProjectRoleSchema } from '@cutroom/schema';
+import { z } from 'zod';
 
 import {
   ACTION_CONFIRMATION_CODE,
@@ -10,8 +12,12 @@ import {
 import type { ActionServicePorts } from './ports.js';
 import { agentActionNames, requiresPersonConfirmation } from './registry.js';
 import type {
+  ActionActor,
+  ActionAgentJobPayload,
   ActionAgentPlan,
+  ActionAgentPlanStep,
   ActionAgentRunnerRequest,
+  ActionAgentTarget,
   ActionConfirmRequest,
   ActionContext,
   ActionDefinition,
@@ -39,8 +45,9 @@ import {
  * records one `actions` row, applies direct handlers or queues an
  * `agent` pool job, streams plan/progress events, gates destructive and
  * publish actions behind a person's confirmation, and exposes the
- * confirmation entry point. Direct handlers and agent steps both go
- * through the same role and agent-allowed gates.
+ * confirmation entry point. A queued agent action is claimed and run by
+ * the agent-pool worker through {@link runActionAgentJob}; a plan paused
+ * on a confirmable step persists its position and resumes on confirm.
  */
 
 /** Runtime id and clock factories every execution shares. */
@@ -51,16 +58,65 @@ interface Runtime {
   now: () => string;
 }
 
-/** Internal pause signal thrown when an agent plan hits a destructive step. */
+/** Internal pause signal thrown when an agent plan hits a confirmable step. */
 class ConfirmationPending extends Error {
   /**
    * @param pending - The proposed child action waiting for a person.
+   * @param planStepIndex - Index of that step in the parent's announced plan.
    */
-  constructor(readonly pending: ActionRecord) {
+  constructor(
+    readonly pending: ActionRecord,
+    readonly planStepIndex: number,
+  ) {
     super(`Action ${pending.name} needs a person's confirmation.`);
     this.name = 'ConfirmationPending';
   }
 }
+
+/** One executed plan step as the parent result records it. */
+interface PlanStepRecord {
+  /** Registry action the step called. */
+  action: string;
+  /** Child action row id. */
+  actionId: string;
+  /** Child handler result. */
+  result: unknown;
+}
+
+/** Accumulated progress of one plan run. */
+interface PlanProgress {
+  /** Steps finished so far, in plan order. */
+  steps: PlanStepRecord[];
+  /** Versions every finished step wrote. */
+  versions: ActionVersionRef[];
+}
+
+/**
+ * Position and progress a paused parent keeps while a person confirms one
+ * step: enough to resume at the right step after a restart, without
+ * re-reading the agent or rewriting history.
+ */
+const PendingPlanStateSchema = z.strictObject({
+  /** Proposed child action the person must confirm. */
+  awaitingActionId: z.string().min(1),
+  /** Index of the awaiting step in the announced plan. */
+  planStepIndex: z.number().int().nonnegative(),
+  /** Project role the plan steps run under. */
+  projectRole: ProjectRoleSchema,
+  /** Steps finished before the pause. */
+  steps: z.array(
+    z.strictObject({
+      action: z.string().min(1),
+      actionId: z.string().min(1),
+      result: z.unknown(),
+    }),
+  ),
+  /** Versions finished steps wrote before the pause. */
+  versions: z.array(z.custom<ActionVersionRef>()),
+});
+
+/** Persisted pending state of one paused plan. */
+type PendingPlanState = z.infer<typeof PendingPlanStateSchema>;
 
 /**
  * Builds the default runtime factories for production.
@@ -320,108 +376,458 @@ async function runDirectRecord(
 }
 
 /**
- * Runs one agent action row: enqueues an `agent` pool job, exposes a
- * plan-first scoped invoker to the runner, streams progress and stores
- * the aggregated result with versions. A destructive or publish step
- * pauses the parent action as `proposed` until a person confirms the
- * child action.
+ * Validates one announced plan completely: every step's action must be
+ * known, allowed to agents, direct, parse against its strict schema and
+ * meet the inherited role. A plan that fails any check is refused before
+ * the parent stores it, so the agent can never announce a harmless plan
+ * and call something else.
  *
- * @param definition - Registry definition (`mode: 'agent'`).
- * @param record - Existing row in `queued` state.
+ * @param definition - Parent registry definition.
+ * @param candidate - Plan the agent announced.
+ * @param role - Project role the agent inherited.
+ * @param agentActor - Actor string of the agent run.
+ * @returns The plan with every step's input parsed.
+ */
+function validatePlan(
+  definition: ActionDefinition,
+  candidate: ActionAgentPlan,
+  role: ActionContext['role'],
+  agentActor: ActionActor,
+): ActionAgentPlan {
+  const parsed = ActionAgentPlanSchema.safeParse(candidate);
+  if (!parsed.success) {
+    throw actionError(
+      ACTION_EXECUTION_CODE,
+      `Agent action '${definition.name}' plan is invalid.`,
+      'Give the plan a non-empty summary and steps with action and input.',
+      {
+        action: definition.name,
+        issues: parsed.error.issues.map((issue) => issue.message),
+      },
+    );
+  }
+  const steps: ActionAgentPlanStep[] = [];
+  for (const step of parsed.data.steps) {
+    const child = requireDefinition(step.action);
+    enforceAgentAllowed(child, agentActor);
+    if (child.mode !== 'direct') {
+      throw actionError(
+        ACTION_EXECUTION_CODE,
+        `Agent plan step '${step.action}' is not a direct action.`,
+        'Agent plans call direct registry actions only.',
+        { action: definition.name, step: step.action },
+      );
+    }
+    const input = parseActionInput(child, step.input);
+    enforceMinimumRole(child, role);
+    steps.push({
+      action: step.action,
+      input,
+      ...(step.reason === undefined ? {} : { reason: step.reason }),
+    });
+  }
+  return { summary: parsed.data.summary, steps };
+}
+
+/**
+ * Runs one validated plan step as a child action row. A confirmable step
+ * creates the child as `proposed` and raises {@link ConfirmationPending};
+ * a normal step runs inline and records its result and versions.
+ *
+ * @param parent - Parent agent action row.
+ * @param step - Validated plan step.
+ * @param stepIndex - Index of the step in the plan.
+ * @param progress - Accumulated plan progress to extend.
+ * @param role - Project role the step runs under.
+ * @param agentActor - Actor string of the agent run.
  * @param ports - Service ports.
  * @param runtime - Id and clock factories.
- * @param role - Role inherited by plan steps.
  * @param signal - Caller cancellation.
- * @returns The finished, awaiting-confirmation or cancelled outcome.
+ * @returns The child handler result.
  */
-async function runAgentRecord(
-  definition: ActionDefinition,
-  record: ActionRecord,
+async function executePlanStep(
+  parent: ActionRecord,
+  step: ActionAgentPlanStep,
+  stepIndex: number,
+  progress: PlanProgress,
+  role: ActionContext['role'],
+  agentActor: ActionActor,
   ports: ActionServicePorts,
   runtime: Runtime,
-  role: ActionContext['role'],
   signal: AbortSignal | undefined,
-): Promise<ActionDispatchOutcome> {
-  const queue = ports.queue;
-  const runner = ports.runAgentAction;
-  if (queue === undefined || runner === undefined) {
-    const failure = failureOf(
-      actionError(
-        ACTION_EXECUTION_CODE,
-        `Agent action '${definition.name}' has no agent runner wired.`,
-        'Wire the agent pool queue and runner in the server composition root.',
-        { action: definition.name },
-      ),
-      definition.name,
-    );
-    record.state = 'failed';
-    record.result = failure.result;
-    await persist(ports, record);
-    throw failure.error;
+): Promise<unknown> {
+  const childDefinition = requireDefinition(step.action);
+  const childRecord: ActionRecord = {
+    id: runtime.createId(),
+    name: childDefinition.name,
+    actor: agentActor,
+    projectId: parent.projectId,
+    editId: parent.editId,
+    input: step.input,
+    mode: 'direct',
+    state: 'queued',
+    plan: null,
+    result: null,
+    // The child belongs to the same agent run as its parent, so a
+    // confirmed child can find and resume the paused parent plan.
+    agentRunId: parent.agentRunId,
+    createdAt: runtime.now(),
+  };
+  if (requiresPersonConfirmation(childDefinition)) {
+    childRecord.state = 'proposed';
+    await ports.store.create(childRecord);
+    notify(ports, { type: 'action.changed', action: { ...childRecord } });
+    throw new ConfirmationPending({ ...childRecord }, stepIndex);
   }
-  const runId = runtime.createId();
-  record.agentRunId = runId;
-  const payload = {
-    pool: 'agent' as const,
-    kind: 'action-agent' as const,
+  await ports.store.create(childRecord);
+  notify(ports, { type: 'action.changed', action: { ...childRecord } });
+  const executed = await runDirectRecord(
+    childDefinition,
+    childRecord,
+    ports,
+    runtime,
+    role,
+    signal,
+  );
+  if (executed.outcome.status !== 'done') {
+    throw actionError(
+      ACTION_EXECUTION_CODE,
+      `Plan step '${step.action}' did not finish.`,
+      'Check the step input and target, then run the action again.',
+      { action: parent.name, step: step.action },
+    );
+  }
+  progress.versions.push(...executed.versions);
+  progress.steps.push({ action: step.action, actionId: childRecord.id, result: executed.result });
+  return executed.result;
+}
+
+/**
+ * Persists the paused parent with the position and progress a person's
+ * confirmation needs to resume it later.
+ *
+ * @param record - Parent agent action row.
+ * @param pendingActionId - Proposed child action id.
+ * @param planStepIndex - Index of the awaiting step.
+ * @param progress - Steps finished before the pause.
+ * @param role - Project role the plan runs under.
+ * @param ports - Service ports.
+ * @returns The awaiting outcome.
+ */
+async function pausePlan(
+  record: ActionRecord,
+  pendingActionId: string,
+  planStepIndex: number,
+  progress: PlanProgress,
+  role: ActionContext['role'],
+  ports: ActionServicePorts,
+): Promise<Extract<ActionDispatchOutcome, { status: 'awaiting-confirmation' }>> {
+  const pending: PendingPlanState = {
+    awaitingActionId: pendingActionId,
+    planStepIndex,
+    projectRole: role,
+    steps: progress.steps,
+    versions: progress.versions,
+  };
+  record.state = 'proposed';
+  record.result = pending;
+  await persist(ports, record);
+  return {
+    status: 'awaiting-confirmation',
+    action: { ...record },
+    pendingActionId,
+  };
+}
+
+/**
+ * Finishes one agent action row after its plan ran to the end.
+ *
+ * @param record - Parent agent action row.
+ * @param summary - Short summary for the result.
+ * @param progress - Every finished step and version.
+ * @param outcome - Runner tokens, when it reported any.
+ * @param ports - Service ports.
+ * @returns The done outcome.
+ */
+async function finishPlan(
+  record: ActionRecord,
+  summary: string,
+  progress: PlanProgress,
+  outcome: { tokensIn?: number; tokensOut?: number } | null,
+  ports: ActionServicePorts,
+): Promise<Extract<ActionDispatchOutcome, { status: 'done' }>> {
+  const lastStep = progress.steps.at(-1);
+  record.result = {
+    summary,
+    steps: progress.steps,
+    versions: [...progress.versions],
+    output: lastStep === undefined ? null : lastStep.result,
+    ...(outcome?.tokensIn === undefined ? {} : { tokensIn: outcome.tokensIn }),
+    ...(outcome?.tokensOut === undefined ? {} : { tokensOut: outcome.tokensOut }),
+  };
+  record.state = 'done';
+  await persist(ports, record);
+  return { status: 'done', action: { ...record } };
+}
+
+/**
+ * Runs the remaining steps of a stored plan. Used both by the live run
+ * (through `invokeAction`) and by the resume after a person confirms a
+ * paused step; both paths share the same validation and result shape.
+ *
+ * @param record - Parent agent action row.
+ * @param plan - Announced and validated plan.
+ * @param startIndex - First step index to run.
+ * @param progress - Accumulated plan progress.
+ * @param role - Project role the steps run under.
+ * @param agentActor - Actor string of the agent run.
+ * @param ports - Service ports.
+ * @param runtime - Id and clock factories.
+ * @param signal - Caller cancellation.
+ * @returns The awaiting outcome when a step needs a person, else null.
+ */
+async function runPlanSteps(
+  record: ActionRecord,
+  plan: ActionAgentPlan,
+  startIndex: number,
+  progress: PlanProgress,
+  role: ActionContext['role'],
+  agentActor: ActionActor,
+  ports: ActionServicePorts,
+  runtime: Runtime,
+  signal: AbortSignal | undefined,
+): Promise<Extract<ActionDispatchOutcome, { status: 'awaiting-confirmation' }> | null> {
+  for (let index = startIndex; index < plan.steps.length; index += 1) {
+    const step = plan.steps[index];
+    if (step === undefined) {
+      break;
+    }
+    try {
+      await executePlanStep(
+        record,
+        step,
+        index,
+        progress,
+        role,
+        agentActor,
+        ports,
+        runtime,
+        signal,
+      );
+    } catch (error: unknown) {
+      if (error instanceof ConfirmationPending) {
+        return pausePlan(record, error.pending.id, error.planStepIndex, progress, role, ports);
+      }
+      throw error;
+    }
+  }
+  return null;
+}
+
+/**
+ * Reads one child step's versions from its stored result.
+ *
+ * @param result - Stored child result.
+ * @returns The versions it wrote, or an empty list.
+ */
+function versionsOf(result: unknown): ActionVersionRef[] {
+  if (typeof result !== 'object' || result === null || Array.isArray(result)) {
+    return [];
+  }
+  const versions = (result as { versions?: unknown }).versions;
+  return Array.isArray(versions) ? (versions as ActionVersionRef[]) : [];
+}
+
+/**
+ * Builds the queued agent payload from a resolved target.
+ *
+ * @param record - Queued parent action row.
+ * @param definition - Parent registry definition.
+ * @param runId - Agent run id.
+ * @param role - Project role the agent inherits.
+ * @param target - Resolved ladder target and sandbox.
+ * @returns The payload to enqueue.
+ */
+function agentPayload(
+  record: ActionRecord,
+  definition: ActionDefinition,
+  runId: string,
+  role: ActionContext['role'],
+  target: ActionAgentTarget,
+): ActionAgentJobPayload {
+  return {
+    pool: 'agent',
+    kind: 'action-agent',
     runId,
     actionId: record.id,
     action: definition.name,
     input: record.input,
     actor: record.actor,
-    role,
+    projectRole: role,
     ...(record.projectId === null ? {} : { projectId: record.projectId }),
     ...(record.editId === null ? {} : { editId: record.editId }),
     allowedActions: agentActionNames(),
+    adapter: target.adapter,
+    model: target.model,
+    ...(target.account === undefined ? {} : { account: target.account }),
+    maxSeconds: target.maxSeconds,
+    jobRole: target.jobRole,
+    sandboxDir: target.sandboxDir,
+    bundle: target.bundle,
   };
+}
+
+/**
+ * Creates and enqueues one agent action row. Dispatch only queues: it
+ * returns as soon as the row exists, so the API can return the action id
+ * while the plan and progress stream from the agent-pool worker.
+ *
+ * @param definition - Parent registry definition (`mode: 'agent'`).
+ * @param request - Action request.
+ * @param input - Parsed input.
+ * @param actor - Parsed actor.
+ * @param role - Parsed project role.
+ * @param ports - Service ports.
+ * @param runtime - Id and clock factories.
+ * @param signal - Caller cancellation.
+ * @returns The queued outcome with the action id and job id.
+ */
+async function enqueueAgentAction(
+  definition: ActionDefinition,
+  request: ActionRequest,
+  input: Record<string, unknown>,
+  actor: ActionRecord['actor'],
+  role: ActionContext['role'],
+  ports: ActionServicePorts,
+  runtime: Runtime,
+  signal: AbortSignal | undefined,
+): Promise<Extract<ActionDispatchOutcome, { status: 'queued' }>> {
+  const queue = ports.queue;
+  const resolveTarget = ports.resolveAgentTarget;
+  if (queue === undefined || resolveTarget === undefined) {
+    throw actionError(
+      ACTION_EXECUTION_CODE,
+      `Agent action '${definition.name}' has no agent queue or target resolver wired.`,
+      'Wire the agent pool queue and the ladder target resolver in the server composition root.',
+      { action: definition.name },
+    );
+  }
+  const runId = runtime.createId();
+  const record = newRecord(
+    definition,
+    input,
+    request,
+    actor,
+    runtime.createId(),
+    runtime.now(),
+    'queued',
+  );
+  record.agentRunId = runId;
+  let target: ActionAgentTarget;
   try {
-    await queue.enqueueAgentJob(payload, signal);
+    target = await resolveTarget({
+      action: definition.name,
+      actor,
+      ...(record.projectId === null ? {} : { projectId: record.projectId }),
+      ...(record.editId === null ? {} : { editId: record.editId }),
+    });
   } catch (error: unknown) {
     return failAndThrow(ports, record, error, definition.name);
   }
+  await ports.store.create(record);
+  notify(ports, { type: 'action.changed', action: { ...record } });
+  try {
+    const payload = agentPayload(record, definition, runId, role, target);
+    const queuedJob = await queue.enqueueAgentJob(payload, signal);
+    return { status: 'queued', action: { ...record }, jobId: queuedJob.jobId };
+  } catch (error: unknown) {
+    return failAndThrow(ports, record, error, definition.name);
+  }
+}
+
+/**
+ * Claims and runs one queued agent action job, the agent-pool worker's
+ * entry point. It updates the action row through running, done, failed,
+ * cancelled or proposed, and builds the plan-first scoped invoker from
+ * the payload's resolved target.
+ *
+ * @param job - Payload the queue carried.
+ * @param ports - Service ports (store, backend and runner).
+ * @param signal - Worker cancellation.
+ * @returns The finished, awaiting-confirmation or cancelled outcome.
+ */
+export async function runActionAgentJob(
+  job: ActionAgentJobPayload,
+  ports: ActionServicePorts,
+  signal?: AbortSignal,
+): Promise<ActionDispatchOutcome> {
+  const definition = requireDefinition(job.action);
+  const record = await ports.store.get(job.actionId);
+  if (record === undefined) {
+    throw actionError(
+      ACTION_EXECUTION_CODE,
+      `Action '${job.actionId}' is not in the store.`,
+      'Enqueue the agent action through dispatchAction before running its job.',
+      { actionId: job.actionId },
+    );
+  }
+  if (record.state !== 'queued') {
+    throw actionError(
+      ACTION_CONFIRMATION_STATE_CODE,
+      `Action '${definition.name}' is ${record.state}, not queued.`,
+      'Claim each queued agent job once.',
+      { actionId: record.id, action: definition.name, state: record.state },
+    );
+  }
+  const runner = ports.runAgentAction;
+  if (runner === undefined) {
+    return failAndThrow(
+      ports,
+      record,
+      actionError(
+        ACTION_EXECUTION_CODE,
+        `Agent action '${definition.name}' has no agent runner wired.`,
+        'Wire the agent action runner in the server composition root.',
+        { action: definition.name },
+      ),
+      definition.name,
+    );
+  }
   record.state = 'running';
   await persist(ports, record);
-  let planShown = false;
+  const runtime = runtimeOf(ports);
+  const role = job.projectRole;
+  const agentActor = `agent:${job.runId}` as const;
+  const progress: PlanProgress = { steps: [], versions: [] };
   let plan: ActionAgentPlan | null = null;
-  const steps: { action: string; actionId: string; result: unknown }[] = [];
-  const versions: ActionVersionRef[] = [];
-  const agentActor = `agent:${runId}` as const;
-  const planIsShown = (): boolean => planShown;
+  let nextIndex = 0;
+  // Read through a closure: the runner assigns `plan` while running, so a
+  // direct comparison after the run would see the initial null type.
+  const planIsShown = (): boolean => plan !== null;
 
   const announcePlan = async (candidate: ActionAgentPlan): Promise<void> => {
-    if (planIsShown()) {
+    if (plan !== null) {
       throw actionError(
         ACTION_EXECUTION_CODE,
         `Agent action '${definition.name}' showed its plan twice.`,
         'Call announcePlan once before running plan steps.',
+        { action: definition.name },
       );
     }
-    const parsed = ActionAgentPlanSchema.safeParse(candidate);
-    if (!parsed.success) {
-      throw actionError(
-        ACTION_EXECUTION_CODE,
-        `Agent action '${definition.name}' plan is invalid.`,
-        'Give the plan a non-empty summary and steps with action and input.',
-        {
-          action: definition.name,
-          issues: parsed.error.issues.map((issue) => issue.message),
-        },
-      );
-    }
-    planShown = true;
-    plan = parsed.data;
-    record.plan = plan;
+    const validated = validatePlan(definition, candidate, role, agentActor);
+    plan = validated;
+    record.plan = validated;
     await persist(ports, record);
     notify(ports, {
       type: 'action.plan',
       actionId: record.id,
       action: definition.name,
-      plan,
+      plan: validated,
     });
   };
 
   const invokeAction = async (name: string, rawInput: unknown): Promise<unknown> => {
-    if (!planIsShown()) {
+    if (plan === null) {
       throw actionError(
         ACTION_EXECUTION_CODE,
         `Agent action '${definition.name}' called '${name}' before showing its plan.`,
@@ -437,64 +843,50 @@ async function runAgentRecord(
         { action: definition.name, step: name },
       );
     }
-    const childDefinition = requireDefinition(name);
-    enforceAgentAllowed(childDefinition, agentActor);
-    if (childDefinition.mode !== 'direct') {
+    const expected = plan.steps[nextIndex];
+    if (expected === undefined) {
       throw actionError(
         ACTION_EXECUTION_CODE,
-        `Agent plan step '${name}' is not a direct action.`,
-        'Agent plans call direct registry actions only.',
+        `Agent action '${definition.name}' called '${name}' but its plan has no more steps.`,
+        'Call only the steps of the announced plan, in order.',
         { action: definition.name, step: name },
       );
     }
-    const childInput = parseActionInput(childDefinition, rawInput);
-    enforceMinimumRole(childDefinition, role);
-    const childId = runtime.createId();
-    const childRecord: ActionRecord = {
-      id: childId,
-      name: childDefinition.name,
-      actor: agentActor,
-      projectId: record.projectId,
-      editId: record.editId,
-      input: childInput,
-      mode: 'direct',
-      state: 'queued',
-      plan: null,
-      result: null,
-      agentRunId: null,
-      createdAt: runtime.now(),
-    };
-    if (requiresPersonConfirmation(childDefinition)) {
-      childRecord.state = 'proposed';
-      await ports.store.create(childRecord);
-      notify(ports, { type: 'action.changed', action: { ...childRecord } });
-      throw new ConfirmationPending({ ...childRecord });
+    if (expected.action !== name) {
+      throw actionError(
+        ACTION_EXECUTION_CODE,
+        `Agent action '${definition.name}' called '${name}' out of plan order.`,
+        `Run the announced step '${expected.action}' next.`,
+        { action: definition.name, step: name, expected: expected.action },
+      );
     }
-    await ports.store.create(childRecord);
-    notify(ports, { type: 'action.changed', action: { ...childRecord } });
-    const executed = await runDirectRecord(
-      childDefinition,
-      childRecord,
+    const child = requireDefinition(name);
+    const input = parseActionInput(child, rawInput);
+    if (JSON.stringify(input) !== JSON.stringify(expected.input)) {
+      throw actionError(
+        ACTION_EXECUTION_CODE,
+        `Agent action '${definition.name}' called '${name}' with input that differs from its announced plan.`,
+        'Call the announced step with exactly its announced input.',
+        { action: definition.name, step: name },
+      );
+    }
+    const result = await executePlanStep(
+      record,
+      expected,
+      nextIndex,
+      progress,
+      role,
+      agentActor,
       ports,
       runtime,
-      role,
       signal,
     );
-    if (executed.outcome.status !== 'done') {
-      throw actionError(
-        ACTION_EXECUTION_CODE,
-        `Plan step '${name}' did not finish.`,
-        'Check the step input and target, then run the action again.',
-        { action: definition.name, step: name },
-      );
-    }
-    versions.push(...executed.versions);
-    steps.push({ action: name, actionId: childId, result: executed.result });
-    return executed.result;
+    nextIndex += 1;
+    return result;
   };
 
   const request: ActionAgentRunnerRequest = {
-    job: payload,
+    job,
     action: definition.name,
     input: record.input,
     description: definition.description,
@@ -516,6 +908,11 @@ async function runAgentRecord(
 
   try {
     const outcome = await runner(request, signal);
+    if (isAborted(signal)) {
+      record.state = 'cancelled';
+      await persist(ports, record);
+      return { status: 'cancelled', action: { ...record } };
+    }
     if (!planIsShown()) {
       throw actionError(
         ACTION_EXECUTION_CODE,
@@ -524,28 +921,10 @@ async function runAgentRecord(
         { action: definition.name },
       );
     }
-    const lastStep = steps.at(-1);
-    record.result = {
-      summary: outcome.summary,
-      steps,
-      versions: [...versions],
-      output: lastStep === undefined ? null : lastStep.result,
-      ...(outcome.tokensIn === undefined ? {} : { tokensIn: outcome.tokensIn }),
-      ...(outcome.tokensOut === undefined ? {} : { tokensOut: outcome.tokensOut }),
-    };
-    record.state = 'done';
-    await persist(ports, record);
-    return { status: 'done', action: { ...record } };
+    return await finishPlan(record, outcome.summary, progress, outcome, ports);
   } catch (error: unknown) {
     if (error instanceof ConfirmationPending) {
-      record.state = 'proposed';
-      record.result = { awaitingActionId: error.pending.id };
-      await persist(ports, record);
-      return {
-        status: 'awaiting-confirmation',
-        action: { ...record },
-        pendingActionId: error.pending.id,
-      };
+      return pausePlan(record, error.pending.id, error.planStepIndex, progress, role, ports);
     }
     if (isAborted(signal)) {
       record.state = 'cancelled';
@@ -557,7 +936,7 @@ async function runAgentRecord(
 }
 
 /**
- * Executes one existing action row according to its registry mode.
+ * Executes one existing direct action row according to its registry mode.
  *
  * @param definition - Registry definition.
  * @param record - Existing row.
@@ -575,17 +954,15 @@ async function executeExisting(
   role: ActionContext['role'],
   signal: AbortSignal | undefined,
 ): Promise<ActionDispatchOutcome> {
-  if (definition.mode === 'agent') {
-    return runAgentRecord(definition, record, ports, runtime, role, signal);
-  }
   return (await runDirectRecord(definition, record, ports, runtime, role, signal)).outcome;
 }
 
 /**
  * Dispatches one registry action: validates the request at the boundary,
- * creates an `actions` row, runs or queues it, and returns its outcome.
- * Destructive and publish actions from a person need `confirmed: true`;
- * from an agent they always stop at `proposed` until a person confirms.
+ * creates an `actions` row, runs a direct action at once or queues an
+ * `agent` action job, and returns its outcome. Destructive and publish
+ * actions from a person need `confirmed: true`; from an agent they always
+ * stop at `proposed` until a person confirms.
  *
  * @param request - Action request from the API, MCP or CLI.
  * @param ports - Service ports (store, backend, agent queue and runner).
@@ -606,6 +983,9 @@ export async function dispatchAction(
   const runtime = runtimeOf(ports);
   const needsPerson = requiresPersonConfirmation(definition);
   const mustWait = needsPerson && (isAgentActor(actor) || request.confirmed !== true);
+  if (definition.mode === 'agent' && !mustWait) {
+    return enqueueAgentAction(definition, request, input, actor, role, ports, runtime, signal);
+  }
   const record = newRecord(
     definition,
     input,
@@ -624,9 +1004,76 @@ export async function dispatchAction(
 }
 
 /**
+ * Resumes a parent plan after one of its confirmable steps finished, and
+ * finishes the parent when no step remains. This is what makes a
+ * multi-step plan survive the person's confirmation instead of leaving
+ * the parent in `proposed` forever.
+ *
+ * @param child - The confirmed child action row.
+ * @param childOutcome - Its finished outcome.
+ * @param ports - Service ports.
+ * @param signal - Caller cancellation.
+ * @returns The resumed parent outcome, or undefined when no parent waits.
+ */
+async function resumeParentPlan(
+  child: ActionRecord,
+  childOutcome: Extract<ActionDispatchOutcome, { status: 'done' }>,
+  ports: ActionServicePorts,
+  signal: AbortSignal | undefined,
+): Promise<ActionDispatchOutcome | undefined> {
+  if (child.agentRunId === null) {
+    return undefined;
+  }
+  const parent = await ports.store.findByAgentRunId(child.agentRunId);
+  if (parent?.state !== 'proposed') {
+    return undefined;
+  }
+  const plan = parent.plan;
+  if (plan === null) {
+    return undefined;
+  }
+  const parsed = PendingPlanStateSchema.safeParse(parent.result);
+  if (!parsed.success || parsed.data.awaitingActionId !== child.id) {
+    return undefined;
+  }
+  const pending = parsed.data;
+  const runtime = runtimeOf(ports);
+  const progress: PlanProgress = {
+    steps: [
+      ...pending.steps,
+      { action: child.name, actionId: child.id, result: childOutcome.action.result },
+    ],
+    versions: [...pending.versions, ...versionsOf(childOutcome.action.result)],
+  };
+  parent.state = 'running';
+  await persist(ports, parent);
+  try {
+    const paused = await runPlanSteps(
+      parent,
+      plan,
+      pending.planStepIndex + 1,
+      progress,
+      pending.projectRole,
+      `agent:${child.agentRunId}` as const,
+      ports,
+      runtime,
+      signal,
+    );
+    if (paused !== null) {
+      return paused;
+    }
+    return await finishPlan(parent, plan.summary, progress, null, ports);
+  } catch (error: unknown) {
+    return failAndThrow(ports, parent, error, parent.name);
+  }
+}
+
+/**
  * Confirms one proposed destructive or publish action as a person and
  * runs it. Agents are refused; the confirming person's role must meet
- * the action minimum and the action must still be `proposed`.
+ * the action minimum and the action must still be `proposed`. When the
+ * confirmed action was a step of a paused agent plan, the rest of that
+ * plan resumes and the parent reaches a result.
  *
  * @param request - Confirmation request naming the proposed action.
  * @param ports - Service ports.
@@ -687,7 +1134,12 @@ export async function confirmAction(
       confirmedBy: actor,
     };
     await persist(ports, record);
-    return { status: 'done', action: { ...record } };
+    const finished: Extract<ActionDispatchOutcome, { status: 'done' }> = {
+      status: 'done',
+      action: { ...record },
+    };
+    await resumeParentPlan(record, finished, ports, signal);
+    return finished;
   }
   return outcome;
 }

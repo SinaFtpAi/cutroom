@@ -17,11 +17,17 @@ import type {
  * `bindings.ts` read only this list.
  */
 
-/** Route shared by the four station direct-change actions. */
-const STATION_DIRECT_ROUTE: ActionApiRoute = {
-  method: 'POST',
-  path: '/api/stations/:id/direct-change',
-};
+/**
+ * Route of one action that has no dedicated route in the frozen §12 table:
+ * the generic `POST /api/actions/:name` family, with the name filled in so
+ * every generated binding is unambiguous.
+ *
+ * @param name - Registry action name.
+ * @returns The concrete action route.
+ */
+function actionRoute(name: string): ActionApiRoute {
+  return { method: 'POST', path: `/api/actions/${name}` };
+}
 
 /**
  * Checks one definition through the shared erasure helper below:
@@ -79,7 +85,7 @@ export const ACTION_REGISTRY: readonly ActionDefinition[] = [
     mode: 'direct',
     schema: ACTION_INPUT_SCHEMAS['pick-take'],
     minimumRole: 'operator',
-    api: STATION_DIRECT_ROUTE,
+    api: actionRoute('pick-take'),
     execute: ACTION_HANDLERS['pick-take'],
   }),
   defineAction({
@@ -89,7 +95,7 @@ export const ACTION_REGISTRY: readonly ActionDefinition[] = [
     mode: 'direct',
     schema: ACTION_INPUT_SCHEMAS['fix-caption-word'],
     minimumRole: 'operator',
-    api: STATION_DIRECT_ROUTE,
+    api: actionRoute('fix-caption-word'),
     execute: ACTION_HANDLERS['fix-caption-word'],
   }),
   defineAction({
@@ -99,7 +105,7 @@ export const ACTION_REGISTRY: readonly ActionDefinition[] = [
     mode: 'direct',
     schema: ACTION_INPUT_SCHEMAS['nudge-cut'],
     minimumRole: 'operator',
-    api: STATION_DIRECT_ROUTE,
+    api: actionRoute('nudge-cut'),
     execute: ACTION_HANDLERS['nudge-cut'],
   }),
   defineAction({
@@ -109,8 +115,28 @@ export const ACTION_REGISTRY: readonly ActionDefinition[] = [
     mode: 'direct',
     schema: ACTION_INPUT_SCHEMAS['toggle-cue'],
     minimumRole: 'operator',
-    api: STATION_DIRECT_ROUTE,
+    api: actionRoute('toggle-cue'),
     execute: ACTION_HANDLERS['toggle-cue'],
+  }),
+  defineAction({
+    name: 'merge-captions',
+    title: 'Merge captions',
+    description: 'Merge two adjacent caption chunks into one and re-render their range.',
+    mode: 'direct',
+    schema: ACTION_INPUT_SCHEMAS['merge-captions'],
+    minimumRole: 'operator',
+    api: actionRoute('merge-captions'),
+    execute: ACTION_HANDLERS['merge-captions'],
+  }),
+  defineAction({
+    name: 'split-caption',
+    title: 'Split a caption',
+    description: 'Split one caption chunk at a frame and re-render both ranges.',
+    mode: 'direct',
+    schema: ACTION_INPUT_SCHEMAS['split-caption'],
+    minimumRole: 'operator',
+    api: actionRoute('split-caption'),
+    execute: ACTION_HANDLERS['split-caption'],
   }),
   defineAction({
     name: 'set-priority',
@@ -119,7 +145,7 @@ export const ACTION_REGISTRY: readonly ActionDefinition[] = [
     mode: 'direct',
     schema: ACTION_INPUT_SCHEMAS['set-priority'],
     minimumRole: 'owner',
-    api: { method: 'PATCH', path: '/api/projects/:id' },
+    api: actionRoute('set-priority'),
     execute: ACTION_HANDLERS['set-priority'],
   }),
   defineAction({
@@ -129,7 +155,7 @@ export const ACTION_REGISTRY: readonly ActionDefinition[] = [
     mode: 'direct',
     schema: ACTION_INPUT_SCHEMAS['assign-station'],
     minimumRole: 'approver',
-    api: { method: 'POST', path: '/api/stations/:id/assign' },
+    api: actionRoute('assign-station'),
     execute: ACTION_HANDLERS['assign-station'],
   }),
   defineAction({
@@ -203,7 +229,7 @@ export const ACTION_REGISTRY: readonly ActionDefinition[] = [
     mode: 'direct',
     schema: ACTION_INPUT_SCHEMAS['save-script'],
     minimumRole: 'operator',
-    api: { method: 'POST', path: '/api/edits/:id/script' },
+    api: actionRoute('save-script'),
     execute: ACTION_HANDLERS['save-script'],
   }),
   defineAction({
@@ -214,7 +240,7 @@ export const ACTION_REGISTRY: readonly ActionDefinition[] = [
     schema: ACTION_INPUT_SCHEMAS['delete-edit'],
     minimumRole: 'owner',
     destructive: true,
-    api: { method: 'DELETE', path: '/api/edits/:id' },
+    api: actionRoute('delete-edit'),
     execute: ACTION_HANDLERS['delete-edit'],
   }),
   defineAction({
@@ -244,7 +270,7 @@ export const ACTION_REGISTRY: readonly ActionDefinition[] = [
     mode: 'direct',
     schema: ACTION_INPUT_SCHEMAS['update-project'],
     minimumRole: 'owner',
-    api: { method: 'PATCH', path: '/api/projects/:id' },
+    api: actionRoute('update-project'),
     execute: ACTION_HANDLERS['update-project'],
   }),
   defineAction({
@@ -254,7 +280,7 @@ export const ACTION_REGISTRY: readonly ActionDefinition[] = [
     mode: 'direct',
     schema: ACTION_INPUT_SCHEMAS['move-edit'],
     minimumRole: 'owner',
-    api: { method: 'POST', path: '/api/edits/:id/move' },
+    api: actionRoute('move-edit'),
     execute: ACTION_HANDLERS['move-edit'],
   }),
   defineAction({
@@ -264,7 +290,7 @@ export const ACTION_REGISTRY: readonly ActionDefinition[] = [
     mode: 'direct',
     schema: ACTION_INPUT_SCHEMAS['create-project'],
     minimumRole: 'owner',
-    api: { method: 'POST', path: '/api/actions/create-project' },
+    api: actionRoute('create-project'),
     execute: ACTION_HANDLERS['create-project'],
   }),
   defineAction({
@@ -395,7 +421,7 @@ export const ACTION_REGISTRY: readonly ActionDefinition[] = [
     mode: 'agent',
     schema: ACTION_INPUT_SCHEMAS['add-format'],
     minimumRole: 'owner',
-    api: { method: 'POST', path: '/api/actions/add-format' },
+    api: actionRoute('add-format'),
   }),
   defineAction({
     name: 'make-story-versions',
@@ -405,7 +431,7 @@ export const ACTION_REGISTRY: readonly ActionDefinition[] = [
     mode: 'agent',
     schema: ACTION_INPUT_SCHEMAS['make-story-versions'],
     minimumRole: 'operator',
-    api: { method: 'POST', path: '/api/actions/make-story-versions' },
+    api: actionRoute('make-story-versions'),
   }),
   defineAction({
     name: 'fix-judge-problems',
@@ -415,7 +441,7 @@ export const ACTION_REGISTRY: readonly ActionDefinition[] = [
     mode: 'agent',
     schema: ACTION_INPUT_SCHEMAS['fix-judge-problems'],
     minimumRole: 'approver',
-    api: { method: 'POST', path: '/api/actions/fix-judge-problems' },
+    api: actionRoute('fix-judge-problems'),
   }),
   defineAction({
     name: 'import-shoots',
@@ -425,6 +451,6 @@ export const ACTION_REGISTRY: readonly ActionDefinition[] = [
     mode: 'agent',
     schema: ACTION_INPUT_SCHEMAS['import-shoots'],
     minimumRole: 'operator',
-    api: { method: 'POST', path: '/api/actions/import-shoots' },
+    api: actionRoute('import-shoots'),
   }),
 ];

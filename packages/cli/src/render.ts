@@ -6,6 +6,8 @@ import { isFourKInput } from '@cutroom/media';
 import type { Envelope, ExecutePlanOptions, Finding, Locks, Plan, RunOutcome } from '@cutroom/core';
 import type { DoctorFixRunner, DoctorProbes } from '@cutroom/media';
 
+import type { ActionCliExecutor } from './commands/action.js';
+
 /**
  * One `sound search`/`sound fetch` bridge call as the CLI sees it: the
  * Openverse tool and operation, the validated params, optional input
@@ -79,6 +81,8 @@ export interface CliIO {
   runExecutor?: (plan: Plan, options: ExecutePlanOptions) => Promise<RunOutcome>;
   /** Openverse bridge runner override for tests; the real runner by default. */
   soundRunner?: SoundBridgeRunner;
+  /** Action server transport override for tests; built from the environment by default. */
+  actionExecutor?: ActionCliExecutor;
 }
 
 /**
@@ -105,6 +109,8 @@ export interface CommandContext {
   runExecutor?: (plan: Plan, options: ExecutePlanOptions) => Promise<RunOutcome>;
   /** Openverse bridge runner override for tests; the real runner by default. */
   soundRunner?: SoundBridgeRunner;
+  /** Action server transport override for tests; built from the environment by default. */
+  actionExecutor?: ActionCliExecutor;
   /** Machine locks for the executor run; the run command supplies its own. */
   locks?: Locks;
   /** Stderr writer for streamed progress lines; unset outside the binary. */

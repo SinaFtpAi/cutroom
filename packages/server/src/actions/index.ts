@@ -23,19 +23,22 @@ export {
   ACTION_APP_BUTTONS,
   ACTION_NAMES,
   APP_BUTTON_ACTIONS,
+  P10_APP_BUTTONS,
+  actionForAppButton,
   actionRoleRank,
   agentActionNames,
   getActionDefinition,
   requiresPersonConfirmation,
   roleMeetsMinimum,
 } from './registry.js';
+export type { P10AppButton } from './registry.js';
 export {
   actionMcpToolName,
   buildActionApiBindings,
   buildActionCliBindings,
   buildActionMcpBindings,
 } from './bindings.js';
-export { dispatchAction, confirmAction } from './engine.js';
+export { dispatchAction, confirmAction, runActionAgentJob } from './engine.js';
 export { proposeCommandActions } from './command.js';
 export { createInMemoryActionBackend } from './in-memory.js';
 export type {
@@ -62,12 +65,16 @@ export type {
 export { ActionAgentPlanSchema, ActionAgentPlanStepSchema } from './types.js';
 export type {
   ActionActor,
+  ActionAgentAdapter,
+  ActionAgentBundle,
   ActionAgentJobPayload,
   ActionAgentPlan,
   ActionAgentPlanStep,
+  ActionAgentRole,
   ActionAgentRunOutcome,
   ActionAgentRunner,
   ActionAgentRunnerRequest,
+  ActionAgentTarget,
   ActionApiBinding,
   ActionApiRoute,
   ActionCliBinding,

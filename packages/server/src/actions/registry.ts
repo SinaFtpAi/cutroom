@@ -85,41 +85,93 @@ export function agentActionNames(): readonly string[] {
 }
 
 /**
+ * One P10 app button (or button family) and the registry action it calls.
+ * A `button` ending in `*` is a family whose id ends in a row id, such as
+ * `cue-toggle-<cue id>`; the suffix is matched, never stored.
+ */
+export interface P10AppButton {
+  /** Exact button test id, or a prefix ending in `*` for per-row buttons. */
+  button: string;
+  /** Registry action the button calls. */
+  action: string;
+}
+
+/**
  * Every P10 app button that changes server data, mapped to the registry
  * action the button calls. Local-only controls (play/pause, layer
  * toggles, read-sheet paging, navigation) change no server state and
- * stay out of this map. Agent buttons from P12.09 reuse the same names.
+ * stay out of this list. Agent buttons from P12.09 reuse the same names.
+ * This list is the shared constant the app, the registry test and the
+ * command box read, so a renamed button cannot silently unmap.
  */
-export const APP_BUTTON_ACTIONS: Readonly<Record<string, string>> = {
-  'project-create': 'new-project',
-  'project-save': 'update-project',
-  'project-priority': 'set-priority',
-  'project-member-add': 'add-project-member',
-  'edit-create': 'create-edit',
-  'upload-start': 'register-upload',
-  'hold-take': 'hold-station',
-  'hold-release': 'release-station',
-  'note-add': 'add-note',
-  'range-note-submit': 'add-note',
-  'station-approve': 'approve-station',
-  'station-request-changes': 'request-changes',
-  'station-redo': 'redo-station',
-  'station-assign': 'assign-station',
-  'script-save': 'save-script',
-  'take-pick': 'pick-take',
-  'caption-word-save': 'fix-caption-word',
-  'cut-nudge': 'nudge-cut',
-  'cue-toggle': 'toggle-cue',
-  'queue-cancel': 'cancel-job',
-  'format-save': 'save-format-version',
-  'version-undo': 'undo-version',
-  'delete-confirm': 'delete-edit',
-  'agent-new-project': 'new-project',
-  'agent-add-format': 'add-format',
-  'agent-story-versions': 'make-story-versions',
-  'agent-fix-judge': 'fix-judge-problems',
-  'agent-import-shoots': 'import-shoots',
-};
+export const P10_APP_BUTTONS: readonly P10AppButton[] = [
+  { button: 'project-create', action: 'new-project' },
+  { button: 'project-save', action: 'update-project' },
+  { button: 'project-priority', action: 'set-priority' },
+  { button: 'project-add-member', action: 'add-project-member' },
+  { button: 'edit-create', action: 'create-edit' },
+  { button: 'upload-start', action: 'register-upload' },
+  { button: 'hold-take', action: 'hold-station' },
+  { button: 'hold-release', action: 'release-station' },
+  { button: 'note-add', action: 'add-note' },
+  { button: 'range-note-submit', action: 'add-note' },
+  { button: 'final-note-submit', action: 'add-note' },
+  { button: 'take-line-note-add', action: 'add-note' },
+  { button: 'station-approve', action: 'approve-station' },
+  { button: 'station-request-changes', action: 'request-changes' },
+  { button: 'station-redo', action: 'redo-station' },
+  { button: 'script-save', action: 'save-script' },
+  { button: 'take-use', action: 'pick-take' },
+  { button: 'take-agent-pick', action: 'pick-take' },
+  { button: 'caption-save', action: 'fix-caption-word' },
+  { button: 'caption-merge', action: 'merge-captions' },
+  { button: 'caption-split', action: 'split-caption' },
+  { button: 'rough-nudge-*', action: 'nudge-cut' },
+  { button: 'cue-toggle-*', action: 'toggle-cue' },
+  { button: 'queue-cancel', action: 'cancel-job' },
+  { button: 'job-cancel', action: 'cancel-job' },
+  { button: 'format-save', action: 'save-format-version' },
+  { button: 'format-ask-agent', action: 'add-format' },
+  { button: 'version-undo-*', action: 'undo-version' },
+  { button: 'delete-confirm', action: 'delete-edit' },
+  { button: 'agent-new-project', action: 'new-project' },
+  { button: 'agent-add-format', action: 'add-format' },
+  { button: 'agent-story-versions', action: 'make-story-versions' },
+  { button: 'agent-fix-judge', action: 'fix-judge-problems' },
+  { button: 'agent-import-shoots', action: 'import-shoots' },
+];
+
+/**
+ * Every exact P10 button id keyed to its registry action, derived from
+ * {@link P10_APP_BUTTONS}. Per-row families (`*` entries) are reachable
+ * only through {@link actionForAppButton}.
+ */
+export const APP_BUTTON_ACTIONS: Readonly<Record<string, string>> = Object.fromEntries(
+  P10_APP_BUTTONS.filter((entry) => !entry.button.endsWith('*')).map((entry) => [
+    entry.button,
+    entry.action,
+  ]),
+);
+
+/**
+ * Resolves one app button id to the registry action it calls, including
+ * per-row families such as `cue-toggle-<cue id>`.
+ *
+ * @param button - Button test id as the app renders it.
+ * @returns The registry action name, or undefined for a local-only button.
+ */
+export function actionForAppButton(button: string): string | undefined {
+  for (const entry of P10_APP_BUTTONS) {
+    if (entry.button.endsWith('*')) {
+      if (button.startsWith(entry.button.slice(0, -1))) {
+        return entry.action;
+      }
+    } else if (entry.button === button) {
+      return entry.action;
+    }
+  }
+  return undefined;
+}
 
 /** Alias kept for callers that spell the map with the `ACTION_` prefix. */
 export const ACTION_APP_BUTTONS = APP_BUTTON_ACTIONS;

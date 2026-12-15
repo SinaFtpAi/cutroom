@@ -17,7 +17,9 @@ import type { CommandContext, CommandOutcome } from '../render.js';
  * with an action name it validates input against the action's strict
  * schema and forwards one request to the injected server transport.
  * Destructive and publish actions require `--confirm`; the server still
- * asks a person before running them.
+ * asks a person before running them. The caller never sends an actor or
+ * role: the server derives both from its authenticated session and the
+ * project membership.
  */
 
 /** Arguments parsed from the CLI for one action invocation. */
@@ -28,10 +30,6 @@ export interface ActionCommandArgs {
   input?: string;
   /** Confirm a destructive or publish action. */
   confirm?: boolean;
-  /** Acting person string, for example `user:operator-1`. */
-  actor?: string;
-  /** Acting project role: owner, approver, operator or viewer. */
-  role?: string;
 }
 
 /** One validated action request sent to the server transport. */
@@ -40,10 +38,6 @@ export interface ActionCliExecutorRequest {
   name: string;
   /** Parsed input object validated against the action schema. */
   input: Record<string, unknown>;
-  /** Acting actor string. */
-  actor: string;
-  /** Acting project role. */
-  role: string;
   /** Whether the person confirmed a destructive or publish action. */
   confirmed: boolean;
 }
@@ -128,18 +122,78 @@ function parseInputJson(
 }
 
 /**
+ * Builds the default server transport for `cutroom action` from the
+ * CLI environment. `CUTROOM_SERVER_URL` names the server; the session
+ * token variable, when set, authenticates the request so the server can
+ * derive the person and role. Without a server URL the command has no
+ * transport and says so.
+ *
+ * @param context - Command context carrying the environment.
+ * @returns The transport, or undefined when no server URL is configured.
+ */
+export function createServerActionExecutor(context: CommandContext): ActionCliExecutor | undefined {
+  const serverUrl = context.env.CUTROOM_SERVER_URL?.trim();
+  if (serverUrl === undefined || serverUrl === '') {
+    return undefined;
+  }
+  const sessionToken = context.env.CUTROOM_SESSION_TOKEN;
+  return async (request) => {
+    try {
+      const response = await fetch(
+        `${serverUrl.replace(/\/+$/u, '')}/api/actions/${encodeURIComponent(request.name)}`,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            ...(sessionToken === undefined || sessionToken === ''
+              ? {}
+              : { authorization: `Bearer ${sessionToken}` }),
+          },
+          // The frozen P9.13 action body carries the input only; the
+          // server derives the actor and role from the session.
+          body: JSON.stringify({ input: request.input }),
+          ...(context.signal === undefined ? {} : { signal: context.signal }),
+        },
+      );
+      const body = (await response.json()) as {
+        ok?: boolean;
+        result?: unknown;
+        findings?: readonly Finding[];
+      };
+      return {
+        ok: body.ok ?? response.ok,
+        ...(body.result === undefined ? {} : { result: body.result }),
+        ...(body.findings === undefined ? {} : { findings: body.findings }),
+      };
+    } catch (error: unknown) {
+      const reason = error instanceof Error ? error.message : String(error);
+      return {
+        ok: false,
+        findings: [
+          finding(ACTION_EXECUTION_CODE, {
+            message: `Could not reach the Cutroom server: ${reason}.`,
+            hint: 'Check CUTROOM_SERVER_URL, start the server, then run the action again.',
+            data: { action: request.name },
+          }),
+        ],
+      };
+    }
+  };
+}
+
+/**
  * Runs `cutroom action [name]`: lists generated bindings when no action
  * is named, otherwise validates the action name, JSON input, schema and
  * confirmation flag and forwards the request to `execute`.
  *
- * @param args - Action name, input text and actor flags.
- * @param context - Command context (unused until a server transport is wired in the CLI entry).
- * @param execute - Server transport override; tests inject a fake.
+ * @param args - Action name, input text and confirmation flag.
+ * @param context - Command context carrying the server environment.
+ * @param execute - Server transport; the command never sends an actor or role.
  * @returns The command outcome; findings carry registered CR-E935x codes.
  */
 export async function actionCommand(
   args: ActionCommandArgs,
-  _context: CommandContext,
+  context: CommandContext,
   execute?: ActionCliExecutor,
 ): Promise<CommandOutcome> {
   const bindings = actionCliBindings();
@@ -184,19 +238,18 @@ export async function actionCommand(
       { action: actionName },
     );
   }
-  if (execute === undefined) {
+  const transport = execute ?? createServerActionExecutor(context);
+  if (transport === undefined) {
     return refusal(
       ACTION_EXECUTION_CODE,
-      'The CLI action command has no server transport wired.',
-      'Run the action through the Cutroom server; no server connection is configured in this build.',
+      'The CLI action command has no server transport.',
+      'Set CUTROOM_SERVER_URL to the Cutroom server, or run the action through the server API.',
       { action: actionName },
     );
   }
-  const response = await execute({
+  const response = await transport({
     name: actionName,
     input: validation.data,
-    actor: args.actor ?? 'user:cli',
-    role: args.role ?? 'operator',
     confirmed: args.confirm === true,
   });
   const findings = response.findings ?? [];

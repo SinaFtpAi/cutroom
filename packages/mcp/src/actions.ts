@@ -1,4 +1,4 @@
-import type { z } from 'zod';
+import { z } from 'zod';
 
 import { buildActionMcpBindings } from '@cutroom/server';
 
@@ -8,7 +8,22 @@ import { buildActionMcpBindings } from '@cutroom/server';
  * MCP surface can never drift from the API, CLI or command box. Person
  * decisions (`approve-station`, `request-changes`, `decide-proposal`)
  * have no binding because the registry marks them not allowed to agents.
+ *
+ * Every action tool carries the MCP `confirm` input beside the action
+ * schema: the write guard refuses a call without `confirm: true` before
+ * the CLI runs, and destructive or publish actions also pass `--confirm`
+ * so the server can hand the decision to a person. The caller never names
+ * an actor or role; the server derives both from its authenticated
+ * session and project membership (P12.08 fix round, finding 12).
  */
+
+/**
+ * Input keys of an action that hold paths and must stay inside the
+ * scoped edit. Every other action input holds row ids, names or text.
+ */
+const ACTION_PATH_KEYS: Readonly<Record<string, readonly string[]>> = {
+  'import-shoots': ['sourceDir'],
+};
 
 /** One MCP action tool as data: name, schema, confirmation flag and CLI argv. */
 export interface McpActionToolSpec {
@@ -24,7 +39,7 @@ export interface McpActionToolSpec {
   action: string;
   /** Whether a person must confirm before the action runs. */
   requiresConfirmation: boolean;
-  /** Strict input schema validated by the MCP SDK before the call. */
+  /** Strict input schema, plus `confirm` for the MCP write guard. */
   schema: z.ZodObject<z.ZodRawShape>;
   /** Input keys holding paths that must stay inside an edit scope. */
   pathKeys: readonly string[];
@@ -50,14 +65,20 @@ export const ACTION_MCP_TOOLS: readonly McpActionToolSpec[] = buildActionMcpBind
     mode: 'write',
     action: binding.action,
     requiresConfirmation: binding.requiresConfirmation,
-    schema: binding.schema,
-    pathKeys: [],
-    build: (input: Record<string, unknown>): string[] => [
-      'action',
-      binding.action,
-      '--input',
-      JSON.stringify(input),
-    ],
+    schema: binding.schema.extend({ confirm: z.boolean().optional() }),
+    pathKeys: ACTION_PATH_KEYS[binding.action] ?? [],
+    build: (input: Record<string, unknown>): string[] => {
+      // `confirm` is the MCP guard flag, not an action input: the action
+      // schema is strict, so it must never reach `--input`.
+      const { confirm, ...actionInput } = input;
+      return [
+        'action',
+        binding.action,
+        '--input',
+        JSON.stringify(actionInput),
+        ...(confirm === true ? ['--confirm'] : []),
+      ];
+    },
   }),
 );
 

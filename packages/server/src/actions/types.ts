@@ -225,6 +225,7 @@ export interface ActionRequest {
 /** Result of dispatching or confirming an action. */
 export type ActionDispatchOutcome =
   | { status: 'done'; action: ActionRecord }
+  | { status: 'queued'; action: ActionRecord; jobId: string }
   | { status: 'awaiting-confirmation'; action: ActionRecord; pendingActionId?: string }
   | { status: 'cancelled'; action: ActionRecord };
 
@@ -236,6 +237,58 @@ export interface ActionConfirmRequest {
   actor: string;
   /** The person's project role, checked against the action minimum. */
   role: string;
+}
+
+/** The agent job roles an action agent may run as (`AgentRole` in `@cutroom/agents`). */
+export type ActionAgentRole = 'station' | 'judge' | 'learning' | 'triage';
+
+/** Built-in adapter names an action agent may run on (`AgentAdapterName`). */
+export type ActionAgentAdapter = 'opencode' | 'codex' | 'claude' | 'agy' | 'fake';
+
+/**
+ * Everything one action agent reads, mirroring `AgentJobBundle` in
+ * `@cutroom/agents`: the server package does not depend on the agents
+ * package, so the payload carries the same fields in a local type.
+ */
+export interface ActionAgentBundle {
+  /** Path to the action skill file. */
+  skill: string;
+  /** Path to the playbook for the action. */
+  playbook: string;
+  /** Path to the resolved preset. */
+  preset: string;
+  /** Paths to golden examples. */
+  examples: string[];
+  /** Open notes, oldest first. */
+  notes: readonly unknown[];
+  /** Paths to stills at noted ranges. */
+  stills: string[];
+  /** Path to the transcript, when the edit has one. */
+  transcript?: string;
+  /** Current lint, check and QA findings. */
+  findings: readonly unknown[];
+}
+
+/**
+ * The resolved ladder target and sandbox for one action agent run,
+ * returned by `ActionServicePorts.resolveAgentTarget` so the engine never
+ * invents a model, account or sandbox and never reaches the agents package.
+ */
+export interface ActionAgentTarget {
+  /** Adapter the run uses. */
+  adapter: ActionAgentAdapter;
+  /** Model id the adapter passes to its CLI. */
+  model: string;
+  /** Account name; never a credential. Omitted for a single-account CLI. */
+  account?: string;
+  /** Hard time limit in seconds. */
+  maxSeconds: number;
+  /** Job role the agent run records. */
+  jobRole: ActionAgentRole;
+  /** Temp sandbox folder; the only writable place. */
+  sandboxDir: string;
+  /** Everything the agent reads in its sandbox. */
+  bundle: ActionAgentBundle;
 }
 
 /** Queued `agent` pool job payload for one agent action. */
@@ -254,14 +307,28 @@ export interface ActionAgentJobPayload {
   input: Record<string, unknown>;
   /** Actor that requested the action. */
   actor: ActionActor;
-  /** Role the agent inherits for minimum-role checks on plan steps. */
-  role: ProjectRole;
+  /** Project role the agent inherits for minimum-role checks on plan steps. */
+  projectRole: ProjectRole;
   /** Target project id, when any. */
   projectId?: string;
   /** Target edit id, when any. */
   editId?: string;
   /** Registry names the agent may call through its scoped invoker. */
   allowedActions: readonly string[];
+  /** Adapter name from the resolved ladder target. */
+  adapter: ActionAgentAdapter;
+  /** Model id from the resolved ladder target. */
+  model: string;
+  /** Account name from the resolved ladder target; never a credential. */
+  account?: string;
+  /** Hard time limit in seconds from the resolved ladder target. */
+  maxSeconds: number;
+  /** Agent job role the run records. */
+  jobRole: ActionAgentRole;
+  /** Temp sandbox folder from the resolved target. */
+  sandboxDir: string;
+  /** Bundle inputs from the resolved target. */
+  bundle: ActionAgentBundle;
 }
 
 /** What one action agent run produced. */
@@ -325,6 +392,8 @@ export interface ActionApiBinding {
   requiresConfirmation: boolean;
   /** Whether agents may call this action. */
   agentAllowed: boolean;
+  /** Strict input schema `GET /api/actions` publishes for this action. */
+  schema: z.ZodObject<z.ZodRawShape>;
 }
 
 /** One MCP tool binding generated for an agent-allowed registry action. */

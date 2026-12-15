@@ -1,3 +1,7 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { CutroomError } from '@cutroom/core';
 import { PROJECT_ROLES } from '@cutroom/schema';
 import { describe, expect, it } from 'vitest';
@@ -8,6 +12,8 @@ import {
   APP_BUTTON_ACTIONS,
   ActionAgentPlanSchema,
   InMemoryActionStore,
+  P10_APP_BUTTONS,
+  actionForAppButton,
   buildActionApiBindings,
   buildActionCliBindings,
   buildActionMcpBindings,
@@ -16,10 +22,13 @@ import {
   dispatchAction,
   getActionDefinition,
   proposeCommandActions,
+  runActionAgentJob,
 } from '../src/index.js';
 import type {
+  ActionAgentJobPayload,
   ActionAgentPlan,
   ActionAgentRunner,
+  ActionAgentTarget,
   ActionDispatchOutcome,
   ActionRequest,
   ActionServicePorts,
@@ -54,13 +63,31 @@ function makeHarness(runAgent?: ActionAgentRunner): {
   ports: ActionServicePorts;
   store: InMemoryActionStore;
   state: ReturnType<typeof createInMemoryActionBackend>['state'];
-  queued: unknown[];
+  queued: ActionAgentJobPayload[];
   events: ActionStreamEvent[];
+  target: ActionAgentTarget;
 } {
   const store = new InMemoryActionStore();
   const { backend, state } = createInMemoryActionBackend();
-  const queued: unknown[] = [];
+  const queued: ActionAgentJobPayload[] = [];
   const events: ActionStreamEvent[] = [];
+  const target: ActionAgentTarget = {
+    adapter: 'fake',
+    model: 'fake-model',
+    account: 'fake-account',
+    maxSeconds: 30,
+    jobRole: 'triage',
+    sandboxDir: 'sandbox',
+    bundle: {
+      skill: '',
+      playbook: '',
+      preset: '',
+      examples: [],
+      notes: [],
+      stills: [],
+      findings: [],
+    },
+  };
   let nextId = 0;
   const defaultRunner: ActionAgentRunner = async (request) => {
     await request.announcePlan({ summary: 'Empty plan.', steps: [] });
@@ -76,6 +103,7 @@ function makeHarness(runAgent?: ActionAgentRunner): {
       },
     },
     runAgentAction: runAgent ?? defaultRunner,
+    resolveAgentTarget: () => target,
     onEvent: (event) => {
       events.push(event);
     },
@@ -85,21 +113,124 @@ function makeHarness(runAgent?: ActionAgentRunner): {
     },
     now: () => '2026-12-14T10:00:00.000Z',
   };
-  return { ports, store, state, queued, events };
+  return { ports, store, state, queued, events, target };
 }
 
 /**
- * Dispatches one action and narrows the outcome to the done shape.
+ * Button test id prefixes that only move local view state (playback,
+ * seeking, layer preview, paging, draft editing and reloads). Every
+ * other `<button>` id in the app must resolve to a registry action.
+ */
+const LOCAL_ONLY_BUTTON_PREFIXES = [
+  'player-',
+  'read-sheet-',
+  'lane-toggle-',
+  'lane-mute-',
+  'lane-solo-',
+  'lane-item-',
+  'safe-zone-',
+  'timeline-',
+  'cue-select-',
+  'look-still-',
+  'rough-segment-',
+  'rough-shot-',
+  'rough-cut-frame-',
+  'final-still-',
+  'final-judge-problem-',
+  'version-diff-',
+];
+
+/** Exact local-only button ids: navigation, reloads and draft-state edits. */
+const LOCAL_ONLY_BUTTONS = new Set([
+  'sign-in-submit',
+  'station-next',
+  'note-mark',
+  'upload-pause',
+  'caption-edit',
+  'caption-cancel-edit',
+  'caption-highlight-add',
+  'caption-highlight-remove',
+  'look-grade-before',
+  'look-grade-after',
+  'final-cover-open',
+  'script-add-line',
+  'script-remove-line',
+]);
+
+/**
+ * Tells whether one app button id only moves local view state.
+ *
+ * @param id - Button test id from the app source.
+ * @returns True when the button changes no server data.
+ */
+function isLocalOnlyButton(id: string): boolean {
+  return (
+    id.endsWith('-retry') ||
+    id.endsWith('-seek') ||
+    LOCAL_ONLY_BUTTONS.has(id) ||
+    LOCAL_ONLY_BUTTON_PREFIXES.some((prefix) => id.startsWith(prefix))
+  );
+}
+
+/**
+ * Collects every `<button>` test id in the app source, normalizing
+ * per-row template ids to their prefix before the first interpolation.
+ *
+ * @returns The button ids the app renders.
+ */
+function appButtonIds(): string[] {
+  const appSrc = join(dirname(fileURLToPath(import.meta.url)), '../../app/src');
+  const ids = new Set<string>();
+  const visit = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        visit(path);
+      } else if (entry.name.endsWith('.tsx')) {
+        const source = readFileSync(path, 'utf8');
+        for (const match of source.matchAll(
+          /<button[^>]*?data-testid=(?:"([^"]+)"|\{`([^`$]+)(?:\$\{[^`]*`)?\})/gsu,
+        )) {
+          const id = match[1] ?? match[2];
+          if (id !== undefined && id !== '') {
+            ids.add(id);
+          }
+        }
+      }
+    }
+  };
+  visit(appSrc);
+  return [...ids].sort();
+}
+
+/**
+ * Dispatches one action and narrows the outcome to the done shape. A
+ * queued agent action is claimed and run the way the agent pool worker
+ * does, so the test sees the finished row.
  *
  * @param request - Action request to dispatch.
  * @param ports - Service ports from a harness.
+ * @param queue - Queued payloads from the same harness.
  * @returns The finished outcome.
  */
 async function dispatchDone(
   request: ActionRequest,
   ports: ActionServicePorts,
+  queue: ActionAgentJobPayload[] = [],
 ): Promise<Extract<ActionDispatchOutcome, { status: 'done' }>> {
   const outcome = await dispatchAction(request, ports);
+  if (outcome.status === 'queued') {
+    const payload = queue.at(-1);
+    if (payload === undefined) {
+      throw new Error('queued agent action without a payload');
+    }
+    const run = await runActionAgentJob(payload, ports);
+    expect(run.status).toBe('done');
+    if (run.status !== 'done') {
+      throw new Error(`expected done, got ${run.status}`);
+    }
+    return run;
+  }
   expect(outcome.status).toBe('done');
   if (outcome.status !== 'done') {
     throw new Error(`expected done, got ${outcome.status}`);
@@ -196,28 +327,132 @@ describe('action registry (P12.08)', () => {
     }
   });
 
-  it('maps every P10 app button that changes server data to a registry action', () => {
-    const expected = {
-      'project-create': 'new-project',
-      'edit-create': 'create-edit',
-      'upload-start': 'register-upload',
-      'hold-take': 'hold-station',
-      'hold-release': 'release-station',
-      'note-add': 'add-note',
-      'range-note-submit': 'add-note',
-      'station-approve': 'approve-station',
-      'station-request-changes': 'request-changes',
-      'station-redo': 'redo-station',
-      'script-save': 'save-script',
+  it('maps every mutating P10 app button to a registry action', () => {
+    // The shared constant is the source of truth the app reads, so this
+    // enumerates it instead of a hand-picked subset.
+    expect(P10_APP_BUTTONS.length).toBeGreaterThan(20);
+    const ids = new Set(P10_APP_BUTTONS.map((entry) => entry.button));
+    expect(ids.size).toBe(P10_APP_BUTTONS.length);
+    for (const entry of P10_APP_BUTTONS) {
+      const resolved = actionForAppButton(entry.button.replace(/\*$/, '1'));
+      expect(resolved, entry.button).toBe(entry.action);
+      expect(getActionDefinition(entry.action), entry.action).toBeDefined();
+    }
+    for (const [button, action] of Object.entries(APP_BUTTON_ACTIONS)) {
+      expect(ACTION_APP_BUTTONS[button], button).toBe(action);
+      expect(getActionDefinition(action), action).toBeDefined();
+    }
+    // The ids the P10 app renders, including per-row families, resolve to
+    // the registry names (fix round finding 3).
+    const expected: Record<string, string> = {
+      'project-add-member': 'add-project-member',
+      'caption-save': 'fix-caption-word',
+      'take-use': 'pick-take',
+      'take-agent-pick': 'pick-take',
+      'rough-nudge-left-1': 'nudge-cut',
+      'cue-toggle-1': 'toggle-cue',
+      'version-undo-1': 'undo-version',
+      'caption-merge': 'merge-captions',
+      'caption-split': 'split-caption',
+      'format-ask-agent': 'add-format',
+      'job-cancel': 'cancel-job',
+      'final-note-submit': 'add-note',
+      'take-line-note-add': 'add-note',
     };
     for (const [button, action] of Object.entries(expected)) {
-      expect(ACTION_APP_BUTTONS[button], button).toBe(action);
-      expect(APP_BUTTON_ACTIONS[button], button).toBe(action);
-      expect(getActionDefinition(action), action).toBeDefined();
+      expect(actionForAppButton(button), button).toBe(action);
     }
-    for (const action of Object.values(APP_BUTTON_ACTIONS)) {
-      expect(getActionDefinition(action), action).toBeDefined();
+    // Local-only controls stay unmapped.
+    expect(actionForAppButton('player-play-pause')).toBeUndefined();
+    expect(actionForAppButton('lane-toggle-captions')).toBeUndefined();
+  });
+
+  it('maps every mutating button the app source renders', () => {
+    // Derived from the app source, not a hand-picked list: a new
+    // mutating button fails here until it maps to a registry action
+    // (or is classified local-only above, with a reason in its name).
+    const ids = appButtonIds();
+    expect(ids.length).toBeGreaterThan(10);
+    const unmapped: string[] = [];
+    for (const id of ids) {
+      if (isLocalOnlyButton(id)) {
+        continue;
+      }
+      const resolved = actionForAppButton(id.endsWith('-') ? `${id}1` : id);
+      if (resolved === undefined) {
+        unmapped.push(id);
+      } else {
+        expect(getActionDefinition(resolved), id).toBeDefined();
+      }
     }
+    expect(unmapped).toEqual([]);
+  });
+
+  it('binds every action to an unambiguous route of the frozen §12 table', () => {
+    // The frozen families of plan/architecture.md section 12, with each
+    // `:id`/`:name` placeholder matched as one path segment.
+    const families = [
+      'POST /api/projects',
+      'GET /api/projects',
+      'POST /api/projects/:id/members',
+      'POST /api/edits',
+      'GET /api/edits',
+      'POST /api/stations/:id/hold',
+      'POST /api/stations/:id/release',
+      'POST /api/stations/:id/approve',
+      'POST /api/stations/:id/request-changes',
+      'POST /api/stations/:id/redo',
+      'POST /api/stations/:id/direct-change',
+      'POST /api/stations/:id/notes',
+      'POST /api/uploads',
+      'POST /api/jobs/:id/cancel',
+      'POST /api/issues/:id/verdict',
+      'POST /api/issue-events',
+      'POST /api/feedback-events',
+      'POST /api/proposals',
+      'POST /api/proposals/:id/decide',
+      'POST /api/formats',
+      'POST /api/formats/:id/versions',
+      'POST /api/versions/:id/undo',
+      'POST /api/actions/:name',
+    ];
+    const matchers = families.map((family) => {
+      const [method, path] = family.split(' ') as [string, string];
+      const pattern = new RegExp(
+        `^${path
+          .split('/')
+          .map((segment) => (segment.startsWith(':') ? '[^/]+' : segment))
+          .join('\\/')}$`,
+        'u',
+      );
+      return { method, pattern };
+    });
+    const bindings = buildActionApiBindings();
+    const seen = new Set<string>();
+    for (const binding of bindings) {
+      const key = `${binding.method} ${binding.path}`;
+      expect(seen.has(key), `duplicate route ${key}`).toBe(false);
+      seen.add(key);
+      expect(
+        matchers.some(
+          (matcher) => matcher.method === binding.method && matcher.pattern.test(binding.path),
+        ),
+        `${binding.action} uses ${key}`,
+      ).toBe(true);
+      expect(typeof binding.schema.safeParse, binding.action).toBe('function');
+    }
+    const actionRoute = bindings.find((binding) => binding.action === 'delete-edit');
+    expect(actionRoute?.method).toBe('POST');
+    expect(actionRoute?.path).toBe('/api/actions/delete-edit');
+    expect(bindings.find((binding) => binding.action === 'set-priority')?.path).toBe(
+      '/api/actions/set-priority',
+    );
+    expect(bindings.find((binding) => binding.action === 'update-project')?.path).toBe(
+      '/api/actions/update-project',
+    );
+    expect(bindings.find((binding) => binding.action === 'add-note')?.path).toBe(
+      '/api/stations/:id/notes',
+    );
   });
 });
 
@@ -392,6 +627,142 @@ describe('direct actions and access rules (P12.08)', () => {
     expect(store.records.size).toBe(before + 2);
     expect(events.some((event) => event.type === 'action.changed')).toBe(true);
   });
+
+  it('refuses an invalid preset at the boundary for every format action', async () => {
+    const { ports } = makeHarness();
+    const invalidPreset = { version: 1, format: { fps: 'thirty' } };
+    const requests: ActionRequest[] = [
+      {
+        name: 'create-format',
+        input: { creatorId: 'c1', kind: 'story', preset: invalidPreset },
+        actor: 'user:owner-1',
+        role: 'owner',
+      },
+      {
+        name: 'save-format-version',
+        input: { formatId: 'f1', preset: invalidPreset, reason: 'Bad preset.' },
+        actor: 'user:owner-1',
+        role: 'owner',
+      },
+      {
+        name: 'add-format',
+        input: { creatorId: 'c1', kind: 'story', preset: invalidPreset },
+        actor: 'user:owner-1',
+        role: 'owner',
+      },
+    ];
+    for (const request of requests) {
+      expect(await thrownCode(() => dispatchAction(request, ports)), request.name).toBe('CR-E9351');
+    }
+  });
+
+  it('preserves omitted format fields when a version is saved partially', async () => {
+    const { ports, state } = makeHarness();
+    const created = await dispatchDone(
+      {
+        name: 'create-format',
+        input: {
+          creatorId: 'c1',
+          kind: 'story',
+          preset: { version: 1, format: { fps: 30 } },
+          playbook: 'Open on the face.',
+          rubric: 'Clear story.',
+          stations: ['script', 'final'],
+          reason: 'Initial format.',
+        },
+        actor: 'user:owner-1',
+        role: 'owner',
+      },
+      ports,
+    );
+    const formatId = (created.action.result as { formatId: string }).formatId;
+    const saved = await dispatchDone(
+      {
+        name: 'save-format-version',
+        // Only the preset and reason: the playbook, rubric and stations
+        // must survive from the current version.
+        input: { formatId, preset: { version: 1, format: { fps: 24 } }, reason: 'Lower fps.' },
+        actor: 'user:owner-1',
+        role: 'owner',
+      },
+      ports,
+    );
+    const versionId = (saved.action.result as { versionId: string }).versionId;
+    const data = state.versions.get(versionId)?.data as {
+      preset: { format?: { fps?: number } };
+      playbook: string;
+      rubric: string;
+      stations: string[];
+    };
+    expect(data.preset.format?.fps).toBe(24);
+    expect(data.playbook).toBe('Open on the face.');
+    expect(data.rubric).toBe('Clear story.');
+    expect(data.stations).toEqual(['script', 'final']);
+  });
+
+  it('moves an edit to the end when no target is given and keeps orders unique', async () => {
+    const { ports, state } = makeHarness();
+    const created: string[] = [];
+    for (const title of ['Reel 1', 'Reel 2', 'Reel 3']) {
+      const done = await dispatchDone(
+        {
+          name: 'create-edit',
+          input: { projectId: 'p1', formatId: 'f1', title },
+          actor: 'user:owner-1',
+          role: 'owner',
+        },
+        ports,
+      );
+      created.push((done.action.result as { editId: string }).editId);
+    }
+    const [first] = created;
+    if (first === undefined) {
+      return;
+    }
+    const moved = await dispatchDone(
+      {
+        name: 'move-edit',
+        input: { editId: first },
+        actor: 'user:owner-1',
+        role: 'owner',
+      },
+      ports,
+    );
+    const orders = [...state.edits.values()]
+      .sort((left, right) => left.order - right.order)
+      .map((edit) => edit.order);
+    expect(orders).toEqual([1, 2, 3]);
+    expect(Math.max(...orders)).toBe(3);
+    expect(state.edits.get(first)?.order).toBe(3);
+    // beforeEditId: null means the same as omitted.
+    const movedAgain = await dispatchDone(
+      {
+        name: 'move-edit',
+        input: { editId: first, beforeEditId: null },
+        actor: 'user:owner-1',
+        role: 'owner',
+      },
+      ports,
+    );
+    expect(movedAgain.action.state).toBe('done');
+    // Moving before the last edit puts it at position 2.
+    const last = created[2];
+    if (last !== undefined) {
+      await dispatchDone(
+        {
+          name: 'move-edit',
+          input: { editId: first, beforeEditId: last },
+          actor: 'user:owner-1',
+          role: 'owner',
+        },
+        ports,
+      );
+      expect(state.edits.get(first)?.order).toBe(2);
+      const unique = new Set([...state.edits.values()].map((edit) => edit.order));
+      expect(unique.size).toBe(3);
+    }
+    expect(moved.action.state).toBe('done');
+  });
 });
 
 describe('command proposals and samples (P12.08)', () => {
@@ -421,6 +792,8 @@ describe('command proposals and samples (P12.08)', () => {
       'fix-caption-word': { stationId: 's1', caption: 'C1', text: 'Fixed.' },
       'nudge-cut': { stationId: 's1', cut: 'cut-1', frames: -2 },
       'toggle-cue': { stationId: 's1', cue: 'cue-1', enabled: true },
+      'merge-captions': { stationId: 's1', captions: ['c1', 'c2'] },
+      'split-caption': { stationId: 's1', caption: 'c1', frame: 12 },
       'set-priority': { projectId: 'p1', priority: 'high' },
       'assign-station': { stationId: 's1', assigneeId: 'u1' },
       'hold-station': { stationId: 's1' },
@@ -457,16 +830,43 @@ describe('command proposals and samples (P12.08)', () => {
       ACTION_REGISTRY.map((definition) => definition.name).sort(),
     );
     for (const definition of ACTION_REGISTRY) {
-      const { ports } = makeHarness();
+      const harness = makeHarness();
+      let input = sampleInputs[definition.name];
+      if (definition.name === 'undo-version') {
+        // Undo needs a current version with a parent; write two first.
+        const format = await dispatchDone(
+          {
+            name: 'create-format',
+            input: { creatorId: 'c1', kind: 'story', reason: 'First.' },
+            actor: 'user:owner-1',
+            role: 'owner',
+          },
+          harness.ports,
+          harness.queued,
+        );
+        const formatId = (format.action.result as { formatId: string }).formatId;
+        const second = await dispatchDone(
+          {
+            name: 'save-format-version',
+            input: { formatId, reason: 'Second.' },
+            actor: 'user:owner-1',
+            role: 'owner',
+          },
+          harness.ports,
+          harness.queued,
+        );
+        input = { versionId: (second.action.result as { versionId: string }).versionId };
+      }
       const outcome = await dispatchDone(
         {
           name: definition.name,
-          input: sampleInputs[definition.name],
+          input,
           actor: 'user:owner-1',
           role: 'owner',
           confirmed: true,
         },
-        ports,
+        harness.ports,
+        harness.queued,
       );
       expect(outcome.action.state, definition.name).toBe('done');
     }

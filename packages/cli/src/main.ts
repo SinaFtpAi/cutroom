@@ -5,6 +5,7 @@ import { Command, CommanderError } from 'commander';
 
 import { CutroomError, ENVELOPE_VERSION, finding } from '@cutroom/core';
 
+import { actionCommand, createServerActionExecutor } from './commands/action.js';
 import {
   blocksAddCommand,
   blocksCheckCommand,
@@ -177,6 +178,7 @@ function buildContext(io: CliIO, globals: MergedGlobals): CommandContext {
     ...(io.signal !== undefined ? { signal: io.signal } : {}),
     ...(io.runExecutor !== undefined ? { runExecutor: io.runExecutor } : {}),
     ...(io.soundRunner !== undefined ? { soundRunner: io.soundRunner } : {}),
+    ...(io.actionExecutor !== undefined ? { actionExecutor: io.actionExecutor } : {}),
     writeErr: io.writeErr,
     json: globals.json,
   };
@@ -900,6 +902,31 @@ function buildProgram(io: CliIO, state: RunState): Command {
     );
   });
   program.addCommand(mcpCmd);
+
+  const actionCmd = new Command('action')
+    .description('List registry actions or run one through the server')
+    .argument('[name]', 'Registry action name; omit to list every action')
+    .option('--input <json>', 'Action input as one JSON object')
+    .option('--confirm', 'Confirm a destructive or publish action');
+  addGlobalOptions(actionCmd);
+  actionCmd.action(async (nameArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const context = buildContext(io, globals);
+    const executor = io.actionExecutor ?? createServerActionExecutor(context);
+    recordOutcome(
+      command,
+      await actionCommand(
+        {
+          ...(typeof nameArg === 'string' ? { action: nameArg } : {}),
+          ...(typeof globals.values.input === 'string' ? { input: globals.values.input } : {}),
+          confirm: globals.values.confirm === true,
+        },
+        context,
+        executor,
+      ),
+    );
+  });
+  program.addCommand(actionCmd);
 
   const soundCmd = new Command('sound').description('Search and download openly licensed sound');
   const soundSearchCmd = new Command('search')

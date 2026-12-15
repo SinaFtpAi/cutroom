@@ -1,5 +1,6 @@
 import {
   NoteInputSchema,
+  PresetSchema,
   ProjectPrioritySchema,
   ProjectRoleSchema,
   StationNameSchema,
@@ -26,7 +27,7 @@ const FORMAT_KIND = z.enum(['reel', 'story', 'youtube']);
 
 /** Optional format body fields shared by create-format and save-format-version. */
 const FORMAT_FIELDS = {
-  preset: z.record(z.string(), z.unknown()).optional(),
+  preset: PresetSchema.optional(),
   playbook: z.string().optional(),
   rubric: z.string().optional(),
   stations: z.array(StationNameSchema).optional(),
@@ -61,6 +62,15 @@ export const ACTION_INPUT_SCHEMAS = {
     stationId: ID,
     cue: NON_BLANK,
     enabled: z.boolean(),
+  }),
+  'merge-captions': z.strictObject({
+    stationId: ID,
+    captions: z.tuple([ID, ID]),
+  }),
+  'split-caption': z.strictObject({
+    stationId: ID,
+    caption: ID,
+    frame: z.number().int().nonnegative(),
   }),
   'set-priority': z.strictObject({
     projectId: ID,

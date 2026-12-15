@@ -1,4 +1,5 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -12,12 +13,15 @@ import {
   confirmAction,
   createInMemoryActionBackend,
   dispatchAction,
+  runActionAgentJob,
 } from '../src/index.js';
 import type {
   ActionAgentJobPayload,
   ActionAgentPlan,
   ActionAgentRunner,
   ActionAgentRunnerRequest,
+  ActionAgentTarget,
+  ActionDispatchOutcome,
   ActionServicePorts,
   ActionStreamEvent,
 } from '../src/index.js';
@@ -26,7 +30,9 @@ import type {
  * Runs a real scripted action plan through the deterministic fake adapter:
  * the adapter writes `action-plan.json` inside its sandbox exactly as a
  * real agent writes its output, and this runner reads that file and feeds
- * it back through the action registry's scoped invoker.
+ * it back through the action registry's scoped invoker. The ladder
+ * target, role, model and account all come from the queued payload, so
+ * the runner invents nothing.
  *
  * @param planFor - Builds the plan the fake fixture writes for a request.
  * @returns A runner driving the fake adapter end to end.
@@ -50,7 +56,7 @@ function fakeAdapterRunner(
       const adapter = createFakeAdapter({ scenarioPath });
       const job = buildAgentJob({
         id: request.job.runId,
-        role: 'triage',
+        role: request.job.jobRole,
         sandboxDir,
         bundle: {
           skill: '',
@@ -61,9 +67,9 @@ function fakeAdapterRunner(
           stills: [],
           findings: [],
         },
-        model: 'fake-model',
-        account: 'fake-account',
-        maxSeconds: 30,
+        model: request.job.model,
+        account: request.job.account ?? 'fake-account',
+        maxSeconds: request.job.maxSeconds,
       });
       const result = await adapter.run(job, signal ?? new AbortController().signal);
       expect(result.outcome).toBe('changed');
@@ -106,7 +112,7 @@ function fakeAdapterRunner(
  * Builds a recording harness for agent actions.
  *
  * @param runAgentAction - Runner driving the agent step.
- * @returns Ports and recorded side effects.
+ * @returns Ports, recorded side effects and the resolved target.
  */
 function makeHarness(runAgentAction: ActionAgentRunner): {
   ports: ActionServicePorts;
@@ -114,11 +120,29 @@ function makeHarness(runAgentAction: ActionAgentRunner): {
   state: ReturnType<typeof createInMemoryActionBackend>['state'];
   queuePayloads: ActionAgentJobPayload[];
   events: ActionStreamEvent[];
+  target: ActionAgentTarget;
 } {
   const store = new InMemoryActionStore();
   const { backend, state } = createInMemoryActionBackend();
   const queuePayloads: ActionAgentJobPayload[] = [];
   const events: ActionStreamEvent[] = [];
+  const target: ActionAgentTarget = {
+    adapter: 'fake',
+    model: 'fake-model',
+    account: 'fake-account',
+    maxSeconds: 30,
+    jobRole: 'triage',
+    sandboxDir: mkdtempSync(join(tmpdir(), 'cutroom-action-target-')),
+    bundle: {
+      skill: 'skills/cutroom-actions/SKILL.md',
+      playbook: 'playbook.md',
+      preset: 'preset.yaml',
+      examples: [],
+      notes: [],
+      stills: [],
+      findings: [],
+    },
+  };
   let nextId = 0;
   const ports: ActionServicePorts = {
     store,
@@ -129,7 +153,8 @@ function makeHarness(runAgentAction: ActionAgentRunner): {
         return Promise.resolve({ jobId: `job-${String(queuePayloads.length)}` });
       },
     },
-    runAgentAction,
+    runAgentAction: runAgentAction,
+    resolveAgentTarget: () => target,
     onEvent: (event) => {
       events.push(event);
     },
@@ -139,7 +164,29 @@ function makeHarness(runAgentAction: ActionAgentRunner): {
     },
     now: () => '2026-12-14T11:00:00.000Z',
   };
-  return { ports, store, state, queuePayloads, events };
+  return { ports, store, state, queuePayloads, events, target };
+}
+
+/**
+ * Dispatches one agent action and runs the queued job the way the agent
+ * pool worker does.
+ *
+ * @param request - Action request to dispatch.
+ * @param harness - Harness whose queue payload and ports the worker uses.
+ * @returns The worker's outcome.
+ */
+async function dispatchAndRun(
+  request: Parameters<typeof dispatchAction>[0],
+  harness: ReturnType<typeof makeHarness>,
+): Promise<ActionDispatchOutcome> {
+  const dispatched = await dispatchAction(request, harness.ports);
+  expect(dispatched.status).toBe('queued');
+  const payload = harness.queuePayloads.at(-1);
+  expect(payload).toBeDefined();
+  if (payload === undefined) {
+    throw new Error('missing queued payload');
+  }
+  return runActionAgentJob(payload, harness.ports);
 }
 
 /**
@@ -174,29 +221,41 @@ describe('agent actions (P12.08)', () => {
         },
       ],
     }));
-    const { ports, store, state, queuePayloads, events } = makeHarness(runner);
-    const outcome = await dispatchAction(
+    const harness = makeHarness(runner);
+    const { store, state, queuePayloads, events, target } = harness;
+    const outcome = await dispatchAndRun(
       {
         name: 'new-project',
         input: { name: 'Demo Series', priority: 'high' },
         actor: 'user:owner-1',
         role: 'owner',
       },
-      ports,
+      harness,
     );
     expect(outcome.status).toBe('done');
     if (outcome.status !== 'done') {
       return;
     }
     expect(queuePayloads).toHaveLength(1);
-    expect(queuePayloads[0]).toMatchObject({
+    const payload = queuePayloads[0];
+    // The payload carries the resolved ladder target and job role, so a
+    // worker never invents a model, account or role.
+    expect(payload).toMatchObject({
       pool: 'agent',
       kind: 'action-agent',
       action: 'new-project',
       actor: 'user:owner-1',
+      projectRole: 'owner',
+      adapter: 'fake',
+      model: 'fake-model',
+      account: 'fake-account',
+      maxSeconds: 30,
+      jobRole: 'triage',
+      sandboxDir: target.sandboxDir,
+      bundle: target.bundle,
     });
-    expect(queuePayloads[0]?.allowedActions).toContain('create-project');
-    expect(queuePayloads[0]?.allowedActions).not.toContain('approve-station');
+    expect(payload?.allowedActions).toContain('create-project');
+    expect(payload?.allowedActions).not.toContain('approve-station');
     expect(outcome.action.mode).toBe('agent');
     expect(outcome.action.state).toBe('done');
     expect(outcome.action.plan?.steps.map((step) => step.action)).toEqual(['create-project']);
@@ -215,11 +274,43 @@ describe('agent actions (P12.08)', () => {
     expect(planIndex).toBeGreaterThanOrEqual(0);
     expect(progressIndex).toBeGreaterThan(planIndex);
     const child = [...store.records.values()].find((record) => record.name === 'create-project');
-    expect(child?.actor).toBe(`agent:${queuePayloads[0]?.runId ?? ''}`);
+    expect(child?.actor).toBe(`agent:${payload?.runId ?? ''}`);
     expect(child?.state).toBe('done');
   });
 
-  it('adds a format with a version reason and undoes that version', async () => {
+  it('queues an agent action and leaves it for the worker to claim', async () => {
+    const harness = makeHarness(fakeAdapterRunner(() => ({ summary: 'Empty.', steps: [] })));
+    const dispatched = await dispatchAction(
+      {
+        name: 'new-project',
+        input: { name: 'Demo' },
+        actor: 'user:owner-1',
+        role: 'owner',
+      },
+      harness.ports,
+    );
+    expect(dispatched.status).toBe('queued');
+    if (dispatched.status !== 'queued') {
+      return;
+    }
+    expect(dispatched.jobId).toBe('job-1');
+    expect(dispatched.action.agentRunId).toBeTruthy();
+    expect(harness.store.records.get(dispatched.action.id)?.state).toBe('queued');
+    // Nothing ran before the worker claimed the job.
+    expect(harness.state.projects.size).toBe(0);
+    const payload = harness.queuePayloads[0];
+    expect(payload).toBeDefined();
+    if (payload === undefined) {
+      return;
+    }
+    const run = await runActionAgentJob(payload, harness.ports);
+    expect(run.status).toBe('done');
+    expect(harness.store.records.get(dispatched.action.id)?.state).toBe('done');
+    // Claiming the same job twice is refused.
+    expect(await thrownCode(() => runActionAgentJob(payload, harness.ports))).toBe('CR-E9355');
+  });
+
+  it('adds a format with a version reason and undoes it by writing a new version', async () => {
     const runner = fakeAdapterRunner(() => ({
       summary: 'Add a story format.',
       steps: [
@@ -228,7 +319,7 @@ describe('agent actions (P12.08)', () => {
           input: {
             creatorId: 'creator-1',
             kind: 'story',
-            preset: { format: { fps: 30 } },
+            preset: { version: 1, format: { fps: 30 } },
             playbook: 'Open on the face.',
             rubric: 'Clear story.',
             stations: ['script', 'final'],
@@ -237,15 +328,15 @@ describe('agent actions (P12.08)', () => {
         },
       ],
     }));
-    const { ports, state } = makeHarness(runner);
-    const outcome = await dispatchAction(
+    const harness = makeHarness(runner);
+    const outcome = await dispatchAndRun(
       {
         name: 'add-format',
         input: { creatorId: 'creator-1', kind: 'story' },
         actor: 'user:owner-1',
         role: 'owner',
       },
-      ports,
+      harness,
     );
     expect(outcome.status).toBe('done');
     if (outcome.status !== 'done') {
@@ -261,27 +352,143 @@ describe('agent actions (P12.08)', () => {
       undoable: true,
     });
     expect(result.versions[0]?.author).toMatch(/^agent:/);
-    expect(state.formats.get(result.output.formatId)?.currentVersionId).toBe(
-      result.output.versionId,
+    const formatId = result.output.formatId;
+    const firstVersionId = result.output.versionId;
+    expect(harness.state.formats.get(formatId)?.currentVersionId).toBe(firstVersionId);
+
+    const second = await dispatchAction(
+      {
+        name: 'save-format-version',
+        input: { formatId, playbook: 'Open on the hands.', reason: 'Tuned the playbook.' },
+        actor: 'user:owner-1',
+        role: 'owner',
+      },
+      harness.ports,
     );
+    expect(second.status).toBe('done');
+    if (second.status !== 'done') {
+      return;
+    }
+    const secondVersionId = (second.action.result as { versionId: string }).versionId;
     const undone = await dispatchAction(
       {
         name: 'undo-version',
-        input: { versionId: result.output.versionId },
+        input: { versionId: secondVersionId },
+        actor: 'user:owner-1',
+        role: 'owner',
+      },
+      harness.ports,
+    );
+    expect(undone.status).toBe('done');
+    if (undone.status !== 'done') {
+      return;
+    }
+    const undoResult = undone.action.result as {
+      undone: boolean;
+      versionId: string;
+      currentVersionId: string;
+    };
+    expect(undoResult).toMatchObject({ undone: true, versionId: secondVersionId });
+    // History is never rewritten: the undone version row stays untouched,
+    // and a third version equal to its parent becomes current.
+    expect(harness.state.versions.get(secondVersionId)?.undoneAt).toBeNull();
+    const restored = harness.state.versions.get(undoResult.currentVersionId);
+    expect(restored?.parentVersionId).toBe(secondVersionId);
+    expect(restored?.reason).toBe(`Undo of version ${secondVersionId}.`);
+    expect(harness.state.formats.get(formatId)?.currentVersionId).toBe(restored?.id);
+    expect(restored?.data).toEqual(harness.state.versions.get(firstVersionId)?.data);
+    expect(harness.state.versions.size).toBe(3);
+  });
+
+  it('refuses to undo a missing, non-current or already undone version', async () => {
+    const harness = makeHarness(fakeAdapterRunner(() => ({ summary: 'Empty.', steps: [] })));
+    const { ports, state } = harness;
+    const created = await dispatchAction(
+      {
+        name: 'create-format',
+        input: { creatorId: 'creator-1', kind: 'story', reason: 'First.' },
         actor: 'user:owner-1',
         role: 'owner',
       },
       ports,
     );
-    expect(undone.status).toBe('done');
-    if (undone.status === 'done') {
-      expect(undone.action.result).toMatchObject({
-        undone: true,
-        versionId: result.output.versionId,
-      });
+    expect(created.status).toBe('done');
+    if (created.status !== 'done') {
+      return;
     }
-    expect(state.versions.get(result.output.versionId)?.undoneAt).not.toBeNull();
-    expect(state.formats.get(result.output.formatId)?.currentVersionId).toBeNull();
+    const firstId = (created.action.result as { versionId: string }).versionId;
+    expect(
+      await thrownCode(() =>
+        dispatchAction(
+          {
+            name: 'undo-version',
+            input: { versionId: 'missing' },
+            actor: 'user:owner-1',
+            role: 'owner',
+          },
+          ports,
+        ),
+      ),
+    ).toBe('CR-E9356');
+    // The first version has no parent to restore.
+    expect(
+      await thrownCode(() =>
+        dispatchAction(
+          {
+            name: 'undo-version',
+            input: { versionId: firstId },
+            actor: 'user:owner-1',
+            role: 'owner',
+          },
+          ports,
+        ),
+      ),
+    ).toBe('CR-E9356');
+    const second = await dispatchAction(
+      {
+        name: 'save-format-version',
+        input: {
+          formatId: (created.action.result as { formatId: string }).formatId,
+          reason: 'Second.',
+        },
+        actor: 'user:owner-1',
+        role: 'owner',
+      },
+      ports,
+    );
+    expect(second.status).toBe('done');
+    // `firstId` is no longer current.
+    expect(
+      await thrownCode(() =>
+        dispatchAction(
+          {
+            name: 'undo-version',
+            input: { versionId: firstId },
+            actor: 'user:owner-1',
+            role: 'owner',
+          },
+          ports,
+        ),
+      ),
+    ).toBe('CR-E9356');
+    const stale = state.versions.get(firstId);
+    expect(stale).toBeDefined();
+    if (stale !== undefined) {
+      stale.undoneAt = '2026-12-14T10:00:00.000Z';
+    }
+    expect(
+      await thrownCode(() =>
+        dispatchAction(
+          {
+            name: 'undo-version',
+            input: { versionId: firstId },
+            actor: 'user:owner-1',
+            role: 'owner',
+          },
+          ports,
+        ),
+      ),
+    ).toBe('CR-E9356');
   });
 
   it('makes story versions with reasons and fixes judge problems through plans', async () => {
@@ -306,14 +513,14 @@ describe('agent actions (P12.08)', () => {
       return { summary: plan.summary, seconds: 0.1 };
     };
     const storyHarness = makeHarness(storyRunner);
-    const outcome = await dispatchAction(
+    const outcome = await dispatchAndRun(
       {
         name: 'make-story-versions',
         input: { editId: 'edit-1', count: 3 },
         actor: 'user:operator-1',
         role: 'operator',
       },
-      storyHarness.ports,
+      storyHarness,
     );
     expect(outcome.status).toBe('done');
     if (outcome.status === 'done') {
@@ -342,14 +549,14 @@ describe('agent actions (P12.08)', () => {
       await request.invokeAction(plan.steps[0]?.action ?? '', plan.steps[0]?.input);
       return { summary: plan.summary, seconds: 0.1 };
     });
-    const fixed = await dispatchAction(
+    const fixed = await dispatchAndRun(
       {
         name: 'fix-judge-problems',
         input: { stationId: 'station-1' },
         actor: 'user:approver-1',
         role: 'approver',
       },
-      fixHarness.ports,
+      fixHarness,
     );
     expect(fixed.status).toBe('done');
     expect(fixHarness.state.versions.size).toBe(1);
@@ -373,62 +580,167 @@ describe('agent actions (P12.08)', () => {
       }
       return { summary: plan.summary, seconds: 0.1 };
     };
-    const { ports, state } = makeHarness(runner);
-    const outcome = await dispatchAction(
+    const harness = makeHarness(runner);
+    const outcome = await dispatchAndRun(
       {
         name: 'import-shoots',
         input: { projectId: 'project-1' },
         actor: 'user:operator-1',
         role: 'operator',
       },
-      ports,
+      harness,
     );
     expect(outcome.status).toBe('done');
-    expect(state.edits.size).toBe(1);
-    expect(state.uploads).toHaveLength(1);
+    expect(harness.state.edits.size).toBe(1);
+    expect(harness.state.uploads).toHaveLength(1);
   });
 
-  it('requires the plan before any agent action call and refuses forbidden tools', async () => {
+  it('requires the plan before any agent action call and refuses forbidden plan steps', async () => {
     const beforePlan = makeHarness(async (request) => {
       await request.invokeAction('create-project', { name: 'Sneaky' });
       return { summary: 'Done.', seconds: 0.1 };
     });
-    await expect(
-      dispatchAction(
-        { name: 'new-project', input: { name: 'Demo' }, actor: 'user:owner-1', role: 'owner' },
-        beforePlan.ports,
+    expect(
+      await thrownCode(() =>
+        dispatchAndRun(
+          { name: 'new-project', input: { name: 'Demo' }, actor: 'user:owner-1', role: 'owner' },
+          beforePlan,
+        ),
       ),
-    ).rejects.toThrow(CutroomError);
+    ).toBe('CR-E9356');
     expect(beforePlan.state.projects.size).toBe(0);
     const forbidden = makeHarness(async (request) => {
       await request.announcePlan({
         summary: 'Try to approve.',
         steps: [{ action: 'approve-station', input: { stationId: 's1' } }],
       });
-      await request.invokeAction('approve-station', { stationId: 's1' });
       return { summary: 'Done.', seconds: 0.1 };
     });
     expect(
       await thrownCode(() =>
-        dispatchAction(
+        dispatchAndRun(
           { name: 'new-project', input: { name: 'Demo' }, actor: 'user:owner-1', role: 'owner' },
-          forbidden.ports,
+          forbidden,
         ),
       ),
     ).toBe('CR-E9353');
+    const unknown = makeHarness(async (request) => {
+      await request.announcePlan({
+        summary: 'Try an unknown action.',
+        steps: [{ action: 'no-such-action', input: {} }],
+      });
+      return { summary: 'Done.', seconds: 0.1 };
+    });
+    expect(
+      await thrownCode(() =>
+        dispatchAndRun(
+          { name: 'new-project', input: { name: 'Demo' }, actor: 'user:owner-1', role: 'owner' },
+          unknown,
+        ),
+      ),
+    ).toBe('CR-E9350');
+    const invalidInput = makeHarness(async (request) => {
+      await request.announcePlan({
+        summary: 'Malformed input.',
+        steps: [{ action: 'create-project', input: { name: '' } }],
+      });
+      return { summary: 'Done.', seconds: 0.1 };
+    });
+    expect(
+      await thrownCode(() =>
+        dispatchAndRun(
+          { name: 'new-project', input: { name: 'Demo' }, actor: 'user:owner-1', role: 'owner' },
+          invalidInput,
+        ),
+      ),
+    ).toBe('CR-E9351');
+    const agentStep = makeHarness(async (request) => {
+      await request.announcePlan({
+        summary: 'Nested agent action.',
+        steps: [{ action: 'add-format', input: { creatorId: 'c1', kind: 'story' } }],
+      });
+      return { summary: 'Done.', seconds: 0.1 };
+    });
+    expect(
+      await thrownCode(() =>
+        dispatchAndRun(
+          { name: 'new-project', input: { name: 'Demo' }, actor: 'user:owner-1', role: 'owner' },
+          agentStep,
+        ),
+      ),
+    ).toBe('CR-E9356');
   });
 
-  it('pauses an agent plan before a destructive step until a person confirms', async () => {
+  it('refuses calls outside the announced plan and out of order', async () => {
+    const unplanned = makeHarness(async (request) => {
+      await request.announcePlan({
+        summary: 'One step.',
+        steps: [{ action: 'create-project', input: { name: 'Demo' } }],
+      });
+      await request.invokeAction('add-note', {
+        stationId: 's1',
+        note: { scope: 'station', text: 'Unplanned.' },
+      });
+      return { summary: 'Done.', seconds: 0.1 };
+    });
+    expect(
+      await thrownCode(() =>
+        dispatchAndRun(
+          { name: 'new-project', input: { name: 'Demo' }, actor: 'user:owner-1', role: 'owner' },
+          unplanned,
+        ),
+      ),
+    ).toBe('CR-E9356');
+    const changedInput = makeHarness(async (request) => {
+      await request.announcePlan({
+        summary: 'One step.',
+        steps: [{ action: 'create-project', input: { name: 'Demo' } }],
+      });
+      await request.invokeAction('create-project', { name: 'Something Else' });
+      return { summary: 'Done.', seconds: 0.1 };
+    });
+    expect(
+      await thrownCode(() =>
+        dispatchAndRun(
+          { name: 'new-project', input: { name: 'Demo' }, actor: 'user:owner-1', role: 'owner' },
+          changedInput,
+        ),
+      ),
+    ).toBe('CR-E9356');
+    const outOfOrder = makeHarness(async (request) => {
+      await request.announcePlan({
+        summary: 'Two steps.',
+        steps: [
+          { action: 'create-project', input: { name: 'Demo' } },
+          { action: 'register-upload', input: { editId: 'edit-1', fileName: 'clip.mp4' } },
+        ],
+      });
+      await request.invokeAction('register-upload', { editId: 'edit-1', fileName: 'clip.mp4' });
+      return { summary: 'Done.', seconds: 0.1 };
+    });
+    expect(
+      await thrownCode(() =>
+        dispatchAndRun(
+          { name: 'new-project', input: { name: 'Demo' }, actor: 'user:owner-1', role: 'owner' },
+          outOfOrder,
+        ),
+      ),
+    ).toBe('CR-E9356');
+  });
+
+  it('pauses an agent plan before a destructive step and resumes after confirmation', async () => {
     const runner = fakeAdapterRunner((request) => ({
-      summary: 'Delete the old edit.',
+      summary: 'Delete the old edit, then create a project.',
       steps: [
         {
           action: 'delete-edit',
           input: { editId: request.job.editId ?? 'missing-edit' },
         },
+        { action: 'create-project', input: { name: 'After the delete', priority: 'normal' } },
       ],
     }));
-    const { ports, store, state } = makeHarness(runner);
+    const harness = makeHarness(runner);
+    const { ports, store, state } = harness;
     const created = await dispatchAction(
       {
         name: 'create-edit',
@@ -443,15 +755,15 @@ describe('agent actions (P12.08)', () => {
       return;
     }
     const editId = (created.action.result as { editId: string }).editId;
-    const paused = await dispatchAction(
+    const paused = await dispatchAndRun(
       {
-        name: 'new-project',
-        input: { name: 'Demo' },
+        name: 'import-shoots',
+        input: {},
         editId,
         actor: 'user:owner-1',
         role: 'owner',
       },
-      ports,
+      harness,
     );
     expect(paused.status).toBe('awaiting-confirmation');
     if (paused.status !== 'awaiting-confirmation') {
@@ -459,6 +771,7 @@ describe('agent actions (P12.08)', () => {
     }
     expect(paused.action.state).toBe('proposed');
     expect(paused.pendingActionId).toBeTruthy();
+    const parentId = paused.action.id;
     expect(state.edits.has(editId)).toBe(true);
     const pending = paused.pendingActionId ?? '';
     expect(store.records.get(pending)?.state).toBe('proposed');
@@ -468,5 +781,16 @@ describe('agent actions (P12.08)', () => {
     );
     expect(confirmed.status).toBe('done');
     expect(state.edits.has(editId)).toBe(false);
+    // The step after the confirmed destructive step ran, and the parent
+    // reached a result instead of staying proposed forever.
+    expect(state.projects.size).toBe(1);
+    const parent = store.records.get(parentId);
+    expect(parent?.state).toBe('done');
+    const result = parent?.result as {
+      steps: { action: string; actionId: string }[];
+      output: { projectId: string } | null;
+    };
+    expect(result.steps.map((step) => step.action)).toEqual(['delete-edit', 'create-project']);
+    expect(result.output).toMatchObject({ name: 'After the delete' });
   });
 });

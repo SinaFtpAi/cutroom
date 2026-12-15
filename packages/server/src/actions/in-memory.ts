@@ -1,14 +1,34 @@
 import type { NoteInput, ProjectPriority, ProjectRole } from '@cutroom/schema';
 import type { DirectChange } from '../contracts/index.js';
 
+import { ACTION_EXECUTION_CODE } from './codes.js';
 import type {
   ActionBackendPort,
   ActionFeedbackEventInput,
   ActionIssueEventInput,
   ActionVersionWrite,
+  FormatBodyInput,
   StationCommandInput,
 } from './ports.js';
 import type { ActionActor, ActionContext, ActionVersionRef } from './types.js';
+import { actionError } from './validation.js';
+
+/**
+ * Builds the refusal a refused undo throws: CR-E9356 names the state
+ * problem so the API, CLI and MCP all report one registered code.
+ *
+ * @param message - One sentence naming why the undo is refused.
+ * @param hint - The exact fix.
+ * @param data - Structured ids for the envelope.
+ * @returns The error to throw.
+ */
+function undoRefusal(
+  message: string,
+  hint: string,
+  data: Record<string, unknown>,
+): ReturnType<typeof actionError> {
+  return actionError(ACTION_EXECUTION_CODE, message, hint, data);
+}
 
 /**
  * In-memory action backend (P12.08): applies the same domain effects the
@@ -107,6 +127,10 @@ export interface InMemoryActionState {
   members: { projectId: string; userId: string; role: ProjectRole }[];
   /** Direct station changes in call order. */
   directChanges: { stationId: string; change: DirectChange; actor: ActionActor }[];
+  /** Caption merges in call order. */
+  captionMerges: { stationId: string; captions: readonly [string, string]; actor: ActionActor }[];
+  /** Caption splits in call order. */
+  captionSplits: { stationId: string; caption: string; frame: number; actor: ActionActor }[];
   /** Notes in call order. */
   notes: { id: string; stationId: string; note: NoteInput; actor: ActionActor }[];
   /** Station lifecycle commands in call order. */
@@ -144,6 +168,8 @@ export function createInMemoryActionBackend(): {
     versions: new Map(),
     members: [],
     directChanges: [],
+    captionMerges: [],
+    captionSplits: [],
     notes: [],
     stationCommands: [],
     uploads: [],
@@ -292,6 +318,32 @@ export function createInMemoryActionBackend(): {
       state.stations.set(input.stationId, station);
       return Promise.resolve({ stationId: input.stationId, command: input.command });
     },
+    mergeCaptions(input, context) {
+      state.captionMerges.push({
+        stationId: input.stationId,
+        captions: input.captions,
+        actor: context.actor,
+      });
+      return Promise.resolve({
+        stationId: input.stationId,
+        captionId: `${input.captions[0]}+${input.captions[1]}`,
+      });
+    },
+    splitCaption(input, context) {
+      state.captionSplits.push({
+        stationId: input.stationId,
+        caption: input.caption,
+        frame: input.frame,
+        actor: context.actor,
+      });
+      return Promise.resolve({
+        stationId: input.stationId,
+        captionIds: [
+          `${input.caption}@${String(input.frame)}a`,
+          `${input.caption}@${String(input.frame)}b`,
+        ] as const,
+      });
+    },
     addNote(input, context) {
       const noteId = context.createId();
       state.notes.push({
@@ -318,15 +370,28 @@ export function createInMemoryActionBackend(): {
     },
     moveEdit(input) {
       const edit = state.edits.get(input.editId);
-      const target =
-        input.beforeEditId === undefined || input.beforeEditId === null
-          ? undefined
-          : state.edits.get(input.beforeEditId);
-      const order = target === undefined ? (edit?.order ?? editOrder) : target.order - 1;
-      if (edit !== undefined) {
-        edit.order = order;
+      if (edit === undefined) {
+        return Promise.resolve({ editId: input.editId, order: 0 });
       }
-      return Promise.resolve({ editId: input.editId, order });
+      // Recompute the owning project's order from scratch: duplicated
+      // orders (from earlier moves or seeded rows) become contiguous and
+      // unique, and the moved edit lands before its target or at the end.
+      const siblings = [...state.edits.values()]
+        .filter((candidate) => candidate.projectId === edit.projectId)
+        .sort((left, right) =>
+          left.order === right.order ? left.id.localeCompare(right.id) : left.order - right.order,
+        )
+        .filter((candidate) => candidate.id !== edit.id);
+      const targetIndex =
+        input.beforeEditId === undefined || input.beforeEditId === null
+          ? siblings.length
+          : siblings.findIndex((candidate) => candidate.id === input.beforeEditId);
+      const insertion = targetIndex < 0 ? siblings.length : targetIndex;
+      siblings.splice(insertion, 0, edit);
+      for (const [index, candidate] of siblings.entries()) {
+        candidate.order = index + 1;
+      }
+      return Promise.resolve({ editId: input.editId, order: edit.order });
     },
     deleteEdit(input) {
       state.edits.delete(input.editId);
@@ -360,32 +425,69 @@ export function createInMemoryActionBackend(): {
       return Promise.resolve({ formatId });
     },
     writeVersion,
-    undoVersion(input, context) {
+    readFormatBody(formatId) {
+      const format = state.formats.get(formatId);
+      if (format === undefined || format.currentVersionId === null) {
+        return Promise.resolve(null);
+      }
+      const current = state.versions.get(format.currentVersionId);
+      if (current === undefined || typeof current.data !== 'object' || current.data === null) {
+        return Promise.resolve(null);
+      }
+      return Promise.resolve(current.data as FormatBodyInput);
+    },
+    async undoVersion(input, context) {
       const version = state.versions.get(input.versionId);
+      // History is never rewritten (P9.13): a refused undo leaves every
+      // row untouched, and a successful one appends a new version.
       if (version === undefined) {
-        return Promise.resolve({
-          versionId: input.versionId,
-          undone: false,
-          currentVersionId: null,
-        });
+        throw undoRefusal(
+          `Version '${input.versionId}' does not exist.`,
+          'Undo the current version id from GET /api/edits/:id/versions or the action result.',
+          { versionId: input.versionId },
+        );
       }
-      version.undoneAt = context.now();
-      if (version.targetKind === 'format') {
-        const format = state.formats.get(version.targetId);
-        if (format !== undefined) {
-          format.currentVersionId = version.parentVersionId;
-        }
-      } else {
-        const edit = state.edits.get(version.targetId);
-        if (edit !== undefined) {
-          edit.latestVersionId = version.parentVersionId;
-        }
+      if (version.undoneAt !== null) {
+        throw undoRefusal(
+          `Version '${input.versionId}' was already undone.`,
+          'Undo the target current version instead.',
+          { versionId: input.versionId },
+        );
       }
-      return Promise.resolve({
+      const currentVersionId = currentVersionOf(version.targetKind, version.targetId);
+      if (currentVersionId !== version.id) {
+        throw undoRefusal(
+          `Version '${input.versionId}' is not the current version of its target.`,
+          'Undo the target current version instead.',
+          { versionId: input.versionId, currentVersionId },
+        );
+      }
+      const parent =
+        version.parentVersionId === null ? undefined : state.versions.get(version.parentVersionId);
+      if (parent === undefined) {
+        throw undoRefusal(
+          `Version '${input.versionId}' has no parent version to restore.`,
+          'There is no earlier version to restore; save a new version instead.',
+          { versionId: input.versionId },
+        );
+      }
+      const restored = await writeVersion(
+        {
+          targetKind: version.targetKind,
+          targetId: version.targetId,
+          parentVersionId: version.id,
+          author: context.actor,
+          reason: `Undo of version ${version.id}.`,
+          data: parent.data,
+        },
+        context,
+      );
+      return {
         versionId: input.versionId,
         undone: true,
-        currentVersionId: version.parentVersionId,
-      });
+        currentVersionId: restored.versionId,
+        newVersion: restored,
+      };
     },
     registerUpload(input, context) {
       const uploadId = context.createId();

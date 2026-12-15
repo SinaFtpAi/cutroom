@@ -41,6 +41,8 @@ export interface CaptureOptions {
   repoRoot?: string;
   /** Fake Openverse bridge runner, when a test injects canned sound results. */
   soundRunner?: CliIO['soundRunner'];
+  /** Fake action server transport, when a test runs an action offline. */
+  actionExecutor?: CliIO['actionExecutor'];
 }
 
 /**
@@ -80,6 +82,7 @@ export function captureCli(options: CaptureOptions = {}): CliCapture {
     ...(options.doctorFixRunner !== undefined ? { doctorFixRunner: options.doctorFixRunner } : {}),
     ...(options.repoRoot !== undefined ? { repoRoot: options.repoRoot } : {}),
     ...(options.soundRunner !== undefined ? { soundRunner: options.soundRunner } : {}),
+    ...(options.actionExecutor !== undefined ? { actionExecutor: options.actionExecutor } : {}),
   };
   return {
     io,

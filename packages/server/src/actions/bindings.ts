@@ -40,6 +40,7 @@ export function buildActionApiBindings(): ActionApiBinding[] {
     minimumRole: definition.minimumRole,
     requiresConfirmation: requiresPersonConfirmation(definition),
     agentAllowed: definition.agentAllowed,
+    schema: definition.schema,
   }));
 }
 
@@ -75,16 +76,6 @@ function cliOptionsFor(definition: ActionDefinition): ActionCliOption[] {
       flag: '--input',
       valueName: '<json>',
       description: 'Action input as one JSON object.',
-    },
-    {
-      flag: '--actor',
-      valueName: '<user:id>',
-      description: 'Acting person for the server action log.',
-    },
-    {
-      flag: '--role',
-      valueName: '<role>',
-      description: 'Project role of the acting person.',
     },
   ];
   if (requiresPersonConfirmation(definition)) {

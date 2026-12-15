@@ -83,6 +83,20 @@ export const ACTION_HANDLERS: {
       },
     };
   },
+  'merge-captions': async (input, context) => {
+    const merged = await context.backend.mergeCaptions(
+      { stationId: input.stationId, captions: input.captions },
+      context,
+    );
+    return { result: { stationId: merged.stationId, captionId: merged.captionId } };
+  },
+  'split-caption': async (input, context) => {
+    const split = await context.backend.splitCaption(
+      { stationId: input.stationId, caption: input.caption, frame: input.frame },
+      context,
+    );
+    return { result: { stationId: split.stationId, captionIds: [...split.captionIds] } };
+  },
   'set-priority': async (input, context) => {
     await context.backend.updateProject(
       { projectId: input.projectId, priority: input.priority },
@@ -266,6 +280,10 @@ export const ACTION_HANDLERS: {
     };
   },
   'save-format-version': async (input, context) => {
+    // A partial save must not wipe the fields the caller left out: the
+    // new version carries the current version's body, with only the
+    // provided fields replaced.
+    const current = await context.backend.readFormatBody(input.formatId);
     const version = await context.backend.writeVersion(
       {
         targetKind: 'format',
@@ -273,10 +291,10 @@ export const ACTION_HANDLERS: {
         author: context.actor,
         reason: input.reason,
         data: {
-          preset: input.preset ?? {},
-          playbook: input.playbook ?? '',
-          rubric: input.rubric ?? '',
-          stations: input.stations ?? [],
+          preset: input.preset ?? current?.preset ?? {},
+          playbook: input.playbook ?? current?.playbook ?? '',
+          rubric: input.rubric ?? current?.rubric ?? '',
+          stations: input.stations ?? current?.stations ?? [],
         },
       },
       context,
@@ -309,7 +327,9 @@ export const ACTION_HANDLERS: {
         versionId: undone.versionId,
         undone: undone.undone,
         currentVersionId: undone.currentVersionId,
+        ...(undone.newVersion === undefined ? {} : { newVersionId: undone.newVersion.versionId }),
       },
+      ...(undone.newVersion === undefined ? {} : { versions: [undone.newVersion] }),
     };
   },
   'register-upload': async (input, context) => {

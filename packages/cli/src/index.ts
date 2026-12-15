@@ -9,7 +9,7 @@ export { COMMANDS, EXIT_CODES, GLOBAL_FLAGS } from './commands.js';
 export type { CliCommand, CliFlag, ExitCode } from './commands.js';
 export { exitCodeForFindings } from './exit.js';
 export { main, runCli } from './main.js';
-export { actionCliBindings, actionCommand } from './commands/action.js';
+export { actionCliBindings, actionCommand, createServerActionExecutor } from './commands/action.js';
 export type {
   ActionCliExecutor,
   ActionCliExecutorRequest,

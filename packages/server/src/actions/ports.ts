@@ -5,6 +5,7 @@ import type {
   ActionActor,
   ActionAgentJobPayload,
   ActionAgentRunner,
+  ActionAgentTarget,
   ActionContext,
   ActionRecord,
   ActionStreamEvent,
@@ -40,6 +41,14 @@ export interface ActionStorePort {
    * @returns The record, or undefined when missing.
    */
   get(id: string): Promise<ActionRecord | undefined>;
+  /**
+   * Reads the `agent` action row that queued one agent run, so a
+   * confirmed plan step can resume its parent plan.
+   *
+   * @param runId - Agent run id stored in `actions.agent_run_id`.
+   * @returns The parent agent action row, or undefined when none queued it.
+   */
+  findByAgentRunId(runId: string): Promise<ActionRecord | undefined>;
 }
 
 /**
@@ -84,6 +93,21 @@ export class InMemoryActionStore implements ActionStorePort {
   get(id: string): Promise<ActionRecord | undefined> {
     const record = this.records.get(id);
     return Promise.resolve(record === undefined ? undefined : { ...record });
+  }
+
+  /**
+   * Reads the parent `agent` action row of one agent run.
+   *
+   * @param runId - Agent run id stored in `agentRunId`.
+   * @returns The parent row, or undefined when no agent action queued it.
+   */
+  findByAgentRunId(runId: string): Promise<ActionRecord | undefined> {
+    for (const record of this.records.values()) {
+      if (record.mode === 'agent' && record.agentRunId === runId) {
+        return Promise.resolve({ ...record });
+      }
+    }
+    return Promise.resolve(undefined);
   }
 }
 
@@ -226,6 +250,16 @@ export interface ActionBackendPort {
     input: StationCommandInput,
     context: ActionContext,
   ): Promise<{ stationId: string; command: StationCommandInput['command'] }>;
+  /** Merges two adjacent caption chunks into one and returns the new chunk id. */
+  mergeCaptions(
+    input: { stationId: string; captions: readonly [string, string] },
+    context: ActionContext,
+  ): Promise<{ stationId: string; captionId: string }>;
+  /** Splits one caption chunk at a frame and returns the two chunk ids. */
+  splitCaption(
+    input: { stationId: string; caption: string; frame: number },
+    context: ActionContext,
+  ): Promise<{ stationId: string; captionIds: readonly [string, string] }>;
   /** Adds one note to a station. */
   addNote(
     input: { stationId: string; note: NoteInput },
@@ -265,11 +299,18 @@ export interface ActionBackendPort {
   ): Promise<{ formatId: string }>;
   /** Writes one version row and makes it the target's current version. */
   writeVersion(input: ActionVersionWrite, context: ActionContext): Promise<ActionVersionRef>;
-  /** Undoes one version, restoring its parent as the current version. */
+  /** Reads the current version body of one format, or null when it has none. */
+  readFormatBody(formatId: string): Promise<FormatBodyInput | null>;
+  /** Undoes one version by writing a new version equal to its parent. */
   undoVersion(
     input: { versionId: string },
     context: ActionContext,
-  ): Promise<{ versionId: string; undone: boolean; currentVersionId: string | null }>;
+  ): Promise<{
+    versionId: string;
+    undone: boolean;
+    currentVersionId: string | null;
+    newVersion?: ActionVersionRef;
+  }>;
   /** Registers a completed upload for an edit. */
   registerUpload(
     input: { editId: string; fileName?: string; bytesExpected?: number },
@@ -323,8 +364,19 @@ export interface ActionServicePorts {
   backend: ActionBackendPort;
   /** Agent pool queue; required when dispatching an agent action. */
   queue?: ActionAgentQueuePort;
-  /** Agent action runner; required when dispatching an agent action. */
+  /** Agent action runner; required when running a queued agent action. */
   runAgentAction?: ActionAgentRunner;
+  /**
+   * Resolves the ladder target and sandbox for one agent action. The
+   * engine never invents a model, account, role or sandbox; the server
+   * composition root reads the P12.04 ladder and creates the sandbox.
+   */
+  resolveAgentTarget?: (input: {
+    action: string;
+    actor: ActionActor;
+    projectId?: string;
+    editId?: string;
+  }) => Promise<ActionAgentTarget> | ActionAgentTarget;
   /** Streams action progress and state changes to the server event stream. */
   onEvent?: (event: ActionStreamEvent) => void;
   /** Id factory; `crypto.randomUUID` by default. */
