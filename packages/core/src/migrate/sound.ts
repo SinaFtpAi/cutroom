@@ -101,6 +101,24 @@ export type SoundMigrationResult =
 const BED_MAPPED_KEYS = new Set(['file']);
 /** Top-level keys the migration reads. */
 const SOUND_MAPPED_KEYS = new Set(['bed', 'master', 'cues']);
+/** Nested keys the bed schema declares; any other key is reported and dropped. */
+const BED_KNOWN_KEYS = new Set(Object.keys(OldBedSchema.shape));
+/** Nested keys the master schema declares; any other key is reported and dropped. */
+const MASTER_KNOWN_KEYS = new Set(Object.keys(OldMasterSchema.shape));
+/** Nested keys the cue schema declares; any other key is reported and dropped. */
+const CUE_KNOWN_KEYS = new Set(Object.keys(OldSfxCueSchema.shape));
+
+/** Report reason for a top-level sound key the schema strips. */
+const UNKNOWN_SOUND_KEY_REASON =
+  'Old sound key has no edit spec field; carry it in the preset mix node.';
+/** Report reason for a bed key the bed schema strips. */
+const UNKNOWN_BED_KEY_REASON = 'Old bed key has no edit spec field; put it in the preset mix node.';
+/** Report reason for a master key the master schema strips. */
+const UNKNOWN_MASTER_KEY_REASON =
+  'Old loudness master key has no edit spec field; put it in the preset loudness node or the export preset.';
+/** Report reason for a cue key the cue schema strips. */
+const UNKNOWN_CUE_KEY_REASON =
+  'Old sound cue key has no edit spec field; carry it in the preset mix node.';
 
 /**
  * Reads `sfx-src.yaml` and `sfx.yaml` and maps the bed and the cues.
@@ -228,8 +246,9 @@ function parseSoundFile(
 }
 
 /**
- * Reports top-level sound keys the schema does not declare, so a key
- * with no edit home is never dropped without a trace.
+ * Reports sound keys the schemas do not declare at the top level and
+ * inside `bed`, `master` and each cue, so a key with no edit home is
+ * never dropped without a trace before the mix reporting runs.
  *
  * @param file - File read, or undefined when absent.
  * @param raw - Parsed document before schema stripping.
@@ -248,7 +267,71 @@ function reportUnknownSoundKeys(
       report.push({
         file: file.name,
         key,
-        reason: 'Old sound key has no edit spec field; carry it in the preset mix node.',
+        reason: UNKNOWN_SOUND_KEY_REASON,
+      });
+      continue;
+    }
+    const value = raw[key];
+    if (key === 'bed' && isPlainRecord(value)) {
+      reportUnknownNestedKeys(
+        file.name,
+        'bed',
+        value,
+        BED_KNOWN_KEYS,
+        UNKNOWN_BED_KEY_REASON,
+        report,
+      );
+    } else if (key === 'master' && isPlainRecord(value)) {
+      reportUnknownNestedKeys(
+        file.name,
+        'master',
+        value,
+        MASTER_KNOWN_KEYS,
+        UNKNOWN_MASTER_KEY_REASON,
+        report,
+      );
+    } else if (key === 'cues' && Array.isArray(value)) {
+      value.forEach((cue, index) => {
+        if (isPlainRecord(cue)) {
+          reportUnknownNestedKeys(
+            file.name,
+            `cues[${String(index)}]`,
+            cue,
+            CUE_KNOWN_KEYS,
+            UNKNOWN_CUE_KEY_REASON,
+            report,
+          );
+        }
+      });
+    }
+  }
+}
+
+/**
+ * Reports keys of one nested sound object that its schema strips, so an
+ * unknown nested setting never disappears before the mix report runs.
+ *
+ * @param file - File name reported for each key.
+ * @param prefix - Key path of the nested object, such as `bed` or `cues[0]`.
+ * @param value - Raw nested object before schema stripping.
+ * @param known - Keys the nested schema declares.
+ * @param reason - Why the key has no edit field.
+ * @param report - Report list to append unknown keys to.
+ */
+function reportUnknownNestedKeys(
+  file: string,
+  prefix: string,
+  value: Record<string, unknown>,
+  known: ReadonlySet<string>,
+  reason: string,
+  report: MigrationReportEntry[],
+): void {
+  for (const key of Object.keys(value)) {
+    if (!known.has(key)) {
+      report.push({
+        file,
+        key: `${prefix}.${key}`,
+        reason,
       });
     }
   }

@@ -157,7 +157,11 @@ export const SERIES_SCENE_MAP: Readonly<Record<string, SceneMapEntry>> = {
       { block: 'series/panel', vars: { x: 215, y: 430, width: 228, height: 114 } },
       { block: 'series/panel', vars: { x: 540, y: 430, width: 228, height: 114 } },
       { block: 'series/panel', vars: { x: 865, y: 430, width: 228, height: 114 } },
+      { block: 'series/gear', vars: { x: 215, y: 430, radius: 30 } },
       { block: 'series/gear', vars: { x: 540, y: 430, radius: 30 } },
+      { block: 'series/gear', vars: { x: 865, y: 430, radius: 30 } },
+      { block: 'series/flow', vars: { x: 443, y: 430, x2: 540, y2: 430 } },
+      { block: 'series/flow', vars: { x: 768, y: 430, x2: 865, y2: 430 } },
     ],
   },
   L08: {
@@ -178,6 +182,7 @@ export const SERIES_SCENE_MAP: Readonly<Record<string, SceneMapEntry>> = {
       { block: 'series/flow', vars: { x: 329, y: 430, x2: 426, y2: 430, tone: 'bad' } },
       { block: 'series/flow', vars: { x: 654, y: 430, x2: 751, y2: 430, tone: 'bad' } },
       { block: 'series/page-glyph', vars: { x: 189, y: 260, width: 52, height: 68, tone: 'bad' } },
+      { block: 'series/gear', vars: { x: 540, y: 295, radius: 30, tone: 'bad' } },
       { block: 'series/db', vars: { x: 865, y: 295, fill_pct: 80, scale_pct: 54, tone: 'bad' } },
     ],
   },
@@ -209,7 +214,10 @@ export const SERIES_SCENE_MAP: Readonly<Record<string, SceneMapEntry>> = {
         block: 'series/chip',
         vars: { label: 'Rust', x: 540, y: 435, width: 360, height: 152, tone: 'ok' },
       },
+      { block: 'series/gear', vars: { x: 290, y: 435, radius: 50, tone: 'ok' } },
+      { block: 'series/gear', vars: { x: 790, y: 435, radius: 50, tone: 'ok' } },
       { block: 'series/spark', vars: { value: 'Rust', x: 540, y: 545 } },
+      { block: 'series/check', vars: { x: 540, y: 282, radius: 30 } },
     ],
   },
   L11: {
@@ -232,7 +240,9 @@ export const SERIES_SCENE_MAP: Readonly<Record<string, SceneMapEntry>> = {
       { block: 'series/flow', vars: { x: 365, y: 435, x2: 470, y2: 435 } },
       { block: 'series/gear', vars: { x: 540, y: 435, radius: 56 } },
       { block: 'series/flow', vars: { x: 610, y: 435, x2: 705, y2: 435 } },
+      { block: 'series/page-glyph', vars: { x: 720, y: 435, width: 72, height: 92 } },
       { block: 'series/page-glyph', vars: { x: 774, y: 435, width: 72, height: 92 } },
+      { block: 'series/page-glyph', vars: { x: 828, y: 435, width: 72, height: 92 } },
       { block: 'series/check', vars: { x: 922, y: 325, radius: 26 } },
     ],
   },
@@ -393,7 +403,7 @@ export type ScenesMigrationResult =
   { ok: true; migration: ScenesMigration } | { ok: false; findings: Finding[] };
 
 /** Finding code for a timeline file that is not valid JSON or has the wrong shape. */
-const TIMELINE_INPUT_CODE = 'CR-E3701';
+const TIMELINE_INPUT_CODE = 'CR-E8202';
 /** Finding code for a scene with no series block mapping. */
 const SCENE_UNMAPPED_CODE = 'CR-W8201';
 
@@ -414,12 +424,12 @@ const OldTimelineSchema = z
 
 /**
  * Reads the old `scenes.js` and maps each scene to the series block cues
- * of {@link SERIES_SCENE_MAP} when that mapping applies. A scene is
- * mapped only when its body carries every marker the map recorded;
- * otherwise it is listed with its old timeline frames as `CR-W8201`,
- * because placing another reel's values would be wrong. Scenes of an
- * alternate cut variant are dropped and reported, so no cue anchors to a
- * segment the chosen edit does not carry.
+ * of {@link SERIES_SCENE_MAP} when that mapping applies. Scenes outside
+ * the chosen cut are dropped and reported first, whatever their mapping
+ * state, so no cue anchors to a segment the chosen edit does not carry. A
+ * chosen scene is mapped only when its body carries every marker the map
+ * recorded; otherwise it is listed with its old timeline frames as
+ * `CR-W8201`, because placing another reel's values would be wrong.
  *
  * @param oldDir - Reel folder or its `edit` folder.
  * @param segmentIds - Segment ids of the chosen cut, in edit order.
@@ -448,21 +458,25 @@ export async function readOldScenes(
   const scenes = parseScenes(scenesFile.file.text);
   const label = toPosix(relative(root, scenesFile.file.path));
   for (const scene of scenes) {
-    const mapped = SERIES_SCENE_MAP[scene.id];
-    if (mapped === undefined) {
-      reportUnmappedScene(scene.id, timeline.frames.get(scene.id), label, report, findings);
-      continue;
-    }
-    if (!mapped.requires.every((marker) => scene.source.includes(marker))) {
-      reportUnmappedScene(scene.id, timeline.frames.get(scene.id), label, report, findings);
-      continue;
-    }
     if (!chosen.has(scene.id)) {
       report.push({
         file: label,
         key: scene.id,
         reason: 'Scene belongs to a segment outside the chosen cut; its cues were dropped.',
       });
+      continue;
+    }
+    // hasOwn keeps ids such as `constructor` or `toString` from resolving
+    // inherited Object.prototype members instead of being reported unmapped.
+    const mapped = Object.hasOwn(SERIES_SCENE_MAP, scene.id)
+      ? SERIES_SCENE_MAP[scene.id]
+      : undefined;
+    if (mapped === undefined) {
+      reportUnmappedScene(scene.id, timeline.frames.get(scene.id), label, report, findings);
+      continue;
+    }
+    if (!mapped.requires.every((marker) => scene.source.includes(marker))) {
+      reportUnmappedScene(scene.id, timeline.frames.get(scene.id), label, report, findings);
       continue;
     }
     for (const template of mapped.cues) {
@@ -614,7 +628,8 @@ async function readTimelineFrames(
 }
 
 /**
- * Builds the finding for a timeline file that cannot be read as JSON.
+ * Builds the finding for a timeline file that is not valid JSON with the
+ * segment frames shape.
  *
  * @param file - File name for the finding.
  * @returns The finding.

@@ -143,7 +143,7 @@ describe('cutroom migrate (P4.10)', () => {
     expect(lint.findings).toEqual([]);
   });
 
-  it('migrates captions, sound and scene cues and reports unmapped scenes as CR-W8201', async () => {
+  it('migrates captions, sound and scene cues and drops scenes outside the chosen cut', async () => {
     const dir = makeTempDir('cutroom-migrate-cli-');
     tempDirs.push(dir);
     writeWorkspaceFixture(dir);
@@ -211,7 +211,7 @@ describe('cutroom migrate (P4.10)', () => {
 
     const outcome = await migrateCommand({ path: 'edit', preset: 'sina/reel' }, context);
 
-    expect(outcome.findings.map((item) => item.code)).toEqual(['CR-W8201']);
+    expect(outcome.findings).toEqual([]);
     const loaded = loadYaml(readTextFile(join(dir, 'edit.yaml')), {
       file: 'edit.yaml',
       envAllowedKeyPaths: [],
@@ -232,11 +232,15 @@ describe('cutroom migrate (P4.10)', () => {
       vars: { state: 'ok', x: 215, y: 385, scale_pct: 86 },
     });
     const report = JSON.parse(readTextFile(join(dir, 'edit', 'migration-report.json'))) as {
-      unmapped: { key: string; code?: string; frames?: number[] }[];
+      unmapped: { key: string; reason?: string; code?: string; frames?: number[] }[];
     };
     expect(report.unmapped).toContainEqual(
-      expect.objectContaining({ key: 'X99', code: 'CR-W8201', frames: [300, 360] }),
+      expect.objectContaining({
+        key: 'X99',
+        reason: 'Scene belongs to a segment outside the chosen cut; its cues were dropped.',
+      }),
     );
+    expect(report.unmapped.find((entry) => entry.key === 'X99')?.code).toBeUndefined();
     const lint = lintCommand({ path: dir }, context);
     expect(lint.findings).toEqual([]);
   });

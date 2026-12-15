@@ -141,6 +141,7 @@ prefixes:
 - [`CR-E8102`](CR-E8102.md): Write is outside the station files (error)
 - [`CR-E8103`](CR-E8103.md): Mutating tool needs confirm (error)
 - [`CR-E8104`](CR-E8104.md): The command behind the tool failed (error)
+- [`CR-E8202`](CR-E8202.md): Old timeline input is invalid (error)
 - [`CR-E9001`](CR-E9001.md): Required tool is missing or too old (error)
 - [`CR-E9002`](CR-E9002.md): Doctor check could not run (error)
 - [`CR-E9101`](CR-E9101.md): Process exceeded its memory cap (error)
