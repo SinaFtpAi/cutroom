@@ -41,6 +41,9 @@ else
   pnpm test
 fi
 
+echo "==> skill command tester"
+node scripts/test-skills.mjs
+
 echo "==> performance budgets"
 pnpm exec vitest run --config bench/vitest.config.ts --maxWorkers=1
 

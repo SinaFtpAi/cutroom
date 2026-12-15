@@ -146,8 +146,8 @@ function parseInvocation(line: string): LoggedInvocation {
     throw new Error(`invocation log entry is not an object: ${line}`);
   }
   const record = value as Record<string, unknown>;
-  const argv = record['argv'];
-  const cwd = record['cwd'];
+  const argv = record.argv;
+  const cwd = record.cwd;
   if (
     !Array.isArray(argv) ||
     argv.some((item) => typeof item !== 'string') ||
@@ -232,35 +232,24 @@ describe('skill command tester (P11.10)', () => {
       }
 
       const schemaEdit = invocations.find(
-        (invocation) =>
-          invocation.argv.includes('schema') && invocation.argv.includes('edit'),
+        (invocation) => invocation.argv.includes('schema') && invocation.argv.includes('edit'),
       );
       expect(schemaEdit?.argv).toEqual(['--json', 'schema', 'edit']);
 
       const schemaPreset = invocations.find(
-        (invocation) =>
-          invocation.argv.includes('schema') && invocation.argv.includes('preset'),
+        (invocation) => invocation.argv.includes('schema') && invocation.argv.includes('preset'),
       );
       expect(schemaPreset?.argv).toEqual(['schema', 'preset', '--json']);
 
-      const report = invocations.find((invocation) =>
-        invocation.argv.includes('report'),
-      );
-      expect(report?.argv).toEqual([
-        '--json',
-        'report',
-        'wrong',
-        'mention --json',
-      ]);
+      const report = invocations.find((invocation) => invocation.argv.includes('report'));
+      expect(report?.argv).toEqual(['--json', 'report', 'wrong', 'mention --json']);
 
       const schemaWorkspace = invocations.find((invocation) =>
         invocation.argv.includes('workspace'),
       );
       expect(schemaWorkspace?.argv).toEqual(['--json', 'schema', 'workspace']);
 
-      const fail = invocations.find((invocation) =>
-        invocation.argv.includes('fail'),
-      );
+      const fail = invocations.find((invocation) => invocation.argv.includes('fail'));
       expect(fail?.argv).toEqual(['--json', 'fail']);
     } finally {
       rmSync(fixture.rootDir, { recursive: true, force: true });
