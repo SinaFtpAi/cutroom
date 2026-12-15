@@ -57,7 +57,11 @@ const StillSpecSchema = z.union([z.string().min(1), z.number().nonnegative()]);
 /**
  * Params of the `review-pack` node kind: the compiler's preset review
  * values (`critic`, `stills`), plus optional direct-call fields for the
- * stills folder, findings, notes file and pack destination.
+ * stills folder, findings, notes file and pack destination. Relative
+ * `stillsDir` and `notesPath` values resolve against the process working
+ * directory in both `execute` and the cache-key hooks, because the
+ * frozen hooks receive no `ctx.outDir`; `outputDir` resolves against
+ * `ctx.outDir`.
  */
 export const ReviewPackParamsSchema = z.strictObject({
   critic: z.boolean().default(false),
@@ -279,7 +283,9 @@ async function collectStillSources(
     sources.push({ sourcePath: stillsAsset.path, fileName });
   }
   if (params.stillsDir !== undefined) {
-    const directory = resolveFrom(ctx.outDir, params.stillsDir);
+    // The cache-key hooks get no ctx.outDir, so relative stills paths
+    // resolve against process.cwd() in both hooks and execute.
+    const directory = resolve(params.stillsDir);
     let info;
     try {
       info = await stat(directory);
@@ -394,7 +400,9 @@ export function createReviewPackNode(): NodeKind<ReviewPackParams, { report: 're
     deterministic: true,
     // review_notes.json is named only by the notesPath param, so its
     // bytes join the cache key; editing notes at the same path must
-    // rebuild the pack instead of reusing the stale one.
+    // rebuild the pack instead of reusing the stale one. The executor
+    // hashes a relative notesPath against process.cwd(), the same base
+    // execute resolves it against.
     paramFilePaths: reviewPackParamFilePaths,
     /**
      * Hashes the stills folder manifest for the cache key: every image
@@ -409,6 +417,8 @@ export function createReviewPackNode(): NodeKind<ReviewPackParams, { report: 're
       if (typeof params.stillsDir !== 'string' || params.stillsDir === '') {
         return [];
       }
+      // Same cwd base as execute: a relative stillsDir must key the
+      // exact folder the pack copies from.
       const directory = resolve(params.stillsDir);
       let names: string[];
       try {
@@ -443,10 +453,13 @@ export function createReviewPackNode(): NodeKind<ReviewPackParams, { report: 're
       if (findingsAsset !== undefined) {
         findings.push(...(await readFindingsReport(findingsAsset.path)));
       }
+      // notesPath and stillsDir resolve against process.cwd() so execute
+      // reads the same files the cache-key hooks hash; only outputDir is
+      // relative to ctx.outDir.
       const notes: ReviewNotesDocument =
         params.notesPath === undefined
           ? emptyReviewNotesDocument()
-          : await readReviewNotesDocument(resolveFrom(ctx.outDir, params.notesPath));
+          : await readReviewNotesDocument(resolve(params.notesPath));
       const stillSources = await collectStillSources(ctx, params);
       const outputDir =
         params.outputDir === undefined

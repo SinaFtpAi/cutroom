@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
-import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutroom/core';
-import { CutroomError, cacheKey } from '@cutroom/core';
+import type { Asset, Finding, Logger, Locks, NodeContext, NodeKind } from '@cutroom/core';
+import { CutroomError, NodeKindRegistry, buildPlan, cacheKey, executePlan } from '@cutroom/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -27,6 +27,21 @@ import { ReviewNotesStore, emptyReviewNotesDocument } from '../../qa/src/review-
 /** Scratch folders created in one test, removed after it. */
 const scratchDirs: string[] = [];
 
+/** Silent logger shared by node contexts and executor runs in tests. */
+const silentLogger: Logger = {
+  debug: (): void => undefined,
+  info: (): void => undefined,
+  warn: (): void => undefined,
+  error: (): void => undefined,
+};
+
+/** Fake locks that resolve immediately, for node contexts and executor runs in tests. */
+const instantLocks: Locks = {
+  acquireHeavy: () => Promise.resolve({ path: 'heavy.lock', release: () => Promise.resolve() }),
+  acquireGpu: () => Promise.resolve({ path: 'gpu.lock', release: () => Promise.resolve() }),
+  acquireRunLock: () => Promise.resolve({ path: 'run.lock', release: () => Promise.resolve() }),
+};
+
 afterEach(() => {
   for (const dir of scratchDirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
@@ -40,6 +55,18 @@ afterEach(() => {
  */
 function scratchDir(): string {
   const dir = mkdtempSync(join(tmpdir(), 'cutroom-review-pack-'));
+  scratchDirs.push(dir);
+  return dir;
+}
+
+/**
+ * Creates one scratch folder under the process working directory, so a
+ * relative path without `..` segments can point at it.
+ *
+ * @returns The folder path.
+ */
+function cwdScratchDir(): string {
+  const dir = mkdtempSync(join(process.cwd(), 'cutroom-review-pack-cwd-'));
   scratchDirs.push(dir);
   return dir;
 }
@@ -92,11 +119,6 @@ function makeContext(
   mkdirSync(tmpDir, { recursive: true });
   mkdirSync(outDir, { recursive: true });
   const findings: Finding[] = [];
-  const silent = (): void => undefined;
-  const log: Logger = { debug: silent, info: silent, warn: silent, error: silent };
-  const lock = (): Promise<{ path: string; release: () => Promise<void> }> =>
-    Promise.resolve({ path: 'lock', release: () => Promise.resolve() });
-  const locks: Locks = { acquireHeavy: lock, acquireGpu: lock, acquireRunLock: lock };
   return {
     findings,
     tmpDir,
@@ -107,14 +129,14 @@ function makeContext(
       tmpDir,
       outDir,
       rate: { num: 30, den: 1 },
-      log,
+      log: silentLogger,
       signal: new AbortController().signal,
       findings: {
         add: (item: Finding): void => {
           findings.push(item);
         },
       },
-      locks,
+      locks: instantLocks,
     },
   };
 }
@@ -345,19 +367,114 @@ describe('review-pack node (P6.08)', () => {
     expect(manifest.notes).toEqual({ file: 'notes.json', drafts: 0, notes: 0, staleNotes: 0 });
   });
 
-  it('resolves a relative outputDir and stillsDir under outDir', async () => {
+  it('resolves a relative outputDir under outDir and a relative stillsDir against cwd', async () => {
     const root = scratchDir();
     const video = fileAsset(root, 'final.mp4', 'bytes', 'video');
     const { ctx } = makeContext(ReviewPackParamsSchema.parse({}), { video: video.asset }, root);
-    mkdirSync(join(ctx.outDir, 'stills-input'), { recursive: true });
-    writeFileSync(join(ctx.outDir, 'stills-input', 'one.png'), 'one', 'utf8');
+    const cwdRoot = cwdScratchDir();
+    const stillsDir = join(cwdRoot, 'stills-input');
+    mkdirSync(stillsDir, { recursive: true });
+    writeFileSync(join(stillsDir, 'one.png'), 'one', 'utf8');
     const params = ReviewPackParamsSchema.parse({
       outputDir: 'pack-out',
-      stillsDir: 'stills-input',
+      stillsDir: relative(process.cwd(), stillsDir),
     });
     const located = makeContext(params, { video: video.asset }, root);
     await reviewPackNode.execute(located.ctx);
     expect(readFileSync(join(ctx.outDir, 'pack-out', 'stills', 'one.png'), 'utf8')).toBe('one');
+  });
+
+  it('keys the executor cache and executes with cwd-relative notes and stills paths', async () => {
+    const root = scratchDir();
+    const video = fileAsset(root, 'final.mp4', 'video-bytes', 'video');
+    const cwdRoot = cwdScratchDir();
+    const notesPath = join(cwdRoot, 'review_notes.json');
+    const originalNotes = `${JSON.stringify(emptyReviewNotesDocument(), null, 2)}\n`;
+    const changedNotes = `${JSON.stringify(
+      { ...emptyReviewNotesDocument(), currentSharedBody: 'changed notes' },
+      null,
+      2,
+    )}\n`;
+    writeFileSync(notesPath, originalNotes, 'utf8');
+    const stillsDir = join(cwdRoot, 'stills');
+    mkdirSync(stillsDir, { recursive: true });
+    writeFileSync(join(stillsDir, 'still-0.png'), 'still-v1', 'utf8');
+    const outputDir = join(root, 'pack-out');
+    const params = ReviewPackParamsSchema.parse({
+      notesPath: relative(process.cwd(), notesPath),
+      stillsDir: relative(process.cwd(), stillsDir),
+      outputDir,
+    });
+    let executions = 0;
+    const countingNode: NodeKind<ReviewPackParams, { report: 'report' }> = {
+      ...reviewPackNode,
+      async execute(ctx) {
+        executions += 1;
+        return reviewPackNode.execute(ctx);
+      },
+    };
+    const registry = new NodeKindRegistry([countingNode]);
+    const plan = buildPlan(
+      [
+        {
+          id: 'review-pack-cache',
+          kind: 'review-pack',
+          params,
+          inputs: { video: video.asset.key },
+        },
+      ],
+      registry,
+      {
+        externalAssets: [{ key: video.asset.key, type: 'video', sha256: video.asset.sha256 }],
+      },
+    );
+    const runPlan = (runId: string) =>
+      executePlan(plan, {
+        registry,
+        editDir: join(root, 'edit'),
+        workDir: join(root, 'work', runId),
+        runId,
+        cacheRootDir: join(root, 'cache'),
+        jobs: 1,
+        memoryBudgetMb: 1024,
+        rate: { num: 30, den: 1 },
+        log: silentLogger,
+        locks: instantLocks,
+        now: () => '2026-12-15T00:00:00.000Z',
+        inputAssets: { [video.asset.key]: video.asset },
+      });
+
+    const first = await runPlan('run-1');
+    expect(first.exitCode).toBe(0);
+    expect(executions).toBe(1);
+    expect(JSON.parse(readFileSync(join(outputDir, 'notes.json'), 'utf8'))).toEqual(
+      JSON.parse(originalNotes),
+    );
+    expect(readFileSync(join(outputDir, 'stills', 'still-0.png'), 'utf8')).toBe('still-v1');
+    const firstKey = first.state.nodes['review-pack-cache']?.cacheKey;
+    expect(firstKey).toMatch(/^[0-9a-f]{64}$/);
+
+    const second = await runPlan('run-2');
+    expect(second.exitCode).toBe(0);
+    expect(executions).toBe(1);
+    expect(second.state.nodes['review-pack-cache']?.cacheKey).toBe(firstKey);
+
+    writeFileSync(join(stillsDir, 'still-0.png'), 'still-v2', 'utf8');
+    const third = await runPlan('run-3');
+    expect(third.exitCode).toBe(0);
+    expect(executions).toBe(2);
+    const thirdKey = third.state.nodes['review-pack-cache']?.cacheKey;
+    expect(thirdKey).not.toBe(firstKey);
+    expect(readFileSync(join(outputDir, 'stills', 'still-0.png'), 'utf8')).toBe('still-v2');
+
+    writeFileSync(notesPath, changedNotes, 'utf8');
+    const fourth = await runPlan('run-4');
+    expect(fourth.exitCode).toBe(0);
+    expect(executions).toBe(3);
+    expect(fourth.state.nodes['review-pack-cache']?.cacheKey).not.toBe(thirdKey);
+    expect(JSON.parse(readFileSync(join(outputDir, 'notes.json'), 'utf8'))).toEqual(
+      JSON.parse(changedNotes),
+    );
   });
 
   it('accepts a findings report that is a bare array and ignores an empty findings input', async () => {
