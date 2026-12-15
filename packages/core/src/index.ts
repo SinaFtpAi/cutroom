@@ -278,6 +278,33 @@ export type {
   TakesMigrationResult,
 } from './migrate/takes.js';
 export {
+  OldCaptionGroupSchema,
+  OldCaptionsSchema,
+  readOldCaptions,
+  readOldTextFile,
+} from './migrate/captions.js';
+export type {
+  CaptionsMigration,
+  CaptionsMigrationResult,
+  OldTextFile,
+} from './migrate/captions.js';
+export {
+  OldBedSchema,
+  OldMasterSchema,
+  OldSfxCueSchema,
+  OldSoundSchema,
+  readOldSound,
+} from './migrate/sound.js';
+export type { OldSound, SoundMigration, SoundMigrationResult } from './migrate/sound.js';
+export { readOldScenes, SERIES_SCENE_MAP } from './migrate/scenes.js';
+export type {
+  SceneCueTemplate,
+  SceneMapEntry,
+  SceneMigrationReportEntry,
+  ScenesMigration,
+  ScenesMigrationResult,
+} from './migrate/scenes.js';
+export {
   TIMELINE_INVALID_CODE,
   TIMELINE_OPERATION_CODE,
   TIMELINE_TRANSITION_FIT_CODE,

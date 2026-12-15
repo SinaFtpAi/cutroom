@@ -45,18 +45,30 @@ describe('cutroom migrate against real reels 10 to 15 (@real)', () => {
             'cut-b.yaml',
             'takes.yaml',
             'choices.json',
+            'captions.yaml',
+            'sfx-src.yaml',
+            'sfx.yaml',
+            'timeline.json',
           ]) {
             const source = join(sourceEdit, name);
             if (existsSync(source)) {
               copyFileSync(source, join(target, 'edit', name));
             }
           }
+          const scenes = join(fixturesRoot, reel, 'stage', 'scenes.js');
+          if (existsSync(scenes)) {
+            mkdirSync(join(target, 'stage'), { recursive: true });
+            copyFileSync(scenes, join(target, 'stage', 'scenes.js'));
+          }
           const context: CommandContext = { cwd: target, env: {}, repoRoot };
           const outcome = await migrateCommand(
             { path: 'edit', preset: 'sina/reel', force: true },
             context,
           );
-          expect(outcome.findings, reel).toEqual([]);
+          expect(
+            outcome.findings.filter((item) => item.severity !== 'warning'),
+            reel,
+          ).toEqual([]);
           const loaded = loadYaml(readTextFile(join(target, 'edit.yaml')), {
             file: 'edit.yaml',
             envAllowedKeyPaths: [],
@@ -66,8 +78,31 @@ describe('cutroom migrate against real reels 10 to 15 (@real)', () => {
           expect(generated.success, reel).toBe(true);
           const result = asRecord(outcome.result, 'result');
           expect(Number(result.segments), reel).toBeGreaterThan(0);
+          // Part 2 sources (captions, sound, scenes) exist on reels 14 and 15.
+          if (reel.includes('14-ram') || reel.includes('15-twenty')) {
+            const edit = loaded.data as Record<string, unknown>;
+            expect(asRecord(edit.captions, 'captions').overrides, reel).toBeDefined();
+            expect(asRecord(edit.sound, 'sound').bed, reel).toBeDefined();
+            expect((asRecord(edit.sound, 'sound').sfx as unknown[]).length, reel).toBeGreaterThan(
+              0,
+            );
+          }
+          if (reel.includes('15-twenty')) {
+            expect(outcome.findings, reel).toEqual([]);
+            const edit = loaded.data as Record<string, unknown>;
+            expect((edit.cues as unknown[]).length, reel).toBeGreaterThan(0);
+          }
           const lint = lintCommand({ path: target }, context);
-          expect(lint.findings, reel).toEqual([]);
+          // Stored Studio captions can carry warning-level text-rule findings
+          // (reel 13 highlights a span inside a Latin run); the migrated edit
+          // must have no error from any source.
+          expect(
+            lint.findings.filter((item) => item.severity === 'error'),
+            reel,
+          ).toEqual([]);
+          if (reel.includes('15-twenty')) {
+            expect(lint.findings, reel).toEqual([]);
+          }
         } finally {
           removeTempDir(target);
         }

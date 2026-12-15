@@ -911,6 +911,17 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Invalid feedback event',
     hint: 'Fix the named field so the event matches the feedback event schema, then run the command again.',
   },
+  // Migrate part 2 (E82xx errors and W82xx warning, registered by P7.06).
+  'CR-E8202': {
+    severity: 'error',
+    title: 'Old timeline input is invalid',
+    hint: 'Fix timeline.json so it is valid JSON with segment ids and frame ranges, or remove it.',
+  },
+  'CR-W8201': {
+    severity: 'warning',
+    title: 'Scene has no series block mapping',
+    hint: 'Add cues for the scene in the edit, or keep the old stage render for this scene.',
+  },
   // MCP server and scoped tools (E81xx, registered by P7.04).
   'CR-E8101': {
     severity: 'error',
