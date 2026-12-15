@@ -1,0 +1,93 @@
+<!doctype html>
+<html
+  lang="fa"
+  dir="rtl"
+  data-composition-variables='[{"id":"size","type":"number","label":"Grid width and depth in scene pixels at depth zero.","default":900},{"id":"step","type":"number","label":"Distance between grid lines in scene pixels.","default":90},{"id":"color","type":"color","label":"Grid line colour.","default":"#2C2C36"},{"id":"alpha_pct","type":"number","label":"Grid line opacity, percent.","default":60},{"id":"x","type":"number","label":"Screen x of the grid origin in scene pixels.","default":540},{"id":"y","type":"number","label":"Screen y of the grid origin in scene pixels.","default":435}]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>Series 3D grid</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      canvas {
+        position: absolute;
+        inset: 0;
+      }
+    </style>
+    <script src="props3d.js"></script>
+    <script type="importmap">
+      { "imports": { "three": "./assets/three/three.module.min.js" } }
+    </script>
+  </head>
+  <body>
+    <main
+      id="root"
+      data-composition-id="series-3d-grid"
+      data-start="0"
+      data-duration="4"
+      data-width="1080"
+      data-height="1920"
+      data-no-timeline
+    >
+      <canvas
+        id="grid-canvas"
+        class="clip"
+        data-start="0"
+        data-duration="4"
+        data-track-index="1"
+        width="1080"
+        height="1920"
+      ></canvas>
+    </main>
+    <script type="module">
+      // Series 3D floor grid block (task P5.08): the props3d.grid floor
+      // lines as three.js LineSegments on the y zero plane. Shared kit and
+      // native HyperFrames variables only (task P5.14).
+      import * as THREE from 'three';
+
+      const kit = window.Series3dKit.create(THREE);
+      // Bare __hyperframes is this composition's own in a module (P5.14).
+      const activeHyperframes = typeof __hyperframes !== 'undefined' ? __hyperframes : undefined;
+      const scopedVars = activeHyperframes?.getVariables?.() ?? {};
+      const sizeValue = kit.finiteNumber(scopedVars.size, 900, 1, 6000);
+      const stepValue = kit.finiteNumber(scopedVars.step, 90, 1, 6000);
+      const rawColor = kit.stringValue(scopedVars.color, '#2C2C36');
+      const lineColor = /^#[0-9a-fA-F]{3,8}$/.test(rawColor) ? rawColor : '#2C2C36';
+      const alphaValue = kit.finiteNumber(scopedVars.alpha_pct, 60, 0, 100) / 100;
+      const xValue = kit.finiteNumber(scopedVars.x, 540, -4000, 6000);
+      const yValue = kit.finiteNumber(scopedVars.y, 435, -4000, 6000);
+      const prop = kit.buildGrid({
+        size: sizeValue,
+        step: stepValue,
+        color: lineColor,
+        alpha: alphaValue,
+        x: xValue,
+        y: yValue,
+      });
+      kit.mountProp({
+        compositionId: 'series-3d-grid',
+        canvasId: 'grid-canvas',
+        durationSeconds: 4,
+        prop,
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,103 @@
+<!doctype html>
+<html
+  lang="fa"
+  dir="rtl"
+  data-composition-variables='[{"id":"glb","type":"string","label":"Workspace-relative path to the .glb prop; empty renders nothing.","default":""},{"id":"height_px","type":"number","label":"Rendered prop height in scene pixels at depth zero.","default":360},{"id":"rot_y_deg","type":"number","label":"Rotation about the vertical axis in degrees.","default":0},{"id":"spin_deg","type":"number","label":"Extra vertical rotation in degrees spread over the block duration.","default":0},{"id":"x","type":"number","label":"Screen x of the prop bottom centre in scene pixels.","default":540},{"id":"y","type":"number","label":"Screen y of the prop bottom centre in scene pixels.","default":435}]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>Series 3D GLB prop</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      canvas {
+        position: absolute;
+        inset: 0;
+      }
+    </style>
+    <script src="props3d.js"></script>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./assets/three/three.module.min.js",
+          "three/addons/": "./assets/three/addons/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <main
+      id="root"
+      data-composition-id="series-3d-prop"
+      data-start="0"
+      data-duration="4"
+      data-width="1080"
+      data-height="1920"
+      data-no-timeline
+    >
+      <canvas
+        id="prop-canvas"
+        class="clip"
+        data-start="0"
+        data-duration="4"
+        data-track-index="1"
+        width="1080"
+        height="1920"
+      ></canvas>
+    </main>
+    <script type="module">
+      // Series 3D GLB prop block (task P5.08): loads a Sculta .glb from the
+      // workspace by a root-relative path (the workspace root is the stage
+      // root), scales it to height_px and anchors its base on x/y. The
+      // renderer is created once by the shared kit; seek drives the frame
+      // and the optional spin. Native HyperFrames variables only (P5.14).
+      import * as THREE from 'three';
+      import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+      const kit = window.Series3dKit.create(THREE);
+      // Bare __hyperframes is this composition's own in a module (P5.14).
+      const activeHyperframes = typeof __hyperframes !== 'undefined' ? __hyperframes : undefined;
+      const scopedVars = activeHyperframes?.getVariables?.() ?? {};
+      const glbPath = kit.stringValue(scopedVars.glb, '');
+      const heightValue = kit.finiteNumber(scopedVars.height_px, 360, 1, 4000);
+      const rotYDeg = kit.finiteNumber(scopedVars.rot_y_deg, 0, -36000, 36000);
+      const spinDeg = kit.finiteNumber(scopedVars.spin_deg, 0, -36000, 36000);
+      const xValue = kit.finiteNumber(scopedVars.x, 540, -4000, 6000);
+      const yValue = kit.finiteNumber(scopedVars.y, 435, -4000, 6000);
+      const loader = new GLTFLoader();
+      const prop = kit.buildGlbProp({
+        loader,
+        src: glbPath,
+        heightPx: heightValue,
+        rotYDeg,
+        spinDeg,
+        durationSeconds: 4,
+        x: xValue,
+        y: yValue,
+      });
+      kit.mountProp({
+        compositionId: 'series-3d-prop',
+        canvasId: 'prop-canvas',
+        durationSeconds: 4,
+        prop,
+      });
+    </script>
+  </body>
+</html>

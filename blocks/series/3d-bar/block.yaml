@@ -1,0 +1,52 @@
+version: 1
+name: series/3d-bar
+description: 'Series 3D bar prop: one lit three.js bar that grows from its base (props3d.bar).'
+layer: [back]
+duration:
+  min_s: 0.6
+  default: 4
+variables:
+  - id: width
+    type: number
+    default: 140
+    description: Bar width in scene pixels at depth zero.
+  - id: height
+    type: number
+    default: 300
+    description: Full bar height in scene pixels at depth zero.
+  - id: depth
+    type: number
+    default: 140
+    description: Bar depth in scene pixels at depth zero.
+  - id: grow_pct
+    type: number
+    default: 100
+    description: Grown height, percent of the full bar height.
+  - id: tone
+    type: enum
+    default: 'brand'
+    description: State colour of the bar.
+    values: [bad, ok, blue, brand, dim]
+  - id: rot_y_deg
+    type: number
+    default: 0
+    description: Rotation about the vertical axis in degrees.
+  - id: label
+    type: string
+    default: ''
+    description: Optional word drawn on the front or top face; empty shows none.
+  - id: label_face
+    type: enum
+    default: 'front'
+    description: Face the label is drawn on.
+    values: [front, top]
+  - id: x
+    type: number
+    default: 540
+    description: Screen x of the bar bottom centre in scene pixels.
+  - id: y
+    type: number
+    default: 435
+    description: Screen y of the bar bottom centre in scene pixels.
+safe_zone: true
+composition: index.html
