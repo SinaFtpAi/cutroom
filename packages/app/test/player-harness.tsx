@@ -63,6 +63,10 @@ function HarnessRoot() {
   const [notes, setNotes] = useState<Note[]>([]);
   const [currentFrame, setCurrentFrame] = useState(0);
   const [selection, setSelection] = useState<FrameSelection | undefined>(undefined);
+  // The note mark the timeline last reported through onNoteSelect,
+  // shown so a journey can prove a keyboard open reached the callback
+  // and not only the seek (task P10.10 fix round).
+  const [selectedNoteId, setSelectedNoteId] = useState<string | undefined>(undefined);
   const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
@@ -125,6 +129,9 @@ function HarnessRoot() {
         notes={notes}
         onSeekFrame={setCurrentFrame}
         onSelectionChange={setSelection}
+        onNoteSelect={(noteId) => {
+          setSelectedNoteId(noteId);
+        }}
       />
       <RangeNoteForm language={language} selection={selection} onSubmitNote={onSubmitNote} />
       <p data-testid="harness-frame">{`frame:${String(currentFrame)}`}</p>
@@ -133,6 +140,7 @@ function HarnessRoot() {
           ? 'range:none'
           : `range:${String(selection.start)}-${String(selection.end)}`}
       </p>
+      <p data-testid="harness-note-selected">{`note:${selectedNoteId ?? 'none'}`}</p>
     </>
   );
 }

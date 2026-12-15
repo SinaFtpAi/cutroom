@@ -176,23 +176,38 @@ export interface NewEditInput {
   formatId: string;
 }
 
+/** The new-edit form field a validation problem belongs to. */
+export type NewEditField = 'title' | 'project' | 'format';
+
 /**
- * The message key for the first problem with a new edit a person
- * typed, checked in the order the form asks (title, project,
- * format), or null when the edit can be created.
+ * The first problem with a new edit a person typed, with the field
+ * it belongs to, so the form marks only that field invalid (task
+ * P10.10 fix round).
+ */
+export interface NewEditInputError {
+  /** The failing form field. */
+  field: NewEditField;
+  /** The message key naming the problem. */
+  message: MessageKey;
+}
+
+/**
+ * The first problem with a new edit a person typed, checked in the
+ * order the form asks (title, project, format), or null when the
+ * edit can be created.
  *
  * @param input - The typed form values.
- * @returns The problem key, or null.
+ * @returns The problem with its field, or null.
  */
-export function validateNewEditInput(input: NewEditInput): MessageKey | null {
+export function validateNewEditInput(input: NewEditInput): NewEditInputError | null {
   if (input.title.trim() === '') {
-    return 'edits.titleRequired';
+    return { field: 'title', message: 'edits.titleRequired' };
   }
   if (input.projectId === '') {
-    return 'edits.projectRequired';
+    return { field: 'project', message: 'edits.projectRequired' };
   }
   if (input.formatId === '') {
-    return 'edits.formatRequired';
+    return { field: 'format', message: 'edits.formatRequired' };
   }
   return null;
 }

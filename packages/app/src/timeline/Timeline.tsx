@@ -283,6 +283,7 @@ export function Timeline(props: TimelineProps) {
               altKey: event.altKey,
               ctrlKey: event.ctrlKey,
               metaKey: event.metaKey,
+              repeat: event.repeat,
               targetIsField: isFieldTarget(event.target),
             },
             {

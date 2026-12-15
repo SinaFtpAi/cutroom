@@ -17,6 +17,8 @@ export {
   SAFE_ZONE_GUIDES,
   secondsInputText,
   secondsLabel,
+  selectionWithEndAtPlayhead,
+  selectionWithStartAtPlayhead,
 } from './player.js';
 export type {
   CreatePlayerStateInput,

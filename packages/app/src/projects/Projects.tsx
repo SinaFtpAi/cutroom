@@ -294,6 +294,7 @@ export function ProjectPage(props: ProjectPageProps) {
   if (loadFailed) {
     return (
       <section>
+        <h1>{t('projects.title')}</h1>
         <FindingList findings={findings} />
         <div data-testid="project-error">
           <h2>{t('projects.loadFailedTitle')}</h2>
@@ -313,6 +314,7 @@ export function ProjectPage(props: ProjectPageProps) {
   if (project === undefined) {
     return (
       <section>
+        <h1>{t('projects.title')}</h1>
         <p className="loading-state" data-testid="project-loading" role="status">
           {t('common.loading')}
         </p>

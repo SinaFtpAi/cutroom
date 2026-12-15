@@ -252,6 +252,37 @@ async function installFakeApi(page: Page, backend: FakeBackend): Promise<void> {
 }
 
 /**
+ * Fails when the visible headings skip a level or do not start at
+ * the frame h1: the graphics-sound lane headings once sat at h5
+ * under the cues h3 (task P10.10 fix round).
+ *
+ * @param page - The page to check.
+ */
+async function expectHeadingStructure(page: Page): Promise<void> {
+  const levels = await page.locator('h1, h2, h3, h4, h5, h6').evaluateAll((elements) =>
+    elements
+      .filter((element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      })
+      .map((element) => Number(element.tagName.slice(1))),
+  );
+  expect(
+    levels.filter((level) => level === 1),
+    'exactly one h1',
+  ).toHaveLength(1);
+  expect(levels[0], 'page starts at h1').toBe(1);
+  for (let index = 1; index < levels.length; index += 1) {
+    const current = levels[index] ?? 1;
+    const previous = levels[index - 1] ?? 1;
+    expect(
+      current - previous,
+      `heading jumps from h${String(previous)} to h${String(current)}`,
+    ).toBeLessThanOrEqual(1);
+  }
+}
+
+/**
  * Opens the stations harness for one station.
  *
  * @param page - The page to open.
@@ -273,6 +304,7 @@ async function openHarness(page: Page, stationName: string): Promise<void> {
   });
   await page.goto(`/stations-harness?${query.toString()}`);
   await expect(page.getByTestId('station-frame')).toBeVisible();
+  await expectHeadingStructure(page);
 }
 
 test('requesting a change on a cue range shows the revised draft with the range highlighted', async ({

@@ -15,6 +15,7 @@ import {
   toggleTimelineLane,
   DEFAULT_TIMELINE_VISIBLE_LANES,
 } from '../src/timeline/timeline.js';
+import { createPlayerState, playerReducer } from '../src/player/player.js';
 import {
   timelineEnglishMessages,
   timelinePersianMessages,
@@ -250,6 +251,69 @@ describe('timeline keyboard selection', () => {
     expect(timelineSelectionForKey({ key: 'x' }, { currentFrame: 120, totalFrames: 480 })).toEqual({
       handled: false,
     });
+  });
+
+  it('ignores a held key, like the player shortcut map', () => {
+    expect(
+      timelineSelectionForKey(
+        { key: 'i', repeat: true },
+        { currentFrame: 120, totalFrames: 480, selection: { start: 10, end: 20 } },
+      ),
+    ).toEqual({ handled: false });
+    expect(
+      timelineSelectionForKey({ key: 'o', repeat: true }, { currentFrame: 120, totalFrames: 480 }),
+    ).toEqual({ handled: false });
+  });
+
+  it('clears the selection on an empty timeline, like the player set-in and set-out', () => {
+    const stale = { start: 10, end: 20 };
+    expect(
+      timelineSelectionForKey({ key: 'i' }, { currentFrame: 0, totalFrames: 0, selection: stale }),
+    ).toEqual({
+      handled: true,
+      selection: undefined,
+    });
+    expect(
+      timelineSelectionForKey({ key: 'o' }, { currentFrame: 0, totalFrames: 0, selection: stale }),
+    ).toEqual({
+      handled: true,
+      selection: undefined,
+    });
+    // The player semantics being mirrored: set-in on an empty timeline
+    // leaves no selection at all.
+    const emptyState = createPlayerState({
+      rate: { num: 30, den: 1 },
+      totalFrames: 0,
+      currentFrame: 0,
+    });
+    expect(playerReducer(emptyState, { type: 'setIn' }).selection).toBeUndefined();
+    expect(playerReducer(emptyState, { type: 'setOut' }).selection).toBeUndefined();
+  });
+
+  it('matches the player set-in and set-out selection for the same playhead', () => {
+    const rate = { num: 30, den: 1 } as const;
+    const contexts = [
+      { currentFrame: 120, selection: { start: 10, end: 20 } },
+      { currentFrame: 15, selection: { start: 10, end: 20 } },
+      { currentFrame: 5, selection: { start: 10, end: 20 } },
+      { currentFrame: 240, selection: undefined },
+    ];
+    for (const context of contexts) {
+      const state = createPlayerState({
+        rate,
+        totalFrames: TOTAL,
+        currentFrame: context.currentFrame,
+        selection: context.selection,
+      });
+      expect(timelineSelectionForKey({ key: 'i' }, { ...context, totalFrames: TOTAL })).toEqual({
+        handled: true,
+        selection: playerReducer(state, { type: 'setIn' }).selection,
+      });
+      expect(timelineSelectionForKey({ key: 'o' }, { ...context, totalFrames: TOTAL })).toEqual({
+        handled: true,
+        selection: playerReducer(state, { type: 'setOut' }).selection,
+      });
+    }
   });
 });
 

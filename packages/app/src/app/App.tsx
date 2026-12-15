@@ -411,21 +411,6 @@ export function App(props: AppProps) {
         ) : null}
       </header>
       <main id="main" tabIndex={-1}>
-        {instanceFindings.length > 0 ? (
-          <div data-testid="instance-error">
-            <h2>{t('instance.failedTitle')}</h2>
-            <FindingList findings={instanceFindings} />
-            <button
-              type="button"
-              data-testid="instance-retry"
-              onClick={() => {
-                setInstanceAttempt((attempt) => attempt + 1);
-              }}
-            >
-              {t('common.retry')}
-            </button>
-          </div>
-        ) : null}
         {resolvedRoute.name === 'login' ? (
           <form onSubmit={onSignIn}>
             <h1>{t('auth.signInTitle')}</h1>
@@ -554,6 +539,23 @@ export function App(props: AppProps) {
             )}
           </section>
         )}
+        {/* After the routed page: its h1 must come before this h2 in
+            the heading outline (task P10.10 fix round). */}
+        {instanceFindings.length > 0 ? (
+          <div data-testid="instance-error">
+            <h2>{t('instance.failedTitle')}</h2>
+            <FindingList findings={instanceFindings} />
+            <button
+              type="button"
+              data-testid="instance-retry"
+              onClick={() => {
+                setInstanceAttempt((attempt) => attempt + 1);
+              }}
+            >
+              {t('common.retry')}
+            </button>
+          </div>
+        ) : null}
       </main>
     </div>
   );

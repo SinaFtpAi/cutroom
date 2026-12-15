@@ -214,7 +214,8 @@ export function GraphicsSoundStation(props: GraphicsSoundStationProps) {
     const label = t(soundLaneMessageKey(lane));
     return (
       <div key={lane} data-testid={`lane-${lane}`} data-audible={audible}>
-        <h5>{label}</h5>
+        {/* h4, not h5: the lane rows sit under the cues h3, so h5 skipped a level (P10.10 fix round). */}
+        <h4>{label}</h4>
         <p>{audible ? t('gs.audible') : t('gs.silent')}</p>
         <button
           type="button"

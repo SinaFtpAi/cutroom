@@ -25,6 +25,7 @@ import {
   stationStateLabelKey,
   validateNewEditInput,
 } from './edits.js';
+import type { NewEditField } from './edits.js';
 
 /**
  * The edit pages (task P10.02): one edit with its station strip,
@@ -96,6 +97,7 @@ export function EditPage(props: EditPageProps) {
   if (loadFailed) {
     return (
       <section>
+        <h1>{t('edits.title')}</h1>
         <FindingList findings={findings} />
         <div data-testid="edit-error">
           <h2>{t('edits.loadFailedTitle')}</h2>
@@ -115,6 +117,7 @@ export function EditPage(props: EditPageProps) {
   if (edit === undefined) {
     return (
       <section>
+        <h1>{t('edits.title')}</h1>
         <p className="loading-state" data-testid="edit-loading" role="status">
           {t('common.loading')}
         </p>
@@ -211,7 +214,10 @@ export function NewEditPage(props: NewEditPageProps) {
   const [projectId, setProjectId] = useState('');
   const [formatId, setFormatId] = useState('');
   const [deadline, setDeadline] = useState('');
-  const [formError, setFormError] = useState<string | null>(null);
+  // The error carries its field so only the failing control is
+  // marked invalid; a project or format problem must not announce a
+  // valid title as invalid (task P10.10 fix round).
+  const [formError, setFormError] = useState<{ field: NewEditField; message: string } | null>(null);
   const [creating, setCreating] = useState(false);
 
   useEffect(() => {
@@ -258,7 +264,7 @@ export function NewEditPage(props: NewEditPageProps) {
     event.preventDefault();
     const inputError = validateNewEditInput({ title, projectId, formatId });
     if (inputError !== null) {
-      setFormError(t(inputError));
+      setFormError({ field: inputError.field, message: t(inputError.message) });
       return;
     }
     setFormError(null);
@@ -330,7 +336,7 @@ export function NewEditPage(props: NewEditPageProps) {
       <form onSubmit={onCreate}>
         {formError !== null ? (
           <p role="alert" id="edit-form-error" data-testid="edit-form-error">
-            {formError}
+            {formError.message}
           </p>
         ) : null}
         <label>
@@ -338,8 +344,8 @@ export function NewEditPage(props: NewEditPageProps) {
           <input
             name="editTitle"
             value={title}
-            aria-invalid={formError !== null}
-            aria-describedby={formError === null ? undefined : 'edit-form-error'}
+            aria-invalid={formError?.field === 'title'}
+            aria-describedby={formError?.field === 'title' ? 'edit-form-error' : undefined}
             onChange={(event) => {
               setTitle(event.target.value);
             }}
@@ -350,6 +356,8 @@ export function NewEditPage(props: NewEditPageProps) {
           <select
             name="editProject"
             value={projectId}
+            aria-invalid={formError?.field === 'project'}
+            aria-describedby={formError?.field === 'project' ? 'edit-form-error' : undefined}
             onChange={(event) => {
               setProjectId(event.target.value);
             }}
@@ -366,6 +374,8 @@ export function NewEditPage(props: NewEditPageProps) {
           <select
             name="editFormat"
             value={formatId}
+            aria-invalid={formError?.field === 'format'}
+            aria-describedby={formError?.field === 'format' ? 'edit-form-error' : undefined}
             onChange={(event) => {
               setFormatId(event.target.value);
             }}

@@ -70,6 +70,26 @@ interface FakeBackend {
   projectsFail: boolean;
   approveCalls: number;
   language: 'en' | 'fa';
+  /** When true, sign-in is refused (task P10.10 fix round). */
+  loginFail: boolean;
+  /** When true, the instance load fails, showing the shell banner. */
+  instanceFail: boolean;
+  /** When true, the one-edit load fails. */
+  editFail: boolean;
+  /** When set, the one-edit load waits for this promise. */
+  editGate?: Promise<void> | undefined;
+  /** When true, the one-project load fails. */
+  projectDetailFail: boolean;
+  /** When set, the one-project load waits for this promise. */
+  projectDetailGate?: Promise<void> | undefined;
+  /** When true, the station list load fails. */
+  stationsFail: boolean;
+  /** When set, the station list load waits for this promise. */
+  stationsGate?: Promise<void> | undefined;
+  /** When true, the project choices for a new edit are empty. */
+  projectsEmpty: boolean;
+  /** When true, the format choices for a new edit are empty. */
+  formatsEmpty: boolean;
 }
 
 /**
@@ -124,6 +144,13 @@ function makeBackend(): FakeBackend {
     projectsFail: false,
     approveCalls: 0,
     language: 'en',
+    loginFail: false,
+    instanceFail: false,
+    editFail: false,
+    projectDetailFail: false,
+    stationsFail: false,
+    projectsEmpty: false,
+    formatsEmpty: false,
   };
 }
 
@@ -152,12 +179,20 @@ function fakeEdit(backend: FakeBackend): Record<string, unknown> {
  */
 async function installFakeApi(page: Page, backend: FakeBackend): Promise<void> {
   await page.route('**/api/instance', async (route) => {
+    if (backend.instanceFail) {
+      await route.abort();
+      return;
+    }
     await route.fulfill({
       contentType: 'application/json',
       body: envelope({ name: 'Demo instance', language: backend.language, theme: {} }),
     });
   });
   await page.route('**/api/auth/login', async (route) => {
+    if (backend.loginFail) {
+      await route.abort();
+      return;
+    }
     await route.fulfill({
       contentType: 'application/json',
       body: envelope({ user: { id: 'u-1', name: 'Sara', language: backend.language } }),
@@ -199,13 +234,20 @@ async function installFakeApi(page: Page, backend: FakeBackend): Promise<void> {
     await route.fulfill({
       contentType: 'application/json',
       body: envelope({
-        projects: [
-          { id: 'p-1', name: 'Launch series', priority: 'high', role: 'owner', memberCount: 2 },
-        ],
+        projects: backend.projectsEmpty
+          ? []
+          : [{ id: 'p-1', name: 'Launch series', priority: 'high', role: 'owner', memberCount: 2 }],
       }),
     });
   });
   await page.route('**/api/projects/p-1', async (route) => {
+    if (backend.projectDetailGate !== undefined) {
+      await backend.projectDetailGate;
+    }
+    if (backend.projectDetailFail) {
+      await route.abort();
+      return;
+    }
     if (route.request().method() === 'PATCH') {
       const input = route.request().postDataJSON() as { name: string; priority: string };
       await route.fulfill({
@@ -236,7 +278,9 @@ async function installFakeApi(page: Page, backend: FakeBackend): Promise<void> {
     await route.fulfill({
       contentType: 'application/json',
       body: envelope({
-        formats: [{ id: 'f-1', kind: 'reel', creatorSlug: 'demo', displayName: 'Demo reel' }],
+        formats: backend.formatsEmpty
+          ? []
+          : [{ id: 'f-1', kind: 'reel', creatorSlug: 'demo', displayName: 'Demo reel' }],
       }),
     });
   });
@@ -247,6 +291,13 @@ async function installFakeApi(page: Page, backend: FakeBackend): Promise<void> {
     });
   });
   await page.route('**/api/edits/edit-1/stations', async (route) => {
+    if (backend.stationsGate !== undefined) {
+      await backend.stationsGate;
+    }
+    if (backend.stationsFail) {
+      await route.abort();
+      return;
+    }
     // The shell station row schema is strict and carries no editId
     // or round count; the station page reads the same route through
     // its own tolerant client.
@@ -262,6 +313,13 @@ async function installFakeApi(page: Page, backend: FakeBackend): Promise<void> {
     });
   });
   await page.route('**/api/edits/edit-1', async (route) => {
+    if (backend.editGate !== undefined) {
+      await backend.editGate;
+    }
+    if (backend.editFail) {
+      await route.abort();
+      return;
+    }
     await route.fulfill({
       contentType: 'application/json',
       body: envelope({ edit: fakeEdit(backend) }),
@@ -647,9 +705,17 @@ test('selects a range and opens a note on it using only the keyboard', async ({ 
   await tabUntilFocused(page, submit);
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('note-mark')).toHaveCount(1);
+  // Before opening, the playhead is at 240 and no note is selected:
+  // the assertions after Enter must be able to fail, unlike the
+  // selection range, which Enter leaves unchanged (P10.10 fix round).
+  await expect(page.getByTestId('harness-frame')).toHaveText('frame:240');
+  await expect(page.getByTestId('harness-note-selected')).toHaveText('note:none');
   await shiftTabUntilTestId(page, 'note-mark');
   await page.keyboard.press('Enter');
+  await expect(page.getByTestId('harness-frame')).toHaveText('frame:120');
+  await expect(page.getByTestId('player-frame')).toContainText('Frame 120');
   await expect(page.getByTestId('harness-selection')).toHaveText('range:120-241');
+  await expect(page.getByTestId('harness-note-selected')).toHaveText('note:note-1');
 });
 
 test('every page fits its viewport, has one h1, a skip link and a visible focus ring', async ({
@@ -754,4 +820,196 @@ test('inbox shows loading, then the empty state with its New edit action; new ed
   backend.projectsFail = false;
   await page.getByTestId('new-edit-retry').click();
   await expect(page.getByTestId('edit-create')).toBeVisible();
+});
+
+test('edit, project and station loading and error states keep the page h1 first', async ({
+  page,
+}) => {
+  const backend = makeBackend();
+  await installFakeApi(page, backend);
+
+  // The instance banner sits after the routed page, so the sign-in
+  // h1 still opens the heading outline while it shows.
+  backend.instanceFail = true;
+  await page.goto('/login');
+  await expect(page.getByTestId('instance-error')).toBeVisible();
+  await expectHeadingStructure(page);
+  backend.instanceFail = false;
+  await page.getByTestId('instance-retry').click();
+  await expect(page.getByTestId('instance-error')).toHaveCount(0);
+
+  await signIn(page);
+  await expect(page.getByTestId('inbox-item')).toBeVisible();
+  const nav = page.getByTestId('app-nav');
+
+  // Edit page: loading behind a held reply, then a failed load. The
+  // journey moves inside the app (nav links), never by reloading:
+  // a cold load at a signed-in address races the session restore.
+  let releaseEdit: () => void = () => undefined;
+  backend.editGate = new Promise<void>((resolve) => {
+    releaseEdit = resolve;
+  });
+  await page.getByTestId('inbox-item').getByRole('link').click();
+  await expect(page.getByTestId('edit-loading')).toBeVisible();
+  await expectHeadingStructure(page);
+  releaseEdit();
+  backend.editGate = undefined;
+  await expect(page.getByTestId('station-strip')).toBeVisible();
+
+  backend.editFail = true;
+  await nav.getByRole('link', { name: 'Projects' }).click();
+  await expect(page.getByTestId('projects-list')).toBeVisible();
+  await page.getByRole('link', { name: 'Launch series' }).click();
+  await expect(page.getByTestId('project-members')).toBeVisible();
+  await page.getByRole('link', { name: 'Reel 16' }).click();
+  await expect(page.getByTestId('edit-error')).toBeVisible();
+  await expectHeadingStructure(page);
+  backend.editFail = false;
+  await page.getByTestId('edit-retry').click();
+  await expect(page.getByTestId('station-strip')).toBeVisible();
+
+  // Project page: loading behind a held reply, then a failed load.
+  let releaseProject: () => void = () => undefined;
+  backend.projectDetailGate = new Promise<void>((resolve) => {
+    releaseProject = resolve;
+  });
+  await nav.getByRole('link', { name: 'Projects' }).click();
+  await expect(page.getByTestId('projects-list')).toBeVisible();
+  await page.getByRole('link', { name: 'Launch series' }).click();
+  await expect(page.getByTestId('project-loading')).toBeVisible();
+  await expectHeadingStructure(page);
+  releaseProject();
+  backend.projectDetailGate = undefined;
+  await expect(page.getByTestId('project-members')).toBeVisible();
+
+  backend.projectDetailFail = true;
+  await nav.getByRole('link', { name: 'Inbox' }).click();
+  await expect(page.getByTestId('inbox-item')).toBeVisible();
+  await nav.getByRole('link', { name: 'Projects' }).click();
+  await expect(page.getByTestId('projects-list')).toBeVisible();
+  await page.getByRole('link', { name: 'Launch series' }).click();
+  await expect(page.getByTestId('project-error')).toBeVisible();
+  await expectHeadingStructure(page);
+  backend.projectDetailFail = false;
+  await page.getByTestId('project-retry').click();
+  await expect(page.getByTestId('project-members')).toBeVisible();
+
+  // Station page: loading behind a held reply, then a failed load.
+  await page.getByRole('link', { name: 'Reel 16' }).click();
+  await expect(page.getByTestId('station-strip')).toBeVisible();
+  let releaseStations: () => void = () => undefined;
+  backend.stationsGate = new Promise<void>((resolve) => {
+    releaseStations = resolve;
+  });
+  await page.getByTestId('station-link').first().click();
+  await expect(page.getByTestId('station-page-loading')).toBeVisible();
+  await expectHeadingStructure(page);
+  releaseStations();
+  backend.stationsGate = undefined;
+  await expect(page.getByTestId('station-frame')).toBeVisible();
+  await expectHeadingStructure(page);
+
+  await nav.getByRole('link', { name: 'Inbox' }).click();
+  await expect(page.getByTestId('inbox-item')).toBeVisible();
+  await page.getByTestId('inbox-item').getByRole('link').click();
+  await expect(page.getByTestId('station-strip')).toBeVisible();
+  backend.stationsFail = true;
+  await page.getByTestId('station-link').first().click();
+  await expect(page.getByTestId('station-page-error')).toBeVisible();
+  await expectHeadingStructure(page);
+  backend.stationsFail = false;
+  await page.getByTestId('station-page-retry').click();
+  await expect(page.getByTestId('station-frame')).toBeVisible();
+});
+
+test('form errors mark only the failing field invalid: sign-in, project and new edit', async ({
+  page,
+}) => {
+  const backend = makeBackend();
+  await installFakeApi(page, backend);
+
+  // Sign-in: a refused attempt marks both credential fields and
+  // points both at the findings region.
+  backend.loginFail = true;
+  await page.goto('/login');
+  const nameField = page.getByLabel('Name or email');
+  const passwordField = page.getByLabel('Password');
+  await nameField.fill('sara');
+  await passwordField.fill('secret');
+  await page.getByTestId('sign-in-submit').click();
+  await expect(page.getByTestId('findings')).toBeVisible();
+  await expect(nameField).toHaveAttribute('aria-invalid', 'true');
+  await expect(nameField).toHaveAttribute('aria-describedby', 'sign-in-findings');
+  await expect(passwordField).toHaveAttribute('aria-invalid', 'true');
+  await expect(passwordField).toHaveAttribute('aria-describedby', 'sign-in-findings');
+  backend.loginFail = false;
+  await page.getByTestId('sign-in-submit').click();
+  await expect(page.getByTestId('inbox-item')).toBeVisible();
+
+  // Project create: an empty name marks the name input only.
+  await page.getByTestId('app-nav').getByRole('link', { name: 'Projects' }).click();
+  await expect(page.getByTestId('projects-list')).toBeVisible();
+  await page.getByTestId('project-create').click();
+  await expect(page.getByTestId('project-form-error')).toContainText('Write a project name.');
+  const projectName = page.locator('input[name="projectName"]');
+  const projectPriority = page.locator('select[name="projectPriority"]');
+  await expect(projectName).toHaveAttribute('aria-invalid', 'true');
+  await expect(projectName).toHaveAttribute('aria-describedby', 'project-create-error');
+  await expect(projectPriority).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(projectPriority).not.toHaveAttribute('aria-describedby', 'project-create-error');
+
+  // New edit, title: only the title input is invalid.
+  await page.getByTestId('app-nav').getByRole('link', { name: 'New edit' }).click();
+  await expect(page.getByTestId('edit-create')).toBeVisible();
+  const editTitle = page.locator('input[name="editTitle"]');
+  const editProject = page.locator('select[name="editProject"]');
+  const editFormat = page.locator('select[name="editFormat"]');
+  await page.getByTestId('edit-create').click();
+  await expect(page.getByTestId('edit-form-error')).toContainText('Write an edit title.');
+  await expect(editTitle).toHaveAttribute('aria-invalid', 'true');
+  await expect(editTitle).toHaveAttribute('aria-describedby', 'edit-form-error');
+  await expect(editProject).toHaveAttribute('aria-invalid', 'false');
+  await expect(editProject).not.toHaveAttribute('aria-describedby', 'edit-form-error');
+  await expect(editFormat).toHaveAttribute('aria-invalid', 'false');
+
+  // New edit, project: a valid title must not be announced invalid.
+  // Leave and return so the form remounts against the empty choices.
+  backend.projectsEmpty = true;
+  await page.getByTestId('app-nav').getByRole('link', { name: 'Inbox' }).click();
+  await expect(page.getByTestId('inbox-item')).toBeVisible();
+  await page.getByTestId('app-nav').getByRole('link', { name: 'New edit' }).click();
+  await expect(page.getByTestId('edit-create')).toBeVisible();
+  await page.locator('input[name="editTitle"]').fill('Reel 16');
+  await page.getByTestId('edit-create').click();
+  await expect(page.getByTestId('edit-form-error')).toContainText('Choose a project.');
+  await expect(page.locator('input[name="editTitle"]')).toHaveAttribute('aria-invalid', 'false');
+  await expect(page.locator('input[name="editTitle"]')).not.toHaveAttribute(
+    'aria-describedby',
+    'edit-form-error',
+  );
+  await expect(page.locator('select[name="editProject"]')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('select[name="editProject"]')).toHaveAttribute(
+    'aria-describedby',
+    'edit-form-error',
+  );
+  await expect(page.locator('select[name="editFormat"]')).toHaveAttribute('aria-invalid', 'false');
+
+  // New edit, format: only the format select is invalid.
+  backend.projectsEmpty = false;
+  backend.formatsEmpty = true;
+  await page.getByTestId('app-nav').getByRole('link', { name: 'Inbox' }).click();
+  await expect(page.getByTestId('inbox-item')).toBeVisible();
+  await page.getByTestId('app-nav').getByRole('link', { name: 'New edit' }).click();
+  await expect(page.getByTestId('edit-create')).toBeVisible();
+  await page.locator('input[name="editTitle"]').fill('Reel 16');
+  await page.getByTestId('edit-create').click();
+  await expect(page.getByTestId('edit-form-error')).toContainText('Choose a format.');
+  await expect(page.locator('input[name="editTitle"]')).toHaveAttribute('aria-invalid', 'false');
+  await expect(page.locator('select[name="editProject"]')).toHaveAttribute('aria-invalid', 'false');
+  await expect(page.locator('select[name="editFormat"]')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('select[name="editFormat"]')).toHaveAttribute(
+    'aria-describedby',
+    'edit-form-error',
+  );
+  backend.formatsEmpty = false;
 });
