@@ -1190,6 +1190,21 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   // >>> P13 begin: feedback, judge, issues audit, learning pass, proposals, metrics.
   //   Reserved: CR-E98xx feedback events on the server, judge, issues audit, learning pass, replay
   //   and proposals.
+  'CR-E9803': {
+    severity: 'error',
+    title: 'The replay test request is invalid',
+    hint: 'Replay a preset, playbook, skill or judge-rubric proposal that names its format and affected station, with a positive whole edit limit.',
+  },
+  'CR-E9804': {
+    severity: 'error',
+    title: 'The proposal has no replay evaluations',
+    hint: 'Run the replay test for this proposal and review its numbers before approving it.',
+  },
+  'CR-E9805': {
+    severity: 'error',
+    title: 'The replay test failed',
+    hint: 'Check the station runner, judge port and approved edit inputs, then run the replay test again.',
+  },
   // <<< P13 end.
 
   // >>> P14 begin: YouTube kind, self-hosting, extensions, genericity check, clip finder.
