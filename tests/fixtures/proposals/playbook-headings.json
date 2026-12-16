@@ -1,0 +1,49 @@
+{
+  "cases": [
+    {
+      "name": "exact station heading",
+      "station": "captions",
+      "playbook": "# Playbook\n\n## script\n- Open on the map.\n\n## captions\n- Keep lines short.\n\n## final\n- Loudness stays at -14.\n",
+      "rule": "Highlight numbers in red.",
+      "edited": "# Playbook\n\n## script\n- Open on the map.\n\n## captions\n- Keep lines short.\n- Highlight numbers in red.\n\n## final\n- Loudness stays at -14.\n",
+      "bundleContains": ["Highlight numbers in red.", "Keep lines short."],
+      "bundleExcludes": ["Open on the map.", "Loudness stays at -14."]
+    },
+    {
+      "name": "prefixed heading before exact heading",
+      "station": "captions",
+      "playbook": "# Playbook\n\n## Captions: style\n- Loose caption note.\n\n## captions\n- Keep lines short.\n",
+      "rule": "Highlight numbers in red.",
+      "edited": "# Playbook\n\n## Captions: style\n- Loose caption note.\n\n## captions\n- Keep lines short.\n- Highlight numbers in red.\n",
+      "bundleContains": ["Highlight numbers in red.", "Keep lines short."],
+      "bundleExcludes": ["Loose caption note."]
+    },
+    {
+      "name": "capitalized heading only uses whole-playbook fallback",
+      "station": "captions",
+      "playbook": "# Playbook\n\n## Captions\n- Capitalized caption note.\n",
+      "rule": "Highlight numbers in red.",
+      "edited": "# Playbook\n\n## Captions\n- Capitalized caption note.\n- Highlight numbers in red.\n",
+      "bundleContains": ["Highlight numbers in red.", "Capitalized caption note."],
+      "bundleExcludes": []
+    },
+    {
+      "name": "prefixed heading only uses whole-playbook fallback",
+      "station": "captions",
+      "playbook": "# Playbook\n\n## captions: style\n- Loose caption note.\n",
+      "rule": "Highlight numbers in red.",
+      "edited": "# Playbook\n\n## captions: style\n- Loose caption note.\n- Highlight numbers in red.\n",
+      "bundleContains": ["Highlight numbers in red.", "Loose caption note."],
+      "bundleExcludes": []
+    },
+    {
+      "name": "deeper subheading stays inside section",
+      "station": "captions",
+      "playbook": "# Playbook\n\n## captions\n### emphasis\n- Keep lines short.\n\n## final\n- Loudness stays at -14.\n",
+      "rule": "Highlight numbers in red.",
+      "edited": "# Playbook\n\n## captions\n### emphasis\n- Keep lines short.\n- Highlight numbers in red.\n\n## final\n- Loudness stays at -14.\n",
+      "bundleContains": ["Highlight numbers in red.", "Keep lines short."],
+      "bundleExcludes": ["Loudness stays at -14."]
+    }
+  ]
+}
