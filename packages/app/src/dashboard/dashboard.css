@@ -1,0 +1,86 @@
+/*
+ * Dashboard page (task P13.09): metric cards, weekly tables per project
+ * and format, station rows and agent usage. Logical properties keep the
+ * sheet usable in English and Persian; colours and fonts come from the
+ * shell theme tokens.
+ */
+
+.dashboard-subtitle,
+.dashboard-meta {
+  color: var(--cutroom-muted);
+}
+
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: 0.75rem;
+  margin-block: 1rem;
+}
+
+.dashboard-card {
+  padding: 0.75rem 1rem;
+  background-color: var(--cutroom-surface);
+  border: 1px solid var(--cutroom-border);
+  border-radius: 0.5rem;
+}
+
+.dashboard-value {
+  margin: 0;
+  font-size: 1.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-label {
+  margin: 0.25rem 0 0;
+  color: var(--cutroom-muted);
+  font-size: 0.875rem;
+}
+
+.dashboard-group {
+  margin-block-start: 1.25rem;
+}
+
+.dashboard-group h2 {
+  font-size: 1.125rem;
+}
+
+.dashboard-group h3 {
+  font-size: 1rem;
+}
+
+.dashboard-edit-usage-row h3 {
+  margin-block: 0.5rem 0.25rem;
+}
+
+.dashboard-table {
+  border-collapse: collapse;
+  inline-size: 100%;
+}
+
+.dashboard-table th,
+.dashboard-table td {
+  padding: 0.3rem 0.5rem;
+  border-block-end: 1px solid var(--cutroom-border);
+  text-align: start;
+  font-weight: normal;
+}
+
+.dashboard-table thead th {
+  color: var(--cutroom-muted);
+  font-size: 0.875rem;
+}
+
+.dashboard-stations h3 {
+  margin-block: 0.75rem 0.25rem;
+  font-size: 1rem;
+}
+
+.dashboard-stations ul,
+.dashboard-group > ul,
+.dashboard-edit-usage ul,
+.dashboard-accounts ul {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+  color: var(--cutroom-muted);
+  font-size: 0.875rem;
+}
