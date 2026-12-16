@@ -22,6 +22,8 @@ Use this skill when a Cutroom command fails or a finding is unclear. Come back t
 
 3. Check the machine when the code starts with `E9`, `W9` or `I9`.
    - Run `cutroom doctor --json`; project-local fixes can use `cutroom doctor --fix`.
+   - Treat a headless browser failure (`CR-E9117` or a Playwright/Chromium crash) as a hard stop with the exact error: never skip stills and continue blind (automated hard-stop enforcement in `cutroom check` is planned in `P7.13`).
+   - Do not work around sandboxed GPU access with ad-hoc shell commands; a typed, allowlisted host GPU queue under the existing GPU lock is planned in `P8.14`.
    - System install commands in doctor findings are printed for a person to run; never install packages yourself.
    - Done when `cutroom doctor` exits 0 or every remaining error is outside your task and recorded in the report.
 

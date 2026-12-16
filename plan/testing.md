@@ -30,9 +30,9 @@ Five kinds of tests, plus the factory kinds of §5a. A task names which kinds it
 golden stills and a DOM order check:
 - plain Persian; ZWNJ words (می‌خواهم، نسخه‌ی); Arabic yeh and kaf input normalised; Persian digits (۱۴۰۰) and Latin
   digits; a number with a thousands separator (must be a lint error); Latin terms inside Persian («hard code»,
-  «skill Superpowers» with one word highlighted); Persian suffix after a Latin word (Dockerـه style); emoji after
-  Persian text; trailing punctuation (؟ ! .); an em dash and an en dash (must be lint errors); a two-line wrap at reel
-  width.
+  «skill Superpowers» with one word highlighted); Persian suffix after a Latin word (Dockerـه style,
+  «Production Ready‌ه», «داخل staging‌ت»); a Latin-only wrapped line keeping an RTL base; emoji after Persian text;
+  trailing punctuation (؟ ! .); an em dash and an en dash (must be lint errors); a two-line wrap at reel width.
 
 ## 5. Real-world tests (run on the build machine; tag `@real`, `pnpm test:real`)
 Fixtures live under `$CUTROOM_FIXTURES` (default `/home/sina/projects/studio`), listed in `fixtures.manifest.yaml`
@@ -102,7 +102,8 @@ Pass: zero code files, spec under 200 lines, export QA pass, and no finding whos
 0a. Every phase gate from P5 on runs the parity suite and `hyperframes upgrade --check --json`; a newer stable becomes
    a lane D pin task (D-47).
 1. Fresh clone on the build machine, `./setup.sh`, `cutroom doctor` green (CPU engines; a GPU only if present).
-2. `pnpm -r test`, `pnpm test:real` (RW-1..RW-5, RW-7, RW-8), Python test suites, CI script: all pass.
+2. `pnpm -r test`, `pnpm test:real` (RW-1..RW-5, RW-7, RW-8), Python test suites, CI script: all pass, and a 60 s reel
+   renders within the F-49 budget (under 10 min on the build machine).
 3. Usability test on RW-6 with a reel no task used.
 4. Root edits one reel end to end itself using only the CLI and skills, and writes what felt hard.
 5. Kill-and-resume test on a full reel run.

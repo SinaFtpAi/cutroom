@@ -55,7 +55,7 @@ cutroom schema preset
 4. Write the story edit spec.
    - For a new story run `cutroom new story <creator> <slug>`; it creates the folder layout, starter `edit.yaml` and preset when missing, and lints clean.
    - Keep `kind: story` and `export: [story]`; list each footage source and inline segment with a stable id such as `L01`. Write times in source seconds. Leave out `takes`, `choices` and `script` unless the format needs them; a story does not need takes matching.
-   - Write only what the format asks. Add `captions.overrides` only for words that differ from the spoken words, with the segment word count intact (`CR-E5301`). Add cues only when the playbook asks for graphics. Add a music bed or effects only when specified. Record every non-footage asset in `asset_sources` with its licence and credit (`CR-E7006`, `CR-E7007`).
+   - Write only what the format asks. Add `captions.overrides` only for words that differ from the spoken words, with the segment word count intact (`CR-E5301`). Add cues only when the playbook asks for graphics, using reusable HyperFrames blocks rather than edit-local renderer code. Add a music bed or effects only when specified, and keep the voice chain fixed to the creator preset (automated chain-lock and voice-quality QA is planned in `P6.12`). Record every non-footage asset in `asset_sources` with its licence and credit (`CR-E7006`, `CR-E7007`).
    - Use `overrides` only for a one-edit exception; change the creator preset for a format-wide value.
    - Done when `cutroom lint <edit> --json` exits 0 with no error findings.
 
@@ -74,7 +74,7 @@ cutroom schema preset
 7. Inspect the picture and text before delivering.
    - Capture stills at every cut and at least one middle moment: `cutroom stills <edit> --at cut --at 0.5 --json`. Check both sides of each cut, face and head room at each zoom, hands, props and screen text at full size, and captions and cards at phone width.
    - For captions, confirm the words are what was said and the timing matches speech on the final audio. Cloud phrase times can compress a long line into a short window; re-transcribe a caption window when times look spread. Check Persian and mixed text reads right to left. Follow `cutroom-captions` and fix data or preset, not rendered text.
-   - Watch the final once at phone size, with sound off and eyes closed. Check for a black or frozen head or tail (`CR-E7601`, `CR-E7602`), unsafe placement (`CR-E7502`), caption overlap (`CR-E7505`) and text overflow (`CR-E7501`).
+   - Watch the final once at phone size, with sound off and eyes closed. Check for a black or frozen head or tail (`CR-E7601`, `CR-E7602`), unsafe placement (`CR-E7502`), caption overlap (`CR-E7505`), text overflow (`CR-E7501`), unspoken numbers, static holds, and still-to-video parity (automated checks for these and review sign-off gating are planned in `P7.13`). Do not continue blind if browser still capture fails.
    - Done when every cut, caption, card and audio join has been inspected and no error finding is open.
 
 8. Act on a finding or redo.
@@ -95,6 +95,7 @@ cutroom schema preset
 - Add a key that is not in `cutroom schema edit`; stop and report it when a format needs one.
 - Put a person's name, company, handle or private path in a story edit or a generic skill.
 - Approve a station, decide a proposal or confirm a destructive action as an agent.
+- Swap the preset's voice chain silently, skip stills after a browser crash, ship edit-local renderer code, or label an edit `final` before human sign-off.
 - Print a secret value; name the variable and its `.env` file instead.
 
 ## Next
