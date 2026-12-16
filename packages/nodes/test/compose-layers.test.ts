@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   copyFileSync,
   existsSync,
@@ -16,15 +17,20 @@ import type { Asset, Finding, NodeContext } from '@cutroom/core';
 import { CutroomError, NodeKindRegistry, buildPlan, executePlan } from '@cutroom/core';
 import { materializeLayerProject } from '@cutroom/graphics';
 import { stringifyYamlValue } from '@cutroom/schema';
+import type { BlockManifest } from '@cutroom/schema';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   COMPOSE_LAYERS_MEMORY_MB,
   ComposeLayersParamsSchema,
+  blockMatchesPatterns,
   createComposeLayersNode,
   composeLayersNode,
+  discoverBlockSources,
 } from '../src/compose-layers.js';
 import type { ComposeLayersParams } from '../src/compose-layers.js';
+import { createCuesNode } from '../src/cues.js';
+import type { CuesParams } from '../src/cues.js';
 
 /**
  * The `compose-layers` node kind (task P5.04): wraps the graphics
@@ -282,6 +288,29 @@ function wiredFixture(): {
   };
 }
 
+/**
+ * Writes one block folder from an explicit manifest and composition
+ * text, for the media-and-effects chain fixture.
+ *
+ * @param blocksRoot - Folder holding block groups.
+ * @param manifest - Manifest to write as `block.yaml`.
+ * @param compositionRelativePath - Composition path inside the folder.
+ * @param compositionText - Composition source text.
+ */
+function writeManifestBlock(
+  blocksRoot: string,
+  manifest: BlockManifest,
+  compositionRelativePath: string,
+  compositionText: string,
+): void {
+  const directory = join(blocksRoot, ...manifest.name.split('/'));
+  mkdirSync(join(directory, ...compositionRelativePath.split('/').slice(0, -1)), {
+    recursive: true,
+  });
+  writeFileSync(join(directory, 'block.yaml'), stringifyYamlValue(manifest), 'utf8');
+  writeFileSync(join(directory, ...compositionRelativePath.split('/')), compositionText, 'utf8');
+}
+
 describe('compose-layers node (P5.04)', () => {
   it('accepts the params shape the compiler already emits', () => {
     expect(ComposeLayersParamsSchema.parse({ blocks: ['series/*'], palette: {} })).toMatchObject({
@@ -289,6 +318,9 @@ describe('compose-layers node (P5.04)', () => {
     });
     expect(COMPOSE_LAYERS_MEMORY_MB).toBe(512);
     expect(composeLayersNode.kind).toBe('compose-layers');
+    // Output can now carry effects, sounds, and staged media, so
+    // the kind version bumps past the pre-P5.13 '1' (fix round 11).
+    expect(composeLayersNode.version).toBe('2');
     expect(createComposeLayersNode().outputs).toEqual({
       back: 'composition',
       front: 'composition',
@@ -570,5 +602,139 @@ describe('compose-layers node (P5.04)', () => {
       return readFileSync(assets.front.path, 'utf8');
     };
     expect(await runOnce()).toBe(await runOnce());
+  });
+
+  it('stages cue media and mounts effects through the cues-to-compose chain (fix round findings 2, 3, 10)', async () => {
+    const root = scratchDir();
+    const blocksRoot = join(root, 'blocks');
+    const brollBytes = 'fake-broll-bytes';
+    const brollHash = createHash('sha256').update(brollBytes, 'utf8').digest('hex');
+    const brollManifest: BlockManifest = {
+      version: 1,
+      name: 'series/broll-card',
+      description: 'Shows a b-roll clip with a whoosh.',
+      layer: ['full'],
+      duration: { min_s: 0.6, default: 2 },
+      variables: [{ id: 'brollClip', type: 'media' }],
+      sounds: [{ id: 'whoosh', gain_db: -12 }],
+      composition: 'index.html',
+    };
+    const shakeManifest: BlockManifest = {
+      version: 1,
+      name: 'registry/camera-shake',
+      description: 'Shakes the scene.',
+      layer: ['full'],
+      duration: { min_s: 0.2, default: 1 },
+      variables: [{ id: 'strength', type: 'number', default: 4 }],
+      composition: 'compositions/components/camera-shake.html',
+    };
+    const brollComposition = [
+      '<!doctype html>',
+      '<html lang="en"><head><meta charset="utf-8"></head><body>',
+      '<div id="root" data-composition-id="broll-card" data-start="0" data-duration="2" data-width="1080" data-height="1920">',
+      '<video id="broll" data-var-src="brollClip"></video>',
+      '<audio id="whoosh" src="whoosh.wav"></audio>',
+      '</div>',
+      '</body></html>',
+      '',
+    ].join('\n');
+    const shakeComposition = [
+      '<!doctype html>',
+      '<html><head><style>#shake-layer { color: red; }</style></head><body>',
+      '<div id="shake-root" data-composition-id="camera-shake" data-start="0" data-duration="2" data-width="1080" data-height="1920">',
+      '<div id="shake-layer"></div>',
+      '</div>',
+      '</body></html>',
+      '',
+    ].join('\n');
+    writeManifestBlock(blocksRoot, brollManifest, 'index.html', brollComposition);
+    writeManifestBlock(blocksRoot, shakeManifest, shakeManifest.composition, shakeComposition);
+    const mediaRoot = join(root, 'store');
+    mkdirSync(join(mediaRoot, 'broll'), { recursive: true });
+    writeFileSync(join(mediaRoot, 'broll/clip.mp4'), brollBytes, 'utf8');
+
+    // The cues node resolves the cue (media hash, effect defaults)
+    // and writes cues.json; compose-layers consumes that asset.
+    const captions = jsonAsset({ segments: [], words: [], captions: [] }, 'captions', 'captions');
+    const cuesRoot = scratchDir();
+    const cuesTmpDir = join(cuesRoot, 'tmp');
+    mkdirSync(cuesTmpDir, { recursive: true });
+    const noopLock = (): Promise<{ path: string; release: () => Promise<void> }> =>
+      Promise.resolve({ path: 'lock', release: () => Promise.resolve() });
+    const silentLog = {
+      debug: (): void => undefined,
+      info: (): void => undefined,
+      warn: (): void => undefined,
+      error: (): void => undefined,
+    };
+    const cuesParams: CuesParams = {
+      cues: [
+        {
+          block: 'series/broll-card',
+          at: { frame: 210 },
+          layer: 'full',
+          vars: { brollClip: brollHash },
+          effects: [{ component: 'camera-shake', vars: { strength: 9 } }],
+        },
+      ],
+      segments: [{ id: 'L04', startFrame: 180, endFrame: 300 }],
+      words: [{ segmentId: 'L04', text: 'word', startFrame: 210, endFrame: 225 }],
+      markers: [],
+      manifests: [brollManifest, shakeManifest],
+      rate: { num: 30, den: 1 },
+    };
+    const cuesCtx: NodeContext<CuesParams> = {
+      params: cuesParams,
+      inputs: { captions },
+      tmpDir: cuesTmpDir,
+      outDir: join(cuesRoot, 'out'),
+      rate: { num: 30, den: 1 },
+      log: silentLog,
+      signal: new AbortController().signal,
+      findings: {
+        add: (): void => undefined,
+      },
+      locks: { acquireHeavy: noopLock, acquireGpu: noopLock, acquireRunLock: noopLock },
+    };
+    const cuesResult = await createCuesNode().execute(cuesCtx);
+    const cuesDocumentText = readFileSync(cuesResult.cues.path, 'utf8');
+    expect(cuesDocumentText).toContain('camera-shake');
+
+    const composeParams: ComposeLayersParams = {
+      workspaceBlocksDir: blocksRoot,
+      mediaStore: { [brollHash]: { path: 'broll/clip.mp4' } },
+      mediaRoot,
+    };
+    const { ctx } = makeContext(composeParams, { cues: cuesResult.cues, captions });
+    const assets = await composeLayersNode.execute(ctx);
+    const projectDir = join(root, 'project-full');
+    materializeLayerProject(assets.full.path, projectDir);
+    const page = readFileSync(join(projectDir, 'index.html'), 'utf8');
+    expect(page).toContain(`media/${brollHash}/clip.mp4`);
+    expect(page).not.toContain(`"brollClip":"${brollHash}"`);
+    expect(page).toContain('id="cue-0-effect-0-camera-shake"');
+    expect(readFileSync(join(projectDir, 'media', brollHash, 'clip.mp4'), 'utf8')).toBe(brollBytes);
+    const dataText = readFileSync(join(projectDir, 'data.js'), 'utf8');
+    expect(dataText).toContain('whoosh');
+    expect(dataText).toContain('cue-0-effect-0-camera-shake');
+  });
+
+  it('shares one block filter where omitted patterns admit all and an empty list admits none', () => {
+    expect(blockMatchesPatterns('series/counter', undefined)).toBe(true);
+    expect(blockMatchesPatterns('series/counter', [])).toBe(false);
+    expect(blockMatchesPatterns('series/counter', ['series/*'])).toBe(true);
+    expect(blockMatchesPatterns('series/counter', ['starter/*'])).toBe(false);
+    const root = scratchDir();
+    const blocksRoot = join(root, 'blocks');
+    writeBlock(blocksRoot, 'series/counter', ['back', 'front'], 'series-counter');
+    expect([...discoverBlockSources({ workspaceBlocksDir: blocksRoot }).keys()]).toEqual([
+      'series/counter',
+    ]);
+    expect([
+      ...discoverBlockSources({ workspaceBlocksDir: blocksRoot, blocks: [] }).keys(),
+    ]).toEqual([]);
+    expect([
+      ...discoverBlockSources({ workspaceBlocksDir: blocksRoot, blocks: ['series/*'] }).keys(),
+    ]).toEqual(['series/counter']);
   });
 });

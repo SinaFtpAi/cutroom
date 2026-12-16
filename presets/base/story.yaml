@@ -134,3 +134,7 @@ transcribe:
 review:
   stills: [cuts, anchors, '0.5s']
   critic: false
+
+# The factory line this format runs (factory.md section 3): stories skip
+# takes and look, so production starts at the rough cut after the script.
+stations: [script, rough-cut, captions, graphics-sound, final]

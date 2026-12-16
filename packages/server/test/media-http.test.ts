@@ -5,8 +5,9 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { CSRF_HEADER_NAME, createServerApp } from '../src/index.js';
+import { CSRF_HEADER_NAME, StaticProjectMemberships, createServerApp } from '../src/index.js';
 import type { ServerApp, ServerAppOptions } from '../src/index.js';
+import { InMemoryIntakeStore } from '../src/intake/index.js';
 
 /** One seeded password for every account in this file. */
 const SEED_PASSWORD = 'correct horse battery';
@@ -116,6 +117,42 @@ describe('media uploads over HTTP (P9.06)', () => {
     expect(response.statusCode, response.body).toBe(200);
     const body = JSON.parse(response.body) as { result: { id: string; tusId: string } };
     return body.result.tusId;
+  }
+
+  /**
+   * Declares and tus-uploads one whole file through one app, asserting
+   * each step, so intake and membership tests drive the real HTTP path.
+   *
+   * @param appUnderTest - The app whose upload routes to drive.
+   * @param session - The operator session doing the upload.
+   * @param content - The whole file bytes.
+   */
+  async function uploadWholeFile(
+    appUnderTest: ServerApp,
+    session: { cookie: string; csrfToken: string },
+    content: Buffer,
+  ): Promise<void> {
+    const declared = await appUnderTest.inject({
+      method: 'POST',
+      url: '/api/uploads',
+      headers: { cookie: session.cookie, [CSRF_HEADER_NAME]: session.csrfToken },
+      payload: { editId: EDIT_ID, bytesExpected: content.length },
+    });
+    expect(declared.statusCode, declared.body).toBe(200);
+    const tusId = (JSON.parse(declared.body) as { result: { tusId: string } }).result.tusId;
+    const patch = await appUnderTest.inject({
+      method: 'PATCH',
+      url: `/api/uploads/tus/${tusId}`,
+      headers: {
+        cookie: session.cookie,
+        [CSRF_HEADER_NAME]: session.csrfToken,
+        'tus-resumable': TUS_VERSION,
+        'upload-offset': '0',
+        'content-type': 'application/offset+octet-stream',
+      },
+      payload: content,
+    });
+    expect(patch.statusCode, patch.body).toBe(204);
   }
 
   it('uploads a MOV-sized fixture in chunks, resumes after a drop and plays back by Range', async () => {
@@ -549,5 +586,109 @@ describe('media uploads over HTTP (P9.06)', () => {
     const object = await app.mediaStore.get(sha256Of(content));
     expect(object?.refCount).toBe(2);
     expect(await app.mediaStore.totalBytes()).toBe(content.length);
+  });
+
+  it('queues intake jobs when a tus upload completes over HTTP (M1)', async () => {
+    const projectId = '00000000-0000-4000-8000-0000000000b1';
+    const intakeStore = new InMemoryIntakeStore();
+    intakeStore.seedEdit({
+      editId: EDIT_ID,
+      projectId,
+      priorityRank: 2,
+      deadline: null,
+      stations: ['rough-cut', 'captions', 'graphics-sound', 'final'],
+    });
+    const intakeApp = createServerApp({
+      mediaRoot: root,
+      uploadStagingDir: stagingDir,
+      intakeStore,
+    });
+    try {
+      await seedUser(intakeApp, 'intake-operator', 'operator');
+      const intakeOperator = await login(intakeApp, 'intake-operator');
+      const content = patternBytes(512, 5);
+
+      await uploadWholeFile(intakeApp, intakeOperator, content);
+
+      // Completing the tus upload alone queued the edit's intake: no
+      // second intake call from the route or the test (audit M1).
+      const jobs = intakeStore.jobs();
+      expect(jobs.map((job) => job.kind)).toEqual(['ingest', 'proxy', 'transcribe']);
+      expect(jobs.map((job) => job.pool)).toEqual(['light', 'render', 'heavy']);
+      expect(jobs.every((job) => job.state === 'queued')).toBe(true);
+      expect(jobs.every((job) => job.editId === EDIT_ID)).toBe(true);
+      expect(jobs.every((job) => job.projectId === projectId)).toBe(true);
+      expect(jobs[0]?.payload.mediaSha256).toBe(sha256Of(content));
+      expect(jobs[0]?.payload.uploaderId).toBeTruthy();
+      expect(intakeStore.editState(EDIT_ID)).toBe('in-line');
+      expect(intakeStore.stationsFor(EDIT_ID)[0]?.state).toBe('queued');
+      expect(intakeApp.intakeStore).toBe(intakeStore);
+    } finally {
+      await intakeApp.close();
+    }
+  });
+
+  it('refuses media reads outside the owning project and sends nosniff (m1)', async () => {
+    const projectId = '00000000-0000-4000-8000-0000000000b2';
+    const memberships = new StaticProjectMemberships();
+    const intakeStore = new InMemoryIntakeStore();
+    intakeStore.seedEdit({
+      editId: EDIT_ID,
+      projectId,
+      priorityRank: 1,
+      deadline: null,
+      stations: ['rough-cut', 'captions', 'graphics-sound', 'final'],
+    });
+    const memberApp = createServerApp({
+      mediaRoot: root,
+      uploadStagingDir: stagingDir,
+      intakeStore,
+      memberships,
+    });
+    try {
+      await seedUser(memberApp, 'member-operator', 'operator');
+      await seedUser(memberApp, 'member-viewer', 'viewer');
+      await seedUser(memberApp, 'outsider-viewer', 'viewer');
+      const memberOperator = await login(memberApp, 'member-operator');
+      const memberViewer = await login(memberApp, 'member-viewer');
+      const outsiderViewer = await login(memberApp, 'outsider-viewer');
+      const users = await memberApp.serverService.listUsers();
+      const memberUserId = users.find((user) => user.name === 'member-viewer')?.id;
+      expect(memberUserId).toBeTruthy();
+      memberships.grant(memberUserId ?? '', projectId);
+
+      const content = patternBytes(1024, 11);
+      await uploadWholeFile(memberApp, memberOperator, content);
+      const sha256 = sha256Of(content);
+
+      // A project member reads the object, with the sniffing guard.
+      const memberRead = await memberApp.inject({
+        method: 'GET',
+        url: `/api/media/${sha256}`,
+        headers: { cookie: memberViewer.cookie },
+      });
+      expect(memberRead.statusCode, memberRead.body).toBe(200);
+      expect(memberRead.headers['x-content-type-options']).toBe('nosniff');
+      expect(Buffer.from(memberRead.rawPayload).equals(content)).toBe(true);
+
+      const memberRange = await memberApp.inject({
+        method: 'GET',
+        url: `/api/media/${sha256}`,
+        headers: { cookie: memberViewer.cookie, range: 'bytes=0-99' },
+      });
+      expect(memberRange.statusCode, memberRange.body).toBe(206);
+      expect(memberRange.headers['x-content-type-options']).toBe('nosniff');
+
+      // A signed-in viewer outside the project is refused.
+      const outsiderRead = await memberApp.inject({
+        method: 'GET',
+        url: `/api/media/${sha256}`,
+        headers: { cookie: outsiderViewer.cookie },
+      });
+      expect(outsiderRead.statusCode).toBe(403);
+      expect(findingCodes(outsiderRead.body)).toContain('CR-E9502');
+    } finally {
+      await memberApp.close();
+    }
   });
 });

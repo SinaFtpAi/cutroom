@@ -1,20 +1,27 @@
-import { CutroomError, envelope } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { CutroomError } from '@cutroom/core';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 
 import type { CommandRunner } from './runner.js';
 import type { EditScope } from './scope.js';
-import { confirmFinding, resolveScopedPath, stationToolWriteFinding } from './scope.js';
+import {
+  confirmFinding,
+  resolveScopedPath,
+  scopedEditReferenceFinding,
+  stationToolWriteFinding,
+} from './scope.js';
+import { ACTION_MCP_TOOLS } from './actions.js';
 import { MCP_TOOLS } from './tools.js';
 import type { McpToolSpec } from './tools.js';
+import { connectStdioTransport, refusalResult } from './transport.js';
+import type { McpToolResult as SharedMcpToolResult } from './transport.js';
 
-/** One tool call result the SDK serialises: envelope text plus error flag. */
-export interface McpToolResult {
-  content: { type: 'text'; text: string }[];
-  isError: boolean;
-  [key: string]: unknown;
-}
+/**
+ * One tool call result the SDK serialises: envelope text plus error
+ * flag. Defined with the other shared transport helpers in
+ * `transport.ts` so both MCP servers return and refuse identically;
+ * re-exported here under the name existing importers use.
+ */
+export type McpToolResult = SharedMcpToolResult;
 
 /**
  * Everything the server needs from its host: where relative paths resolve,
@@ -31,20 +38,12 @@ export interface McpServerOptions {
 }
 
 /**
- * Wraps findings that stopped a tool call in the same envelope shape a
- * successful call returns, so a client always parses one object and reads
- * the finding code from it.
- *
- * @param toolName - Tool the client called.
- * @param findings - Every refusal finding from the guard.
- * @returns The error tool result.
+ * Tools that load an edit and therefore follow its `script`,
+ * `choices` and `segments` references. A scoped server validates
+ * those references against the edit boundary before the runner
+ * starts, because the direct-path guard alone cannot see them.
  */
-function refusalResult(toolName: string, findings: readonly Finding[]): McpToolResult {
-  return {
-    content: [{ type: 'text', text: JSON.stringify(envelope(toolName, undefined, findings, 0)) }],
-    isError: true,
-  };
-}
+const EDIT_LOADING_TOOLS = new Set(['lint', 'check', 'plan', 'run', 'stills']);
 
 /**
  * Registers one tool on the server: the guard chain (edit scope with
@@ -88,6 +87,15 @@ function registerTool(server: McpServer, tool: McpToolSpec, options: McpServerOp
             resolveScopedPath(options.scope ?? {}, value, options.cwd);
           }
         }
+        if (options.scope?.editDir !== undefined && EDIT_LOADING_TOOLS.has(tool.name)) {
+          // The command would follow the edit's own references; refuse
+          // an escaping one here so no referenced file outside the
+          // scoped edit is ever opened by the tool call.
+          const referenceRefusal = await scopedEditReferenceFinding(options.scope);
+          if (referenceRefusal !== undefined) {
+            return refusalResult(tool.name, [referenceRefusal]);
+          }
+        }
         const writes = tool.mode === 'write' || tool.writesWhen?.(effectiveInput) === true;
         if (writes) {
           // A station scope refuses mutating tools outright: they write
@@ -118,16 +126,19 @@ function registerTool(server: McpServer, tool: McpToolSpec, options: McpServerOp
 }
 
 /**
- * Builds the MCP server with every tool of {@link MCP_TOOLS} registered.
- * The caller connects a transport: {@link startStdioServer} for the CLI,
- * an in-memory pair for a test client.
+ * Builds the MCP server with every tool of {@link MCP_TOOLS} and every
+ * agent-allowed action tool of {@link ACTION_MCP_TOOLS} registered. The
+ * caller connects a transport: {@link startStdioServer} for the CLI, an
+ * in-memory pair for a test client. Action tools run as the server's own
+ * authenticated identity: no caller-supplied actor or role is accepted,
+ * and the action write guard needs `confirm: true` like every other write.
  *
  * @param options - Server options (scope, cwd, runner).
  * @returns The server, ready to connect.
  */
 export function createMcpServer(options: McpServerOptions): McpServer {
   const server = new McpServer({ name: 'cutroom', version: '0.1.0' });
-  for (const tool of MCP_TOOLS) {
+  for (const tool of [...MCP_TOOLS, ...ACTION_MCP_TOOLS]) {
     registerTool(server, tool, options);
   }
   return server;
@@ -142,30 +153,5 @@ export function createMcpServer(options: McpServerOptions): McpServer {
  * @returns A promise that settles when the transport closes.
  */
 export async function startStdioServer(options: McpServerOptions): Promise<void> {
-  const server = createMcpServer(options);
-  const transport = new StdioServerTransport();
-  // Resolve when the client closes the pipe, so `cutroom mcp` lives for
-  // exactly one session and then exits cleanly instead of stranding the
-  // process after a client disconnect. A client that just closes stdin
-  // (some spawn wrappers do) never fires the transport callback, so the
-  // stream end is a close signal too.
-  let markClosed = (): void => {
-    /* replaced synchronously inside the promise below */
-  };
-  const closed = new Promise<void>((resolveClose) => {
-    let settled = false;
-    markClosed = (): void => {
-      if (!settled) {
-        settled = true;
-        resolveClose();
-      }
-    };
-    transport.onclose = markClosed;
-    process.stdin.once('end', markClosed);
-    process.stdin.once('close', markClosed);
-  });
-  await server.connect(transport);
-  await closed;
-  process.stdin.off('end', markClosed);
-  process.stdin.off('close', markClosed);
+  await connectStdioTransport(createMcpServer(options));
 }

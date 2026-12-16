@@ -1,0 +1,8 @@
+# Scripted scenario for the sandbox output check (P12.03): the scripted
+# agent writes a reference file the captions station may not change, so
+# the output check must reject it with CR-E9301.
+scenario: write-outside-station
+summary: 'Wrote a reference file outside the station files.'
+changes:
+  - path: refs/evil.yaml
+    write: "evil: true\n"

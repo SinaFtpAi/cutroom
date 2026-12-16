@@ -1,0 +1,136 @@
+<!doctype html>
+<html
+  lang="fa"
+  dir="rtl"
+  data-composition-variables='[{"id":"x","type":"number","label":"Left x of the panel top-left corner in scene pixels.","default":96},{"id":"y","type":"number","label":"Top y of the panel top-left corner in scene pixels.","default":235},{"id":"width","type":"number","label":"Panel width in scene pixels.","default":420},{"id":"height","type":"number","label":"Panel height in scene pixels.","default":390},{"id":"corner","type":"number","label":"Corner radius in scene pixels.","default":24},{"id":"tone","type":"enum","label":"Panel stroke colour.","default":"blue","options":[{"value":"bad","label":"Bad (red)"},{"value":"ok","label":"Ok (green)"},{"value":"blue","label":"Blue"},{"value":"brand","label":"Brand (ember)"},{"value":"dim","label":"Dim"}]},{"id":"shadow","type":"boolean","label":"True draws the panel drop shadow.","default":false}]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>Series panel</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      canvas {
+        position: absolute;
+        inset: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main
+      id="root"
+      data-composition-id="series-panel"
+      data-start="0"
+      data-duration="4"
+      data-width="1080"
+      data-height="1920"
+      data-no-timeline
+    >
+      <canvas
+        id="panel-canvas"
+        class="clip"
+        data-start="0"
+        data-duration="4"
+        data-track-index="1"
+        width="1080"
+        height="1920"
+      ></canvas>
+    </main>
+    <script src="engine.js"></script>
+    <script src="props.js"></script>
+    <script>
+      // Series panel block (task P5.07): a canvas prop of the series band,
+      // drawn by the ported Studio kits (engine.js and props.js beside
+      // this file, byte-identical copies of blocks/series/_lib pinned by
+      // the series-props suite) as a pure function of the frame
+      // (floor(time * 30), no wall clock, no unseeded randomness, no
+      // network, constitution C3). Native HyperFrames variables only
+      // (task P5.14): the host mount carries cue values in
+      // data-variable-values, layered over the declared defaults. The
+      // timeline registers before any drawing, so a missing canvas can
+      // never skip registration. This prop draws no text, so the block
+      // ships no font.
+      const DURATION_SECONDS = 4;
+      window.__timelines = window.__timelines || {};
+      let currentTimeSeconds = 0;
+      const timeline = {
+        duration: () => DURATION_SECONDS,
+        seek: (timeSeconds) => {
+          currentTimeSeconds = timeSeconds;
+          applySeek(timeSeconds);
+        },
+        totalTime: (timeSeconds) => {
+          if (typeof timeSeconds === 'number') {
+            currentTimeSeconds = timeSeconds;
+            applySeek(timeSeconds);
+            return timeSeconds;
+          }
+          return currentTimeSeconds;
+        },
+        paused: () => true,
+        pause: () => undefined,
+        play: () => undefined,
+        timeScale: () => 1,
+      };
+      window.__timelines['series-panel'] = timeline;
+      const canvasElement = document.getElementById('panel-canvas');
+      const ctx = canvasElement ? canvasElement.getContext('2d') : null;
+      const S = window.SeriesLib;
+      const P = S ? S.P : null;
+      const C = S ? S.C : {};
+      /** Narrows a cue value to a finite number, else the declared default. */
+      function finiteNumberValue(rawValue, fallbackValue) {
+        return typeof rawValue === 'number' && Number.isFinite(rawValue) ? rawValue : fallbackValue;
+      }
+      /** Narrows a cue value to a string, else the declared default. */
+      function finiteStringValue(rawValue, fallbackValue) {
+        return typeof rawValue === 'string' ? rawValue : fallbackValue;
+      }
+      const scopedVars = window.__hyperframes?.getVariables?.() ?? {};
+      const TONE_COLORS = { bad: C.red, ok: C.green, blue: C.blue, brand: C.ember, dim: C.dim };
+      const toneName = scopedVars.tone ?? 'blue';
+      const toneColor = TONE_COLORS[toneName] || C.green;
+      const xValue = finiteNumberValue(scopedVars.x, 96);
+      const yValue = finiteNumberValue(scopedVars.y, 235);
+      const widthValue = finiteNumberValue(scopedVars.width, 420);
+      const heightValue = finiteNumberValue(scopedVars.height, 390);
+      const cornerValue = finiteNumberValue(scopedVars.corner, 24);
+      const shadowValue = scopedVars.shadow === true;
+      function applySeek(timeSeconds) {
+        if (!ctx || !S || !P) return;
+        const frame = Math.floor(timeSeconds * 30);
+        ctx.clearRect(0, 0, 1080, 1920);
+        drawFrame(frame);
+      }
+      function drawFrame(frame) {
+        const appear = S.appear(frame, 0, 7);
+        ctx.save();
+        ctx.globalAlpha *= appear.a;
+        P.panel(ctx, xValue, yValue, widthValue, heightValue, cornerValue, {
+          stroke: toneColor,
+          lw: 3,
+          shadow: shadowValue,
+        });
+        ctx.restore();
+      }
+      applySeek(0);
+    </script>
+  </body>
+</html>

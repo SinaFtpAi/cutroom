@@ -1,0 +1,209 @@
+/*
+ * Series band caption block (task P5.06), ported from the Studio series
+ * stage captions (front layer DOM): ExtraBold Vazirmatn white text with a
+ * three-layer shadow, no box, centred at (520, 1385) with max width 840
+ * and at most two lines. Hook groups render at 84 px instead of 66 px.
+ * On a paper-sheet frame the caption switches to dark ink with no shadow
+ * and the darker paper highlight swatches. Every Latin run arrives as one
+ * isolated left-to-right element from @cutroom/text and never breaks.
+ * Latin runs render in Geist 700 at 0.94 em, as in the Studio stage.
+ */
+
+/*
+ * The font is the block's own pinned copy (scripts/fonts.json SHA-256),
+ * referenced block-relative so render, snapshot, and preview resolve it,
+ * like the story caption block.
+ */
+@font-face {
+  font-family: 'Vazirmatn';
+  src: url('assets/fonts/Vazirmatn-ExtraBold.ttf') format('truetype');
+  font-weight: 800;
+  font-style: normal;
+  font-display: block;
+}
+
+/*
+ * Latin runs take Geist 700 (the Studio stage pairing), so the block ships
+ * the same pinned Geist Sans latin 700 copy the stage used, with its OFL
+ * licence text beside it (Geist-LICENSE.txt).
+ */
+@font-face {
+  font-family: 'Geist';
+  src: url('assets/fonts/geist-sans-latin-700-normal.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+html,
+body {
+  width: 1080px;
+  height: 1920px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+body {
+  font-family: 'Vazirmatn', sans-serif;
+}
+
+#caption-root {
+  position: absolute;
+  inset: 0;
+  width: 1080px;
+  height: 1920px;
+  overflow: hidden;
+  direction: rtl;
+}
+
+/*
+ * The caption box sits with its centre at (520, 1385): 20 px left of the
+ * frame centre, as in the Studio stage, clear of the platform buttons on
+ * the right edge. The host keeps that absolute anchor. The mount script
+ * replaces the host's contents with the captionLinesToHtml wrapper
+ * (span.caption-lines) or with unwrapped captionLineToHtml lines, so the
+ * wrapper must stay in flow as a full-width flex stack: the old shared
+ * rule also positioned the wrapper absolutely at 1385 px inside the
+ * already-anchored host, landing it near 2770 px where the root clips it.
+ * The host carries both the id and the class; the id rule wins over the
+ * class rule for the anchored properties, so only the nested wrapper
+ * becomes static.
+ */
+#caption-lines {
+  position: absolute;
+  left: 100px;
+  top: 1385px;
+  width: 840px;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  direction: rtl;
+  unicode-bidi: isolate;
+}
+
+.caption-lines {
+  position: static;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  direction: rtl;
+  unicode-bidi: isolate;
+}
+
+.caption-line {
+  display: block;
+  max-width: 840px;
+  color: #ffffff;
+  font-family: 'Vazirmatn', sans-serif;
+  font-size: 66px;
+  font-weight: 800;
+  line-height: 1.3;
+  text-align: center;
+  /* Balanced wrapping, as in the Studio stage box: a two-line group splits
+     evenly («داخل سایتم نوشتم» / «کلمه‌ی speed») instead of greedy fill. */
+  text-wrap: balance;
+  text-shadow:
+    0 2px 0 rgba(0, 0, 0, 0.55),
+    0 4px 14px rgba(0, 0, 0, 0.65),
+    0 0 36px rgba(0, 0, 0, 0.45);
+  overflow-wrap: break-word;
+}
+
+/* Hook groups (the opening lines of a reel) carry the larger size. */
+.band-hook .caption-line {
+  font-size: 84px;
+}
+
+/*
+ * A Latin run travels as one isolated LTR element; the line around it stays
+ * right to left. The run takes Geist 700 at 0.94 em (the Studio stage
+ * pairing) and never breaks across lines: a split isolate reorders the
+ * sentence around it, the reel 08 lesson.
+ */
+.caption-line bdi {
+  font-family: 'Geist', sans-serif;
+  font-size: 0.94em;
+  font-weight: 700;
+  line-height: inherit;
+  white-space: nowrap;
+  unicode-bidi: isolate;
+}
+
+/*
+ * Highlight swatches of the series palette (capBad, capSafe, capBlue,
+ * capBrand in blocks/series/_lib/engine.js; a test pins the copies).
+ */
+.caption-highlight {
+  font-weight: inherit;
+}
+
+.caption-highlight[data-tone='bad'] {
+  color: #ff6b6b;
+}
+
+.caption-highlight[data-tone='safe'] {
+  color: #34d399;
+}
+
+.caption-highlight[data-tone='blue'] {
+  color: #5ba8ff;
+}
+
+.caption-highlight[data-tone='brand'] {
+  color: #ff8a4c;
+}
+
+/*
+ * Ink on a paper sheet: dark text, no shadow, and the darker paper
+ * highlight swatches the Studio stage used over cream paper frames.
+ */
+.band-on-paper .caption-line {
+  color: #17161b;
+  text-shadow: none;
+}
+
+.band-on-paper .caption-highlight[data-tone='bad'] {
+  color: #c8321f;
+}
+
+.band-on-paper .caption-highlight[data-tone='safe'] {
+  color: #0e8a50;
+}
+
+.band-on-paper .caption-highlight[data-tone='blue'] {
+  color: #2c64c9;
+}
+
+.band-on-paper .caption-highlight[data-tone='brand'] {
+  color: #d9531a;
+}
+
+/*
+ * Golden-harness clips: one group per one-second clip inside the caption
+ * host. The host itself carries the 1385 centre (its top edge sits there
+ * and its height is zero around absolutely positioned clips, so the host
+ * translate is a no-op in this mode); each clip therefore anchors its line
+ * at that same centre with its own half-line translate. In a mounted cue
+ * there are no clips: the host height is the line stack height and the
+ * host translate centres it. HyperFrames toggles clip visibility from
+ * data-start, so only the live clip paints.
+ */
+.caption-clip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 840px;
+  height: 0;
+}
+
+.caption-clip > .caption-line {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 840px;
+  transform: translateY(-50%);
+}

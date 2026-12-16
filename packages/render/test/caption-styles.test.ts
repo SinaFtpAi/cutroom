@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   copyFileSync,
@@ -237,21 +237,48 @@ function loadValidCases(): GoldenCase[] {
  * @param timeoutMs - Hard timeout for the child process.
  * @returns Exit status and captured output.
  */
-function runHyperframes(
+async function runHyperframes(
   args: readonly string[],
   timeoutMs: number,
-): { status: number; stdout: string; stderr: string } {
-  const result = spawnSync(process.execPath, [HYPERFRAMES_BIN, ...args], {
-    encoding: 'utf8',
-    env: { ...process.env, PRODUCER_DISABLE_GPU: '1' },
-    timeout: timeoutMs,
-    maxBuffer: 16 * 1024 * 1024,
+): Promise<{ status: number; stdout: string; stderr: string }> {
+  return await new Promise((resolve) => {
+    const child = spawn(process.execPath, [HYPERFRAMES_BIN, ...args], {
+      env: { ...process.env, PRODUCER_DISABLE_GPU: '1' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const stdoutChunks: Buffer[] = [];
+    const stderrChunks: Buffer[] = [];
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        child.kill('SIGKILL');
+      }
+    }, timeoutMs);
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdoutChunks.push(chunk);
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderrChunks.push(chunk);
+    });
+    const finish = (status: number): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      resolve({
+        status,
+        stdout: Buffer.concat(stdoutChunks).toString('utf8'),
+        stderr: Buffer.concat(stderrChunks).toString('utf8'),
+      });
+    };
+    child.on('error', () => {
+      finish(-1);
+    });
+    child.on('close', (code) => {
+      finish(code ?? -1);
+    });
   });
-  return {
-    status: result.status ?? -1,
-    stdout: result.stdout,
-    stderr: result.stderr,
-  };
 }
 
 /**
@@ -335,12 +362,12 @@ function wordsOfLine(text: string): string[] {
  * @throws When the block, its markers or the font are missing, or when
  *   HyperFrames fails to capture a still.
  */
-function captureStyleStills(
+async function captureStyleStills(
   slug: string,
   compositionId: string,
   cases: readonly GoldenCase[],
   scratchRoot: string,
-): Map<string, string> {
+): Promise<Map<string, string>> {
   const blockDir = blockDirOf(slug);
   const fontFile = join(blockDir, 'assets', 'fonts', 'Vazirmatn-ExtraBold.ttf');
   if (!existsSync(fontFile)) {
@@ -426,7 +453,7 @@ function captureStyleStills(
 
   const outDir = join(scratchRoot, `${slug}-stills`);
   const times = Array.from(cases.keys(), (index) => `${String(index)}.5`).join(',');
-  const run = runHyperframes(
+  const run = await runHyperframes(
     [
       'snapshot',
       projectDir,
@@ -477,7 +504,11 @@ function captureStyleStills(
  * @returns The rendered still path.
  * @throws When the font is missing or HyperFrames fails to capture.
  */
-function captureMountedStill(slug: string, compositionId: string, scratchRoot: string): string {
+async function captureMountedStill(
+  slug: string,
+  compositionId: string,
+  scratchRoot: string,
+): Promise<string> {
   const blockDir = blockDirOf(slug);
   const fontFile = join(blockDir, 'assets', 'fonts', 'Vazirmatn-ExtraBold.ttf');
   if (!existsSync(fontFile)) {
@@ -520,7 +551,7 @@ function captureMountedStill(slug: string, compositionId: string, scratchRoot: s
   writeFileSync(join(projectDir, 'index.html'), rootHtml);
 
   const outDir = join(scratchRoot, `${slug}-mounted-stills`);
-  const run = runHyperframes(
+  const run = await runHyperframes(
     [
       'snapshot',
       projectDir,
@@ -601,11 +632,16 @@ function ensureScratchRoot(): string {
  * @param cases - Valid corpus cases in order.
  * @returns Rendered stills keyed by `${slug}/${caseId}`.
  */
-function captureAllStyleStills(cases: readonly GoldenCase[]): Map<string, Map<string, string>> {
+async function captureAllStyleStills(
+  cases: readonly GoldenCase[],
+): Promise<Map<string, Map<string, string>>> {
   const scratchRoot = ensureScratchRoot();
   const all = new Map<string, Map<string, string>>();
   for (const style of CAPTION_STYLES) {
-    all.set(style.slug, captureStyleStills(style.slug, style.compositionId, cases, scratchRoot));
+    all.set(
+      style.slug,
+      await captureStyleStills(style.slug, style.compositionId, cases, scratchRoot),
+    );
   }
   return all;
 }
@@ -624,8 +660,8 @@ describe('caption style blocks (P5.05)', () => {
    *
    * @returns Rendered stills keyed by style slug.
    */
-  function renderedStillsByStyle(): Map<string, Map<string, string>> {
-    renderedByStyle ??= captureAllStyleStills(cases);
+  async function renderedStillsByStyle(): Promise<Map<string, Map<string, string>>> {
+    renderedByStyle ??= await captureAllStyleStills(cases);
     return renderedByStyle;
   }
 
@@ -640,14 +676,14 @@ describe('caption style blocks (P5.05)', () => {
    *
    * @returns Rendered mounted still per style slug.
    */
-  function mountedStillsByStyle(): Map<string, string> {
+  async function mountedStillsByStyle(): Promise<Map<string, string>> {
     if (mountedByStyle === undefined) {
       mountedByStyle = new Map();
       const scratchRoot = ensureScratchRoot();
       for (const style of CAPTION_STYLES) {
         mountedByStyle.set(
           style.slug,
-          captureMountedStill(style.slug, style.compositionId, scratchRoot),
+          await captureMountedStill(style.slug, style.compositionId, scratchRoot),
         );
       }
     }
@@ -765,9 +801,9 @@ describe('caption style blocks (P5.05)', () => {
     expect(popHtml).toContain('return 1 + 0.18 * (1 - smooth);');
   });
 
-  it('passes hyperframes lint with no errors for every style', () => {
+  it('passes hyperframes lint with no errors for every style', async () => {
     for (const style of CAPTION_STYLES) {
-      const run = runHyperframes(['lint', '--json', blockDirOf(style.slug)], 180_000);
+      const run = await runHyperframes(['lint', '--json', blockDirOf(style.slug)], 180_000);
       expect(run.status, `${style.slug}: ${run.stdout}${run.stderr}`).toBe(0);
       const report = asRecord(parseYaml(run.stdout) as unknown, 'hyperframes lint report');
       expect(report.ok, style.slug).toBe(true);
@@ -788,9 +824,9 @@ describe('caption style blocks (P5.05)', () => {
     }
   }, 600_000);
 
-  it('renders every valid corpus line to its golden still in every style', () => {
+  it('renders every valid corpus line to its golden still in every style', async () => {
     const update = updateGoldensRequested();
-    const byStyle = renderedStillsByStyle();
+    const byStyle = await renderedStillsByStyle();
     for (const style of CAPTION_STYLES) {
       const stills = byStyle.get(style.slug);
       if (stills === undefined) {
@@ -810,9 +846,9 @@ describe('caption style blocks (P5.05)', () => {
     }
   }, 1_800_000);
 
-  it('mounts lines_html past the authored 2s duration in every style', () => {
+  it('mounts lines_html past the authored 2s duration in every style', async () => {
     const update = updateGoldensRequested();
-    const byStyle = mountedStillsByStyle();
+    const byStyle = await mountedStillsByStyle();
     for (const style of CAPTION_STYLES) {
       const rendered = byStyle.get(style.slug);
       if (rendered === undefined) {
@@ -822,11 +858,11 @@ describe('caption style blocks (P5.05)', () => {
     }
   }, 600_000);
 
-  it('renders styles that differ from each other on the same corpus line', () => {
+  it('renders styles that differ from each other on the same corpus line', async () => {
     // A style that accidentally ships another style's stylesheet would
     // still pass its own golden after a recapture; the cross-style
     // check pins that the five looks are actually five looks.
-    const byStyle = renderedStillsByStyle();
+    const byStyle = await renderedStillsByStyle();
     const plain = byStyle.get('highlight')?.get('plain-persian');
     const karaoke = byStyle.get('karaoke-box')?.get('plain-persian');
     const pop = byStyle.get('pop')?.get('plain-persian');

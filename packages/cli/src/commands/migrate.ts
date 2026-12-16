@@ -1,8 +1,16 @@
 import { existsSync } from 'node:fs';
-import { access, mkdir, rename, writeFile } from 'node:fs/promises';
+import { access, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
-import { finding, readOldCut, readOldTakes } from '@cutroom/core';
+import {
+  finding,
+  readOldCaptions,
+  readOldCut,
+  readOldScenes,
+  readOldSound,
+  readOldTakes,
+  resolveMigrateSourceDir,
+} from '@cutroom/core';
 import { stringifyYamlValue } from '@cutroom/schema';
 import type { CommandContext, CommandOutcome } from '../render.js';
 
@@ -14,6 +22,12 @@ export interface MigrateCommandArgs {
   path: string;
   /** Preset name to write into the edit; defaults to `base/reel`. */
   preset?: string;
+  /**
+   * Overwrite an existing `edit.yaml`; defaults to false, which
+   * refuses instead of replacing a migrated or hand-written edit
+   * (audit #5b m1).
+   */
+  force?: boolean;
 }
 
 /** Extra names the migration writes beside `edit.yaml`. */
@@ -32,6 +46,8 @@ export interface MigrateOutput {
 const PATH_NOT_FOUND_CODE = 'CR-E8002';
 /** Finding code for a file that cannot be read or written. */
 const FILE_IO_CODE = 'CR-E8004';
+/** Finding code for an output file that already exists (audit #5b m1). */
+const EDIT_EXISTS_CODE = 'CR-E8003';
 
 /**
  * Runs `cutroom migrate <old-edit-dir>`: reads an old Studio reel folder
@@ -63,16 +79,37 @@ export async function migrateCommand(
       ],
     };
   }
-  const cutResult = await readOldCut(oldDir);
+  // One source folder for both readers (audit #5b m3): a mixed
+  // layout (cut in one folder, takes in its neighbour) refuses with
+  // the second reader's missing-file finding instead of silently
+  // pairing files from two different old edits.
+  const sourceDir = await resolveMigrateSourceDir(oldDir);
+  const cutResult = await readOldCut(oldDir, { sourceDir });
   if (!cutResult.ok) {
     return { command, findings: cutResult.findings };
   }
-  const takesResult = await readOldTakes(oldDir);
+  const takesResult = await readOldTakes(oldDir, { sourceDir });
   if (!takesResult.ok) {
     return { command, findings: takesResult.findings };
   }
   const { migration: cutMigration } = cutResult;
   const { migration: takesMigration } = takesResult;
+  const segmentIds = cutMigration.edit.segments.map((segment) => segment.id);
+  const captionsResult = await readOldCaptions(oldDir, segmentIds);
+  if (!captionsResult.ok) {
+    return { command, findings: captionsResult.findings };
+  }
+  const soundResult = await readOldSound(oldDir);
+  if (!soundResult.ok) {
+    return { command, findings: soundResult.findings };
+  }
+  const scenesResult = await readOldScenes(oldDir, segmentIds);
+  if (!scenesResult.ok) {
+    return { command, findings: scenesResult.findings };
+  }
+  const { migration: captionsMigration } = captionsResult;
+  const { migration: soundMigration } = soundResult;
+  const { migration: scenesMigration } = scenesResult;
   // Architecture section 3.3 freezes edit.yaml at the edit root and the
   // generated files under edit/: an old reel whose cut lives in edit/
   // still migrates to <reel>/edit.yaml, never <reel>/edit/edit.yaml.
@@ -89,22 +126,52 @@ export async function migrateCommand(
     ...(takesMigration.assignments.length > 0
       ? { takes: { from: takesMigration.assignments } }
       : {}),
+    ...(captionsMigration.overrides === undefined
+      ? {}
+      : { captions: { overrides: captionsMigration.overrides } }),
+    ...(scenesMigration.cues.length === 0 ? {} : { cues: scenesMigration.cues }),
+    ...(soundMigration.sound === undefined ? {} : { sound: soundMigration.sound }),
     segments: cutMigration.edit.segments,
     ...(cutMigration.edit.overrides === undefined
       ? {}
       : { overrides: cutMigration.edit.overrides }),
   };
-  const report = [...cutMigration.report, ...takesMigration.report];
+  const report = [
+    ...cutMigration.report,
+    ...takesMigration.report,
+    ...captionsMigration.report,
+    ...soundMigration.report,
+    ...scenesMigration.report,
+  ];
   const editPath = join(editRoot, 'edit.yaml');
   const reportPath = join(editRoot, 'edit', 'migration-report.json');
+  // Never overwrite an existing edit without --force (audit #5b m1):
+  // a migrated or hand-written edit.yaml is user work, not scratch.
+  if (args.force !== true && existsSync(editPath)) {
+    return {
+      command,
+      findings: [
+        finding(EDIT_EXISTS_CODE, {
+          message: `An edit already exists at ${editPath}.`,
+          hint: 'Run cutroom migrate with --force to overwrite it, or migrate a different folder.',
+          location: { file: editPath },
+          data: { path: editPath },
+        }),
+      ],
+    };
+  }
   try {
     await mkdir(join(editRoot, 'edit'), { recursive: true });
-    await writeAtomic(editPath, stringifyYamlValue(edit));
+    // The report lands before the edit commits (audit #5b m2): when
+    // the edit write then fails, the catch below removes the report
+    // again, so a failed migration leaves neither file behind.
     await writeAtomic(
       reportPath,
       `${JSON.stringify({ source: cutMigration.chosenFile, unmapped: report }, null, 2)}\n`,
     );
+    await writeAtomic(editPath, stringifyYamlValue(edit));
   } catch (error) {
+    await rm(reportPath, { force: true }).catch(() => undefined);
     return {
       command,
       findings: [
@@ -126,9 +193,9 @@ export async function migrateCommand(
   return {
     command,
     result,
-    findings: [],
+    findings: scenesMigration.findings,
     humanLines: [
-      `Wrote ${editPath} with ${String(result.segments)} segments.`,
+      `Wrote ${editPath} with ${String(result.segments)} segments and ${String(scenesMigration.cues.length)} cues.`,
       `Migration report: ${reportPath} (${String(result.unmapped)} unmapped items).`,
     ],
   };
@@ -155,7 +222,13 @@ function resolveEditRoot(sourceDir: string): string {
  */
 async function writeAtomic(path: string, text: string): Promise<void> {
   const temporaryPath = `${path}.tmp-${String(process.pid)}`;
-  await writeFile(temporaryPath, text, 'utf8');
-  await rename(temporaryPath, path);
-  await access(path);
+  try {
+    await writeFile(temporaryPath, text, 'utf8');
+    await rename(temporaryPath, path);
+    await access(path);
+  } catch (error) {
+    // No temp sibling survives a failed write or rename (audit #5b m2).
+    await rm(temporaryPath, { force: true }).catch(() => undefined);
+    throw error;
+  }
 }

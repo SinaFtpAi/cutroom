@@ -77,13 +77,25 @@ describe('@cutroom/cli command data (architecture section 7)', () => {
       'issues list',
       'issues show',
       'bench',
+      'db migrate',
+      'db status',
       'serve',
       'user add',
       'user list',
       'user password',
+      'station status',
+      'station approve',
+      'station note',
       'worker',
       'sync push',
       'sync pull',
+      'pull',
+      'push',
+      'export',
+      'project new',
+      'project list',
+      'project members',
+      'action',
     ];
     expect(names).toEqual(expected);
   });
@@ -114,6 +126,9 @@ describe('@cutroom/cli command data (architecture section 7)', () => {
     expect(flagNamed(run, '--force').takesValue).toBe(true);
     expect(flagNamed(run, '--jobs').valueName).toBe('N');
     expect(flagNamed(run, '--no-cache').takesValue).toBe(false);
+    // Task P8.08 (audit #5b M4): the render profile flag on run.
+    expect(flagNamed(run, '--profile').choices).toEqual(['draft', 'final']);
+    expect(flagNamed(run, '--profile').valueName).toBe('<profile>');
   });
 
   it('records render layer choices and the cache prune flags', () => {
@@ -124,6 +139,9 @@ describe('@cutroom/cli command data (architecture section 7)', () => {
       'full',
     ]);
     expect(flagNamed(commandNamed('render'), '--frames').valueName).toBe('a-b');
+    // Task P8.08 (audit #5b M4): the render profile flag on render.
+    expect(flagNamed(commandNamed('render'), '--profile').choices).toEqual(['draft', 'final']);
+    expect(flagNamed(commandNamed('migrate'), '--force').takesValue).toBe(false);
     const prune = commandNamed('cache prune');
     expect(flagNamed(prune, '--max-size').valueName).toBe('20G');
     expect(flagNamed(prune, '--yes').takesValue).toBe(false);
@@ -153,6 +171,24 @@ describe('@cutroom/cli command data (architecture section 7)', () => {
     const worker = commandNamed('worker');
     expect(flagNamed(worker, '--pool').choices).toEqual(['heavy', 'render', 'light', 'agent']);
     expect(flagNamed(worker, '--slots').valueName).toBe('N');
+  });
+
+  it('records the frozen --dry-run flag on both db commands', () => {
+    for (const name of ['db migrate', 'db status']) {
+      expect(flagNamed(commandNamed(name), '--dry-run').takesValue).toBe(false);
+    }
+  });
+
+  it('records the frozen project new and members shapes', () => {
+    expect(commandNamed('project new').args).toBe('<name>');
+    const members = commandNamed('project members');
+    expect(members.args).toBe('<project>');
+    const add = flagNamed(members, '--add');
+    expect(add.takesValue).toBe(true);
+    expect(add.valueName).toBe('<user>');
+    const role = flagNamed(members, '--role');
+    expect(role.takesValue).toBe(true);
+    expect(role.choices).toEqual(['owner', 'approver', 'operator', 'viewer']);
   });
 
   it('records the frozen global flags', () => {

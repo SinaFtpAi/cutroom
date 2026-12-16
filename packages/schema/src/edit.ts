@@ -3,6 +3,12 @@ import { z } from 'zod';
 import { IdSchema, PathSchema, SecondsPairSchema, SecondsSchema, VersionSchema } from './common.js';
 import { CueAtSchema, CueSchema } from './cues.js';
 
+// Cue effects (task P5.13) live on the cue schema in `cues.ts`; they are
+// re-exported here because an edit author meets them inside the edit
+// `cues:` list, so this module stays the one place that read finds.
+export { CueEffectSchema } from './cues.js';
+export type { CueEffect } from './cues.js';
+
 /**
  * One footage source of an edit (architecture section 3.3 `sources:`).
  */
@@ -173,6 +179,17 @@ export const SegmentSchema = z
  * Inferred segment type.
  */
 export type Segment = z.infer<typeof SegmentSchema>;
+
+/**
+ * An external segments file (`edit/segments.yaml`): the same segment
+ * list `edit.yaml` may inline, held in its own file (architecture
+ * section 3.3). The CLI lint and the agent output check both validate
+ * a segments file against this one schema, so a file either consumer
+ * accepts is accepted by the other.
+ */
+export const SegmentsFileSchema = z
+  .array(SegmentSchema.describe('One segment: source times in seconds.'))
+  .describe('External segments file: a list of segments, as edit.yaml may inline.');
 
 /**
  * One named time marker of an edit, in source seconds (section 3.3

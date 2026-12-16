@@ -15,6 +15,7 @@ export {
   RETRY_BACKOFF_SECONDS,
   cancelJob,
   claimNextJob,
+  DEFAULT_CONNECTION_TIMEOUT_MS,
   compareQueueJobs,
   completeJob,
   computeFairShareDebts,
@@ -26,6 +27,7 @@ export {
   jobFailureFingerprint,
   listQueuedJobs,
   projectSlotSeconds,
+  readDailyLimitSnapshot,
   reclaimExpiredLeases,
   renewLease,
   retryDelaySeconds,
@@ -35,6 +37,8 @@ export {
 } from './queue/index.js';
 export type {
   ClaimOptions,
+  DailyLimitSnapshot,
+  DailyLimitWaitingJob,
   DatabaseConnection,
   EnqueueJobInput,
   FailJobResult,
@@ -42,12 +46,21 @@ export type {
   JobPool,
   JobRow,
   JobState,
+  NextQueuedJobSelection,
+  ProjectDailySlotLimit,
   QueueJobView,
   ReclaimResult,
   SelectNextOptions,
 } from './queue/index.js';
-export { MIGRATIONS_DIRECTORY, MIGRATION_FILE_PATTERN, readMigrations } from './migrations.js';
-export type { Migration } from './migrations.js';
+export {
+  MIGRATIONS_DIRECTORY,
+  MIGRATION_FILE_PATTERN,
+  applyMigrations,
+  migrationChecksum,
+  migrationStatus,
+  readMigrations,
+} from './migrations.js';
+export type { AppliedMigration, Migration, MigrationStatus } from './migrations.js';
 export { PROJECT_PRIORITY_RANK, TABLE_COLUMNS } from './schema.js';
 export type {
   ActionsTable,

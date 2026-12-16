@@ -71,6 +71,8 @@ export class FakeScheduler implements WorkerSchedulerPort {
   readonly #jobs = new Map<string, JobRow>();
   /** Renewal counts per job id. */
   readonly renewalsByJobId = new Map<string, number>();
+  /** Failure reasons recorded per job id, in call order. */
+  readonly failReasonsByJobId = new Map<string, string[]>();
   /** Owners recorded by every claim, in order. */
   readonly claims: { jobId: string; owner: string }[] = [];
 
@@ -189,7 +191,10 @@ export class FakeScheduler implements WorkerSchedulerPort {
    * @param reason - Why the try failed.
    * @returns The retry or failed outcome.
    */
-  failJob(jobId: string, owner: string): Promise<FailJobResult> {
+  failJob(jobId: string, owner: string, reason?: string): Promise<FailJobResult> {
+    const reasons = this.failReasonsByJobId.get(jobId) ?? [];
+    reasons.push(reason ?? '');
+    this.failReasonsByJobId.set(jobId, reasons);
     const job = this.#jobs.get(jobId);
     if (job?.state !== 'leased' || job.lease_owner !== owner) {
       return Promise.resolve({ outcome: 'not-owned', jobId });

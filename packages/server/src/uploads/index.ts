@@ -10,5 +10,5 @@ export {
   UploadService,
 } from './service.js';
 export type { ChunkChecksum, CreateUploadInput, UploadServiceOptions } from './service.js';
-export { InMemoryUploadStore } from './store.js';
+export { FileUploadStore, InMemoryUploadStore } from './store.js';
 export type { UploadRecord, UploadStore } from './store.js';

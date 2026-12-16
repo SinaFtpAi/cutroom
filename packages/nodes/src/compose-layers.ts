@@ -12,7 +12,7 @@ import {
   runtimeBundlePath,
 } from '@cutroom/graphics';
 import type { LayerBlockSource, LayerCueInput } from '@cutroom/graphics';
-import { IdSchema, LayerSchema } from '@cutroom/schema';
+import { CueEffectSchema, IdSchema, LayerSchema } from '@cutroom/schema';
 import { z } from 'zod';
 
 import { processFailure } from './internal/bridge-helpers.js';
@@ -62,7 +62,7 @@ export const COMPOSE_LAYERS_MEMORY_MB = 512;
  * Version of this node kind; bumped when its output can change, and
  * part of every cache key and of each produced asset's provenance.
  */
-const COMPOSE_LAYERS_NODE_VERSION = '1' as const;
+const COMPOSE_LAYERS_NODE_VERSION = '2' as const;
 
 /** Graphics layers in page order, one composition asset each. */
 const LAYERS = ['back', 'front', 'wall', 'full'] as const;
@@ -112,6 +112,10 @@ const ComposeCueSchema = z
       .int()
       .nonnegative()
       .describe('Position of the cue in the edit cue list.')
+      .optional(),
+    effects: z
+      .array(CueEffectSchema.describe('One registry component applied to this cue as an effect.'))
+      .describe('Registry component effects merged over this cue (task P5.13).')
       .optional(),
   })
   .describe('One resolved graphics cue in frame space.');
@@ -205,6 +209,29 @@ export const ComposeLayersParamsSchema = z.strictObject({
     .min(1)
     .describe('Absolute fonts folder (assets/fonts) fonts are copied from.')
     .optional(),
+  mediaStore: z
+    .record(
+      z.string().describe('Media-store hash (64 lowercase hex characters).'),
+      z
+        .strictObject({
+          path: z
+            .string()
+            .trim()
+            .min(1)
+            .describe('Object path relative to the media-store root, such as broll/clip.mp4.'),
+        })
+        .describe('One media-store object keyed by its hash.'),
+    )
+    .describe(
+      'Media store index resolving media variables to staged assets (task P5.13); required whenever a cue sets a media variable.',
+    )
+    .optional(),
+  mediaRoot: z
+    .string()
+    .trim()
+    .min(1)
+    .describe('Absolute media-store folder holding the objects mediaStore indexes.')
+    .optional(),
   width: z
     .number()
     .int()
@@ -256,6 +283,7 @@ const ComposeCuesAssetSchema = z.object({
         endFrame: FrameCountSchema,
         vars: z.record(z.string(), z.unknown()).optional(),
         cueIndex: z.number().int().nonnegative().optional(),
+        effects: z.array(CueEffectSchema).optional(),
       }),
     )
     .optional(),
@@ -274,9 +302,15 @@ const ComposeCuesAssetSchema = z.object({
  * @param patterns - Preset block globs, when the compiler supplied any.
  * @returns True when the block is available to this preset.
  */
-function blockMatchesPatterns(blockName: string, patterns: readonly string[] | undefined): boolean {
-  if (patterns === undefined || patterns.length === 0) {
-    return patterns === undefined;
+export function blockMatchesPatterns(
+  blockName: string,
+  patterns: readonly string[] | undefined,
+): boolean {
+  if (patterns === undefined) {
+    return true;
+  }
+  if (patterns.length === 0) {
+    return false;
   }
   return patterns.some((pattern) => {
     if (pattern === '*') {
@@ -287,6 +321,55 @@ function blockMatchesPatterns(blockName: string, patterns: readonly string[] | u
     }
     return blockName === pattern;
   });
+}
+
+/** Options for {@link discoverBlockSources}: block roots, globs and env. */
+export interface DiscoverBlockSourcesOptions {
+  /** Absolute built-in blocks folder to discover under. */
+  builtinBlocksDir?: string | undefined;
+  /** Absolute workspace blocks folder to discover under. */
+  workspaceBlocksDir?: string | undefined;
+  /** Preset block globs; omitted admits every block, empty admits none. */
+  blocks?: readonly string[] | undefined;
+  /** Environment for block manifest `${VAR}` expansion. */
+  env?: Readonly<Record<string, string | undefined>> | undefined;
+}
+
+/**
+ * Discovers the clean block sources one run may mount: blocks with a
+ * loaded manifest and no findings from the wired roots, filtered by
+ * the preset block globs ({@link blockMatchesPatterns}). Shared by the
+ * compose node and the check command so both admit exactly the same
+ * blocks.
+ *
+ * @param options - Block roots, preset globs and env.
+ * @returns Block sources by manifest name.
+ */
+export function discoverBlockSources(
+  options: DiscoverBlockSourcesOptions,
+): Map<string, LayerBlockSource> {
+  const roots: { builtinBlocksDir?: string; workspaceBlocksDir?: string } = {
+    ...(options.builtinBlocksDir === undefined
+      ? {}
+      : { builtinBlocksDir: options.builtinBlocksDir }),
+    ...(options.workspaceBlocksDir === undefined
+      ? {}
+      : { workspaceBlocksDir: options.workspaceBlocksDir }),
+  };
+  const sources = new Map<string, LayerBlockSource>();
+  for (const block of discoverBlocks(roots, options.env ?? {}).blocks) {
+    if (block.manifest === undefined || block.findings.length > 0) {
+      continue;
+    }
+    if (!blockMatchesPatterns(block.name, options.blocks)) {
+      continue;
+    }
+    sources.set(block.manifest.name, {
+      manifest: block.manifest,
+      directory: block.directory,
+    });
+  }
+  return sources;
 }
 
 /**
@@ -351,26 +434,13 @@ async function readJsonAsset<Parsed>(
  * @returns Block sources by manifest name.
  */
 function discoverSources(params: ComposeLayersParams): Map<string, LayerBlockSource> {
-  const roots: { builtinBlocksDir?: string; workspaceBlocksDir?: string } = {
+  return discoverBlockSources({
     ...(params.builtinBlocksDir === undefined ? {} : { builtinBlocksDir: params.builtinBlocksDir }),
     ...(params.workspaceBlocksDir === undefined
       ? {}
       : { workspaceBlocksDir: params.workspaceBlocksDir }),
-  };
-  const sources = new Map<string, LayerBlockSource>();
-  for (const block of discoverBlocks(roots, {}).blocks) {
-    if (block.manifest === undefined || block.findings.length > 0) {
-      continue;
-    }
-    if (!blockMatchesPatterns(block.name, params.blocks)) {
-      continue;
-    }
-    sources.set(block.manifest.name, {
-      manifest: block.manifest,
-      directory: block.directory,
-    });
-  }
-  return sources;
+    ...(params.blocks === undefined ? {} : { blocks: params.blocks }),
+  });
 }
 
 /**
@@ -443,6 +513,28 @@ function composeParamFilePaths(params: unknown): string[] {
       // the same flat listing feeds the key; a subfolder is no file.
       for (const fontFile of listFolderFiles(parsed.fontsDir, { recursive: false })) {
         register(fontFile);
+      }
+    }
+    // Media objects the index names join the key file by file, so a
+    // replaced clip under the same hash misses the cache exactly
+    // like an edited block file (task P5.13, fix round finding 3).
+    const mediaRoot = asString(record.mediaRoot);
+    const mediaStore = record.mediaStore;
+    if (
+      mediaRoot !== undefined &&
+      mediaStore !== undefined &&
+      typeof mediaStore === 'object' &&
+      mediaStore !== null &&
+      !Array.isArray(mediaStore)
+    ) {
+      for (const object of Object.values(mediaStore as Record<string, unknown>)) {
+        if (typeof object !== 'object' || object === null) {
+          continue;
+        }
+        const objectPath = (object as Record<string, unknown>).path;
+        if (typeof objectPath === 'string' && objectPath !== '') {
+          register(join(mediaRoot, ...objectPath.split('/')));
+        }
       }
     }
     register(runtimeBundlePath());
@@ -531,6 +623,7 @@ export function createComposeLayersNode(): NodeKind<
         endFrame: toFrame(cue.endFrame),
         ...(cue.vars === undefined ? {} : { vars: cue.vars }),
         ...(cue.cueIndex === undefined ? {} : { cueIndex: cue.cueIndex }),
+        ...(cue.effects === undefined ? {} : { effects: cue.effects }),
       }));
       const palette = params.palette ?? cuesDocument?.palette ?? {};
       const rate = params.rate ?? cuesDocument?.rate ?? ctx.rate;
@@ -590,6 +683,11 @@ export function createComposeLayersNode(): NodeKind<
             palette,
             captions: params.captions ?? captionsDocument?.captions ?? [],
             ...(params.fontsDir === undefined ? {} : { fontsDir: params.fontsDir }),
+            // Media index and root ride through so a media-variable
+            // cue stages its b-roll instead of failing CR-E8002
+            // (task P5.13, fix round finding 3).
+            ...(params.mediaStore === undefined ? {} : { mediaStore: params.mediaStore }),
+            ...(params.mediaRoot === undefined ? {} : { mediaRoot: params.mediaRoot }),
             // The executor deletes tmpDir after publishing, so the
             // bundle must be the one file the executor carries.
             stageDir: join(ctx.tmpDir, 'stage', layer),

@@ -1,0 +1,1542 @@
+{
+  "host": "baseline--12th Gen Intel(R) Core(TM) i7-12700K",
+  "generatedAt": "2026-12-14T04:59:43.801Z",
+  "entries": [
+    {
+      "node": "align",
+      "engine": "wav2vec2-persian-ctc",
+      "device": "cpu",
+      "qualityPass": false,
+      "qualityMetric": "words_within_20ms_ratio",
+      "qualityValue": 0.34782608695652173,
+      "wallTimeSeconds": 24.500328619999983,
+      "cpuTimeSeconds": 51,
+      "peakRssMb": 2192.3984375,
+      "outputBytes": 43097,
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "audio-chain",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "base",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "camera",
+      "engine": "camera",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "captions",
+      "engine": "hyperframes",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "captions",
+      "engine": "libass",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "compose-layers",
+      "engine": "hyperframes",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "composite",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "contact-sheet",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "cover",
+      "engine": "cover",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "cue-qa",
+      "engine": "cue-qa",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "cues",
+      "engine": "cues",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "cut-plan",
+      "engine": "cut-plan",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "cut-reel",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "depth",
+      "engine": "video-depth-anything-small",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "encode",
+      "engine": "libx264",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "encode-final",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "export-qa",
+      "engine": "export-qa",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "grade",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "head-track",
+      "engine": "matte-head",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "head-track",
+      "engine": "mediapipe-face",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "ingest",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "loudness",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "match-takes",
+      "engine": "takepick",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "matte",
+      "engine": "mattehq",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "mix",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "music",
+      "engine": "music",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "overlay",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "picks",
+      "engine": "picks",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "proxy",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "punch",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "reframe",
+      "engine": "reframe",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "render-layer",
+      "engine": "hyperframes",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "review-pack",
+      "engine": "review-pack",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "segment",
+      "engine": "sam2.1-large",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "sfx",
+      "engine": "sfx",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "stills",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "tighten",
+      "engine": "tighten",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "transcribe",
+      "engine": "gemini",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "transcribe",
+      "engine": "taraneh",
+      "device": "cpu",
+      "qualityPass": false,
+      "qualityMetric": "word_error_rate",
+      "qualityValue": 0.30434782608695654,
+      "wallTimeSeconds": 106.840011733,
+      "cpuTimeSeconds": 204.12,
+      "peakRssMb": 16311.90234375,
+      "outputBytes": 3970,
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "transcribe",
+      "engine": "taraneh-ct2-int8",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "transcribe",
+      "engine": "whisper",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "voice-clean",
+      "engine": "deepfilternet",
+      "device": "cpu",
+      "wallTimeSeconds": 4.364086807999935,
+      "cpuTimeSeconds": 10.34,
+      "peakRssMb": 892.4453125,
+      "outputBytes": 13443512,
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "voice-clean",
+      "engine": "ffmpeg-eq",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    },
+    {
+      "node": "voice-enhance",
+      "engine": "mossformer2",
+      "device": "cpu",
+      "fixtureIds": ["talking-head-10s", "reel-60s", "synthetic-talking-head"]
+    }
+  ],
+  "runs": [
+    {
+      "node": "ingest",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node ingest",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "ingest",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node ingest",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "ingest",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node ingest",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "proxy",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node proxy",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "proxy",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node proxy",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "proxy",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node proxy",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "transcribe",
+      "engine": "taraneh",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "ok",
+      "wallTimeSeconds": 106.840011733,
+      "cpuTimeSeconds": 204.12,
+      "peakRssMb": 16311.90234375,
+      "outputBytes": 3970,
+      "qualityMetric": "word_error_rate",
+      "qualityValue": 0.30434782608695654,
+      "qualityPass": false
+    },
+    {
+      "node": "transcribe",
+      "engine": "taraneh",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "failed",
+      "reason": "Python tool \"transcribe\" operation \"transcribe\" crashed with exit code null. {\"engine\": \"local\", \"level\": \"info\", \"msg\": \"Transcribe operation running.\", \"operation\": \"transcribe\"} | [transformers] Ignoring clean_up_tokenization_spaces=[redacted]] for BPE tokenizer WhisperTokenizer. The clean_up_tokenization post-processing step is designed for WordPiece tokenizers and is destructive for BPE (it strips spaces before punctuation). Set clean_up_tokenization_spaces=[redacted]] to sup... | Loading weights: 0%| | 0/1259 [00:00<?, ?it/s] Loading weights: 13%|█▎ | 160/1259 [00:00<00:00, 1592.31it/s] Loading weights: 26%|██▌ | 330/1259 [00:00<00:00, 1649.08it/s] Loading weights: 40%|███▉ | 498/1259 [00:00<00:00, 1661.17it/s] Loading weights: 54%|█████▍ | 680/1259 [00:00<00:00, 1718.15it/s...",
+      "wallTimeSeconds": 253.57240026000002,
+      "cpuTimeSeconds": 1.2749259999999998
+    },
+    {
+      "node": "transcribe",
+      "engine": "taraneh",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node transcribe",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "transcribe",
+      "engine": "taraneh-ct2-int8",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "no bench runner registered for node transcribe engine taraneh-ct2-int8 yet",
+      "wallTimeSeconds": 0.2270996499999892,
+      "cpuTimeSeconds": 0.06298799999999982
+    },
+    {
+      "node": "transcribe",
+      "engine": "taraneh-ct2-int8",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "no bench runner registered for node transcribe engine taraneh-ct2-int8 yet",
+      "wallTimeSeconds": 1.9279910260000033,
+      "cpuTimeSeconds": 0.6500969999999997
+    },
+    {
+      "node": "transcribe",
+      "engine": "taraneh-ct2-int8",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node transcribe",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "transcribe",
+      "engine": "whisper",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "no bench runner registered for node transcribe engine whisper yet",
+      "wallTimeSeconds": 0.3789480520000216,
+      "cpuTimeSeconds": 0.11117299999999997
+    },
+    {
+      "node": "transcribe",
+      "engine": "whisper",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "no bench runner registered for node transcribe engine whisper yet",
+      "wallTimeSeconds": 0.0242924869999988,
+      "cpuTimeSeconds": 0.004449000000000147
+    },
+    {
+      "node": "transcribe",
+      "engine": "whisper",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node transcribe",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "transcribe",
+      "engine": "gemini",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "OPENROUTER_API_KEY is not set, so the gemini engine cannot run",
+      "wallTimeSeconds": 0.023343180000025315,
+      "cpuTimeSeconds": 0.004861999999999256
+    },
+    {
+      "node": "transcribe",
+      "engine": "gemini",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "OPENROUTER_API_KEY is not set, so the gemini engine cannot run",
+      "wallTimeSeconds": 0.024878304999961985,
+      "cpuTimeSeconds": 0.00605200000000039
+    },
+    {
+      "node": "transcribe",
+      "engine": "gemini",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node transcribe",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "align",
+      "engine": "wav2vec2-persian-ctc",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "ok",
+      "wallTimeSeconds": 11.105918752999976,
+      "cpuTimeSeconds": 11.68,
+      "peakRssMb": 1753.0546875,
+      "outputBytes": 10253,
+      "qualityMetric": "words_within_20ms_ratio",
+      "qualityValue": 0.34782608695652173,
+      "qualityPass": false
+    },
+    {
+      "node": "align",
+      "engine": "wav2vec2-persian-ctc",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "ok",
+      "wallTimeSeconds": 13.39440986700001,
+      "cpuTimeSeconds": 39.32,
+      "peakRssMb": 2192.3984375,
+      "outputBytes": 32844,
+      "qualityMetric": "words_within_20ms_ratio",
+      "qualityValue": 0.5405405405405406,
+      "qualityPass": false
+    },
+    {
+      "node": "align",
+      "engine": "wav2vec2-persian-ctc",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node align",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "match-takes",
+      "engine": "takepick",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node match-takes",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "match-takes",
+      "engine": "takepick",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node match-takes",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "match-takes",
+      "engine": "takepick",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node match-takes",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "picks",
+      "engine": "picks",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node picks",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "picks",
+      "engine": "picks",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node picks",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "picks",
+      "engine": "picks",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node picks",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "cut-plan",
+      "engine": "cut-plan",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node cut-plan",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "cut-plan",
+      "engine": "cut-plan",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node cut-plan",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "cut-plan",
+      "engine": "cut-plan",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node cut-plan",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "cut-reel",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node cut-reel",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "cut-reel",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node cut-reel",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "cut-reel",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node cut-reel",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "punch",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node punch",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "punch",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node punch",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "punch",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node punch",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "voice-clean",
+      "engine": "deepfilternet",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "ok",
+      "wallTimeSeconds": 1.7525174559999723,
+      "cpuTimeSeconds": 3.13,
+      "peakRssMb": 386.64453125,
+      "outputBytes": 1921564
+    },
+    {
+      "node": "voice-clean",
+      "engine": "deepfilternet",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "ok",
+      "wallTimeSeconds": 2.6115693519999623,
+      "cpuTimeSeconds": 7.21,
+      "peakRssMb": 892.4453125,
+      "outputBytes": 11521948
+    },
+    {
+      "node": "voice-clean",
+      "engine": "deepfilternet",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node voice-clean",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "voice-clean",
+      "engine": "ffmpeg-eq",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "no bench runner registered for node voice-clean engine ffmpeg-eq yet",
+      "wallTimeSeconds": 0.000340803999977652,
+      "cpuTimeSeconds": 0.004113999999999507
+    },
+    {
+      "node": "voice-clean",
+      "engine": "ffmpeg-eq",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "no bench runner registered for node voice-clean engine ffmpeg-eq yet",
+      "wallTimeSeconds": 0.00012054700002772734,
+      "cpuTimeSeconds": 0.001760000000000872
+    },
+    {
+      "node": "voice-clean",
+      "engine": "ffmpeg-eq",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node voice-clean",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "voice-enhance",
+      "engine": "mossformer2",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node voice-enhance",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "voice-enhance",
+      "engine": "mossformer2",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node voice-enhance",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "voice-enhance",
+      "engine": "mossformer2",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node voice-enhance",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "tighten",
+      "engine": "tighten",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node tighten",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "tighten",
+      "engine": "tighten",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node tighten",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "tighten",
+      "engine": "tighten",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node tighten",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "grade",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node grade",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "grade",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node grade",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "grade",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node grade",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "base",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node base",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "base",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node base",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "base",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node base",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "matte",
+      "engine": "mattehq",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node matte",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "matte",
+      "engine": "mattehq",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node matte",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "matte",
+      "engine": "mattehq",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "no bench runner registered for node matte engine mattehq yet",
+      "wallTimeSeconds": 0.1465530579999904,
+      "cpuTimeSeconds": 0.03677699999999984
+    },
+    {
+      "node": "head-track",
+      "engine": "mediapipe-face",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node head-track",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "head-track",
+      "engine": "mediapipe-face",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node head-track",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "head-track",
+      "engine": "mediapipe-face",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "no bench runner registered for node head-track engine mediapipe-face yet",
+      "wallTimeSeconds": 0.023899758999992627,
+      "cpuTimeSeconds": 0.004786000000000179
+    },
+    {
+      "node": "head-track",
+      "engine": "matte-head",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node head-track",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "head-track",
+      "engine": "matte-head",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node head-track",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "head-track",
+      "engine": "matte-head",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "no bench runner registered for node head-track engine matte-head yet",
+      "wallTimeSeconds": 0.0001174170000012964,
+      "cpuTimeSeconds": 0.00023700000000026478
+    },
+    {
+      "node": "camera",
+      "engine": "camera",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node camera",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "camera",
+      "engine": "camera",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node camera",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "camera",
+      "engine": "camera",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node camera",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "reframe",
+      "engine": "reframe",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node reframe",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "reframe",
+      "engine": "reframe",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node reframe",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "reframe",
+      "engine": "reframe",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node reframe",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "captions",
+      "engine": "hyperframes",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node captions",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "captions",
+      "engine": "hyperframes",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node captions",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "captions",
+      "engine": "hyperframes",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node captions",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "captions",
+      "engine": "libass",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node captions",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "captions",
+      "engine": "libass",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node captions",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "captions",
+      "engine": "libass",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node captions",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "overlay",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node overlay",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "overlay",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node overlay",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "overlay",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node overlay",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "cues",
+      "engine": "cues",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node cues",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "cues",
+      "engine": "cues",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node cues",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "cues",
+      "engine": "cues",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node cues",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "compose-layers",
+      "engine": "hyperframes",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node compose-layers",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "compose-layers",
+      "engine": "hyperframes",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node compose-layers",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "compose-layers",
+      "engine": "hyperframes",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node compose-layers",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "render-layer",
+      "engine": "hyperframes",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node render-layer",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "render-layer",
+      "engine": "hyperframes",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node render-layer",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "render-layer",
+      "engine": "hyperframes",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node render-layer",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "composite",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node composite",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "composite",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node composite",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "composite",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node composite",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "music",
+      "engine": "music",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node music",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "music",
+      "engine": "music",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node music",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "music",
+      "engine": "music",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node music",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "sfx",
+      "engine": "sfx",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node sfx",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "sfx",
+      "engine": "sfx",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node sfx",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "sfx",
+      "engine": "sfx",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node sfx",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "mix",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node mix",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "mix",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node mix",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "mix",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node mix",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "loudness",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node loudness",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "loudness",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node loudness",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "loudness",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node loudness",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "encode",
+      "engine": "libx264",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node encode",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "encode",
+      "engine": "libx264",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node encode",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "encode",
+      "engine": "libx264",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node encode",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "audio-chain",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node audio-chain",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "audio-chain",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node audio-chain",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "audio-chain",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node audio-chain",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "encode-final",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node encode-final",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "encode-final",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node encode-final",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "encode-final",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node encode-final",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "export-qa",
+      "engine": "export-qa",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node export-qa",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "export-qa",
+      "engine": "export-qa",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node export-qa",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "export-qa",
+      "engine": "export-qa",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node export-qa",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "cue-qa",
+      "engine": "cue-qa",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node cue-qa",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "cue-qa",
+      "engine": "cue-qa",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node cue-qa",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "cue-qa",
+      "engine": "cue-qa",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node cue-qa",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "stills",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node stills",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "stills",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node stills",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "stills",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node stills",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "contact-sheet",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node contact-sheet",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "contact-sheet",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node contact-sheet",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "contact-sheet",
+      "engine": "ffmpeg",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node contact-sheet",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "cover",
+      "engine": "cover",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node cover",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "cover",
+      "engine": "cover",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node cover",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "cover",
+      "engine": "cover",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node cover",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "review-pack",
+      "engine": "review-pack",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node review-pack",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "review-pack",
+      "engine": "review-pack",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node review-pack",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "review-pack",
+      "engine": "review-pack",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node review-pack",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "segment",
+      "engine": "sam2.1-large",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node segment",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "segment",
+      "engine": "sam2.1-large",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node segment",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "segment",
+      "engine": "sam2.1-large",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node segment",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "depth",
+      "engine": "video-depth-anything-small",
+      "device": "cpu",
+      "fixture": "talking-head-10s",
+      "status": "skipped",
+      "reason": "fixture talking-head-10s does not apply to node depth",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "depth",
+      "engine": "video-depth-anything-small",
+      "device": "cpu",
+      "fixture": "reel-60s",
+      "status": "skipped",
+      "reason": "fixture reel-60s does not apply to node depth",
+      "wallTimeSeconds": 0
+    },
+    {
+      "node": "depth",
+      "engine": "video-depth-anything-small",
+      "device": "cpu",
+      "fixture": "synthetic-talking-head",
+      "status": "skipped",
+      "reason": "fixture synthetic-talking-head does not apply to node depth",
+      "wallTimeSeconds": 0
+    }
+  ]
+}

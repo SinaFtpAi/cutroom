@@ -42,11 +42,13 @@ const SECONDS_VALUE_PATTERN = /^\d+(?:\.\d+)?$/;
  * One declared segment placed on the declared timeline: its frame
  * span after skips, and its source-time window the skips leave.
  */
-interface DeclaredSegmentSpan {
+export interface DeclaredSegmentSpan {
   /** Segment id. */
   id: string;
   /** Timeline start frame (cumulative durations on its timeline). */
   timelineStartFrame: number;
+  /** First timeline frame after the segment, exclusive. */
+  timelineEndFrame: number;
   /** Source start frame after the head skip (declared) or measured. */
   sourceStartFrame: number;
   /** Source start seconds after the head skip. */
@@ -86,7 +88,7 @@ function scaleTimelineFrameToFileFrame(
  * @param rate - Timeline rate from the preset.
  * @returns The placed spans in edit order.
  */
-function declaredSegmentSpans(
+export function declaredSegmentSpans(
   segments: readonly {
     id: string;
     in: number;
@@ -113,6 +115,7 @@ function declaredSegmentSpans(
     spans.push({
       id: segment.id,
       timelineStartFrame: timelineFrame,
+      timelineEndFrame: timelineFrame + durationFrames,
       sourceStartFrame: startFrame,
       sourceStartSeconds: segment.in + (segment.skip_before_s ?? 0),
       sourceEndSeconds: segment.out - (segment.skip_after_s ?? 0),
@@ -346,6 +349,7 @@ export async function stillsCommand(
         .map((span) => ({
           id: span.name ?? '',
           timelineStartFrame: span.timelineStartFrame,
+          timelineEndFrame: span.timelineEndFrame,
           sourceStartFrame: span.sourceStartFrame ?? 0,
           sourceStartSeconds: frameToSeconds(
             toFrame(span.sourceStartFrame ?? 0),

@@ -69,7 +69,16 @@ describe('envelope and health', () => {
     const parsed = EnvelopeSchema.safeParse(JSON.parse(response.body));
     expect(parsed.success).toBe(true);
     expect(parsed.data?.ok).toBe(true);
-    expect(parsed.data?.result).toEqual({ status: 'ok' });
+    // P9.10: health reports every section; an unwired dev server is
+    // degraded (not-configured database), never a bare ok.
+    expect(parsed.data?.result).toMatchObject({
+      status: 'degraded',
+      database: { status: 'not-configured' },
+      disk: { status: 'unknown' },
+      agents: { status: 'not-configured', available: 0, configured: 0 },
+      lastBackup: { status: 'missing', lastBackupAt: null },
+      pools: [],
+    });
     await app.close();
   });
 
@@ -173,7 +182,8 @@ describe('login, sessions and cookies', () => {
       url: '/api/me/inbox',
       headers: { cookie },
     });
-    expect(before.statusCode).toBe(501);
+    // Built by P9.11: a live session reads the (empty) inbox with 200.
+    expect(before.statusCode).toBe(200);
     advanceSeconds(61);
     const after = await app.inject({
       method: 'GET',
@@ -301,6 +311,46 @@ describe('login rate limit', () => {
     });
     expect(recovered.statusCode).toBe(200);
     await app.close();
+  });
+
+  it('keys the lockout on X-Forwarded-For only when trustProxy is set (m3)', async () => {
+    const wrongFrom = (app: ReturnType<typeof createServerApp>, forwardedFor: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        headers: { 'x-forwarded-for': forwardedFor },
+        payload: { name: 'nadia', password: 'wrong-password-here' },
+      });
+    const correctFrom = (app: ReturnType<typeof createServerApp>, forwardedFor: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        headers: { 'x-forwarded-for': forwardedFor },
+        payload: { name: 'nadia', password: SEED_PASSWORD },
+      });
+
+    // Behind a proxy with trustProxy on: failures from one forwarded
+    // client address do not lock out a different forwarded address.
+    const proxied = createServerApp(
+      clockedOptions({ loginMaxAttempts: 2, loginWindowSeconds: 900, trustProxy: true }).options,
+    );
+    await seedUser(proxied, 'nadia', 'viewer');
+    expect((await wrongFrom(proxied, '203.0.113.10')).statusCode).toBe(401);
+    expect((await wrongFrom(proxied, '203.0.113.10')).statusCode).toBe(401);
+    expect((await correctFrom(proxied, '203.0.113.10')).statusCode).toBe(429);
+    expect((await correctFrom(proxied, '203.0.113.11')).statusCode, 'other client').toBe(200);
+    await proxied.close();
+
+    // The default refuses to trust the header, so every proxied user
+    // shares the proxy address lockout bucket (the pre-m3 behaviour).
+    const direct = createServerApp(
+      clockedOptions({ loginMaxAttempts: 2, loginWindowSeconds: 900 }).options,
+    );
+    await seedUser(direct, 'nadia', 'viewer');
+    expect((await wrongFrom(direct, '203.0.113.10')).statusCode).toBe(401);
+    expect((await wrongFrom(direct, '203.0.113.10')).statusCode).toBe(401);
+    expect((await correctFrom(direct, '203.0.113.11')).statusCode).toBe(429);
+    await direct.close();
   });
 });
 
@@ -479,7 +529,7 @@ describe('openapi document', () => {
     const { cookie } = await login(app, 'nadia');
     const response = await app.inject({
       method: 'GET',
-      url: '/api/projects',
+      url: '/api/proposals',
       headers: { cookie },
     });
     expect(response.statusCode).toBe(501);
@@ -541,8 +591,11 @@ describe('direct-change and format-version bodies', () => {
         headers: { cookie, [CSRF_HEADER_NAME]: csrfToken },
         payload,
       });
-      // 501 is the P9.09 stub: the body passed validation and roles.
-      expect(response.statusCode, JSON.stringify(payload)).toBe(501);
+      // P9.09 built the handler: the body passed validation and roles,
+      // then the unknown station id answers with its finding.
+      expect(response.statusCode, JSON.stringify(payload)).toBe(404);
+      const body = JSON.parse(response.body) as { findings: { code: string }[] };
+      expect(body.findings[0]?.code, JSON.stringify(payload)).toBe('CR-E9620');
     }
     await app.close();
   });
@@ -578,8 +631,11 @@ describe('direct-change and format-version bodies', () => {
       headers: { cookie, [CSRF_HEADER_NAME]: csrfToken },
       payload: { preset: { version: 1 }, reason: 'Test version.' },
     });
-    // 501 is the P9.13 stub: the preset passed the shared schema.
-    expect(valid.statusCode).toBe(501);
+    // P9.13 built the handler: the preset passed the shared schema, then
+    // the unknown format id answers with its not-found finding.
+    expect(valid.statusCode).toBe(404);
+    const validBody = JSON.parse(valid.body) as { findings: { code: string }[] };
+    expect(validBody.findings[0]?.code).toBe('CR-E9633');
     await app.close();
   });
 });

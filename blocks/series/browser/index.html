@@ -1,0 +1,154 @@
+<!doctype html>
+<html
+  lang="fa"
+  dir="rtl"
+  data-composition-variables='[{"id":"url","type":"string","label":"Address shown in the URL pill.","default":"example.com"},{"id":"tone","type":"enum","label":"Window stroke and body tint colour.","default":"blue","options":[{"value":"bad","label":"Bad (red)"},{"value":"ok","label":"Ok (green)"},{"value":"blue","label":"Blue"},{"value":"brand","label":"Brand (ember)"},{"value":"dim","label":"Dim"}]},{"id":"width","type":"number","label":"Window width in scene pixels.","default":800},{"id":"height","type":"number","label":"Window height in scene pixels.","default":400},{"id":"x","type":"number","label":"Left x of the window top-left corner in scene pixels.","default":140},{"id":"y","type":"number","label":"Top y of the window top-left corner in scene pixels.","default":260}]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>Series browser</title>
+    <style>
+      @font-face {
+        font-family: 'Geist Mono';
+        src: url('assets/fonts/geist-mono-latin-600-normal.woff2') format('woff2');
+        font-weight: 600;
+      }
+      @font-face {
+        font-family: 'Geist Mono';
+        src: url('assets/fonts/geist-mono-latin-700-normal.woff2') format('woff2');
+        font-weight: 700;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      canvas {
+        position: absolute;
+        inset: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main
+      id="root"
+      data-composition-id="series-browser"
+      data-start="0"
+      data-duration="4"
+      data-width="1080"
+      data-height="1920"
+      data-no-timeline
+    >
+      <canvas
+        id="browser-canvas"
+        class="clip"
+        data-start="0"
+        data-duration="4"
+        data-track-index="1"
+        width="1080"
+        height="1920"
+      ></canvas>
+    </main>
+    <script src="engine.js"></script>
+    <script src="props.js"></script>
+    <script>
+      // Series browser block (task P5.07): a canvas prop of the series
+      // band, drawn by the ported Studio kits (engine.js, props.js and
+      // paper.js beside this file, byte-identical copies of
+      // blocks/series/_lib pinned by the series-props suite) as a pure
+      // function of the frame (floor(time * 30), no wall clock, no
+      // unseeded randomness, no network, constitution C3). Native
+      // HyperFrames variables only (task P5.14): the host mount carries
+      // cue values in data-variable-values, layered over the declared
+      // defaults. The timeline registers before any drawing, so a
+      // missing canvas can never skip registration.
+      const DURATION_SECONDS = 4;
+      window.__timelines = window.__timelines || {};
+      let currentTimeSeconds = 0;
+      const timeline = {
+        duration: () => DURATION_SECONDS,
+        seek: (timeSeconds) => {
+          currentTimeSeconds = timeSeconds;
+          applySeek(timeSeconds);
+        },
+        totalTime: (timeSeconds) => {
+          if (typeof timeSeconds === 'number') {
+            currentTimeSeconds = timeSeconds;
+            applySeek(timeSeconds);
+            return timeSeconds;
+          }
+          return currentTimeSeconds;
+        },
+        paused: () => true,
+        pause: () => undefined,
+        play: () => undefined,
+        timeScale: () => 1,
+      };
+      window.__timelines['series-browser'] = timeline;
+      const canvasElement = document.getElementById('browser-canvas');
+      const ctx = canvasElement ? canvasElement.getContext('2d') : null;
+      const S = window.SeriesLib;
+      const P = S ? S.P : null;
+      const Paper = S ? S.paper : null;
+      const C = S ? S.C : {};
+      /** Narrows a cue value to a finite number, else the declared default. */
+      function finiteNumberValue(rawValue, fallbackValue) {
+        return typeof rawValue === 'number' && Number.isFinite(rawValue) ? rawValue : fallbackValue;
+      }
+      /** Narrows a cue value to a string, else the declared default. */
+      function finiteStringValue(rawValue, fallbackValue) {
+        return typeof rawValue === 'string' ? rawValue : fallbackValue;
+      }
+      const scopedVars = window.__hyperframes?.getVariables?.() ?? {};
+      const TONE_COLORS = { bad: C.red, ok: C.green, blue: C.blue, brand: C.ember, dim: C.dim };
+      const toneName = scopedVars.tone ?? 'blue';
+      const toneColor = TONE_COLORS[toneName] || C.green;
+      const urlText = finiteStringValue(scopedVars.url, 'example.com');
+      const widthValue = finiteNumberValue(scopedVars.width, 800);
+      const heightValue = finiteNumberValue(scopedVars.height, 400);
+      const xValue = finiteNumberValue(scopedVars.x, 140);
+      const yValue = finiteNumberValue(scopedVars.y, 260);
+      function applySeek(timeSeconds) {
+        if (!ctx || !S || !P) return;
+        const frame = Math.floor(timeSeconds * 30);
+        ctx.clearRect(0, 0, 1080, 1920);
+        drawFrame(frame);
+      }
+      function drawFrame(frame) {
+        const slam = S.slam(frame, 12, 6, 1.3);
+        P.browser(ctx, xValue, yValue, widthValue, heightValue, {
+          url: urlText,
+          stroke: toneColor,
+          s: slam.s,
+          alpha: slam.a,
+          body: (bodyCtx, bodyX, bodyY, bodyWidth, bodyHeight) => {
+            const pulse = 0.65 + 0.35 * Math.sin(frame * 0.16);
+            bodyCtx.fillStyle = S.rgba(toneColor, 0.25 + 0.25 * pulse);
+            S.rrect(bodyCtx, bodyX + 18, bodyY + 18, bodyWidth - 36, 22, 6);
+            bodyCtx.fill();
+            bodyCtx.fillStyle = C.line2;
+            S.rrect(bodyCtx, bodyX + 18, bodyY + 54, (bodyWidth - 36) * 0.72, 14, 5);
+            bodyCtx.fill();
+            S.rrect(bodyCtx, bodyX + 18, bodyY + 80, (bodyWidth - 36) * 0.54, 14, 5);
+            bodyCtx.fill();
+          },
+        });
+      }
+      applySeek(0);
+    </script>
+  </body>
+</html>

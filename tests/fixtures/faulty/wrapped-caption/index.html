@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="fa">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 1080px;
+        height: 1920px;
+        background: #000;
+      }
+      #caption-lines {
+        position: absolute;
+        left: 120px;
+        top: 1100px;
+        width: 840px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        direction: rtl;
+      }
+      .caption-line {
+        display: block;
+        max-width: 840px;
+        color: #ffffff;
+        background: #000000;
+        font-family: sans-serif;
+        font-size: 66px;
+        font-weight: 800;
+        line-height: 1.3;
+        text-align: center;
+        text-wrap: balance;
+        overflow-wrap: break-word;
+      }
+      .caption-line bdi {
+        font-size: 0.94em;
+        font-weight: 700;
+        line-height: 1;
+        white-space: nowrap;
+        unicode-bidi: isolate;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="caption-lines" class="caption-lines" dir="rtl">
+      <span class="caption-line" dir="rtl">داخل سایتم نوشتم کلمه‌ی <bdi dir="ltr">speed</bdi></span>
+    </div>
+  </body>
+</html>

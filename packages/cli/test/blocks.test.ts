@@ -292,22 +292,71 @@ describe('cutroom blocks lint', () => {
         'starter/subscribe-cta',
         'starter/trend-card',
       ];
-      // The checkout also ships the P3.06 story caption block and the
-      // five P5.05 caption styles, which the real lint covers here too.
+      // The checkout also ships the P3.06 story caption block, the P5.06
+      // series band caption block, the five P5.05 caption styles, the
+      // P5.10 transition blocks, and the P6.07 cover block, which the real
+      // lint covers here too.
       const captionStyleNames = [
+        'captions/band',
         'captions/bold-stack',
         'captions/highlight',
         'captions/karaoke-box',
         'captions/minimal',
         'captions/pop',
       ];
-      const builtInNames = ['captions/story', ...captionStyleNames, ...starterNames];
-      expect(result.blocksChecked).toBe(builtInNames.length + 1);
-      expect(asArray(result.blocks, 'blocks')).toEqual([...builtInNames, 'series/counter'].sort());
+      const transitionNames = [
+        'transitions/blur',
+        'transitions/cut',
+        'transitions/fade',
+        'transitions/shader-wipe',
+        'transitions/slide',
+        'transitions/wipe',
+        'transitions/zoom',
+      ];
+      const seriesPropNames = [
+        'series/3d-bar',
+        'series/3d-box',
+        'series/3d-card',
+        'series/3d-cylinder',
+        'series/3d-grid',
+        'series/3d-prop',
+        'series/3d-ram',
+        'series/3d-scatter',
+        'series/bar-compare',
+        'series/browser',
+        'series/check',
+        'series/chip',
+        'series/counter',
+        'series/cross',
+        'series/db',
+        'series/flow',
+        'series/gear',
+        'series/magnifier',
+        'series/page-glyph',
+        'series/panel',
+        'series/paper-sheet',
+        'series/server',
+        'series/spark',
+        'series/stream',
+        'series/user',
+      ];
+      const expectedBlocks = [
+        ...new Set([
+          'captions/story',
+          'covers/title',
+          ...captionStyleNames,
+          ...starterNames,
+          ...transitionNames,
+          ...seriesPropNames,
+          'series/counter',
+        ]),
+      ].sort();
+      expect(result.blocksChecked).toBe(expectedBlocks.length);
+      expect(asArray(result.blocks, 'blocks')).toEqual(expectedBlocks);
     } finally {
       removeTempDir(fixtureDir);
     }
-  }, 60_000);
+  }, 120_000);
 
   it('gives precise findings for a broken manifest and a variable mismatch', async () => {
     const fixtureDir = makeTempDir();

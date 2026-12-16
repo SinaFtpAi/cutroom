@@ -1,0 +1,97 @@
+<!doctype html>
+<html
+  lang="fa"
+  dir="rtl"
+  data-composition-variables='[{"id":"kind","type":"enum","label":"Primitive prop repeated in the cluster.","default":"box","options":[{"value":"box","label":"Box"},{"value":"bar","label":"Bar"},{"value":"cylinder","label":"Cylinder"},{"value":"card","label":"Card"},{"value":"ram","label":"RAM stick"}]},{"id":"count","type":"number","label":"Number of props in the cluster, clamped from 1 to 24.","default":8},{"id":"seed","type":"number","label":"Seed for the deterministic placement, scale and spin.","default":1},{"id":"spread","type":"number","label":"Radius of the cluster disc in scene pixels.","default":420},{"id":"tone","type":"enum","label":"State colour of every prop in the cluster.","default":"brand","options":[{"value":"bad","label":"Bad (red)"},{"value":"ok","label":"Ok (green)"},{"value":"blue","label":"Blue"},{"value":"brand","label":"Brand (ember)"},{"value":"dim","label":"Dim"}]},{"id":"x","type":"number","label":"Screen x of the cluster centre in scene pixels.","default":540},{"id":"y","type":"number","label":"Screen y of the cluster centre in scene pixels.","default":435}]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>Series 3D scatter</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      canvas {
+        position: absolute;
+        inset: 0;
+      }
+    </style>
+    <script src="props3d.js"></script>
+    <script type="importmap">
+      { "imports": { "three": "./assets/three/three.module.min.js" } }
+    </script>
+  </head>
+  <body>
+    <main
+      id="root"
+      data-composition-id="series-3d-scatter"
+      data-start="0"
+      data-duration="4"
+      data-width="1080"
+      data-height="1920"
+      data-no-timeline
+    >
+      <canvas
+        id="scatter-canvas"
+        class="clip"
+        data-start="0"
+        data-duration="4"
+        data-track-index="1"
+        width="1080"
+        height="1920"
+      ></canvas>
+    </main>
+    <script type="module">
+      // Series 3D scatter block (task P5.08): a seeded cluster of the
+      // primitive 3D props. Placement, scale and spin come from
+      // mulberry32(seed), and seek advances rotation from the frame alone.
+      // Shared kit and native HyperFrames variables only (task P5.14).
+      import * as THREE from 'three';
+
+      const kit = window.Series3dKit.create(THREE);
+      // Bare __hyperframes is this composition's own in a module (P5.14).
+      const activeHyperframes = typeof __hyperframes !== 'undefined' ? __hyperframes : undefined;
+      const scopedVars = activeHyperframes?.getVariables?.() ?? {};
+      const allowedKinds = ['box', 'bar', 'cylinder', 'card', 'ram'];
+      const kindName = kit.stringValue(scopedVars.kind, 'box');
+      const kind = allowedKinds.includes(kindName) ? kindName : 'box';
+      const countValue = Math.round(kit.finiteNumber(scopedVars.count, 8, 1, 24));
+      const seedValue = Math.round(kit.finiteNumber(scopedVars.seed, 1, -2147483648, 2147483647));
+      const spreadValue = kit.finiteNumber(scopedVars.spread, 420, 0, 4000);
+      const toneValue = kit.toneColor(scopedVars.tone, 'brand');
+      const xValue = kit.finiteNumber(scopedVars.x, 540, -4000, 6000);
+      const yValue = kit.finiteNumber(scopedVars.y, 435, -4000, 6000);
+      const prop = kit.buildScatter({
+        kind,
+        count: countValue,
+        seed: seedValue,
+        spread: spreadValue,
+        color: toneValue,
+        x: xValue,
+        y: yValue,
+      });
+      kit.mountProp({
+        compositionId: 'series-3d-scatter',
+        canvasId: 'scatter-canvas',
+        durationSeconds: 4,
+        prop,
+      });
+    </script>
+  </body>
+</html>

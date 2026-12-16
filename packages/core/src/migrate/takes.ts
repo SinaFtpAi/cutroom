@@ -108,14 +108,31 @@ const CHOICES_INPUT_CODE = 'CR-E3701';
 const PICK_TOLERANCE_S = 0.15;
 
 /**
+ * Options for {@link readOldTakes}.
+ */
+export interface ReadOldTakesOptions {
+  /**
+   * The one source folder to read from (audit #5b m3): when set, only
+   * this folder is read, never its `edit/` neighbour, so a mixed
+   * layout cannot pair takes from one folder with a cut from another.
+   */
+  sourceDir?: string;
+}
+
+/**
  * Reads `takes.yaml` and, when present, `choices.json` from an old edit
  * folder, and turns the saved picks into explicit take assignments.
  *
  * @param oldDir - Reel folder or its `edit` folder.
+ * @param options - Source folder pinned by the cut reader's
+ *   `resolveMigrateSourceDir`.
  * @returns The mapped takes or every finding that stopped the read.
  */
-export async function readOldTakes(oldDir: string): Promise<TakesMigrationResult> {
-  const dir = await resolveEditDir(oldDir);
+export async function readOldTakes(
+  oldDir: string,
+  options: ReadOldTakesOptions = {},
+): Promise<TakesMigrationResult> {
+  const dir = options.sourceDir ?? (await resolveEditDir(oldDir));
   const takesText = await readText(join(dir, 'takes.yaml'));
   if (!takesText.ok) {
     return takesText;

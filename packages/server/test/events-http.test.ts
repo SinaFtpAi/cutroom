@@ -9,7 +9,12 @@ import {
   StaticProjectMemberships,
   createServerApp,
 } from '../src/index.js';
-import type { ListenClient, ServerApp, StationEvent } from '../src/index.js';
+import type {
+  ListenClient,
+  ProjectMembershipProvider,
+  ServerApp,
+  StationEvent,
+} from '../src/index.js';
 
 /** Password every seeded account shares in these tests. */
 const SEED_PASSWORD = 'correct horse battery';
@@ -207,6 +212,75 @@ describe('GET /api/events', () => {
     expect(bad.statusCode).toBe(400);
     const body = JSON.parse(bad.body) as { findings: { code: string }[] };
     expect(body.findings[0]?.code).toBe('CR-E9512');
+  });
+
+  it('ends an open event stream at shutdown so app.close() finishes', async () => {
+    const store = new InMemoryAccountStore();
+    const memberships = new StaticProjectMemberships({});
+    const { app, baseUrl } = await startServer({ store, memberships, pollIntervalMs: 0 });
+    await seedAccount(store, 'alice');
+    const client = await openStream(baseUrl, await login(baseUrl, 'alice'));
+    expect(client.status).toBe(200);
+
+    // The client stays connected on purpose: graceful shutdown must
+    // end the stream itself instead of waiting (fix round).
+    const closed = await Promise.race([
+      app.close().then(() => 'closed' as const),
+      new Promise<'timeout'>((resolvePromise) => {
+        setTimeout(() => {
+          resolvePromise('timeout');
+        }, 3000);
+      }),
+    ]);
+    expect(closed).toBe('closed');
+    // Already closed by the test; keep afterEach from closing again.
+    running.splice(running.indexOf(app), 1);
+  });
+
+  it('ends a stream whose membership lookup was still pending when shutdown began', async () => {
+    const store = new InMemoryAccountStore();
+    let releaseMembership!: () => void;
+    const membershipGate = new Promise<void>((resolvePromise) => {
+      releaseMembership = resolvePromise;
+    });
+    let lookupStarted!: () => void;
+    const lookupStartedPromise = new Promise<void>((resolvePromise) => {
+      lookupStarted = resolvePromise;
+    });
+    const memberships: ProjectMembershipProvider = {
+      projectsOf: async () => {
+        lookupStarted();
+        await membershipGate;
+        return new Set<string>();
+      },
+    };
+    const { app, baseUrl } = await startServer({ store, memberships, pollIntervalMs: 0 });
+    await seedAccount(store, 'alice');
+    const controller = new AbortController();
+    const pending = fetch(`${baseUrl}/api/events`, {
+      headers: { cookie: await login(baseUrl, 'alice') },
+      signal: controller.signal,
+    }).catch(() => undefined);
+    await lookupStartedPromise;
+
+    // preClose drains the set while the attachment is still awaiting
+    // the membership read, then the handler resumes and must not leave
+    // an open stream behind (fix round).
+    const closing = app.close().then(() => 'closed' as const);
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 20));
+    releaseMembership();
+    const outcome = await Promise.race([
+      closing,
+      new Promise<'timeout'>((resolvePromise) => {
+        setTimeout(() => {
+          resolvePromise('timeout');
+        }, 2000);
+      }),
+    ]);
+    expect(outcome).toBe('closed');
+    controller.abort();
+    await pending;
+    running.splice(running.indexOf(app), 1);
   });
 
   it('delivers a station change to a subscribed client within a second', async () => {

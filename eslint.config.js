@@ -131,6 +131,8 @@ export default tseslint.config(
       // linted only as copies under a real package path by the direction
       // test in `scripts/test/direction.test.ts`.
       'scripts/test/fixtures/**',
+      // Vendored upstream Three.js browser bundles carried inside built-in 3D blocks.
+      'blocks/**/assets/three/**',
     ],
   },
   {
@@ -198,6 +200,18 @@ export default tseslint.config(
         window: 'readonly',
         localStorage: 'readonly',
         fetch: 'readonly',
+      },
+    },
+  },
+  {
+    // Block helper libraries run in the browser (HyperFrames Chromium) and
+    // optionally export via CommonJS for unit tests.
+    files: ['blocks/**/*.js'],
+    languageOptions: {
+      globals: {
+        document: 'readonly',
+        window: 'readonly',
+        module: 'readonly',
       },
     },
   },

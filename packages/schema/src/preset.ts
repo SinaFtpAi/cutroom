@@ -8,6 +8,7 @@ import {
   SecondsSchema,
   VersionSchema,
 } from './common.js';
+import { StationListSchema } from './station.js';
 
 /**
  * `creator:` identity block of a preset (architecture section 3.2).
@@ -1056,6 +1057,10 @@ export const PresetSchema = z
     // Additive key of task P8.08, same rule as `nodes` above: older
     // layers carry no `render` key and the resolver defaults apply.
     render: RenderPresetSchema.optional(),
+    // Additive key of task P9.09, same rule as `nodes` above: older
+    // layers carry no `stations` key and the format-kind default line
+    // applies (`defaultStationNames` in station.ts).
+    stations: StationListSchema.optional(),
   })
   .describe(
     'Preset file for one creator and kind (reel, story or youtube); a layer may set only the sections it changes.',

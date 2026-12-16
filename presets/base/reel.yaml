@@ -118,3 +118,7 @@ transcribe:
 review:
   stills: [cuts, anchors, '0.5s']
   critic: false
+
+# The factory line this format runs (factory.md section 3): every station
+# in order; stories drop takes and look.
+stations: [script, takes, rough-cut, look, captions, graphics-sound, final]

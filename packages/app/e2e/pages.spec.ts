@@ -1,19 +1,26 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
+import { expectProjectViewport } from './viewport.js';
+
 /**
- * Inbox, project, edit and upload journeys (task P10.02) on a phone
- * viewport: an operator creates an edit from a format, uploads
- * footage to it, interrupts the upload mid-chunk and resumes it from
- * the server offset, and the edit then appears in the inbox with its
- * review estimate when station 1 is ready. A second journey checks
- * the owner-only project controls.
+ * Inbox, project, edit and upload journeys (task P10.02): an
+ * operator creates an edit from a format, uploads footage to it,
+ * interrupts the upload mid-chunk and resumes it from the server
+ * offset, and the edit then appears in the inbox with its review
+ * estimate when station 1 is ready. A second journey checks the
+ * owner-only project controls.
+ *
+ * No viewport is pinned here (fix round P10.12): the journeys run
+ * in every Playwright project, desktop, both browser-pane widths
+ * and phone, and the first journey asserts the page really runs at
+ * its project's width. The phone case is the `phone` project, not a
+ * spec-level pin that silently overrode the pane projects.
  *
  * The API is intercepted at the network layer, tus included, because
  * the P9 server routes are not built yet; everything else is the
  * real app in a real browser, as in `shell.spec.ts`.
  */
-test.use({ viewport: { width: 390, height: 844 } });
 
 /**
  * One envelope body as the server returns it.
@@ -346,9 +353,13 @@ async function pickShootFile(page: Page): Promise<void> {
   });
 }
 
-test('an operator uploads to a new edit on a phone, interrupts and resumes, and the edit reaches the inbox', async ({
+test('an operator uploads to a new edit, interrupts and resumes, and the edit reaches the inbox', async ({
   page,
-}) => {
+}, testInfo) => {
+  // The journey runs in every project, phone included: pin the
+  // project's width first so a spec-level viewport pin cannot make
+  // the pane projects pass at phone width without anyone noticing.
+  expectProjectViewport(page, testInfo.project.name);
   const probe = await installFakeApi(page);
   await signIn(page);
   await expect(page.getByTestId('inbox-empty')).toBeVisible();

@@ -1,0 +1,272 @@
+<!doctype html>
+<html
+  lang="en"
+  data-composition-variables='[{"id": "outgoing_color", "type": "color", "label": "Outgoing panel colour shown before the join.", "default": "#172554"}, {"id": "incoming_color", "type": "color", "label": "Incoming panel colour shown after the join.", "default": "#f59e0b"}]'
+>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      /* Transition block (task P5.10, feature F-48): two full-frame
+         panels whose seek script implements the same numbers as the
+         pure evaluator in packages/render/src/transitions, so the
+         golden still at the midpoint proves both paths agree. The
+         pale marks are pseudo-elements, so they travel and blur with
+         their panel without nested markup. No text, so no font is
+         fetched and rendering stays offline (constitution C3). */
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+      }
+      .panel {
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      #outgoing-panel {
+        background: #172554;
+        background: var(--outgoing_color, #172554);
+      }
+      #incoming-panel {
+        background: #f59e0b;
+        background: var(--incoming_color, #f59e0b);
+      }
+      /* Marks are pseudo-elements, not nested divs: HyperFrames lint
+         warns when a timeline element contains a nested div, and a
+         pseudo-element needs no markup while still travelling,
+         clipping and blurring with its panel. */
+      .panel::before {
+        content: '';
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: 520px;
+        height: 520px;
+        transform: translate(-50%, -50%);
+        background: rgba(255, 255, 255, 0.92);
+      }
+      #outgoing-panel::before {
+        border-radius: 50%;
+      }
+      #incoming-panel::before {
+        border-radius: 48px;
+      }
+      .shader-canvas {
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        width: 1080px;
+        height: 1920px;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="transitions-shader-wipe"
+      data-start="0"
+      data-duration="1"
+      data-width="1080"
+      data-height="1920"
+    >
+      <div
+        id="outgoing-panel"
+        class="clip panel"
+        data-start="0"
+        data-duration="1"
+        data-track-index="1"
+      ></div>
+      <div
+        id="incoming-panel"
+        class="clip panel"
+        data-start="0"
+        data-duration="1"
+        data-track-index="2"
+      ></div>
+      <canvas
+        id="shader-canvas"
+        class="clip shader-canvas"
+        data-start="0"
+        data-duration="1"
+        data-track-index="3"
+        width="1080"
+        height="1920"
+      ></canvas>
+    </div>
+    <script>
+      // Authored transition block (task P5.10): a Cutroom original, not
+      // a HyperFrames registry install. Its timeline is a pure function
+      // of seek time in seconds over a one-second join (no clock, no
+      // randomness, no network), matching the render evaluator.
+      const DURATION_SECONDS = 1;
+      window.__timelines = window.__timelines || {};
+      let currentTimeSeconds = 0;
+      const timeline = {
+        duration: () => DURATION_SECONDS,
+        seek: (timeSeconds) => {
+          currentTimeSeconds = timeSeconds;
+          applySeek(timeSeconds);
+        },
+        totalTime: (timeSeconds) => {
+          if (typeof timeSeconds === 'number') {
+            currentTimeSeconds = timeSeconds;
+            applySeek(timeSeconds);
+            return timeSeconds;
+          }
+          return currentTimeSeconds;
+        },
+        paused: () => true,
+        pause: () => undefined,
+        play: () => undefined,
+        timeScale: () => 1,
+      };
+      window.__timelines['transitions-shader-wipe'] = timeline;
+      function clamp01(value) {
+        return Math.max(0, Math.min(1, value));
+      }
+      function progressAt(timeSeconds) {
+        return clamp01(timeSeconds / DURATION_SECONDS);
+      }
+
+      // HyperFrames shader transition (task P5.10): one fullscreen
+      // triangle mixes the two panel colours along a diagonal edge
+      // driven only by seek progress, so every rendered frame is a
+      // pure function of the frame number. When WebGL is unavailable
+      // the panels below crossfade instead, which keeps preview and
+      // lint working in hosts without a graphics context.
+      const canvasElement = document.getElementById('shader-canvas');
+      const scopedVars = window.__hyperframes?.getVariables?.() ?? {};
+      function colourToRgb(value, fallbackHex) {
+        const hex =
+          typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallbackHex;
+        const packed = Number.parseInt(hex.slice(1), 16);
+        return [((packed >> 16) & 255) / 255, ((packed >> 8) & 255) / 255, (packed & 255) / 255];
+      }
+      const outgoingRgb = colourToRgb(scopedVars.outgoing_color, '#172554');
+      const incomingRgb = colourToRgb(scopedVars.incoming_color, '#f59e0b');
+      let glContext = null;
+      let shaderProgram = null;
+      let progressUniformLocation = null;
+      if (canvasElement && typeof canvasElement.getContext === 'function') {
+        try {
+          glContext =
+            canvasElement.getContext('webgl2') || canvasElement.getContext('webgl') || null;
+        } catch {
+          glContext = null;
+        }
+      }
+      if (glContext !== null) {
+        const vertexSource = [
+          'attribute vec2 aPosition;',
+          'varying vec2 vUv;',
+          'void main() {',
+          '  vUv = aPosition * 0.5 + 0.5;',
+          '  gl_Position = vec4(aPosition, 0.0, 1.0);',
+          '}',
+        ].join('\n');
+        const fragmentSource = [
+          'precision mediump float;',
+          'varying vec2 vUv;',
+          'uniform float uProgress;',
+          'uniform vec3 uOutgoing;',
+          'uniform vec3 uIncoming;',
+          'void main() {',
+          '  float diagonal = vUv.x + (0.5 - vUv.y) * 0.18;',
+          '  float edge = uProgress * 1.18 - 0.09;',
+          '  float mask = smoothstep(edge, edge + 0.015, diagonal);',
+          '  vec3 colour = mix(uIncoming, uOutgoing, mask);',
+          '  float band = smoothstep(0.03, 0.0, abs(diagonal - edge));',
+          '  colour = mix(colour, vec3(1.0), band * 0.35);',
+          '  gl_FragColor = vec4(colour, 1.0);',
+          '}',
+        ].join('\n');
+        const compileShader = (shaderType, source) => {
+          const shader = glContext.createShader(shaderType);
+          glContext.shaderSource(shader, source);
+          glContext.compileShader(shader);
+          return glContext.getShaderParameter(shader, glContext.COMPILE_STATUS) ? shader : null;
+        };
+        const vertexShader = compileShader(glContext.VERTEX_SHADER, vertexSource);
+        const fragmentShader = compileShader(glContext.FRAGMENT_SHADER, fragmentSource);
+        if (vertexShader !== null && fragmentShader !== null) {
+          const candidateProgram = glContext.createProgram();
+          glContext.attachShader(candidateProgram, vertexShader);
+          glContext.attachShader(candidateProgram, fragmentShader);
+          glContext.linkProgram(candidateProgram);
+          if (glContext.getProgramParameter(candidateProgram, glContext.LINK_STATUS)) {
+            shaderProgram = candidateProgram;
+            glContext.useProgram(shaderProgram);
+            const buffer = glContext.createBuffer();
+            glContext.bindBuffer(glContext.ARRAY_BUFFER, buffer);
+            glContext.bufferData(
+              glContext.ARRAY_BUFFER,
+              new Float32Array([-1, -1, 3, -1, -1, 3]),
+              glContext.STATIC_DRAW,
+            );
+            const positionLocation = glContext.getAttribLocation(shaderProgram, 'aPosition');
+            glContext.enableVertexAttribArray(positionLocation);
+            glContext.vertexAttribPointer(positionLocation, 2, glContext.FLOAT, false, 0, 0);
+            progressUniformLocation = glContext.getUniformLocation(shaderProgram, 'uProgress');
+            glContext.uniform3f(
+              glContext.getUniformLocation(shaderProgram, 'uOutgoing'),
+              outgoingRgb[0],
+              outgoingRgb[1],
+              outgoingRgb[2],
+            );
+            glContext.uniform3f(
+              glContext.getUniformLocation(shaderProgram, 'uIncoming'),
+              incomingRgb[0],
+              incomingRgb[1],
+              incomingRgb[2],
+            );
+          }
+        }
+        if (shaderProgram === null) {
+          // A context that cannot link the wipe falls back to panels.
+          glContext = null;
+        }
+      }
+      function applySeek(timeSeconds) {
+        const progress = progressAt(timeSeconds);
+        const outgoingElement = document.getElementById('outgoing-panel');
+        const incomingElement = document.getElementById('incoming-panel');
+        if (glContext !== null && shaderProgram !== null) {
+          glContext.uniform1f(progressUniformLocation, progress);
+          glContext.drawArrays(glContext.TRIANGLES, 0, 3);
+        } else {
+          // Fallback where WebGL is unavailable (for example the strict
+          // vm harness): crossfade the panels, the same numbers the
+          // fade timeline transition uses.
+          if (outgoingElement) {
+            outgoingElement.style.opacity = String(1 - progress);
+          }
+          if (incomingElement) {
+            incomingElement.style.opacity = String(progress);
+          }
+        }
+      }
+      applySeek(0);
+    </script>
+  </body>
+</html>

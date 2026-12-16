@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 
 import { CutroomError, explainPreset, finding, resolvePreset } from '@cutroom/core';
@@ -237,6 +237,37 @@ export function loadWorkspaceAt(
   const loaded = loadYamlWithSchema(readResult.text, WorkspaceSchema, { file, env });
   if (!loaded.ok) {
     return { ok: false, findings: toCoreFindings(loaded.findings) };
+  }
+  // Workspace preset and block folders stay inside the workspace
+  // folder: a scoped MCP lint (or any lint under an edit boundary) must
+  // never follow a workspace config path outside that boundary, and a
+  // symlinked folder cannot redirect the walk either.
+  const canonicalDir = existsSync(dir) ? realpathSync(dir) : resolve(dir);
+  for (const keyPath of ['paths.presets', 'paths.blocks'] as const) {
+    const relativeValue =
+      keyPath === 'paths.presets' ? loaded.data.paths.presets : loaded.data.paths.blocks;
+    const resolvedPath = resolve(dir, relativeValue);
+    let canonicalPath = resolvedPath;
+    if (existsSync(resolvedPath)) {
+      try {
+        canonicalPath = realpathSync(resolvedPath);
+      } catch {
+        canonicalPath = resolvedPath;
+      }
+    }
+    if (canonicalPath !== canonicalDir && !canonicalPath.startsWith(`${canonicalDir}${sep}`)) {
+      return {
+        ok: false,
+        findings: [
+          finding('CR-E1104', {
+            message: `The workspace ${keyPath} folder '${relativeValue}' resolves outside the workspace folder.`,
+            hint: `Set ${keyPath} to a folder inside ${dir}.`,
+            location: { file, keyPath },
+            data: { path: resolvedPath },
+          }),
+        ],
+      };
+    }
   }
   const rawPathsPresets = rawPresetsPathFromWorkspaceText(readResult.text);
   return {

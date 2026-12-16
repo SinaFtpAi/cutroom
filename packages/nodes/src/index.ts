@@ -60,12 +60,50 @@ export type {
   VideoFrameHashesOptions,
 } from './encode-final.js';
 export {
+  DEFAULT_EXPORT_PRESETS_FILE,
+  EXPORT_MEMORY_MB,
+  ExportCodecSchema,
+  ExportLoudnessSchema,
+  ExportParamsSchema,
+  ExportPresetSchema,
+  ExportPresetsFileSchema,
+  ExportRectSchema,
+  ExportReframePresetWindowsSchema,
+  ExportReframeWindowFrameSchema,
+  ExportReframeWindowsDocumentSchema,
+  ExportSafeZonesSchema,
+  assertExportOutput,
+  buildExportArgs,
+  createExportNode,
+  exportCropCommands,
+  exportFileName,
+  exportNode,
+  exportParamFilePaths,
+  loadExportPresets,
+  resolveExportPreset,
+} from './export.js';
+export type {
+  AssertExportOutputOptions,
+  BuildExportArgsOptions,
+  ExportCodec,
+  ExportCropPlan,
+  ExportLoudness,
+  ExportParams,
+  ExportPreset,
+  ExportPresetsFile,
+  ExportRect,
+  ExportReframePresetWindows,
+  ExportReframeWindowFrame,
+  ExportReframeWindowsDocument,
+  ExportSafeZones,
+} from './export.js';
+export {
   EXPORT_QA_MEMORY_MB,
   ExportQaParamsSchema,
   createExportQaNode,
   exportQaNode,
 } from './export-qa.js';
-export type { ExportQaBridgeRunner, ExportQaParams } from './export-qa.js';
+export type { ExportQaChecker, ExportQaParams, ExportQaTargetOverrides } from './export-qa.js';
 export {
   HEAD_TRACK_MAX_JUMP_PX,
   HEAD_TRACK_MEMORY_MB,
@@ -143,10 +181,19 @@ export type { CuesParams } from './cues.js';
 export {
   COMPOSE_LAYERS_MEMORY_MB,
   ComposeLayersParamsSchema,
+  blockMatchesPatterns,
   createComposeLayersNode,
   composeLayersNode,
+  discoverBlockSources,
 } from './compose-layers.js';
-export type { ComposeLayersParams } from './compose-layers.js';
+export type { ComposeLayersParams, DiscoverBlockSourcesOptions } from './compose-layers.js';
+export {
+  RENDER_LAYER_MEMORY_MB,
+  RenderLayerParamsSchema,
+  createRenderLayerNode,
+  renderLayerNode,
+} from './render-layer.js';
+export type { RenderLayerNodeDeps, RenderLayerParams } from './render-layer.js';
 export type { AlignBridgeRunner, AlignParams } from './align.js';
 export {
   INGEST_MEMORY_MB,
@@ -351,6 +398,22 @@ export {
   voiceEnhanceNode,
 } from './voice-enhance.js';
 export type { VoiceEnhanceBridgeRunner, VoiceEnhanceParams } from './voice-enhance.js';
+export {
+  COVER_MEMORY_MB,
+  CoverParamsSchema,
+  DEFAULT_COVER_BLOCKS_DIR,
+  coverNode,
+  createCoverNode,
+  injectCoverVars,
+  resolveCoverBlock,
+  resolveCoverVars,
+} from './cover.js';
+export type {
+  CoverParams,
+  CoverSnapshotRequest,
+  CoverSnapshotRunner,
+  ResolvedCoverBlock,
+} from './cover.js';
 export { hashFileSha256, secondsText } from './internal/media-helpers.js';
 export {
   TIGHTEN_MEMORY_MB,
@@ -414,6 +477,38 @@ export type {
   MatteBridgeRunner,
   MatteParams,
 } from './matte.js';
+export {
+  BASE_ALPHA_DECODER_MEMORY_MB,
+  BASE_DECODER_MEMORY_MB,
+  BASE_ENCODER_MEMORY_MB,
+  BASE_MEMORY_MB,
+  BaseParamsSchema,
+  applySplitGrade,
+  baseChildFailure,
+  baseNode,
+  blurAlphaMask,
+  buildBaseAlphaDecodeArgs,
+  buildBaseDecodeArgs,
+  buildBaseEncodeArgs,
+  createBaseNode,
+  validateBaseCameraRows,
+  warpAlphaFrame,
+  warpRgbFrame,
+} from './base.js';
+export type {
+  ApplySplitGradeOptions,
+  BaseChildFailureOptions,
+  BaseChildOutcome,
+  BaseNodeKind,
+  BaseNodeResult,
+  BaseParams,
+  BuildBaseAlphaDecodeArgsOptions,
+  BuildBaseDecodeArgsOptions,
+  BuildBaseEncodeArgsOptions,
+  CreateBaseNodeOptions,
+  WarpAlphaFrameOptions,
+  WarpRgbFrameOptions,
+} from './base.js';
 // <<< P4 end.
 
 // >>> P5 begin: graphics.
@@ -423,6 +518,13 @@ export type {
 // >>> P6 begin: finishing.
 //   Node kinds: composite, music follow-ups, sfx, mix, loudness, encode, stills, contact-sheet,
 //   cover, review-pack.
+export {
+  REVIEW_PACK_MEMORY_MB,
+  ReviewPackParamsSchema,
+  createReviewPackNode,
+  reviewPackNode,
+} from './review-pack.js';
+export type { ReviewPackManifest, ReviewPackParams, ReviewPackStillEntry } from './review-pack.js';
 export {
   ASSET_KINDS,
   AssetSourceParamsSchema,
@@ -475,8 +577,6 @@ export { runToolBridge } from './credits.js';
 
 // >>> P8 begin: CPU engines.
 //   Engine selection per node (nodes.<kind>.engine and .device) and the chunked render helpers.
-export { BASE_MEMORY_MB, BaseParamsSchema, baseNode, createBaseNode } from './base.js';
-export type { BaseParams } from './base.js';
 export {
   ENCODE_MEMORY_MB,
   EncodeParamsSchema,
@@ -499,18 +599,13 @@ export type {
   X264PresetName,
 } from './encode.js';
 export {
-  RENDER_LAYER_MEMORY_MB,
   RENDER_LAYER_NAMES,
-  RenderLayerParamsSchema,
   assertRenderLayerOutput,
   buildRenderLayerArgs,
-  createRenderLayerNode,
-  renderLayerNode,
 } from './render-layer.js';
 export type {
   AssertRenderLayerOutputOptions,
   BuildRenderLayerArgsOptions,
-  RenderLayerParams,
 } from './render-layer.js';
 // <<< P8 end.
 
@@ -564,6 +659,24 @@ export type {
   BuildThumbnailArgsOptions,
   ThumbnailParams,
 } from './thumbnail.js';
+export {
+  CLIPS_ENTRY_STATION,
+  CLIPS_ENTRY_STATION_NAME,
+  CLIPS_MEMORY_MB,
+  ClipsParamsSchema,
+  buildClipReelEdits,
+  clipsNode,
+  createClipsNode,
+} from './clips.js';
+export type {
+  BuildClipReelEditsOptions,
+  ClipCandidate,
+  ClipReelEdit,
+  ClipSafeZone,
+  ClipSentence,
+  ClipsBridgeRunner,
+  ClipsParams,
+} from './clips.js';
 // <<< P14 end.
 export {
   REFRAME_DEFAULT_BUTTON_COLUMN_SHARE,

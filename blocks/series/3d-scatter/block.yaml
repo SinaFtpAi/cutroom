@@ -1,0 +1,40 @@
+version: 1
+name: series/3d-scatter
+description: 'Series 3D scatter prop: a seeded cluster of lit three.js primitive props placed from a seed.'
+layer: [back]
+duration:
+  min_s: 0.6
+  default: 4
+variables:
+  - id: kind
+    type: enum
+    default: 'box'
+    description: Primitive prop repeated in the cluster.
+    values: [box, bar, cylinder, card, ram]
+  - id: count
+    type: number
+    default: 8
+    description: Number of props in the cluster, clamped from 1 to 24.
+  - id: seed
+    type: number
+    default: 1
+    description: Seed for the deterministic placement, scale and spin.
+  - id: spread
+    type: number
+    default: 420
+    description: Radius of the cluster disc in scene pixels.
+  - id: tone
+    type: enum
+    default: 'brand'
+    description: State colour of every prop in the cluster.
+    values: [bad, ok, blue, brand, dim]
+  - id: x
+    type: number
+    default: 540
+    description: Screen x of the cluster centre in scene pixels.
+  - id: y
+    type: number
+    default: 435
+    description: Screen y of the cluster centre in scene pixels.
+safe_zone: true
+composition: index.html

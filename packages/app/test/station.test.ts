@@ -384,6 +384,41 @@ describe('changed ranges after an invalidation', () => {
     expect(approved.changedRanges).toEqual([]);
     expect(approved.invalidated).toBe(false);
   });
+
+  it('clears changed ranges and advances rounds on a stream redo (audit #5b m4)', () => {
+    const invalidated = applyStationStreamEvent(
+      createStationFrameState({ viewerId: 'user-omar', station: STATION }),
+      {
+        type: 'station.invalidated',
+        edit: 'edit-1',
+        station: STATION.id,
+        name: 'captions',
+        changedKeys: ['captions.json'],
+        changedRanges: [{ start: 96, end: 192 }],
+      },
+    );
+    expect(invalidated.rounds).toBe(STATION.rounds);
+
+    const redone = applyStationStreamEvent(invalidated, {
+      type: 'station.changed',
+      edit: 'edit-1',
+      event: {
+        id: 'event-redo',
+        stationId: STATION.id,
+        fromState: 'awaiting-approval',
+        toState: 'drafting',
+        event: 'redo',
+        actor: 'user:user-sara',
+        reason: 'try again',
+        changedRanges: null,
+        at: '2026-12-14T10:25:00.000Z',
+      },
+    });
+    expect(redone.stationState).toBe('drafting');
+    expect(redone.changedRanges).toEqual([]);
+    expect(redone.invalidated).toBe(false);
+    expect(redone.rounds).toBe(STATION.rounds + 1);
+  });
 });
 
 describe('stream events applied live', () => {

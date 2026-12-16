@@ -279,6 +279,9 @@ importers:
       '@cutroom/nodes':
         specifier: workspace:*
         version: link:../nodes
+      '@cutroom/qa':
+        specifier: workspace:*
+        version: link:../qa
       '@cutroom/schema':
         specifier: workspace:*
         version: link:../schema
@@ -362,7 +365,11 @@ importers:
         specifier: workspace:*
         version: link:../media
 
-  packages/learn: {}
+  packages/learn:
+    dependencies:
+      '@cutroom/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/mcp:
     dependencies:
@@ -372,6 +379,9 @@ importers:
       '@cutroom/schema':
         specifier: workspace:*
         version: link:../schema
+      '@cutroom/server':
+        specifier: workspace:*
+        version: link:../server
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.2(supports-color@7.2.0)(zod@4.6.7)
@@ -402,6 +412,9 @@ importers:
       '@cutroom/media':
         specifier: workspace:*
         version: link:../media
+      '@cutroom/qa':
+        specifier: workspace:*
+        version: link:../qa
       '@cutroom/render':
         specifier: workspace:*
         version: link:../render
@@ -423,6 +436,15 @@ importers:
       '@cutroom/core':
         specifier: workspace:*
         version: link:../core
+      '@cutroom/media':
+        specifier: workspace:*
+        version: link:../media
+      '@cutroom/text':
+        specifier: workspace:*
+        version: link:../text
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/render:
     dependencies:
@@ -432,10 +454,15 @@ importers:
       '@cutroom/media':
         specifier: workspace:*
         version: link:../media
-    devDependencies:
+      '@cutroom/schema':
+        specifier: workspace:*
+        version: link:../schema
       hyperframes:
         specifier: 0.10.42
         version: 0.10.42(@types/node@22.20.7)(supports-color@7.2.0)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/schema:
     dependencies:
@@ -454,6 +481,9 @@ importers:
       '@cutroom/db':
         specifier: workspace:*
         version: link:../db
+      '@cutroom/learn':
+        specifier: workspace:*
+        version: link:../learn
       '@cutroom/schema':
         specifier: workspace:*
         version: link:../schema

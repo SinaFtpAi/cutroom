@@ -113,7 +113,7 @@ describe('queue ordering', () => {
     const older = makeJob({ priority: 1, createdAt: new Date('2026-01-01T00:00:00Z') });
     const urgent = makeJob({ priority: 3, createdAt: new Date('2026-01-03T00:00:00Z') });
     const now = new Date('2026-01-04T00:00:00Z');
-    expect(selectNextQueuedJob([older, urgent], { pool: 'light', now })?.id).toBe(urgent.id);
+    expect(selectNextQueuedJob([older, urgent], { pool: 'light', now }).job?.id).toBe(urgent.id);
   });
 
   it('orders by deadline ascending with no deadline last', () => {
@@ -235,10 +235,10 @@ describe('selectNextQueuedJob eligibility', () => {
   it('never selects a background job while non-background work waits', () => {
     const background = makeJob({ background: true });
     const foreground = makeJob({ background: false });
-    expect(selectNextQueuedJob([background, foreground], { pool: 'light', now })?.id).toBe(
+    expect(selectNextQueuedJob([background, foreground], { pool: 'light', now }).job?.id).toBe(
       foreground.id,
     );
-    expect(selectNextQueuedJob([background], { pool: 'light', now })?.id).toBe(background.id);
+    expect(selectNextQueuedJob([background], { pool: 'light', now }).job?.id).toBe(background.id);
   });
 
   it('skips jobs not yet due, in other pools, or not queued', () => {
@@ -246,7 +246,7 @@ describe('selectNextQueuedJob eligibility', () => {
     const otherPool = makeJob({ pool: 'render' });
     const leased = makeJob({ state: 'leased' });
     expect(
-      selectNextQueuedJob([future, otherPool, leased], { pool: 'light', now }),
+      selectNextQueuedJob([future, otherPool, leased], { pool: 'light', now }).job,
     ).toBeUndefined();
   });
 
@@ -255,14 +255,62 @@ describe('selectNextQueuedJob eligibility', () => {
     const background = makeJob({ background: true });
     const light = makeJob({ pool: 'light' });
     expect(
-      selectNextQueuedJob([heavy], { pool: 'heavy', now, pressureBlocked: true }),
+      selectNextQueuedJob([heavy], { pool: 'heavy', now, pressureBlocked: true }).job,
     ).toBeUndefined();
     expect(
-      selectNextQueuedJob([background], { pool: 'light', now, pressureBlocked: true }),
+      selectNextQueuedJob([background], { pool: 'light', now, pressureBlocked: true }).job,
     ).toBeUndefined();
-    expect(selectNextQueuedJob([light], { pool: 'light', now, pressureBlocked: true })?.id).toBe(
-      light.id,
-    );
+    expect(
+      selectNextQueuedJob([light], { pool: 'light', now, pressureBlocked: true }).job?.id,
+    ).toBe(light.id);
+  });
+
+  it('holds a daily-limited project job with its reason while another project claims', () => {
+    const blocked = makeJob({ projectId: 'project-over', priority: 3 });
+    const other = makeJob({ projectId: 'project-other', priority: 0 });
+    const selection = selectNextQueuedJob([blocked, other], {
+      pool: 'light',
+      now,
+      dailyLimitWaitReason: (job) =>
+        job.projectId === 'project-over' ? 'Project over passed its daily limit.' : null,
+    });
+    expect(selection.job?.id).toBe(other.id);
+    expect(selection.waiting).toEqual([
+      {
+        jobId: blocked.id,
+        projectId: 'project-over',
+        reason: 'Project over passed its daily limit.',
+      },
+    ]);
+  });
+
+  it('never claims background work while a daily-limited foreground job waits or under pressure', () => {
+    const foreground = makeJob({ projectId: 'project-over', background: false });
+    const background = makeJob({ projectId: 'project-other', background: true });
+    const blockedForeground = selectNextQueuedJob([foreground, background], {
+      pool: 'light',
+      now,
+      dailyLimitWaitReason: (job) =>
+        job.projectId === 'project-over' ? 'Project over passed its daily limit.' : null,
+    });
+    expect(blockedForeground.job).toBeUndefined();
+    expect(blockedForeground.waiting.map((entry) => entry.jobId)).toEqual([foreground.id]);
+
+    const underPressure = selectNextQueuedJob([background], {
+      pool: 'light',
+      now,
+      pressureBlocked: true,
+    });
+    expect(underPressure.job).toBeUndefined();
+
+    const limitedLight = selectNextQueuedJob([foreground], {
+      pool: 'light',
+      now,
+      pressureBlocked: true,
+      dailyLimitWaitReason: () => 'Project over passed its daily limit.',
+    });
+    expect(limitedLight.job).toBeUndefined();
+    expect(limitedLight.waiting[0]?.reason).toContain('daily limit');
   });
 });
 

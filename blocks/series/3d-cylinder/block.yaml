@@ -1,0 +1,35 @@
+version: 1
+name: series/3d-cylinder
+description: 'Series 3D cylinder prop: one lit three.js cylinder anchored at its base (props3d.cylinder).'
+layer: [back]
+duration:
+  min_s: 0.6
+  default: 4
+variables:
+  - id: radius
+    type: number
+    default: 110
+    description: Cylinder radius in scene pixels at depth zero.
+  - id: height
+    type: number
+    default: 260
+    description: Cylinder height in scene pixels at depth zero.
+  - id: sides
+    type: number
+    default: 28
+    description: Number of radial sides.
+  - id: tone
+    type: enum
+    default: 'brand'
+    description: State colour of the cylinder.
+    values: [bad, ok, blue, brand, dim]
+  - id: x
+    type: number
+    default: 540
+    description: Screen x of the cylinder bottom centre in scene pixels.
+  - id: y
+    type: number
+    default: 435
+    description: Screen y of the cylinder bottom centre in scene pixels.
+safe_zone: true
+composition: index.html

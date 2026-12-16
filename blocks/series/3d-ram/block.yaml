@@ -1,0 +1,39 @@
+version: 1
+name: series/3d-ram
+description: 'Series 3D RAM stick prop: a lit three.js memory stick with chips, gold pins and a glow fill bar (props3d.ram).'
+layer: [back]
+duration:
+  min_s: 0.6
+  default: 4
+variables:
+  - id: length
+    type: number
+    default: 620
+    description: RAM stick length in scene pixels at depth zero.
+  - id: height
+    type: number
+    default: 120
+    description: RAM stick height in scene pixels at depth zero.
+  - id: fill_pct
+    type: number
+    default: 100
+    description: Lit share of the glow bar, percent of its track.
+  - id: tone
+    type: enum
+    default: 'ok'
+    description: Colour of the glow bar fill.
+    values: [bad, ok, blue, brand, dim]
+  - id: rot_y_deg
+    type: number
+    default: 0
+    description: Rotation about the vertical axis in degrees.
+  - id: x
+    type: number
+    default: 540
+    description: Screen x of the RAM stick bottom centre in scene pixels.
+  - id: y
+    type: number
+    default: 435
+    description: Screen y of the RAM stick bottom centre in scene pixels.
+safe_zone: true
+composition: index.html

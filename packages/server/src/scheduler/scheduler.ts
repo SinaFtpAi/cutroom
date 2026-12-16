@@ -20,9 +20,11 @@ import type {
   ReclaimResult,
 } from '@cutroom/db';
 
+import { isOverDailyLimit } from '../projects/limits.js';
 import { computeQueueEtas } from './eta.js';
 import { PressureGate } from './pressure.js';
 import { throwSchedulerConfigError } from './slots.js';
+import type { SchedulerDailyLimits } from './daily-limits.js';
 
 /**
  * The scheduler (P9.04, `plan/architecture.md` section 13): the one
@@ -58,6 +60,22 @@ export interface SchedulerOptions {
   pressureGate?: PressureGate;
   /** Clock; the real clock by default. */
   now?: () => Date;
+  /**
+   * Daily slot-limit source (P9.11): every claim skips projects whose
+   * limit is spent today, and a finished attempt records its slot time.
+   * Without it no daily limit is applied (tests and simulations).
+   */
+  dailyLimits?: SchedulerDailyLimits;
+}
+
+/** One claimed lease's start time and project, for usage accounting. */
+interface LeaseStart {
+  /** Worker holding the lease, so a stale owner never records usage. */
+  owner: string;
+  /** The job's project, or null when it has none. */
+  projectId: string | null;
+  /** Claim instant in epoch milliseconds. */
+  startedAtMs: number;
 }
 
 const ALL_POOLS: JobPool[] = ['heavy', 'render', 'light', 'agent'];
@@ -94,9 +112,12 @@ export class Scheduler {
   readonly #slotsByPool: Record<JobPool, number>;
   readonly #pressureGate: PressureGate;
   readonly #now: () => Date;
+  readonly #dailyLimits: SchedulerDailyLimits | undefined;
+  /** Start time and project per claimed job, keyed by job id. */
+  readonly #leaseStarts = new Map<string, LeaseStart>();
 
   /**
-   * @param options - Connection, slots, pressure gate and clock.
+   * @param options - Connection, slots, pressure gate, clock and daily limits.
    * @throws {Error} With CR-E9602 in the message for a non-positive slot count.
    */
   constructor(options: SchedulerOptions) {
@@ -114,6 +135,7 @@ export class Scheduler {
     this.#slotsByPool = slotsByPool;
     this.#pressureGate = options.pressureGate ?? new PressureGate();
     this.#now = options.now ?? (() => new Date());
+    this.#dailyLimits = options.dailyLimits;
   }
 
   /**
@@ -140,7 +162,10 @@ export class Scheduler {
    * job in `pool` for `owner`. Under pressure no heavy or background
    * job is claimed (running jobs are untouched and finish normally).
    * The claim enforces the pool's slots across every worker: once that
-   * many jobs hold a live lease, it returns null.
+   * many jobs hold a live lease, it returns null. With a daily-limit
+   * source, projects whose limit is spent today wait in place with
+   * their reason while another project's job claims; the same predicate
+   * runs inside the claim SQL so the rule also holds under races.
    *
    * @param pool - The pool to claim from.
    * @param owner - The worker's stable name, recorded as lease owner.
@@ -155,7 +180,19 @@ export class Scheduler {
       return null;
     }
     await dbReclaimExpiredLeases(this.#database, { now });
-    return await dbClaimNextJob(this.#database, {
+    let blockedProjectIds: string[] | undefined;
+    if (this.#dailyLimits !== undefined) {
+      const snapshot = await this.#dailyLimits.dailyLimitSnapshot(now);
+      blockedProjectIds = [];
+      for (const [projectId, limit] of snapshot.limitsByProject) {
+        const usedSeconds = snapshot.usedSlotSecondsByProject.get(projectId) ?? 0;
+        if (isOverDailyLimit(limit.dailySlotSeconds, usedSeconds)) {
+          blockedProjectIds.push(projectId);
+        }
+      }
+      blockedProjectIds.sort();
+    }
+    const claimed = await dbClaimNextJob(this.#database, {
       pool,
       owner,
       now,
@@ -166,7 +203,16 @@ export class Scheduler {
       // The slot cap is checked inside the claim transaction, so two
       // workers racing for the last slot cannot both win it.
       maxActiveSlots: this.#slotsByPool[pool],
+      ...(blockedProjectIds !== undefined ? { blockedProjectIds } : {}),
     });
+    if (claimed !== null) {
+      this.#leaseStarts.set(claimed.id, {
+        owner,
+        projectId: claimed.project_id,
+        startedAtMs: now.getTime(),
+      });
+    }
+    return claimed;
   }
 
   /**
@@ -181,19 +227,28 @@ export class Scheduler {
   }
 
   /**
-   * Marks a job done and clears its lease.
+   * Marks a job done, clears its lease and records the attempt's
+   * slot-seconds with the daily-limit source when wired.
    *
    * @param jobId - The leased job.
    * @param owner - The claiming worker.
    * @returns True when the job was completed.
    */
   async completeJob(jobId: string, owner: string): Promise<boolean> {
-    return await dbCompleteJob(this.#database, jobId, owner);
+    const completed = await dbCompleteJob(this.#database, jobId, owner);
+    if (completed) {
+      await this.#recordSlotUsage(jobId, owner);
+    } else {
+      this.#forgetLeaseIfOwned(jobId, owner);
+    }
+    return completed;
   }
 
   /**
    * Reports the owning worker's failure: the job backs off and retries,
-   * or fails with a grouped issue event on its third failure.
+   * or fails with a grouped issue event on its third failure. A retry
+   * or final failure records its attempt's slot-seconds when a
+   * daily-limit source is wired.
    *
    * @param jobId - The leased job.
    * @param owner - The claiming worker.
@@ -201,10 +256,54 @@ export class Scheduler {
    * @returns The retry, failed or not-owned outcome.
    */
   async failJob(jobId: string, owner: string, reason?: string): Promise<FailJobResult> {
-    return await dbFailJob(this.#database, jobId, owner, {
+    const result = await dbFailJob(this.#database, jobId, owner, {
       now: this.#now(),
       ...(reason !== undefined ? { reason } : {}),
     });
+    if (result.outcome === 'not-owned') {
+      this.#forgetLeaseIfOwned(jobId, owner);
+    } else {
+      await this.#recordSlotUsage(jobId, owner);
+    }
+    return result;
+  }
+
+  /**
+   * Records one settled attempt's slot-seconds, using the lease start
+   * this scheduler stored when it claimed the job. A different owner
+   * (the lease was reclaimed and claimed elsewhere) never records the
+   * old attempt under its own time.
+   *
+   * @param jobId - The settled job.
+   * @param owner - The worker that claimed it.
+   */
+  async #recordSlotUsage(jobId: string, owner: string): Promise<void> {
+    const lease = this.#leaseStarts.get(jobId);
+    if (lease === undefined) {
+      return;
+    }
+    if (lease.owner !== owner) {
+      return;
+    }
+    this.#leaseStarts.delete(jobId);
+    if (lease.projectId === null || this.#dailyLimits === undefined) {
+      return;
+    }
+    const elapsedMs = this.#now().getTime() - lease.startedAtMs;
+    await this.#dailyLimits.recordSlotUsage(lease.projectId, Math.max(0, elapsedMs) / 1000);
+  }
+
+  /**
+   * Drops a tracked lease start when a settlement reports the lease or
+   * job is no longer this owner's.
+   *
+   * @param jobId - The job in question.
+   * @param owner - The owner whose start may be cleared.
+   */
+  #forgetLeaseIfOwned(jobId: string, owner: string): void {
+    if (this.#leaseStarts.get(jobId)?.owner === owner) {
+      this.#leaseStarts.delete(jobId);
+    }
   }
 
   /**
@@ -253,7 +352,11 @@ export class Scheduler {
    * @returns The requeued and finally-failed job ids.
    */
   async reclaimExpiredLeases(): Promise<ReclaimResult> {
-    return await dbReclaimExpiredLeases(this.#database, { now: this.#now() });
+    const result = await dbReclaimExpiredLeases(this.#database, { now: this.#now() });
+    for (const jobId of [...result.requeuedJobIds, ...result.failedJobIds]) {
+      this.#leaseStarts.delete(jobId);
+    }
+    return result;
   }
 
   /**

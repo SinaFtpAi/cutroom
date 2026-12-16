@@ -12,11 +12,20 @@ export const USER_PASSWORD_ENV = 'CUTROOM_USER_PASSWORD';
 export const ACCOUNTS_FILE_ENV = 'CUTROOM_ACCOUNTS_FILE';
 
 /**
- * Resolves the dev account file: `CUTROOM_ACCOUNTS_FILE` when set, else
+ * Environment variable naming the server state directory. The
+ * production units set it to `/srv/cutroom/state`, outside every
+ * release folder, so accounts and sessions survive upgrades and
+ * rollbacks never resurrect revoked sessions (fix round).
+ */
+export const STATE_DIR_ENV = 'CUTROOM_STATE_DIR';
+
+/**
+ * Resolves the account file: `CUTROOM_ACCOUNTS_FILE` when set, else
+ * `<CUTROOM_STATE_DIR>/accounts.json` when that env var is set, else
  * `<workspace>/.cutroom/accounts.json` (gitignored with `.cutroom/`).
- * The same resolution serves `cutroom serve --dev`, so accounts added
- * here can sign in there. Production serves use PostgreSQL instead
- * (P9.02 queries); this file store is the dev seam only.
+ * The same resolution serves `cutroom serve` and `cutroom user`, so
+ * accounts added here can sign in there, and the production units
+ * pin the state directory outside the release symlink.
  *
  * @param context - Run context (cwd, optional workspace, environment).
  * @returns The absolute accounts file path.
@@ -25,6 +34,10 @@ export function accountsFileFor(context: CommandContext): string {
   const configured = context.env[ACCOUNTS_FILE_ENV];
   if (typeof configured === 'string' && configured !== '') {
     return configured;
+  }
+  const stateDir = context.env[STATE_DIR_ENV];
+  if (typeof stateDir === 'string' && stateDir !== '') {
+    return join(stateDir, 'accounts.json');
   }
   const root = context.workspaceDir ?? context.cwd;
   return join(root, '.cutroom', 'accounts.json');

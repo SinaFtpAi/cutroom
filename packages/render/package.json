@@ -14,9 +14,9 @@
   },
   "dependencies": {
     "@cutroom/core": "workspace:*",
-    "@cutroom/media": "workspace:*"
-  },
-  "devDependencies": {
-    "hyperframes": "0.10.42"
+    "@cutroom/media": "workspace:*",
+    "@cutroom/schema": "workspace:*",
+    "hyperframes": "0.10.42",
+    "zod": "^4.6.7"
   }
 }

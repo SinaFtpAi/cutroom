@@ -1,0 +1,31 @@
+version: 1
+name: series/page-glyph
+description: 'Series page glyph: a folded-corner page with three text lines (reel 15 scene helper).'
+layer: [back, front]
+duration:
+  min_s: 0.6
+  default: 4
+variables:
+  - id: x
+    type: number
+    default: 455
+    description: Left x of the page top-left corner in scene pixels.
+  - id: y
+    type: number
+    default: 290
+    description: Top y of the page top-left corner in scene pixels.
+  - id: width
+    type: number
+    default: 170
+    description: Page width in scene pixels.
+  - id: height
+    type: number
+    default: 220
+    description: Page height in scene pixels.
+  - id: tone
+    type: enum
+    default: 'blue'
+    description: Page outline and line colour.
+    values: [bad, ok, blue, brand, dim]
+safe_zone: true
+composition: index.html

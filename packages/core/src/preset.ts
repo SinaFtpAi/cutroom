@@ -18,6 +18,7 @@ import {
   RenderPresetSchema,
   ReviewPresetSchema,
   SoundPresetSchema,
+  StationListSchema,
   TextPresetSchema,
   TranscribePresetSchema,
   VersionSchema,
@@ -118,6 +119,9 @@ export const CompletePresetSchema = z
     // preset key, with the default depending on `language.ui`, so an
     // older preset without it still resolves.
     text: TextPresetSchema.optional(),
+    // Additive P9.09 key, same rule: older presets carry no `stations`
+    // list and the format-kind default line applies.
+    stations: StationListSchema.optional(),
   })
   .describe('A complete resolved preset: every section present and complete.');
 

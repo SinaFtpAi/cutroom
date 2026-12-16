@@ -252,9 +252,13 @@ function libassPresetValue(
  * exactly as a caller hands a loaded edit to the compiler.
  *
  * @param exampleDir - Example folder below the repository root.
+ * @param options - Compile options beyond the example preset, such as the render profile.
  * @returns The compiled plan.
  */
-function compileExample(exampleDir: string): Plan {
+function compileExample(
+  exampleDir: string,
+  options: { renderProfile?: 'draft' | 'final' } = {},
+): Plan {
   const edit = loadRepoYaml<ReturnType<typeof EditSchema.parse>>(
     `${exampleDir}/edit.yaml`,
     EditSchema,
@@ -266,6 +270,7 @@ function compileExample(exampleDir: string): Plan {
   return compile(edit, resolveExamplePreset(exampleDir), {
     editDir: exampleEditDir(exampleDir),
     workspace: { paths: workspace.paths },
+    ...(options.renderProfile === undefined ? {} : { renderProfile: options.renderProfile }),
   });
 }
 
@@ -1166,14 +1171,16 @@ describe('compile graph shapes', () => {
       featherPx: 1.5,
     });
     // The reel tail carries the preset master into loudness and the
-    // preset format plus edit exports into encode (finding 8); the
+    // resolved final render profile into encode (audit #5b M4); the
     // story finish values are pinned on the story compile below.
     expect(planNode(plan, 'loudness').params).toMatchObject({
       master: { lufs: -14, truePeakDb: -1.5, limiter: 0.89 },
     });
-    expect(planNode(plan, 'encode').params).toMatchObject({
-      format: 'reel',
-      exports: ['reel'],
+    expect(planNode(plan, 'encode').params).toEqual({
+      profile: 'final',
+      width: 1080,
+      height: 1920,
+      encodePreset: 'slow',
     });
   });
 });
@@ -1995,11 +2002,22 @@ describe('compile declared shape choices', () => {
     expect(plan.edges).toContainEqual(['align:source-A', 'match-takes']);
   });
 
-  it('keeps the reel encode exports passthrough from the edit export list', () => {
+  it('resolves the reel encode params from the render profile (audit #5b M4)', () => {
     const plan = compileExample('examples/reel-min');
-    expect(planNode(plan, 'encode').params).toMatchObject({
-      format: 'reel',
-      exports: ['reel'],
+    expect(planNode(plan, 'encode').params).toEqual({
+      profile: 'final',
+      width: 1080,
+      height: 1920,
+      encodePreset: 'slow',
+    });
+    // Draft: the 1080x1920 format scaled to 720 high stays even
+    // (405 rounds to 406), with the fast draft encode preset.
+    const draftPlan = compileExample('examples/reel-min', { renderProfile: 'draft' });
+    expect(planNode(draftPlan, 'encode').params).toEqual({
+      profile: 'draft',
+      width: 406,
+      height: 720,
+      encodePreset: 'veryfast',
     });
     expect(planNode(plan, 'loudness').params).toMatchObject({
       master: { lufs: -14, truePeakDb: -1.5, limiter: 0.89 },
@@ -2198,6 +2216,50 @@ describe('compile params carry frames for anchors, bed and skips', () => {
     });
     expect(planNode(plan, 'sfx').params).toMatchObject({
       sfx: [{ at: { segment: 'L01' }, sound: 'click-soft', gainDb: -18 }],
+    });
+  });
+
+  it('excludes a disabled cue from the compiled cues (P9.09 fix round)', () => {
+    const data = storyEditData();
+    data.cues = [
+      { block: 'series/counter', at: { seconds: 1.5 }, layer: 'back', enabled: false },
+      { block: 'series/counter', at: { seconds: 3 }, layer: 'back', vars: { from: 2 } },
+    ];
+    const edit = EditSchema.parse(data);
+    expect(edit.cues?.[0]?.enabled).toBe(false);
+    const plan = compile(edit, resolveExamplePreset('examples/story-min'), {
+      editDir: '/tmp/cutroom-compile-test',
+    });
+    expect(planNode(plan, 'cues').params).toMatchObject({
+      cues: [{ block: 'series/counter', at: { frame: 90 }, layer: 'back', vars: { from: 2 } }],
+    });
+  });
+
+  it('carries cue effects into the cues node params (fix round finding 2)', () => {
+    const data = storyEditData();
+    data.cues = [
+      {
+        block: 'series/counter',
+        at: { seconds: 1.5 },
+        layer: 'back',
+        vars: { from: 1 },
+        effects: [{ component: 'camera-shake', vars: { strength: 9 } }],
+      },
+    ];
+    const edit = EditSchema.parse(data);
+    const plan = compile(edit, resolveExamplePreset('examples/story-min'), {
+      editDir: '/tmp/cutroom-compile-test',
+    });
+    expect(planNode(plan, 'cues').params).toMatchObject({
+      cues: [
+        {
+          block: 'series/counter',
+          at: { frame: 45 },
+          layer: 'back',
+          vars: { from: 1 },
+          effects: [{ component: 'camera-shake', vars: { strength: 9 } }],
+        },
+      ],
     });
   });
 });

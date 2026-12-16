@@ -106,14 +106,56 @@ const PATH_NOT_FOUND_CODE = 'CR-E8002';
 const FILE_IO_CODE = 'CR-E8004';
 
 /**
+ * Options for {@link readOldCut}.
+ */
+export interface ReadOldCutOptions {
+  /**
+   * The one source folder to read from (audit #5b m3): when set, only
+   * this folder is searched, never its `edit/` neighbour, so a mixed
+   * layout cannot pair a cut from one folder with takes from another.
+   */
+  sourceDir?: string;
+}
+
+/**
+ * Resolves the one source folder an old reel migration reads both the
+ * cut and the takes from (audit #5b m3): the folder holding a cut
+ * variant wins (the given folder first, then its `edit/` folder),
+ * then the folder holding `takes.yaml`, then the given folder (so the
+ * readers name their own missing-file findings). Callers pass the
+ * result to both {@link readOldCut} and `readOldTakes` unchanged.
+ *
+ * @param oldDir - Reel folder or its `edit` folder.
+ * @returns The single folder both readers read from.
+ */
+export async function resolveMigrateSourceDir(oldDir: string): Promise<string> {
+  const editDir = join(oldDir, 'edit');
+  for (const dir of [oldDir, editDir]) {
+    for (const name of CUT_FILE_NAMES) {
+      if (await exists(join(dir, name))) {
+        return dir;
+      }
+    }
+  }
+  if (await exists(join(editDir, 'takes.yaml'))) {
+    return editDir;
+  }
+  return oldDir;
+}
+
+/**
  * Reads the newest available old cut file in an edit folder and maps it
  * to edit fields. A reel folder holding `edit/` is accepted too.
  *
  * @param oldDir - Reel folder or its `edit` folder.
+ * @param options - Source folder pinned by {@link resolveMigrateSourceDir}.
  * @returns The mapped cut or every finding that stopped the read.
  */
-export async function readOldCut(oldDir: string): Promise<CutMigrationResult> {
-  const found = await findCutFile(oldDir);
+export async function readOldCut(
+  oldDir: string,
+  options: ReadOldCutOptions = {},
+): Promise<CutMigrationResult> {
+  const found = await findCutFile(options.sourceDir ?? oldDir, options.sourceDir !== undefined);
   if (!found.ok) {
     return found;
   }
@@ -366,14 +408,17 @@ function reportUnmappedTopLevel(
  * Finds the preferred old cut file in a reel folder or its edit folder.
  *
  * @param oldDir - Folder to search.
+ * @param leafOnly - When true, search only `oldDir` itself (the pinned
+ *   migration source folder), never `oldDir/edit`.
  * @returns The chosen path and name, or a path-not-found finding.
  */
 async function findCutFile(
   oldDir: string,
+  leafOnly = false,
 ): Promise<
   { ok: true; dir: string; name: string; path: string } | { ok: false; findings: Finding[] }
 > {
-  for (const dir of [oldDir, join(oldDir, 'edit')]) {
+  for (const dir of leafOnly ? [oldDir] : [oldDir, join(oldDir, 'edit')]) {
     for (const name of CUT_FILE_NAMES) {
       const path = join(dir, name);
       if (await exists(path)) {

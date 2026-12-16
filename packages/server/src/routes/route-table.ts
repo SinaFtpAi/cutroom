@@ -3,7 +3,6 @@ import { z } from 'zod';
 import {
   NoteInputSchema,
   NoteSchema,
-  NoteTopicSchema,
   PresetSchema,
   PROJECT_PRIORITIES,
   ProjectRoleSchema,
@@ -11,6 +10,7 @@ import {
   StationStateSchema,
 } from '@cutroom/schema';
 
+import { MetricsResultSchema } from '../metrics/index.js';
 import type { RouteMinimumRole } from '../roles/roles.js';
 
 /**
@@ -82,13 +82,45 @@ const LoginResultSchema = z.strictObject({
 /** Sign-out result: the session is gone (asserted by the logout test). */
 const LogoutResultSchema = z.strictObject({ signedOut: z.literal(true) });
 
-/** Health result: the server answers, nothing more is promised yet. */
-const HealthResultSchema = z.strictObject({ status: z.literal('ok') });
+/**
+ * Health result (P9.10): the collected report from `health.ts`,
+ * section by section. Counts and statuses only, because the route is
+ * public; `pools` and the byte counts stay absent when unwired.
+ */
+const HealthPoolResultSchema = z.strictObject({
+  pool: z.enum(['heavy', 'render', 'light', 'agent']),
+  slots: z.number().int().positive(),
+});
+
+const HealthResultSchema = z.strictObject({
+  status: z.enum(['ok', 'degraded']),
+  database: z.strictObject({
+    status: z.enum(['ok', 'down', 'not-configured']),
+    poolSize: z.number().int().positive().optional(),
+  }),
+  pools: z.array(HealthPoolResultSchema),
+  disk: z.strictObject({
+    status: z.enum(['ok', 'low', 'unknown']),
+    freeBytes: z.number().int().nonnegative().optional(),
+    reserveBytes: z.number().int().nonnegative().optional(),
+  }),
+  agents: z.strictObject({
+    status: z.enum(['ok', 'degraded', 'not-configured']),
+    available: z.number().int().nonnegative(),
+    configured: z.number().int().nonnegative(),
+  }),
+  lastBackup: z.strictObject({
+    status: z.enum(['ok', 'missing', 'stale', 'unverified']),
+    lastBackupAt: z.string().nullable(),
+  }),
+});
 
 /** Create-project body: name required, priority defaults to normal. */
 const ProjectCreateBodySchema = z.strictObject({
   name: z.string().min(1).max(200),
+  workspaceId: z.uuid().optional(),
   priority: z.enum(PROJECT_PRIORITIES).optional(),
+  dailySlotSeconds: z.number().int().positive().nullable().optional(),
 });
 
 /** Add-member body: target account id and the role to grant. */
@@ -110,8 +142,12 @@ const EditCreateBodySchema = z.strictObject({
  * `DirectChange` union from `contracts/stations.ts`, one strict
  * variant per kind, so `{kind: 'take'}` without its line and take is
  * refused at the boundary instead of reaching the stations handler.
+ * The additive `confirm` flag (P9.09) answers a `CR-E9623` conflict:
+ * the second person resends with `confirm: true` to keep their change
+ * after seeing the first one's result (factory section 4a).
  */
 const DirectChangeBodySchema = z.strictObject({
+  confirm: z.boolean().optional(),
   change: z.discriminatedUnion('kind', [
     z.strictObject({
       kind: z.literal('take'),
@@ -126,7 +162,10 @@ const DirectChangeBodySchema = z.strictObject({
     z.strictObject({
       kind: z.literal('cut-nudge'),
       cut: z.string().min(1).max(200),
-      frames: z.number().int(),
+      frames: z
+        .number()
+        .int()
+        .refine((frames) => frames !== 0, { error: 'A cut nudge needs at least one frame.' }),
     }),
     z.strictObject({
       kind: z.literal('cue-toggle'),
@@ -166,8 +205,11 @@ const IssueEventCreateBodySchema = z.strictObject({
   fingerprint: z.string().max(200).optional(),
   code: z.string().min(1).max(200).optional(),
   nodeKind: z.string().min(1).max(200).optional(),
-  edit: z.uuid().optional(),
-  run: z.uuid().optional(),
+  // A standalone writer records an edit folder path or run reference
+  // here, not always a UUID (audit B2): the handler keeps UUIDs in
+  // `editId`/`runId` and preserves the rest in `data` instead.
+  edit: z.string().min(1).max(1000).optional(),
+  run: z.string().min(1).max(1000).optional(),
   frame: z.number().int().nonnegative().optional(),
   data: z.record(z.string(), z.unknown()).optional(),
   at: z.iso.datetime({ offset: true }).optional(),
@@ -185,17 +227,21 @@ const FeedbackEventCreateBodySchema = z.strictObject({
   id: z.uuid().optional(),
   kind: z.enum(['note', 'direct-change', 'redo', 'approve']),
   text: z.string().max(5000).optional().default(''),
-  editId: z.uuid().optional(),
-  formatId: z.uuid().optional(),
-  station: StationNameSchema.optional(),
-  authorId: z.uuid().optional(),
+  // Standalone feedback lines name the edit by folder and the author
+  // by a free id (audit B1), so these are strings, not UUIDs.
+  editId: z.string().min(1).max(1000).optional(),
+  formatId: z.string().min(1).max(200).optional(),
+  station: z.string().min(1).max(200).optional(),
+  authorId: z.string().min(1).max(200).optional(),
   range: z
     .strictObject({ start: z.number().int().nonnegative(), end: z.number().int().nonnegative() })
     .refine((range) => range.end > range.start, {
       error: 'range end must be after range start',
     })
     .optional(),
-  topic: NoteTopicSchema.optional(),
+  // A free topic string: standalone writers are not limited to the
+  // note-topic enum (audit B1).
+  topic: z.string().min(1).max(200).optional(),
   responseDiff: z.record(z.string(), z.unknown()).optional(),
   outcome: z.enum(['approved-next', 'changed-again', 'pending']).optional(),
   createdAt: z.iso.datetime({ offset: true }).optional(),
@@ -298,7 +344,26 @@ const ProjectResultSchema = z.strictObject({
   workspaceId: ResultIdSchema,
   name: z.string(),
   priority: z.enum(PROJECT_PRIORITIES),
+  dailySlotSeconds: z.number().int().positive().nullable(),
   archivedAt: ResultDateTimeSchema.nullable(),
+});
+
+/**
+ * One inbox row (P9.11): a station awaiting this caller, with its
+ * project priority, edit deadline and learned review-time estimate.
+ */
+const InboxItemResultSchema = z.strictObject({
+  id: ResultIdSchema,
+  editId: ResultIdSchema,
+  projectId: ResultIdSchema,
+  name: StationNameSchema,
+  state: StationStateSchema,
+  assigneeId: ResultIdSchema.nullable(),
+  rounds: z.number().int().nonnegative(),
+  priority: z.enum(PROJECT_PRIORITIES),
+  deadline: ResultDateTimeSchema.nullable(),
+  waitingSince: ResultDateTimeSchema,
+  estimatedReviewSeconds: z.number().int().nonnegative(),
 });
 
 /** One project membership (`project_members`, section 11). */
@@ -417,11 +482,6 @@ const ProposedActionResultSchema = z.strictObject({
   input: z.record(z.string(), z.unknown()).optional(),
 });
 
-/** Factory metrics result: named numeric series (P9.10 owns the keys). */
-const MetricsResultSchema = z.strictObject({
-  metrics: z.record(z.string(), z.number()),
-});
-
 /**
  * Every section 12 route, in the order the architecture lists them.
  * Minimum roles follow F-104 and the factory permission lines: a
@@ -462,7 +522,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     path: '/api/me/inbox',
     summary: 'The callers inbox: stations waiting on them (P9.11).',
     minimumRole: 'viewer',
-    resultSchema: listResultSchema('stations', StationResultSchema),
+    resultSchema: listResultSchema('stations', InboxItemResultSchema),
   },
   {
     id: 'projects.list',
@@ -790,7 +850,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     id: 'metrics',
     method: 'GET',
     path: '/api/metrics',
-    summary: 'Factory metrics for the dashboard (P9.10).',
+    summary: 'Factory metrics for the dashboard (P13.07).',
     minimumRole: 'operator',
     resultSchema: MetricsResultSchema,
   },

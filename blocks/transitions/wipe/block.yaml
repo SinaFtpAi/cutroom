@@ -1,0 +1,20 @@
+version: 1
+name: transitions/wipe
+description: 'Wipe transition for a segment join: the incoming panel is revealed by a growing clip from the right edge, moving left (the default direction).'
+layer: [full]
+duration: { min_s: 0.2, default: 1 }
+variables:
+  - {
+      id: outgoing_color,
+      type: color,
+      default: '#581c87',
+      description: 'Outgoing panel colour shown before the join.',
+    }
+  - {
+      id: incoming_color,
+      type: color,
+      default: '#059669',
+      description: 'Incoming panel colour shown after the join.',
+    }
+safe_zone: false
+composition: index.html

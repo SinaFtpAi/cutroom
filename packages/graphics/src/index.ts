@@ -49,17 +49,60 @@ export type {
   GenerateLayerOptions,
   GeneratedLayer,
   GeneratedLayerCue,
+  GeneratedLayerEffect,
   LayerBlockSource,
   LayerCueInput,
   LayerDataDocument,
   LayerFont,
 } from './generate.js';
 export {
+  copyMediaAssets,
+  extractCompositionAudio,
+  findRemoteFontReferences,
+  isMediaStoreHash,
+  localizeHtmlFonts,
+  localizeStageFonts,
+  placeBlockSounds,
+  resolveMediaVariables,
+  validateBlockSounds,
+} from './media.js';
+export type {
+  BlockSoundCueInput,
+  BlockSoundPlacement,
+  BlockSoundLocations,
+  CompositionAudioElement,
+  CopyMediaAssetsOptions,
+  FontLocalizeOutcome,
+  FontLocalizeRunner,
+  LocalizedStageFonts,
+  MediaStoreIndex,
+  MediaStoreObject,
+  PlaceBlockSoundsResult,
+  RemoteFontReference,
+  ResolveMediaVariablesResult,
+  ResolvedMediaAsset,
+  ValidateBlockSoundsOptions,
+} from './media.js';
+export {
+  componentCompositionText,
+  findRegistryComponent,
+  isRegistryComponentBlock,
+  resolveCaptionStyleComponent,
+} from './components.js';
+export type { CaptionComponentStyle } from './components.js';
+export { resolveCueEffects, validateCueEffects } from './effects.js';
+export type {
+  ResolveCueEffectsOptions,
+  ResolveCueEffectsResult,
+  ResolvedCueEffect,
+} from './effects.js';
+export {
   CUE_ANCHOR_CODE,
   CUE_DURATION_CODE,
   CUE_LAYER_CODE,
   CUE_UNKNOWN_BLOCK_CODE,
   CUE_VARIABLE_CODE,
+  findEffectComponentManifest,
   resolveCueAnchor,
   resolveCues,
   validateCueVariables,
@@ -77,9 +120,11 @@ export type {
 export {
   addRegistryBlock,
   buildRegistryManifest,
+  canonicalPathOf,
   checkBlock,
   discoverBlocks,
   findInstalledComposition,
+  isPathInsideCanonicalRoot,
   lintBlock,
   lintBlocks,
   prepareDevPreviewStaging,

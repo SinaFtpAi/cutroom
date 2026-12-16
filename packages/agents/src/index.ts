@@ -87,3 +87,33 @@ export { createAgyAdapter, parseAgyOutput } from './adapters/agy.js';
 export type { AgyAdapterOptions } from './adapters/agy.js';
 export { defaultCliRunner } from './adapters/cli.js';
 export type { CliOutputParse, CliRunOutcome, CliRunRequest, CliRunner } from './adapters/cli.js';
+export {
+  AGENT_STATION_ALLOWED_FILES,
+  SANDBOX_AUTHORED_FILES,
+  SANDBOX_BUNDLE_DIR,
+  SANDBOX_MAX_FILE_BYTES,
+  SANDBOX_MAX_FILES,
+  SANDBOX_MAX_TOTAL_BYTES,
+  SANDBOX_TEXT_EXTENSIONS,
+  agentFacingFinding,
+  checkAgentOutput,
+  createSandbox,
+  disposeSandbox,
+  isStationAllowedFile,
+  listSandboxChangedFiles,
+  readContainedSandboxFile,
+  scanSandboxFiles,
+} from './sandbox/index.js';
+export type {
+  AgentOutputCheckOptions,
+  AgentOutputVerdict,
+  AgentSandbox,
+  CreateSandboxOptions,
+  EditVersionRecord,
+  SandboxBundleContents,
+  SandboxBundleExample,
+  SandboxBundleStill,
+  SandboxScan,
+  ScanSandboxFilesOptions,
+  ScannedFile,
+} from './sandbox/index.js';

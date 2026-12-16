@@ -587,6 +587,9 @@ describe('cutroom run (P3.09)', () => {
     expect(unknownUntil.findings[0]?.code).toBe('CR-E4204');
     const zeroJobs = await runCommand({ path: editDir, jobs: 0 }, context);
     expect(zeroJobs.findings[0]?.code).toBe('CR-E4305');
+    // Task P8.08 (audit #5b M4): an unknown profile refuses as usage.
+    const bogusProfile = await runCommand({ path: editDir, profile: 'fast' }, context);
+    expect(bogusProfile.findings[0]?.code).toBe('CR-E8001');
   });
 
   it('refuses a missing path, a non-edit file and a folder without edit.yaml', async () => {

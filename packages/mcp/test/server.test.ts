@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { CommandEnvelope } from '../src/runner.js';
 import { createSpawnRunner } from '../src/runner.js';
+import { ACTION_MCP_TOOLS } from '../src/actions.js';
 import { createMcpServer } from '../src/server.js';
 import type { McpServerOptions } from '../src/server.js';
 
@@ -111,6 +112,7 @@ describe('@cutroom/mcp server', () => {
           'run',
           'schema',
           'stills',
+          ...ACTION_MCP_TOOLS.map((tool) => tool.name),
         ].sort(),
       );
       const readOnly = listed.tools
@@ -123,6 +125,61 @@ describe('@cutroom/mcp server', () => {
       expect(runner).not.toHaveBeenCalled();
     } finally {
       await close();
+    }
+  });
+
+  it('refuses a scoped lint whose edit references a file outside the edit', async () => {
+    const refScratch = mkdtempSync(join(tmpdir(), 'cutroom-mcp-ref-'));
+    try {
+      const refEditDir = join(refScratch, 'edit');
+      mkdirSync(refEditDir, { recursive: true });
+      writeFileSync(join(refScratch, 'outside.yaml'), 'lines: []\n');
+      writeFileSync(join(refEditDir, 'edit.yaml'), 'version: 1\nscript: ../outside.yaml\n');
+      const runner = vi.fn(() => Promise.resolve(okEnvelope('lint')));
+      const { client, close } = await connectClient({
+        cwd: repoRoot,
+        scope: { editDir: refEditDir },
+        runner,
+      });
+      try {
+        const result = await client.callTool({ name: 'lint', arguments: { path: refEditDir } });
+        expect(result.isError).toBe(true);
+        const parsed = envelopeOf(result);
+        expect(parsed.findings.map((item) => item.code)).toContain('CR-E8101');
+        expect(runner).not.toHaveBeenCalled();
+      } finally {
+        await close();
+      }
+    } finally {
+      rmSync(refScratch, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a scoped lint whose edit.yaml is a symlink to outside the edit', async () => {
+    const refScratch = mkdtempSync(join(tmpdir(), 'cutroom-mcp-ref-'));
+    try {
+      const refEditDir = join(refScratch, 'edit');
+      mkdirSync(refEditDir, { recursive: true });
+      const outsideEditFile = join(refScratch, 'outside-edit.yaml');
+      writeFileSync(outsideEditFile, 'version: 1\nscript: ../outside.yaml\n');
+      symlinkSync(outsideEditFile, join(refEditDir, 'edit.yaml'));
+      const runner = vi.fn(() => Promise.resolve(okEnvelope('lint')));
+      const { client, close } = await connectClient({
+        cwd: repoRoot,
+        scope: { editDir: refEditDir },
+        runner,
+      });
+      try {
+        const result = await client.callTool({ name: 'lint', arguments: { path: refEditDir } });
+        expect(result.isError).toBe(true);
+        const parsed = envelopeOf(result);
+        expect(parsed.findings.map((item) => item.code)).toContain('CR-E8101');
+        expect(runner).not.toHaveBeenCalled();
+      } finally {
+        await close();
+      }
+    } finally {
+      rmSync(refScratch, { recursive: true, force: true });
     }
   });
 
@@ -179,6 +236,90 @@ describe('@cutroom/mcp server', () => {
       expect(parsed.command).toBe('run');
       expect(parsed.ok).toBe(true);
       expect(calls).toEqual([['run', join(repoRoot, 'examples', 'story-min')]]);
+    } finally {
+      await close();
+    }
+  });
+
+  it('registers the generated action tools with the write and confirm guard', async () => {
+    const calls: string[][] = [];
+    const runner = vi.fn((argv: readonly string[]) => {
+      calls.push([...argv]);
+      return Promise.resolve(okEnvelope('action', { ok: true }));
+    });
+    const { client, close } = await connectClient({ cwd: repoRoot, runner });
+    try {
+      const listed = await client.listTools();
+      for (const name of ['action_pick_take', 'action_delete_edit', 'action_new_project']) {
+        expect(
+          listed.tools.some((tool) => tool.name === name),
+          name,
+        ).toBe(true);
+      }
+      expect(listed.tools.some((tool) => tool.name === 'action_approve_station')).toBe(false);
+      const unconfirmed = await client.callTool({
+        name: 'action_pick_take',
+        arguments: { stationId: 's1', line: 'L1', take: 'T1' },
+      });
+      expect(envelopeOf(unconfirmed).findings[0]?.code).toBe('CR-E8103');
+      expect(calls).toEqual([]);
+      const confirmed = await client.callTool({
+        name: 'action_pick_take',
+        arguments: { stationId: 's1', line: 'L1', take: 'T1', confirm: true },
+      });
+      expect(confirmed.isError).toBe(false);
+      expect(calls).toEqual([
+        [
+          'action',
+          'pick-take',
+          '--input',
+          JSON.stringify({ stationId: 's1', line: 'L1', take: 'T1' }),
+          '--confirm',
+        ],
+      ]);
+      calls.length = 0;
+      await client.callTool({
+        name: 'action_delete_edit',
+        arguments: { editId: 'edit-1', confirm: true },
+      });
+      expect(calls).toEqual([
+        ['action', 'delete-edit', '--input', JSON.stringify({ editId: 'edit-1' }), '--confirm'],
+      ]);
+    } finally {
+      await close();
+    }
+  });
+
+  it('refuses a caller-supplied actor or role on an action tool', async () => {
+    const calls: string[][] = [];
+    const runner = vi.fn((argv: readonly string[]) => {
+      calls.push([...argv]);
+      return Promise.resolve(okEnvelope('action'));
+    });
+    const { client, close } = await connectClient({ cwd: repoRoot, runner });
+    try {
+      const result = await client.callTool({
+        name: 'action_pick_take',
+        arguments: {
+          stationId: 's1',
+          line: 'L1',
+          take: 'T1',
+          confirm: true,
+          actor: 'user:owner-1',
+          role: 'owner',
+        },
+      });
+      expect(result.isError).toBe(false);
+      // The SDK strips the unknown keys and the build never forwards them:
+      // the server derives the actor and role from its own session.
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).not.toContain('--actor');
+      expect(calls[0]).not.toContain('--role');
+      expect(JSON.parse(calls[0]?.[3] ?? '{}')).toEqual({
+        stationId: 's1',
+        line: 'L1',
+        take: 'T1',
+      });
     } finally {
       await close();
     }

@@ -39,6 +39,7 @@ import {
   scaffoldBlockManifest,
   scaffoldCompositionHtml,
 } from './manifest.js';
+import { validateBlockSounds } from './media.js';
 
 /**
  * Block discovery, lint, scaffold, registry-add, check, catalog
@@ -395,7 +396,7 @@ export interface DevPreviewStaging {
  * @param path - Path to canonicalise, absolute or relative.
  * @returns The canonical absolute path.
  */
-function canonicalPathOf(path: string): string {
+export function canonicalPathOf(path: string): string {
   let currentPath = resolve(path);
   const missingTail: string[] = [];
   for (;;) {
@@ -422,7 +423,7 @@ function canonicalPathOf(path: string): string {
  * @param canonicalPath - Canonical candidate path.
  * @returns True when the candidate is the root or below it.
  */
-function isPathInsideCanonicalRoot(canonicalRoot: string, canonicalPath: string): boolean {
+export function isPathInsideCanonicalRoot(canonicalRoot: string, canonicalPath: string): boolean {
   const relativePath = relative(canonicalRoot, canonicalPath);
   return (
     relativePath === '' ||
@@ -835,6 +836,22 @@ export async function lintBlock(
     );
     return findings;
   }
+
+  // Block sounds (task P5.13): every <audio> element must be listed
+  // in the manifest sounds so the mix places it and never drops it;
+  // duplicate manifest ids already reported by manifest semantics,
+  // so this pass skips them instead of reporting one id twice.
+  findings.push(
+    ...validateBlockSounds(
+      manifest,
+      compositionText,
+      {
+        manifestFile: block.manifestFile,
+        compositionFile,
+      },
+      { includeManifestDuplicates: false },
+    ),
+  );
 
   const extraction = extractCompositionVariables(compositionText);
   const declaredIds = new Set(manifest.variables.map((variable) => variable.id));

@@ -327,4 +327,75 @@ describe('LocalDiskMediaStore', () => {
     expect(record.refCount).toBe(1);
     await expect(stat(stagedPath)).rejects.toThrow();
   });
+
+  it('does not double-count a retried promotion with the same upload reference id', async () => {
+    const store = new LocalDiskMediaStore(root);
+    const content = patternBytes(256);
+    const firstPath = join(root, 'first.part');
+    const secondPath = join(root, 'second.part');
+    await writeFile(firstPath, content);
+    await writeFile(secondPath, content);
+    const first = await store.putFile(firstPath, content.length, 'video/mp4', {
+      referenceId: 'upload-session-1',
+    });
+    expect(first.refCount).toBe(1);
+    const retry = await store.putFile(secondPath, content.length, 'video/mp4', {
+      referenceId: 'upload-session-1',
+    });
+    expect(retry.refCount).toBe(1);
+    await expect(stat(secondPath)).rejects.toThrow();
+    // A different upload of the same bytes still counts its own reference.
+    const thirdPath = join(root, 'third.part');
+    await writeFile(thirdPath, content);
+    const other = await store.putFile(thirdPath, content.length, 'video/mp4', {
+      referenceId: 'upload-session-2',
+    });
+    expect(other.refCount).toBe(2);
+    // The dedupe survives a restart through the persisted index.
+    expect((await new LocalDiskMediaStore(root).get(first.sha256))?.refCount).toBe(2);
+  });
+
+  it('keeps completed objects playable across a restart (fresh store, same root)', async () => {
+    const content = patternBytes(512);
+    const hash = sha256Of(content);
+    const first = new LocalDiskMediaStore(root);
+    await first.putBytes(content, 'video/mp4');
+    const again = await first.putBytes(content, 'video/mp4');
+    expect(again.refCount).toBe(2);
+
+    // A server restart is a new store over the same root: metadata
+    // and refcounts must come back from disk, not process memory.
+    const restarted = new LocalDiskMediaStore(root);
+    const found = await restarted.get(hash);
+    expect(found?.refCount).toBe(2);
+    expect(found?.mime).toBe('video/mp4');
+    expect(found?.bytes).toBe(content.length);
+    expect(
+      Buffer.from(await restarted.readRange(hash, 10, 20)).equals(content.subarray(10, 20)),
+    ).toBe(true);
+
+    await restarted.release(hash);
+    const afterRelease = await new LocalDiskMediaStore(root).get(hash);
+    expect(afterRelease?.refCount).toBe(1);
+  });
+
+  it('recovers objects restored as bare files without an index', async () => {
+    const content = patternBytes(128);
+    const hash = sha256Of(content);
+    const objectDir = join(root, 'sha256', hash.slice(0, 2), hash.slice(2, 4));
+    const { mkdir } = await import('node:fs/promises');
+    await mkdir(objectDir, { recursive: true });
+    await writeFile(join(objectDir, hash), content);
+
+    const store = new LocalDiskMediaStore(root);
+    const found = await store.get(hash);
+    expect(found?.bytes).toBe(content.length);
+    expect(found?.refCount).toBe(1);
+    expect(Buffer.from(await store.readRange(hash, 0, content.length)).equals(content)).toBe(true);
+    // The recovered index persists for the next start.
+    const index = JSON.parse(await readFile(join(root, 'media-index.json'), 'utf8')) as {
+      records: { sha256: string }[];
+    };
+    expect(index.records.map((row) => row.sha256)).toEqual([hash]);
+  });
 });

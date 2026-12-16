@@ -407,6 +407,120 @@ describe('cutroom lint: every finding at once', () => {
     }
   });
 
+  it('refuses a script reference that escapes the edit folder', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        editYaml: [
+          'version: 1',
+          'kind: reel',
+          'preset: sina/reel',
+          'title: Escaping script reel',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'script: ../outside-script.yaml',
+          'segments:',
+          '  - id: L01',
+          '    source: A',
+          '    in: 0.0',
+          '    out: 4.2',
+          'export:',
+          '  - reel',
+          '',
+        ].join('\n'),
+        scriptYaml: '',
+      });
+      const { exitCode, envelope } = await lintJson([fixtureDir], fixtureDir);
+      expect(exitCode).toBe(1);
+      const escapeFinding = envelope.findings.find(
+        (item) => item.code === 'CR-E1104' && item.location?.keyPath === 'script',
+      );
+      expect(escapeFinding).toBeDefined();
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('refuses a segments reference that escapes the edit folder', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        editYaml: [
+          'version: 1',
+          'kind: reel',
+          'preset: sina/reel',
+          'title: Escaping segments reel',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'segments: ../outside-segments.yaml',
+          'export:',
+          '  - reel',
+          '',
+        ].join('\n'),
+        scriptYaml: '',
+      });
+      const { exitCode, envelope } = await lintJson([fixtureDir], fixtureDir);
+      expect(exitCode).toBe(1);
+      const escapeFinding = envelope.findings.find(
+        (item) => item.code === 'CR-E1104' && item.location?.keyPath === 'segments',
+      );
+      expect(escapeFinding).toBeDefined();
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('refuses a workspace presets folder outside the workspace boundary', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeWorkspaceFixture(fixtureDir, {
+        workspaceYaml: [
+          'version: 1',
+          'name: cli-fixture',
+          'creators:',
+          '  - sina',
+          'paths:',
+          '  presets: ../outside-presets',
+          '  blocks: blocks',
+          '',
+        ].join('\n'),
+      });
+      const { exitCode, envelope } = await lintJson([fixtureDir], fixtureDir);
+      expect(exitCode).toBe(1);
+      const finding = envelope.findings.find(
+        (item) => item.code === 'CR-E1104' && item.location?.keyPath === 'paths.presets',
+      );
+      expect(finding).toBeDefined();
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('refuses a script symlink that resolves outside the edit folder', async () => {
+    const fixtureDir = makeTempDir();
+    const outsideFile = join(
+      fixtureDir,
+      '..',
+      `cutroom-outside-script-${basename(fixtureDir)}.yaml`,
+    );
+    try {
+      writeWorkspaceFixture(fixtureDir, { scriptYaml: '' });
+      writeTextFile(outsideFile, '- outside line\n');
+      symlinkSync(outsideFile, join(fixtureDir, 'script.yaml'));
+      const { exitCode, envelope } = await lintJson([fixtureDir], fixtureDir);
+      expect(exitCode).toBe(1);
+      const escapeFinding = envelope.findings.find(
+        (item) => item.code === 'CR-E1104' && item.location?.keyPath === 'script',
+      );
+      expect(escapeFinding).toBeDefined();
+    } finally {
+      removeTempDir(fixtureDir);
+      removeTempDir(outsideFile);
+    }
+  });
+
   it('reports an em dash in a caption override with its file line and key path', async () => {
     const fixtureDir = makeTempDir();
     try {
@@ -633,7 +747,9 @@ describe('cutroom lint: performance budget', () => {
       removeTempDir(fixtureDir);
     }
   }, 60_000);
+});
 
+describe('cutroom lint: file roles', () => {
   it('lints single script, workspace and preset files by role', async () => {
     const fixtureDir = makeTempDir();
     try {

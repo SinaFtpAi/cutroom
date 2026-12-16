@@ -4,7 +4,7 @@
  * backoff, expired-lease reclaim, fair-share slot-seconds and the
  * pure ordering rules they all share.
  */
-export { createDatabase } from './connection.js';
+export { DEFAULT_CONNECTION_TIMEOUT_MS, createDatabase } from './connection.js';
 export type { DatabaseConnection } from './connection.js';
 export {
   JOB_LEASE_RENEW_SECONDS,
@@ -20,9 +20,13 @@ export {
   sortQueueJobs,
 } from './order.js';
 export type {
+  DailyLimitSnapshot,
+  DailyLimitWaitingJob,
   FailureDecision,
   JobPool,
   JobState,
+  NextQueuedJobSelection,
+  ProjectDailySlotLimit,
   QueueJobView,
   SelectNextOptions,
 } from './order.js';
@@ -33,6 +37,7 @@ export {
   enqueueJob,
   listQueuedJobs,
   projectSlotSeconds,
+  readDailyLimitSnapshot,
   renewLease,
   setJobEtaSeconds,
 } from './claim.js';

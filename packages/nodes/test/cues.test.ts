@@ -228,7 +228,7 @@ describe('cues node kind (P5.03)', () => {
   it('declares the cues ports, memory cap, and determinism', () => {
     const node = createCuesNode();
     expect(node.kind).toBe('cues');
-    expect(node.version).toBe('2');
+    expect(node.version).toBe('3');
     expect(node.inputs).toEqual({ captions: 'captions' });
     expect(node.outputs).toEqual({ cues: 'cues' });
     expect(node.resources.memoryMb).toBe(CUES_MEMORY_MB);
@@ -308,6 +308,39 @@ describe('cues node kind (P5.03)', () => {
     expect(document.cues[0]).toMatchObject({ startFrame: 210, endFrame: 300 });
   });
 
+  it('writes resolved cue effects into cues.json (fix round finding 2)', async () => {
+    const shakeManifest: BlockManifest = {
+      version: 1,
+      name: 'registry/camera-shake',
+      description: 'Shakes the scene.',
+      layer: ['back'],
+      duration: { min_s: 0.2, default: 1 },
+      variables: [{ id: 'strength', type: 'number', default: 4 }],
+      composition: 'compositions/components/camera-shake.html',
+    };
+    const params = validParams({
+      cues: [
+        {
+          block: 'series/counter',
+          at: { word: '۱۴۰۰', segment: 'L04' },
+          layer: 'back',
+          vars: { from: 70, to: 1400 },
+          effects: [{ component: 'camera-shake', vars: { strength: 9 } }],
+        },
+      ],
+      manifests: [counterManifest(), shakeManifest],
+    });
+    const { ctx, findings } = makeContext(params, { captions: captionsAsset() });
+    const result = await createCuesNode().execute(ctx);
+    expect(findings).toEqual([]);
+    const document = JSON.parse(readFileSync(result.cues.path, 'utf8')) as {
+      cues: { effects?: { component: string; vars?: Record<string, unknown> }[] }[];
+    };
+    expect(document.cues[0]?.effects).toEqual([
+      { component: 'camera-shake', vars: { strength: 9 } },
+    ]);
+  });
+
   it('throws a process failure when the captions asset cannot be read', async () => {
     const params: CuesParams = {
       cues: [{ block: 'series/counter', at: { frame: 10 }, layer: 'back', vars: { to: 1 } }],
@@ -377,7 +410,7 @@ describe('cues node kind (P5.03)', () => {
     const content = readFileSync(asset.path, 'utf8');
     expect(asset.sha256).toBe(createHash('sha256').update(content).digest('hex'));
     expect(asset.bytes).toBe(Buffer.byteLength(content));
-    expect(asset.producedBy).toMatchObject({ kind: 'cues', kindVersion: '2' });
+    expect(asset.producedBy).toMatchObject({ kind: 'cues', kindVersion: '3' });
     const document = JSON.parse(content) as {
       rate: { num: number; den: number };
       cues: {

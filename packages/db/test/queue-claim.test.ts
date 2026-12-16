@@ -23,6 +23,7 @@ import {
   failJob,
   listQueuedJobs,
   projectSlotSeconds,
+  readDailyLimitSnapshot,
   reclaimExpiredLeases,
   renewLease,
   setJobEtaSeconds,
@@ -128,6 +129,40 @@ describe('claimNextJob SQL (section 13)', () => {
     const { database, queries } = dummyDatabase();
     await claimNextJob(database, { pool: 'light', owner: 'worker-1', excludeBackground: true });
     expect(allSql(queries)).toMatch(/background\s*=\s*false/i);
+  });
+
+  it('skips projects whose daily slot limit is spent in the same claim predicate', async () => {
+    const { database, queries } = dummyDatabase();
+    await claimNextJob(database, {
+      pool: 'render',
+      owner: 'worker-1',
+      blockedProjectIds: ['project-over', 'project-second'],
+    });
+    const sql = allSql(queries).replace(/\s+/gu, ' ').toLowerCase();
+    expect(sql).toContain('cand.project_id is null');
+    expect(sql).toContain('cand.project_id::text not in');
+    const parameters = queries.flatMap((query) => query.parameters);
+    expect(parameters).toContain('project-over');
+    expect(parameters).toContain('project-second');
+  });
+
+  it('reads project daily limits and today usage from projects and runs', async () => {
+    const { database, queries } = dummyDatabase();
+    const now = new Date('2026-12-14T09:30:00.000Z');
+    const snapshot = await readDailyLimitSnapshot(database, now);
+    expect(snapshot.limitsByProject).toEqual(new Map());
+    expect(snapshot.usedSlotSecondsByProject).toEqual(new Map());
+    const sql = allSql(queries).replace(/\s+/gu, ' ').toLowerCase();
+    expect(sql).toContain('from "projects"');
+    expect(sql).toContain('daily_slot_seconds');
+    expect(sql).toContain('from runs as r');
+    expect(sql).toContain('join jobs as j');
+    expect(sql).toContain('group by j.project_id');
+    const parameters = queries
+      .flatMap((query) => query.parameters)
+      .map((value) => (value instanceof Date ? value.toISOString() : String(value)));
+    expect(parameters).toContain(now.toISOString());
+    expect(parameters).toContain('2026-12-14T00:00:00.000Z');
   });
 });
 
