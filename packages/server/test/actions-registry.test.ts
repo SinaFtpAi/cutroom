@@ -155,6 +155,7 @@ const LOCAL_ONLY_BUTTONS = new Set([
   'final-cover-open',
   'script-add-line',
   'script-remove-line',
+  'issue-near-duplicate-select',
 ]);
 
 /**

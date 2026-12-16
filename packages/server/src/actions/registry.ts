@@ -139,6 +139,11 @@ export const P10_APP_BUTTONS: readonly P10AppButton[] = [
   { button: 'agent-story-versions', action: 'make-story-versions' },
   { button: 'agent-fix-judge', action: 'fix-judge-problems' },
   { button: 'agent-import-shoots', action: 'import-shoots' },
+  { button: 'flag-problem-submit', action: 'record-issue-event' },
+  { button: 'issue-verdict-submit-*', action: 'issue-verdict' },
+  { button: 'proposal-approve-*', action: 'decide-proposal' },
+  { button: 'proposal-ask-*', action: 'decide-proposal' },
+  { button: 'proposal-reject-*', action: 'decide-proposal' },
 ];
 
 /**
