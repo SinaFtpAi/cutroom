@@ -56,6 +56,7 @@ export {
   planFrameRanges,
   renderLayer,
   resolveLayerWorkers,
+  snapshotProjectStills,
 } from './layer.js';
 export type {
   BuildFrontEncodeArgsOptions,
@@ -70,4 +71,5 @@ export type {
   LayerRenderFormat,
   LayerRenderRequest,
   LayerRenderResult,
+  SnapshotProjectRequest,
 } from './layer.js';

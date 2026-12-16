@@ -4,7 +4,11 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { discoverBlocks, prepareDevPreviewStaging } from '../../../packages/graphics/src/index.js';
-import { createSystemHyperframesRunner, renderLayer } from '../../../packages/render/src/index.js';
+import {
+  createSystemHyperframesRunner,
+  renderLayer,
+  snapshotProjectStills,
+} from '../../../packages/render/src/index.js';
 
 import {
   averageRgbOfStill,
@@ -15,7 +19,6 @@ import {
   psnrAverageDb,
   requireString,
   runCutroomCli,
-  snapshotProject,
   withHeavyProcessGuards,
   withTempDir,
 } from './support.js';
@@ -67,12 +70,11 @@ describe('hyperframes parity: snapshot and visual capabilities', () => {
       const stagingDir = join(workspaceDir, 'stage');
       prepareDevPreviewStaging(block, stagingDir);
       await withHeavyProcessGuards(async (runGuarded) => {
-        const stills = await snapshotProject(
-          runGuarded,
-          stagingDir,
-          [0, 1],
-          join(workspaceDir, 'stills'),
-        );
+        const stills = await snapshotProjectStills({
+          projectDir: stagingDir,
+          timesSeconds: [0, 1],
+          outDir: join(workspaceDir, 'stills'),
+        });
         const startStill = stills.get('at-0s.png');
         const endStill = stills.get('at-1s.png');
         if (startStill === undefined || endStill === undefined) {
@@ -183,12 +185,11 @@ describe('hyperframes parity: snapshot and visual capabilities', () => {
       prepareDevPreviewStaging(block, stagingDir);
       expect(existsSync(stagingDir)).toBe(true);
       await withHeavyProcessGuards(async (runGuarded) => {
-        const stills = await snapshotProject(
-          runGuarded,
-          stagingDir,
-          [0.4],
-          join(workspaceDir, 'stills'),
-        );
+        const stills = await snapshotProjectStills({
+          projectDir: stagingDir,
+          timesSeconds: [0.4],
+          outDir: join(workspaceDir, 'stills'),
+        });
         const still = stills.get('at-0.4s.png');
         if (still === undefined) {
           throw new Error('expected a media treatment still');

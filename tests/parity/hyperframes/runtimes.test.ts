@@ -3,13 +3,13 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { discoverBlocks, prepareDevPreviewStaging } from '../../../packages/graphics/src/index.js';
+import { snapshotProjectStills } from '../../../packages/render/src/index.js';
 
 import {
   averageRgbOfStill,
   copyBundledGsap,
   copyVendoredRuntime,
   prepareWorkspaceBlocks,
-  snapshotProject,
   withHeavyProcessGuards,
   withTempDir,
 } from './support.js';
@@ -131,12 +131,11 @@ describe('hyperframes parity: runtimes', () => {
           }
           const stagingDir = join(workspaceDir, 'stage', runtimeCase.block.replaceAll('/', '-'));
           prepareDevPreviewStaging(block, stagingDir);
-          const stills = await snapshotProject(
-            runGuarded,
-            stagingDir,
-            [0.6],
-            join(workspaceDir, 'stills', runtimeCase.block.replaceAll('/', '-')),
-          );
+          const stills = await snapshotProjectStills({
+            projectDir: stagingDir,
+            timesSeconds: [0.6],
+            outDir: join(workspaceDir, 'stills', runtimeCase.block.replaceAll('/', '-')),
+          });
           const still = stills.get('at-0.6s.png');
           if (still === undefined) {
             throw new Error(`no still for ${runtimeCase.block}`);

@@ -14,6 +14,7 @@ import {
   resolveMediaVariables,
 } from '../../../packages/graphics/src/index.js';
 import type { LayerBlockSource } from '../../../packages/graphics/src/index.js';
+import { snapshotProjectStills } from '../../../packages/render/src/index.js';
 import type { BlockManifest } from '../../../packages/schema/src/index.js';
 
 import {
@@ -24,7 +25,6 @@ import {
   prepareWorkspaceBlocks,
   REPO_ROOT,
   sha256File,
-  snapshotProject,
   withHeavyProcessGuards,
   withTempDir,
 } from './support.js';
@@ -77,12 +77,11 @@ describe('hyperframes parity: media and audio', () => {
           blocks: new Map([['parity/video-card', blockSource]]),
           stageDir,
         });
-        const stills = await snapshotProject(
-          runGuarded,
-          stageDir,
-          [0.4],
-          join(workspaceDir, 'stills'),
-        );
+        const stills = await snapshotProjectStills({
+          projectDir: stageDir,
+          timesSeconds: [0.4],
+          outDir: join(workspaceDir, 'stills'),
+        });
         const still = stills.get('at-0.4s.png');
         if (still === undefined) {
           throw new Error('expected a video still');
@@ -252,12 +251,11 @@ describe('hyperframes parity: fonts', () => {
       await withHeavyProcessGuards(async (runGuarded) => {
         const previewDir = join(workspaceDir, 'preview');
         prepareDevPreviewStaging(block, previewDir);
-        const stills = await snapshotProject(
-          runGuarded,
-          previewDir,
-          [0.5],
-          join(workspaceDir, 'stills'),
-        );
+        const stills = await snapshotProjectStills({
+          projectDir: previewDir,
+          timesSeconds: [0.5],
+          outDir: join(workspaceDir, 'stills'),
+        });
         const still = stills.get('at-0.5s.png');
         if (still === undefined) {
           throw new Error('expected a font still');

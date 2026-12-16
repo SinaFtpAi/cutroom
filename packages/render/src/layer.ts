@@ -75,6 +75,10 @@ const MAX_STDOUT_BYTES = 16 * 1024 * 1024;
  * the `--at` argument list portable.
  */
 const SNAPSHOT_TIMES_PER_CALL = 100;
+/** Milliseconds one snapshot wrapper run may take before it is aborted. */
+const SNAPSHOT_WRAPPER_TIMEOUT_MS = 300_000;
+/** Memory cap in megabytes for the snapshot wrapper when the caller states none. */
+const SNAPSHOT_WRAPPER_MEMORY_MB = 4096;
 
 /**
  * Transparent layer output kinds: ProRes 4444 MOV, VP9 WebM with
@@ -732,6 +736,98 @@ export function buildFrontSnapshotArgs(options: BuildFrontSnapshotArgsOptions): 
     '--no-browser-gpu',
     '--json',
   ];
+}
+
+/**
+ * Request for capturing exact-time stills of one HyperFrames project
+ * through Cutroom's snapshot wrapper.
+ */
+export interface SnapshotProjectRequest {
+  /** Project folder holding `index.html`. */
+  projectDir: string;
+  /** Exact capture times in seconds. */
+  timesSeconds: readonly number[];
+  /** Output folder for the stills; created when missing. */
+  outDir: string;
+  /** HyperFrames runner seam; defaults to {@link createSystemHyperframesRunner}. */
+  runner?: HyperframesRunner | undefined;
+  /** Wall-clock timeout in milliseconds; defaults to 300000. */
+  timeoutMs?: number | undefined;
+  /** Memory cap in megabytes; defaults to 4096. */
+  memoryMb?: number | undefined;
+  /** Cancellation signal. */
+  signal?: AbortSignal | undefined;
+}
+
+/**
+ * Captures stills of one HyperFrames project at exact times through
+ * Cutroom's snapshot wrapper: builds the pinned arguments with
+ * {@link buildFrontSnapshotArgs}, runs the pinned CLI with telemetry
+ * off on the injected runner (default: the capped system runner), and
+ * returns each still keyed by `at-<time>s.png`. Parity and QA tests use
+ * this wrapper so still capture never bypasses Cutroom's snapshot
+ * contract.
+ *
+ * @param request - Project, times, output folder, and runner options.
+ * @returns Rendered still paths keyed by `at-<time>s.png`.
+ * @throws {CutroomError} `CR-E6201` when the snapshot run fails or a still is missing.
+ */
+export async function snapshotProjectStills(
+  request: SnapshotProjectRequest,
+): Promise<Map<string, string>> {
+  const runner = request.runner ?? createSystemHyperframesRunner();
+  await mkdir(request.outDir, { recursive: true });
+  const outcome = await runner(
+    hyperframesBinPath(),
+    buildFrontSnapshotArgs({
+      projectDir: request.projectDir,
+      timesSeconds: request.timesSeconds.map((value) => String(value)),
+      outDir: request.outDir,
+    }),
+    {
+      cwd: dirname(request.projectDir),
+      env: hyperframesChildEnv(),
+      ...(request.signal === undefined ? {} : { signal: request.signal }),
+      timeoutMs: request.timeoutMs ?? SNAPSHOT_WRAPPER_TIMEOUT_MS,
+      memoryMb: request.memoryMb ?? SNAPSHOT_WRAPPER_MEMORY_MB,
+    },
+  );
+  if (outcome.exitCode !== 0) {
+    const diagnostics = parseHfLines(outcome.stdout).diagnostics;
+    throw renderFailure(
+      RENDER_FAILED_CODE,
+      `HyperFrames snapshot failed for ${request.projectDir}: ${outcomeDetail(outcome, diagnostics)}`,
+      {
+        projectDir: request.projectDir,
+        exitCode: outcome.exitCode,
+        timedOut: outcome.timedOut,
+        memoryExceeded: outcome.memoryExceeded,
+        stderrTail: [...outcome.stderrTail],
+      },
+    );
+  }
+  const entries = await readdir(request.outDir);
+  const pngFiles = entries.filter((name) => name.endsWith('.png')).sort();
+  const stills = new Map<string, string>();
+  for (const [index, time] of request.timesSeconds.entries()) {
+    const key = `at-${String(time)}s.png`;
+    if (entries.includes(key)) {
+      stills.set(key, join(request.outDir, key));
+      continue;
+    }
+    // `snapshot` names files at-<seconds>s.png; a time written with
+    // extra zeros is normalised, so fall back to the captured list.
+    const fallback = pngFiles[index];
+    if (fallback === undefined) {
+      throw renderFailure(
+        RENDER_FAILED_CODE,
+        `HyperFrames snapshot did not write a still for time ${String(time)} in ${request.outDir}.`,
+        { projectDir: request.projectDir, time },
+      );
+    }
+    stills.set(key, join(request.outDir, fallback));
+  }
+  return stills;
 }
 
 /**

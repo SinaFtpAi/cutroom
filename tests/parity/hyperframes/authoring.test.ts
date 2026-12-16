@@ -11,6 +11,7 @@ import {
   resolveCaptionStyleComponent,
 } from '../../../packages/graphics/src/index.js';
 import type { LayerBlockSource } from '../../../packages/graphics/src/index.js';
+import { snapshotProjectStills } from '../../../packages/render/src/index.js';
 
 import {
   averageRgbOfStill,
@@ -19,7 +20,6 @@ import {
   parseEnvelope,
   prepareWorkspaceBlocks,
   runCutroomCli,
-  snapshotProject,
   withHeavyProcessGuards,
   withTempDir,
 } from './support.js';
@@ -156,12 +156,11 @@ describe('hyperframes parity: registry authoring', () => {
         'blocks/registry/camera-shake/compositions/components/camera-shake.html',
       );
       await withHeavyProcessGuards(async (runGuarded) => {
-        const stills = await snapshotProject(
-          runGuarded,
-          stageDir,
-          [0.5],
-          join(workspaceDir, 'stills'),
-        );
+        const stills = await snapshotProjectStills({
+          projectDir: stageDir,
+          timesSeconds: [0.5],
+          outDir: join(workspaceDir, 'stills'),
+        });
         const still = stills.get('at-0.5s.png');
         if (still === undefined) {
           throw new Error('expected a component still');

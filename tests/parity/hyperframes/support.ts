@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CutroomError, FileLocks } from '../../../packages/core/src/index.js';
+import { FileLocks } from '../../../packages/core/src/index.js';
 import {
   hyperframesTelemetryEnv,
   run as runCappedProcess,
@@ -42,17 +42,6 @@ export const FIXTURES_DIR = join(PARITY_DIR, 'fixtures');
 
 /** Committed golden stills for parity rows that compare a golden. */
 export const GOLDEN_DIR = join(PARITY_DIR, 'golden');
-
-/** Pinned HyperFrames CLI entry point inside the workspace install. */
-export const HYPERFRAMES_BIN = join(
-  REPO_ROOT,
-  'packages',
-  'render',
-  'node_modules',
-  'hyperframes',
-  'bin',
-  'hyperframes.mjs',
-);
 
 /** Browser path golden PSNR floor from plan/testing.md section 3. */
 export const MIN_GOLDEN_PSNR_DB = 45;
@@ -148,59 +137,6 @@ export function hyperframesOfflineEnv(
   // Reuse Cutroom's own telemetry helper so the suite exercises the
   // same switches every product spawn uses (constitution C15).
   return hyperframesTelemetryEnv(merged);
-}
-
-/** Outcome of one raw HyperFrames CLI invocation, including failures. */
-export interface HyperframesRun {
-  /** Exit status (non-zero on failure). */
-  status: number;
-  /** Captured stdout text. */
-  stdout: string;
-  /** Captured stderr text, tail-bounded. */
-  stderr: string;
-}
-
-/**
- * Runs the pinned HyperFrames CLI through the guarded capped runner
- * and returns its outcome as data, so a test can assert on expected
- * failures (`--strict`, check findings) without throwing away output.
- *
- * @param runGuarded - Guarded runner from {@link withHeavyProcessGuards}.
- * @param args - Arguments after the HyperFrames CLI entry point.
- * @param timeoutMs - Wall-clock bound in milliseconds.
- * @returns Status and captured output.
- */
-export async function runHyperframes(
-  runGuarded: GuardedRun,
-  args: readonly string[],
-  timeoutMs = 300_000,
-): Promise<HyperframesRun> {
-  try {
-    const result = await runGuarded(process.execPath, [HYPERFRAMES_BIN, ...args], {
-      cwd: REPO_ROOT,
-      env: hyperframesOfflineEnv(),
-      timeoutMs,
-      memoryMb: 4096,
-    });
-    return {
-      status: result.exitCode ?? 0,
-      stdout: result.stdout,
-      stderr: result.stderrTail.join('\n'),
-    };
-  } catch (error) {
-    if (error instanceof CutroomError) {
-      const exitCode = error.finding.data?.exitCode;
-      const stderrTail = error.finding.data?.stderrTail;
-      return {
-        status: typeof exitCode === 'number' ? exitCode : 1,
-        stdout: '',
-        stderr: Array.isArray(stderrTail)
-          ? stderrTail.filter((line): line is string => typeof line === 'string').join('\n')
-          : error.message,
-      };
-    }
-    throw error;
-  }
 }
 
 /** Captured result of one in-process Cutroom CLI run. */
@@ -485,65 +421,6 @@ export function listSnapshotStills(stagingDir: string): string[] {
   };
   walk(join(stagingDir, '.hyperframes', 'artifacts', 'snapshots'));
   return found.sort();
-}
-
-/**
- * Captures stills of one HyperFrames project at exact times through
- * the pinned CLI, under the guarded runner.
- *
- * @param runGuarded - Guarded runner.
- * @param projectDir - Project folder holding `index.html`.
- * @param atSeconds - Exact capture times in seconds.
- * @param outDir - Output folder for the stills.
- * @returns Rendered still paths by timestamp key (`at-<time>s.png`).
- */
-export async function snapshotProject(
-  runGuarded: GuardedRun,
-  projectDir: string,
-  atSeconds: readonly number[],
-  outDir: string,
-): Promise<Map<string, string>> {
-  const times = atSeconds.map((value) => String(value));
-  const result = await runGuarded(
-    process.execPath,
-    [
-      HYPERFRAMES_BIN,
-      'snapshot',
-      projectDir,
-      '--at',
-      times.join(','),
-      '--no-end',
-      '--keep',
-      '-o',
-      outDir,
-      '--no-browser-gpu',
-      '--json',
-    ],
-    { cwd: REPO_ROOT, env: hyperframesOfflineEnv(), timeoutMs: 300_000, memoryMb: 4096 },
-  );
-  if (result.exitCode !== 0) {
-    throw new Error(
-      `hyperframes snapshot failed:\n${result.stdout}\n${result.stderrTail.join('\n')}`,
-    );
-  }
-  const stills = new Map<string, string>();
-  for (const [index, time] of atSeconds.entries()) {
-    const key = `at-${String(time)}s.png`;
-    const stillPath = join(outDir, key);
-    if (!existsSync(stillPath)) {
-      // `snapshot` names files at-<seconds>s.png; a time written with
-      // extra zeros is normalised, so fall back to the captured list.
-      const candidates = readdirSync(outDir).filter((name) => name.endsWith('.png'));
-      const fallback = candidates[index];
-      if (fallback === undefined) {
-        throw new Error(`snapshot did not write a still for time ${String(time)} in ${outDir}`);
-      }
-      stills.set(key, join(outDir, fallback));
-      continue;
-    }
-    stills.set(key, stillPath);
-  }
-  return stills;
 }
 
 /**

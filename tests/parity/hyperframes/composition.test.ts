@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { toFrame } from '../../../packages/core/src/index.js';
 import { discoverBlocks, generateLayerPage } from '../../../packages/graphics/src/index.js';
 import type { LayerBlockSource } from '../../../packages/graphics/src/index.js';
+import { snapshotProjectStills } from '../../../packages/render/src/index.js';
 
 import {
   averageRgbOfStill,
@@ -16,7 +17,6 @@ import {
   REPO_ROOT,
   requireString,
   runCutroomCli,
-  snapshotProject,
   withHeavyProcessGuards,
   withTempDir,
 } from './support.js';
@@ -113,7 +113,11 @@ describe('hyperframes parity: composition and native variables', () => {
 
       await withHeavyProcessGuards(async (runGuarded) => {
         const outDir = join(workspaceDir, 'stills');
-        const stills = await snapshotProject(runGuarded, stageDir, [0.5, 1.5], outDir);
+        const stills = await snapshotProjectStills({
+          projectDir: stageDir,
+          timesSeconds: [0.5, 1.5],
+          outDir,
+        });
         const first = stills.get('at-0.5s.png');
         const second = stills.get('at-1.5s.png');
         if (first === undefined || second === undefined) {
