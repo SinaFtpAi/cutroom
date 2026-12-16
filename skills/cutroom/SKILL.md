@@ -53,9 +53,10 @@ Use these words exactly; commands, findings and skills share one glossary.
    - Done when lint exits 0 with no error findings.
 
 5. Plan the smallest step, then run and check it.
+   - Keep every edit as data and a per-line edit list, never reel-local renderer or engine code; reusable blocks run through HyperFrames (reusable map block planned in `P5.15`).
    - Run `cutroom plan <path> --explain --json` to see nodes, targets, cache hits and misses before work.
    - Run `cutroom run <path>` to resume cached nodes; use `--until <node>`, `--from <node>`, `--force <node>` or `--jobs N` when the plan allows a smaller step.
-   - Use `cutroom picks --open` for the human picks gate, `cutroom stills <path>` for local stills, and `cutroom qa <path>` for export and cue QA.
+   - Use `cutroom picks --open` for the mandatory human picks gate (agent `pick: true` suggestions are never promoted into choices), `cutroom stills <path>` for local stills, and `cutroom qa <path>` for export and cue QA. Never skip stills after a browser failure or mark an edit `final` without human sign-off (additional automated edit-list, framing, still-parity and sound-quality guards are planned in `P6.12` and `P7.13`; host GPU queue submission is planned in `P8.14`).
    - Route review-page and review-notes work on the server app's final/review station to `cutroom-review`.
    - Done when only the intended nodes ran and `check` and `qa` report no error findings.
 
