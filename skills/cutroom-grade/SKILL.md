@@ -23,7 +23,7 @@ The format playbook owns the creator's chosen look and taste; this skill holds g
 
 ## Live commands
 
-These commands read schemas and example edits and change no files.
+These commands read schemas and example edits and change no files. Run them from `examples/` (or prefix paths with `examples/` from the repo root).
 
 ```bash
 cutroom schema preset

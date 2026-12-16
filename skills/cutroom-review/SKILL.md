@@ -21,7 +21,7 @@ Review proves the edit on the assembled timeline at the sizes people see. The fo
 
 ## Live commands
 
-These commands read a schema, lint and audit an example edit, and change no files.
+These commands read a schema, lint and audit an example edit, and change no files. Run them from `examples/` (or prefix paths with `examples/` from the repo root).
 
 ```bash
 cutroom schema preset

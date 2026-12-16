@@ -21,7 +21,7 @@ Captions are what the speaker actually said, timed to the aligned words. The for
 
 ## Live commands
 
-These commands read schemas and example edits and change no files.
+These commands read schemas and example edits and change no files. Run them from `examples/` (or prefix paths with `examples/` from the repo root).
 
 ```bash
 cutroom schema edit
