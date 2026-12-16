@@ -47,7 +47,8 @@ function writeValidFixture(root: string): void {
   const sections = stations
     .map((station) => `## ${station}\n\n- Follow the ${station} rule. (source: fixture notes)\n`)
     .join('\n');
-  writeTextFile(join(folder, 'playbook.md'), `# Fixture playbook\n\n${sections}`);
+  const withRubric = `${sections}\n## rubric\n\n- Judge the reel work. (source: fixture notes)\n`;
+  writeTextFile(join(folder, 'playbook.md'), `# Fixture playbook\n\n${withRubric}`);
 }
 
 describe('cutroom import --formats (P11.14)', () => {
@@ -97,14 +98,17 @@ describe('cutroom import --formats (P11.14)', () => {
     tempDirs.push(root);
     const folder = join(root, 'formats', 'fixture', 'reel');
     writeTextFile(join(folder, 'preset.yaml'), 'version: 1\ncreator:\n  id: fixture\n');
-    writeTextFile(join(folder, 'playbook.md'), '# Fixture\n\n## script\n\n- Only one rule. (source: notes)\n');
+    writeTextFile(
+      join(folder, 'playbook.md'),
+      '# Fixture\n\n## script\n\n- Only one rule. (source: notes)\n',
+    );
     const { env } = dataFileEnv(root);
 
     const capture = captureCli({ cwd: root, env });
     const exit = await runCli(['import', '--formats', root, '--json'], capture.io);
     expect(exit).toBe(1);
     const envelope = parseEnvelopeJson(capture.stdoutText());
-    const findings = asArray(envelope.findings);
+    const findings = asArray(envelope.findings, 'envelope findings');
     expect(findings.some((finding) => JSON.stringify(finding).includes('CR-E9638'))).toBe(true);
   });
 
@@ -117,7 +121,7 @@ describe('cutroom import --formats (P11.14)', () => {
     const exit = await runCli(['import', '--json'], capture.io);
     expect(exit).toBe(2);
     const envelope = parseEnvelopeJson(capture.stdoutText());
-    const findings = asArray(envelope.findings);
+    const findings = asArray(envelope.findings, 'envelope findings');
     expect(findings.some((finding) => JSON.stringify(finding).includes('CR-E8001'))).toBe(true);
   });
 });

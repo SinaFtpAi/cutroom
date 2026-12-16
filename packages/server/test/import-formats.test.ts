@@ -42,7 +42,15 @@ function writeTextFile(path: string, text: string): void {
 }
 
 /** Station lines used by the fixture builders, in line order. */
-const REEL_STATIONS = ['script', 'takes', 'rough-cut', 'look', 'captions', 'graphics-sound', 'final'];
+const REEL_STATIONS = [
+  'script',
+  'takes',
+  'rough-cut',
+  'look',
+  'captions',
+  'graphics-sound',
+  'final',
+];
 
 /**
  * Builds one playbook with a section per station; every rule carries a
@@ -53,12 +61,14 @@ const REEL_STATIONS = ['script', 'takes', 'rough-cut', 'look', 'captions', 'grap
  * @returns Playbook markdown with a trailing newline.
  */
 function playbookWithStations(stations: readonly string[], withSources = true): string {
-  const sections = stations.map((station) => {
-    const rule = withSources
-      ? `- Follow the ${station} rule. (source: fixture notes)\n`
-      : `- Follow the ${station} rule.\n`;
-    return `## ${station}\n\n${rule}`;
-  });
+  const ruleFor = (subject: string): string =>
+    withSources
+      ? `- Follow the ${subject} rule. (source: fixture notes)\n`
+      : `- Follow the ${subject} rule.\n`;
+  const sections = stations.map((station) => `## ${station}\n\n${ruleFor(station)}`);
+  // A minimal valid playbook also carries the shared rubric section the
+  // judge reads when no standalone rubric.md exists.
+  sections.push(`## rubric\n\n${ruleFor('judge')}`);
   return `# Fixture playbook\n\n${sections.join('\n')}`;
 }
 
@@ -93,10 +103,12 @@ function writeFormatFixture(
 ): string {
   const folder = join(root, 'formats', creator, kind);
   const presetYaml =
-    options.presetYaml ??
-    `version: 1\nextends: base/${kind}\ncreator:\n  id: ${creator}\n`;
+    options.presetYaml ?? `version: 1\nextends: base/${kind}\ncreator:\n  id: ${creator}\n`;
   writeTextFile(join(folder, 'preset.yaml'), presetYaml);
-  writeTextFile(join(folder, 'playbook.md'), options.playbook ?? playbookWithStations(REEL_STATIONS));
+  writeTextFile(
+    join(folder, 'playbook.md'),
+    options.playbook ?? playbookWithStations(REEL_STATIONS),
+  );
   if (options.rubric !== undefined) {
     writeTextFile(join(folder, 'rubric.md'), options.rubric);
   }
@@ -143,7 +155,13 @@ describe('importFormats (P11.14)', () => {
     }
     const storyVersion = await versions.getFormatVersion(storyFormat.currentVersionId);
     expect(storyVersion.author).toBe('import');
-    expect(storyVersion.stations).toEqual(['script', 'rough-cut', 'captions', 'graphics-sound', 'final']);
+    expect(storyVersion.stations).toEqual([
+      'script',
+      'rough-cut',
+      'captions',
+      'graphics-sound',
+      'final',
+    ]);
     const playbookText = readFileSync(
       join(demoDir, 'formats', 'demo-fa', 'story', 'playbook.md'),
       'utf8',
@@ -250,6 +268,7 @@ describe('importFormats (P11.14)', () => {
     const summary = await importFormats(versions, root);
     expect(summary.findings.filter((finding) => finding.severity === 'error')).toEqual([]);
     const warnings = summary.findings.filter((finding) => finding.code === 'CR-W9638');
+    // One warning per sourceless station rule (the rubric rule is not a station rule).
     expect(warnings.length).toBe(REEL_STATIONS.length);
     expect(summary.created).toBe(1);
   });

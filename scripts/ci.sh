@@ -41,6 +41,9 @@ else
   pnpm test
 fi
 
+echo "==> playbook shape check"
+node scripts/test-playbooks.mjs
+
 echo "==> performance budgets"
 pnpm exec vitest run --config bench/vitest.config.ts --maxWorkers=1
 

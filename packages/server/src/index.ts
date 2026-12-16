@@ -367,6 +367,26 @@ export type {
   PushResult,
 } from './export/index.js';
 export {
+  FORMAT_IMPORT_INVALID_CODE,
+  PLAYBOOK_RULE_SOURCE_CODE,
+  PLAYBOOK_SHAPE_CODE,
+  checkPlaybookShape,
+  extractMarkdownSection,
+  importFormats,
+  loadFormatSources,
+  parsePlaybookSections,
+} from './import/index.js';
+export type {
+  FormatImportSummary,
+  ImportFormatsOptions,
+  ImportedFormatOutcome,
+  ImportedFormatSource,
+  LoadedFormatSources,
+  PlaybookRule,
+  PlaybookSection,
+  PlaybookShapeInput,
+} from './import/index.js';
+export {
   DEMO_EXISTS_CODE,
   DEMO_FORMAT_KINDS,
   DEMO_INVALID_CODE,

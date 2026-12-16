@@ -551,7 +551,7 @@ export const COMMANDS: readonly CliCommand[] = [
 
   // >>> P9 begin: server and database.
   //   Commands: db migrate, db status, serve, user, worker, station, project, sync push, sync pull,
-  //   pull, push, export.
+  //   pull, push, export, import (P11.14).
   {
     name: 'db migrate',
     description: 'Apply pending database migrations with the migrator role',
@@ -727,6 +727,23 @@ export const COMMANDS: readonly CliCommand[] = [
         description: 'Export folder (default ./export)',
         takesValue: true,
         valueName: '<path>',
+      },
+    ],
+  },
+  {
+    name: 'import',
+    description: 'Import format files as creator and format versions',
+    flags: [
+      {
+        name: '--formats',
+        description: 'Workspace folder holding formats/, or the formats folder itself',
+        takesValue: true,
+        valueName: '<dir>',
+      },
+      {
+        name: '--dry-run',
+        description: 'Report what would be imported and write nothing',
+        takesValue: false,
       },
     ],
   },
