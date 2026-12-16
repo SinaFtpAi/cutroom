@@ -142,7 +142,7 @@ describe('cutroom export-timeline (P7.05)', () => {
       [
         'version: 1',
         'kind: reel',
-        'preset: sina/reel',
+        'preset: demo/reel',
         'title: EDL fixture',
         'sources:',
         '  - id: A',
@@ -238,7 +238,7 @@ describe('cutroom export-timeline (P7.05)', () => {
       [
         'version: 1',
         'kind: reel',
-        'preset: sina/reel',
+        'preset: demo/reel',
         'title: FCPXML fixture',
         'sources:',
         '  - id: A',
@@ -331,7 +331,7 @@ describe('cutroom export-timeline (P7.05)', () => {
       [
         'version: 1',
         'kind: reel',
-        'preset: sina/reel',
+        'preset: demo/reel',
         'title: Measured edit drops',
         'sources:',
         '  - id: A',
@@ -437,7 +437,7 @@ describe('cutroom export-timeline (P7.05)', () => {
       [
         'version: 1',
         'kind: reel',
-        'preset: sina/reel',
+        'preset: demo/reel',
         'title: Empty edit',
         'sources:',
         '  - id: A',

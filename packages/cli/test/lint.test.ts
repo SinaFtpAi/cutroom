@@ -414,7 +414,7 @@ describe('cutroom lint: every finding at once', () => {
         editYaml: [
           'version: 1',
           'kind: reel',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Escaping script reel',
           'sources:',
           '  - id: A',
@@ -449,7 +449,7 @@ describe('cutroom lint: every finding at once', () => {
         editYaml: [
           'version: 1',
           'kind: reel',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Escaping segments reel',
           'sources:',
           '  - id: A',
@@ -480,7 +480,7 @@ describe('cutroom lint: every finding at once', () => {
           'version: 1',
           'name: cli-fixture',
           'creators:',
-          '  - sina',
+          '  - demo',
           'paths:',
           '  presets: ../outside-presets',
           '  blocks: blocks',

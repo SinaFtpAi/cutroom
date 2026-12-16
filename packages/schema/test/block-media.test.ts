@@ -85,7 +85,7 @@ describe('block media and cue effects schemas (P5.13)', () => {
     const edit: Edit = {
       version: 1,
       kind: 'reel',
-      preset: 'sina/reel',
+      preset: 'demo/reel',
       title: 'Media variables',
       sources: [{ id: 'A', path: 'footage/a.mov' }],
       cues: [EFFECT_CUE],

@@ -108,7 +108,7 @@ async function seedCatalog(service: VersionService): Promise<Record<string, stri
     workspaceId: '0193b0c4-7a2e-7c3d-8f00-0000000000b1',
     creatorId: '0193b0c4-7a2e-7c3d-8f00-0000000000c1',
     kind: 'reel',
-    creatorSlug: 'sina',
+    creatorSlug: 'demo',
     workspaceName: 'studio',
   });
   await service.publishFormatVersion(reelFormat.id, {
@@ -121,7 +121,7 @@ async function seedCatalog(service: VersionService): Promise<Record<string, stri
     workspaceId: '0193b0c4-7a2e-7c3d-8f00-0000000000b1',
     creatorId: '0193b0c4-7a2e-7c3d-8f00-0000000000c2',
     kind: 'story',
-    creatorSlug: 'siavash',
+    creatorSlug: 'demo2',
     workspaceName: 'studio',
   });
   await service.publishFormatVersion(storyFormat.id, {
@@ -138,7 +138,7 @@ async function seedCatalog(service: VersionService): Promise<Record<string, stri
     spec: {
       version: 1,
       kind: 'reel',
-      preset: 'sina/reel',
+      preset: 'demo/reel',
       title: 'Launch reel',
       sources: [{ id: 'A', path: 'footage/launch.mov' }],
       segments: [{ id: 'L01', source: 'A', in: 0, out: 2.5 }],
@@ -147,7 +147,7 @@ async function seedCatalog(service: VersionService): Promise<Record<string, stri
     author: 'user:creator-1',
     reason: 'First reel version.',
     formatId: reelFormat.id,
-    creatorSlug: 'sina',
+    creatorSlug: 'demo',
     slug: 'launch-reel',
     number: 15,
   });
@@ -159,7 +159,7 @@ async function seedCatalog(service: VersionService): Promise<Record<string, stri
     spec: {
       version: 1,
       kind: 'story',
-      preset: 'siavash/story',
+      preset: 'demo2/story',
       title: 'Night story',
       sources: [{ id: 'A', path: 'footage/night.mov' }],
       segments: [
@@ -170,11 +170,11 @@ async function seedCatalog(service: VersionService): Promise<Record<string, stri
     author: 'user:creator-1',
     reason: 'First story version.',
     formatId: storyFormat.id,
-    creatorSlug: 'siavash',
+    creatorSlug: 'demo2',
     slug: 'night-story',
     number: 1,
   });
-  return { 'sina/reel': reelFormat.id, 'siavash/story': storyFormat.id };
+  return { 'demo/reel': reelFormat.id, 'demo2/story': storyFormat.id };
 }
 
 /**
@@ -201,15 +201,15 @@ function listFiles(directory: string): string[] {
 
 /** Expected text files for {@link seedCatalog}. */
 const EXPECTED_FILES = [
-  'creators/siavash/stories/01-night-story/edit.yaml',
-  'creators/sina/reels/15-launch-reel/edit.yaml',
+  'creators/demo2/stories/01-night-story/edit.yaml',
+  'creators/demo/reels/15-launch-reel/edit.yaml',
   'cutroom.workspace.yaml',
-  'formats/siavash/story/golden.yaml',
-  'formats/siavash/story/playbook.md',
-  'formats/sina/reel/golden.yaml',
-  'formats/sina/reel/playbook.md',
-  'presets/siavash/story.yaml',
-  'presets/sina/reel.yaml',
+  'formats/demo2/story/golden.yaml',
+  'formats/demo2/story/playbook.md',
+  'formats/demo/reel/golden.yaml',
+  'formats/demo/reel/playbook.md',
+  'presets/demo2/story.yaml',
+  'presets/demo/reel.yaml',
 ];
 
 describe('plain-file export (P9.13)', () => {
@@ -220,7 +220,7 @@ describe('plain-file export (P9.13)', () => {
     const exporter = new ExportService({ versions: service });
 
     // A stale media file left in the managed tree must not survive an export.
-    const staleMedia = join(out, 'creators/sina/reels/15-launch-reel/footage/clip.mp4');
+    const staleMedia = join(out, 'creators/demo/reels/15-launch-reel/footage/clip.mp4');
     mkdirSync(dirname(staleMedia), { recursive: true });
     writeFileSync(staleMedia, 'not a real video');
 
@@ -236,15 +236,15 @@ describe('plain-file export (P9.13)', () => {
 
     const workspaceText = readFileSync(join(out, 'cutroom.workspace.yaml'), 'utf8');
     expect(workspaceText).toContain('name: studio');
-    expect(workspaceText).toContain('- siavash');
-    expect(workspaceText).toContain('- sina');
+    expect(workspaceText).toContain('- demo2');
+    expect(workspaceText).toContain('- demo');
     const editText = readFileSync(
-      join(out, 'creators/sina/reels/15-launch-reel/edit.yaml'),
+      join(out, 'creators/demo/reels/15-launch-reel/edit.yaml'),
       'utf8',
     );
     expect(editText).toContain('title: Launch reel');
     expect(editText).not.toContain('clip.mp4');
-    const playbookText = readFileSync(join(out, 'formats/sina/reel/playbook.md'), 'utf8');
+    const playbookText = readFileSync(join(out, 'formats/demo/reel/playbook.md'), 'utf8');
     expect(playbookText).toBe('Open with the strongest line.\n');
 
     const parsed = await readExportDirectory(out);
@@ -269,8 +269,8 @@ describe('plain-file export (P9.13)', () => {
       spec: duplicateSpec,
       author: 'user:creator-1',
       reason: 'Duplicate folder.',
-      formatId: (await service.listFormats()).find((format) => format.creatorSlug === 'sina')?.id,
-      creatorSlug: 'sina',
+      formatId: (await service.listFormats()).find((format) => format.creatorSlug === 'demo')?.id,
+      creatorSlug: 'demo',
       slug: 'launch-reel',
       number: 15,
     });
@@ -279,7 +279,7 @@ describe('plain-file export (P9.13)', () => {
       EXPORT_IO_CODE,
     );
     expect(error.finding.data).toMatchObject({
-      folder: 'creators/sina/reels/15-launch-reel',
+      folder: 'creators/demo/reels/15-launch-reel',
       editIds: [REEL_EDIT_ID, duplicateEditId],
     });
   });
@@ -298,7 +298,7 @@ describe('plain-file export (P9.13)', () => {
       spec: {
         version: 1,
         kind: 'story',
-        preset: 'siavash/story',
+        preset: 'demo2/story',
         title: 'Station cut',
         sources: [{ id: 'A', path: 'footage/station.mov' }],
         segments: [{ id: 'L01', source: 'A', in: 0, out: 2 }],
@@ -321,19 +321,19 @@ describe('plain-file export (P9.13)', () => {
     const service = makeVersions();
     await seedCatalog(service);
     const out = tempDir();
-    const goldenPath = join(out, 'formats/sina/reel/golden.yaml');
+    const goldenPath = join(out, 'formats/demo/reel/golden.yaml');
     const goldenContent = '- edit: 15-launch-reel\n  why: Approved by owner.\n';
     mkdirSync(dirname(goldenPath), { recursive: true });
     writeFileSync(goldenPath, goldenContent);
-    const examplePath = join(out, 'formats/sina/reel/examples/example-1.yaml');
+    const examplePath = join(out, 'formats/demo/reel/examples/example-1.yaml');
     mkdirSync(dirname(examplePath), { recursive: true });
     writeFileSync(examplePath, 'title: Example\n');
 
     const result = await new ExportService({ versions: service }).exportAll({ dir: out });
     expect(readFileSync(goldenPath, 'utf8')).toBe(goldenContent);
     expect(existsSync(examplePath)).toBe(true);
-    expect(result.files).toContain('formats/sina/reel/golden.yaml');
-    expect(readFileSync(join(out, 'formats/siavash/story/golden.yaml'), 'utf8')).toBe(
+    expect(result.files).toContain('formats/demo/reel/golden.yaml');
+    expect(readFileSync(join(out, 'formats/demo2/story/golden.yaml'), 'utf8')).toBe(
       stringifyYamlValue([]),
     );
   });
@@ -366,7 +366,7 @@ describe('plain-file export (P9.13)', () => {
 
     const staleOut = tempDir();
     await exporter.exportAll({ dir: staleOut });
-    const staleDir = join(staleOut, 'creators/sina/reels/15-launch-reel/footage');
+    const staleDir = join(staleOut, 'creators/demo/reels/15-launch-reel/footage');
     mkdirSync(staleDir, { recursive: true });
     writeFileSync(join(staleDir, 'clip.mp4'), 'not a real video');
     chmodSync(staleDir, 0o555);
@@ -436,18 +436,18 @@ describe('plain-file export (P9.13)', () => {
     }
 
     const importedFormat = (await target.listFormats()).find(
-      (format) => format.creatorSlug === 'sina',
+      (format) => format.creatorSlug === 'demo',
     );
     expect(importedFormat).toBeDefined();
     const formats = await target.listFormats();
-    const sina = formats.find((format) => format.creatorSlug === 'sina');
-    if (sina === undefined) {
-      throw new Error('imported sina format is missing');
+    const demo = formats.find((format) => format.creatorSlug === 'demo');
+    if (demo === undefined) {
+      throw new Error('imported demo format is missing');
     }
-    const versions = await target.listFormatVersions(sina.id);
+    const versions = await target.listFormatVersions(demo.id);
     expect(versions[0]?.preset).toEqual({ version: 1, format: { fps: 30 } });
     expect(versions[0]?.playbook).toBe('Open with the strongest line.\n');
-    expect(importedFormat?.id).toBe(sina.id);
+    expect(importedFormat?.id).toBe(demo.id);
   });
 
   it('commits and pushes the export to a configured git mirror', async () => {
@@ -469,11 +469,11 @@ describe('plain-file export (P9.13)', () => {
     expect(result.gitMirror?.commit).toMatch(/^[0-9a-f]{40}$/);
     const treeFile = execFileSync(
       'git',
-      ['--git-dir', bare, 'show', 'HEAD:creators/sina/reels/15-launch-reel/edit.yaml'],
+      ['--git-dir', bare, 'show', 'HEAD:creators/demo/reels/15-launch-reel/edit.yaml'],
       { encoding: 'utf8' },
     );
     expect(treeFile).toBe(
-      readFileSync(join(out, 'creators/sina/reels/15-launch-reel/edit.yaml'), 'utf8'),
+      readFileSync(join(out, 'creators/demo/reels/15-launch-reel/edit.yaml'), 'utf8'),
     );
     const tracked = execFileSync(
       'git',
@@ -565,10 +565,10 @@ describe('plain-file export (P9.13)', () => {
     const exporter = new ExportService({ versions: service });
     await exporter.exportAll({ dir: out, gitMirror: mirror });
 
-    const staleDir = join(mirror, 'creators/sina/reels/01-stale');
+    const staleDir = join(mirror, 'creators/demo/reels/01-stale');
     mkdirSync(staleDir, { recursive: true });
     writeFileSync(join(staleDir, 'clip.mp4'), 'stale media');
-    execFileSync('git', ['-C', mirror, 'add', '--', 'creators/sina/reels/01-stale/clip.mp4']);
+    execFileSync('git', ['-C', mirror, 'add', '--', 'creators/demo/reels/01-stale/clip.mp4']);
     execFileSync('git', ['-C', mirror, 'commit', '-q', '-m', 'add stale media']);
     chmodSync(staleDir, 0o555);
     try {
@@ -586,10 +586,10 @@ describe('plain-file export (P9.13)', () => {
       join(broken, 'cutroom.workspace.yaml'),
       'version: 1\nname: demo\ncreators: []\npaths: {presets: presets, blocks: blocks}\n',
     );
-    mkdirSync(join(broken, 'creators/sina/reels/01-bad'), { recursive: true });
+    mkdirSync(join(broken, 'creators/demo/reels/01-bad'), { recursive: true });
     writeFileSync(
-      join(broken, 'creators/sina/reels/01-bad/edit.yaml'),
-      'version: 1\nkind: nope\npreset: sina/reel\ntitle: Bad\nsources: []\n',
+      join(broken, 'creators/demo/reels/01-bad/edit.yaml'),
+      'version: 1\nkind: nope\npreset: demo/reel\ntitle: Bad\nsources: []\n',
     );
     await expectFinding(readExportDirectory(broken), EXPORT_IO_CODE);
   });
@@ -602,7 +602,7 @@ describe('pull and push (P9.13)', () => {
     const directory = tempDir();
     const pulled = await pullEdit(service, REEL_EDIT_ID, directory);
     expect(pulled.editId).toBe(REEL_EDIT_ID);
-    expect(pulled.editFolder).toBe('creators/sina/reels/15-launch-reel');
+    expect(pulled.editFolder).toBe('creators/demo/reels/15-launch-reel');
     const editFile = join(directory, pulled.editFolder, 'edit.yaml');
     expect(readFileSync(editFile, 'utf8')).toContain('title: Launch reel');
     const pullMeta = JSON.parse(
@@ -610,7 +610,7 @@ describe('pull and push (P9.13)', () => {
     ) as { editId: string; versionId: string };
     expect(pullMeta.editId).toBe(REEL_EDIT_ID);
     expect(pullMeta.versionId).toBe(pulled.versionId);
-    expect(existsSync(join(directory, 'presets/sina/reel.yaml'))).toBe(true);
+    expect(existsSync(join(directory, 'presets/demo/reel.yaml'))).toBe(true);
     expect(existsSync(join(directory, 'cutroom.workspace.yaml'))).toBe(true);
 
     writeFileSync(
@@ -645,7 +645,7 @@ describe('pull and push (P9.13)', () => {
     const service = makeVersions();
     await seedCatalog(service);
     const directory = tempDir();
-    const goldenPath = join(directory, 'formats/sina/reel/golden.yaml');
+    const goldenPath = join(directory, 'formats/demo/reel/golden.yaml');
     const goldenContent = '- edit: 15-launch-reel\n  why: Kept.\n';
     mkdirSync(dirname(goldenPath), { recursive: true });
     writeFileSync(goldenPath, goldenContent);
@@ -664,14 +664,14 @@ describe('pull and push (P9.13)', () => {
       spec: {
         version: 1,
         kind: 'reel',
-        preset: 'sina/reel',
+        preset: 'demo/reel',
         title: 'Launch reel',
         sources: [{ id: 'A', path: 'footage/launch.mov' }],
         segments: [{ id: 'L01', source: 'A', in: 0, out: 2.5 }],
       },
       author: 'user:creator-1',
       reason: 'First reel version.',
-      creatorSlug: 'sina',
+      creatorSlug: 'demo',
       slug: 'launch-reel',
     });
     await store.saveEditMeta({

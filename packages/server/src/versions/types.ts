@@ -76,7 +76,7 @@ export interface EditExportMeta {
   editId: string;
   /** Format the edit belongs to, when known. */
   formatId: string | null;
-  /** Path-safe creator slug, such as `sina`. */
+  /** Path-safe creator slug, such as `demo`. */
   creatorSlug: string;
   /** Path-safe edit slug, such as `launch-reel`. */
   slug: string;

@@ -341,7 +341,7 @@ describe('clips node (P14.10)', () => {
 });
 
 describe('make-clips builder (P14.10)', () => {
-  const options = { preset: 'sina/reel', sourceId: 'A', sourcePath: 'footage/long.mov' };
+  const options = { preset: 'demo/reel', sourceId: 'A', sourcePath: 'footage/long.mov' };
 
   it('builds one schema-valid reel edit per chosen candidate at station 2', () => {
     const built = buildClipReelEdits([candidate()], options);
@@ -356,7 +356,7 @@ describe('make-clips builder (P14.10)', () => {
     expect(built[0]?.candidateId).toBe('short-01');
     const edit = EditSchema.parse(built[0]?.edit);
     expect(edit.kind).toBe('reel');
-    expect(edit.preset).toBe('sina/reel');
+    expect(edit.preset).toBe('demo/reel');
     expect(edit.sources).toEqual([{ id: 'A', path: 'footage/long.mov' }]);
     expect(edit.segments).toEqual([
       { id: 'L01', source: 'A', in: 10.0, out: 13.0 },
@@ -472,7 +472,7 @@ describe('make-clips builder (P14.10)', () => {
 
   it('refuses an empty sourcePath with CR-E4307', () => {
     const failure = captureBuildError([candidate()], {
-      preset: 'sina/reel',
+      preset: 'demo/reel',
       sourceId: 'A',
       sourcePath: '',
     });
@@ -598,7 +598,7 @@ describe('clip reel end to end (done when)', () => {
       throw new Error('the finder proposed no candidate for the done-when chain');
     }
     const built = buildClipReelEdits([chosen], {
-      preset: 'sina/reel',
+      preset: 'demo/reel',
       sourceId: 'A',
       sourcePath,
     });
@@ -701,7 +701,7 @@ describe('clip reel end to end (done when)', () => {
 function captureBuildError(
   candidates: ClipCandidate[],
   options: { preset: string; sourceId: string; sourcePath: string } = {
-    preset: 'sina/reel',
+    preset: 'demo/reel',
     sourceId: 'A',
     sourcePath: 'footage/long.mov',
   },

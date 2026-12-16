@@ -85,7 +85,7 @@ function fixturePresetYaml(blocks?: readonly string[]): string {
     'version: 1',
     'extends: base/reel',
     'creator:',
-    '  id: sina',
+    '  id: demo',
     'language:',
     '  ui: fa',
     '  digits: persian',
@@ -109,7 +109,7 @@ function fixtureEditYaml(cueLines: readonly string[] = []): string {
   return [
     'version: 1',
     'kind: reel',
-    'preset: sina/reel',
+    'preset: demo/reel',
     'title: Check fixture',
     'sources:',
     '  - id: A',

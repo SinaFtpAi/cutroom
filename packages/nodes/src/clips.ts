@@ -206,7 +206,7 @@ export interface ClipCandidate {
  * transcript was aligned from.
  */
 export interface BuildClipReelEditsOptions {
-  /** Preset path of the reel edits, such as `sina/reel`. */
+  /** Preset path of the reel edits, such as `demo/reel`. */
   preset: string;
   /** Source id the segments reference, such as `A`. */
   sourceId: string;

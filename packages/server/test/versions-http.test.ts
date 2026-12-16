@@ -77,7 +77,7 @@ async function seedEdit(app: ServerApp): Promise<string> {
     spec: {
       version: 1,
       kind: 'story',
-      preset: 'siavash/story',
+      preset: 'demo2/story',
       title: 'Minimal story example',
       sources: [{ id: 'A', path: 'footage/story-min.mov' }],
       segments: [
@@ -143,7 +143,7 @@ describe('version and format routes (P9.13)', () => {
       spec: {
         version: 1,
         kind: 'story',
-        preset: 'siavash/story',
+        preset: 'demo2/story',
         title: 'Changed title',
         sources: [{ id: 'A', path: 'footage/story-min.mov' }],
       },

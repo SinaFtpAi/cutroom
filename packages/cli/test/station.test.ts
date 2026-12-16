@@ -47,7 +47,7 @@ async function seededServer(): Promise<{ baseUrl: string }> {
     spec: {
       version: 1,
       kind: 'story',
-      preset: 'siavash/story',
+      preset: 'demo2/story',
       title: 'Minimal story example',
       sources: [{ id: 'A', path: 'footage/story-min.mov' }],
       script: 'script.yaml',

@@ -251,12 +251,12 @@ describe('check page audits', () => {
     });
     const handleLine = element({
       selector: '#handle',
-      text: 'حساب plan@sina_codes را ببین',
+      text: 'حساب plan@demo_codes را ببین',
       isCaption: true,
       style: { ...STYLE, direction: 'rtl' },
       runs: [
         { text: 'حساب ', dir: 'rtl', x: 800, lineY: 400 },
-        { text: 'plan@sina_codes', dir: 'ltr', x: 500, lineY: 400 },
+        { text: 'plan@demo_codes', dir: 'ltr', x: 500, lineY: 400 },
         { text: ' را ببین', dir: 'rtl', x: 300, lineY: 400 },
       ],
     });
@@ -273,13 +273,13 @@ describe('check page audits', () => {
       ['rtl', '\u200Cت رو'],
     ]);
     expect(
-      expectedDirectionRuns('حساب plan@sina_codes را ببین', 'rtl').map((run) => [
+      expectedDirectionRuns('حساب plan@demo_codes را ببین', 'rtl').map((run) => [
         run.dir,
         run.text,
       ]),
     ).toEqual([
       ['rtl', 'حساب'],
-      ['ltr', 'plan@sina_codes'],
+      ['ltr', 'plan@demo_codes'],
       ['rtl', 'را ببین'],
     ]);
   });
