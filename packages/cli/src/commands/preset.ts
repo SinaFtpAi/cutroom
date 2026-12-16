@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 
 import { CutroomError, explainPreset, finding, resolvePreset } from '@cutroom/core';
 import type { Finding, PresetExplanation, Resolved } from '@cutroom/core';
@@ -205,6 +205,37 @@ export function readTextFileOrFinding(
 }
 
 /**
+ * Canonicalizes a path whose tail may not exist yet. `realpathSync` needs
+ * an existing path, so the nearest existing ancestor is realpathed and the
+ * missing tail is appended unchanged. Without this, a workspace reached
+ * through a symlinked folder (for example a symlinked temp root) compares
+ * a realpathed workspace folder against a non-realpathed `blocks` path and
+ * falsely reports that the folder escapes the workspace.
+ *
+ * @param candidatePath - Path to canonicalize.
+ * @returns The canonical path, with any missing tail preserved.
+ */
+function canonicalPathFor(candidatePath: string): string {
+  const missingTail: string[] = [];
+  let existingPath = resolve(candidatePath);
+  while (!existsSync(existingPath)) {
+    const parentPath = dirname(existingPath);
+    if (parentPath === existingPath) {
+      break;
+    }
+    missingTail.unshift(basename(existingPath));
+    existingPath = parentPath;
+  }
+  let canonicalExistingPath = existingPath;
+  try {
+    canonicalExistingPath = realpathSync(existingPath);
+  } catch {
+    // Keep the resolved path: the boundary check below still applies.
+  }
+  return join(canonicalExistingPath, ...missingTail);
+}
+
+/**
  * Loads and validates the workspace file in one folder.
  *
  * @param dir - Absolute folder that should hold the workspace file.
@@ -242,19 +273,12 @@ export function loadWorkspaceAt(
   // folder: a scoped MCP lint (or any lint under an edit boundary) must
   // never follow a workspace config path outside that boundary, and a
   // symlinked folder cannot redirect the walk either.
-  const canonicalDir = existsSync(dir) ? realpathSync(dir) : resolve(dir);
+  const canonicalDir = canonicalPathFor(dir);
   for (const keyPath of ['paths.presets', 'paths.blocks'] as const) {
     const relativeValue =
       keyPath === 'paths.presets' ? loaded.data.paths.presets : loaded.data.paths.blocks;
     const resolvedPath = resolve(dir, relativeValue);
-    let canonicalPath = resolvedPath;
-    if (existsSync(resolvedPath)) {
-      try {
-        canonicalPath = realpathSync(resolvedPath);
-      } catch {
-        canonicalPath = resolvedPath;
-      }
-    }
+    const canonicalPath = canonicalPathFor(resolvedPath);
     if (canonicalPath !== canonicalDir && !canonicalPath.startsWith(`${canonicalDir}${sep}`)) {
       return {
         ok: false,
