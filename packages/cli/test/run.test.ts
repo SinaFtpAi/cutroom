@@ -1715,7 +1715,7 @@ describe('cutroom run (P3.09)', () => {
     // The processed voice enters the sound tail at sfx (finding 2).
     expect(registry.get('sfx')?.optionalInputs).toEqual({ voice: 'audio' });
     expect(registry.get('loudness')?.outputs).toEqual({ video: 'video', report: 'json' });
-    expect(registry.get('encode')?.optionalInputs).toEqual({ windows: 'json' });
+    expect(registry.get('encode')?.outputs).toEqual({ video: 'video' });
     expect(registry.get('composite')?.optionalInputs).toMatchObject({
       back: 'video',
       front: 'video',
