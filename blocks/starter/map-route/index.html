@@ -1,0 +1,207 @@
+<!doctype html>
+<html
+  lang="fa"
+  data-composition-variables='[{"id":"title","type":"string","label":"Map heading shown large at the top.","default":"مسیر پیشنهادی"},{"id":"eta","type":"string","label":"Short duration or subtitle shown beside the heading.","default":"۱۲ دقیقه"},{"id":"land","type":"string","label":"Offline land polygons as x,y x,y;... in the 1080x1080 map world.","default":"0,140 300,80 520,160 480,420 180,520 0,460;520,160 1080,120 1080,980 760,1040 620,760 700,440;0,460 180,520 380,720 300,1040 0,1040"},{"id":"roads","type":"string","label":"Offline road polylines as x,y x,y;... in the 1080x1080 map world.","default":"0,260 1080,300;0,520 1080,480;0,760 1080,820;180,0 260,1080;520,0 470,1080;820,0 880,1080;120,400 420,420 720,380 1000,360;300,180 340,540 420,880;620,220 700,580 780,900"},{"id":"route","type":"string","label":"Route polyline as x,y x,y ... in the 1080x1080 map world.","default":"260,760 360,680 460,610 560,530 650,450 700,380"},{"id":"pins","type":"string","label":"Up to four pins as label;x;y|... with Persian-safe labels.","default":"مبدأ;260;760|مقصد;700;380|ایستگاه;500;590"},{"id":"hexagons","type":"string","label":"Up to three hexagons as x;y;radius|... in map world pixels.","default":"360;460;100|600;560;120|640;400;90"},{"id":"theme","type":"enum","label":"Map palette: night or day.","default":"night","options":[{"value":"night","label":"Night"},{"value":"day","label":"Day"}]},{"id":"cameraFromX","type":"number","label":"Start camera centre x.","default":520},{"id":"cameraFromY","type":"number","label":"Start camera centre y.","default":620},{"id":"cameraFromZoom","type":"number","label":"Start camera zoom.","default":0.95},{"id":"cameraToX","type":"number","label":"End camera centre x.","default":590},{"id":"cameraToY","type":"number","label":"End camera centre y.","default":500},{"id":"cameraToZoom","type":"number","label":"End camera zoom.","default":1.02},{"id":"carFrom","type":"number","label":"Car start percent along the route.","default":8},{"id":"carTo","type":"number","label":"Car end percent along the route.","default":92},{"id":"carOffset","type":"number","label":"Percent gap between successive cars.","default":14},{"id":"carCount","type":"number","label":"Cars on the route, from 1 to 3.","default":2}]'
+>
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="starter-map-route"
+      data-start="0"
+      data-duration="8"
+      data-width="1080"
+      data-height="1920"
+    >
+      <div id="map-route-root" data-theme="night">
+        <div id="map-route-card" class="map-card">
+          <span class="map-header" dir="rtl">
+            <span
+              id="map-route-title"
+              class="map-title"
+              dir="rtl"
+              lang="fa"
+              data-var-text="title"
+              data-layout-allow-occlusion
+              >مسیر پیشنهادی</span
+            >
+            <span
+              id="map-route-eta"
+              class="map-eta"
+              dir="rtl"
+              lang="fa"
+              data-var-text="eta"
+              data-layout-allow-occlusion
+              >۱۲ دقیقه</span
+            >
+          </span>
+          <span class="map-viewport">
+            <span id="map-route-world" data-layout-allow-overflow>
+              <svg
+                id="map-route-svg"
+                class="clip map-svg"
+                data-start="0"
+                data-duration="8"
+                data-track-index="1"
+                data-layout-allow-overflow
+                viewBox="0 0 1080 1080"
+                width="1080"
+                height="1080"
+                aria-hidden="true"
+              >
+                <path
+                  id="map-route-land"
+                  class="map-land"
+                  d="M 0 140 L 300 80 L 520 160 L 480 420 L 180 520 L 0 460 Z M 520 160 L 1080 120 L 1080 980 L 760 1040 L 620 760 L 700 440 Z M 0 460 L 180 520 L 380 720 L 300 1040 L 0 1040 Z"
+                ></path>
+                <path
+                  id="map-route-roads"
+                  class="map-roads"
+                  d="M 0 260 L 1080 300 M 0 520 L 1080 480 M 0 760 L 1080 820 M 180 0 L 260 1080 M 520 0 L 470 1080 M 820 0 L 880 1080 M 120 400 L 420 420 L 720 380 L 1000 360 M 300 180 L 340 540 L 420 880 M 620 220 L 700 580 L 780 900"
+                ></path>
+                <path
+                  id="map-route-route"
+                  class="map-route"
+                  d="M 120 830 L 260 700 L 430 610 L 560 500 L 680 420 L 800 330 L 940 260"
+                ></path>
+                <polygon
+                  id="map-route-hex-0"
+                  class="map-hex"
+                  points="320,310 372,340 372,400 320,430 268,400 268,340"
+                ></polygon>
+                <polygon
+                  id="map-route-hex-1"
+                  class="map-hex"
+                  points="640,410 705,447 705,522 640,560 575,522 575,447"
+                ></polygon>
+                <polygon
+                  id="map-route-hex-2"
+                  class="map-hex"
+                  points="820,253 863,278 863,327 820,353 777,327 777,278"
+                ></polygon>
+              </svg>
+              <span id="map-route-pins">
+                <span id="map-route-pin-0" class="map-pin">
+                  <span class="pin-dot"></span
+                  ><span
+                    id="map-route-pin-0-label"
+                    class="pin-label"
+                    dir="rtl"
+                    lang="fa"
+                    data-layout-allow-occlusion
+                    data-layout-allow-overflow
+                    >مبدأ</span
+                  >
+                </span>
+                <span id="map-route-pin-1" class="map-pin">
+                  <span class="pin-dot"></span
+                  ><span
+                    id="map-route-pin-1-label"
+                    class="pin-label"
+                    dir="rtl"
+                    lang="fa"
+                    data-layout-allow-occlusion
+                    data-layout-allow-overflow
+                    >مقصد</span
+                  >
+                </span>
+                <span id="map-route-pin-2" class="map-pin">
+                  <span class="pin-dot"></span
+                  ><span
+                    id="map-route-pin-2-label"
+                    class="pin-label"
+                    dir="rtl"
+                    lang="fa"
+                    data-layout-allow-occlusion
+                    data-layout-allow-overflow
+                    >ایستگاه</span
+                  >
+                </span>
+                <span id="map-route-pin-3" class="map-pin" style="opacity: 0">
+                  <span class="pin-dot"></span
+                  ><span
+                    id="map-route-pin-3-label"
+                    class="pin-label"
+                    dir="rtl"
+                    lang="fa"
+                    data-layout-allow-occlusion
+                    data-layout-allow-overflow
+                    >ایستگاه</span
+                  >
+                </span>
+              </span>
+              <span id="map-route-car-0" class="map-car"></span>
+              <span id="map-route-car-1" class="map-car"></span>
+              <span id="map-route-car-2" class="map-car" style="opacity: 0"></span>
+            </span>
+          </span>
+        </div>
+      </div>
+    </div>
+    <script src="map-route.js"></script>
+    <script>
+      // Authored reusable map block (task P5.15, feature F-43b): all map
+      // data arrives through declared HyperFrames-native variables, so a
+      // map reel carries data only and never a custom map engine. The
+      // timeline is a pure function of seek time in seconds (no clock, no
+      // randomness, no network), so rendered frames stay deterministic.
+      // The timeline registers before any DOM write, so a missing element
+      // or a non-finite cue number can never skip registration.
+      const DURATION_SECONDS = 8;
+      window.__timelines = window.__timelines || {};
+      let currentTimeSeconds = 0;
+      const timeline = {
+        duration: () => DURATION_SECONDS,
+        seek: (timeSeconds) => {
+          currentTimeSeconds = timeSeconds;
+          applySeek(timeSeconds);
+        },
+        totalTime: (timeSeconds) => {
+          if (typeof timeSeconds === 'number') {
+            currentTimeSeconds = timeSeconds;
+            applySeek(timeSeconds);
+            return timeSeconds;
+          }
+          return currentTimeSeconds;
+        },
+        paused: () => true,
+        pause: () => undefined,
+        play: () => undefined,
+        timeScale: () => 1,
+      };
+      window.__timelines['starter-map-route'] = timeline;
+      // Native HyperFrames variables only (task P5.14): the host mount
+      // layers cue values over the declared defaults, so getVariables()
+      // gives cue values directly and needs no Cutroom host object.
+      const scopedVars = window.__hyperframes?.getVariables?.() ?? {};
+      const mapConfig = {
+        land: scopedVars.land,
+        roads: scopedVars.roads,
+        route: scopedVars.route,
+        pins: scopedVars.pins,
+        hexagons: scopedVars.hexagons,
+        theme: scopedVars.theme,
+        cameraFromX: scopedVars.cameraFromX,
+        cameraFromY: scopedVars.cameraFromY,
+        cameraFromZoom: scopedVars.cameraFromZoom,
+        cameraToX: scopedVars.cameraToX,
+        cameraToY: scopedVars.cameraToY,
+        cameraToZoom: scopedVars.cameraToZoom,
+        carFrom: scopedVars.carFrom,
+        carTo: scopedVars.carTo,
+        carOffset: scopedVars.carOffset,
+        carCount: scopedVars.carCount,
+      };
+      const mapScene = window.MapRouteEngine?.prepareMap?.(mapConfig) ?? null;
+      function applySeek(timeSeconds) {
+        if (mapScene !== null && window.MapRouteEngine) {
+          window.MapRouteEngine.applyFrame(document, mapScene, timeSeconds);
+        }
+      }
+      applySeek(0);
+    </script>
+  </body>
+</html>

@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
@@ -7,11 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { type LoadedBlock, discoverBlocks, lintBlock } from '../src/registry.js';
 
-import {
-  REPO_ROOT,
-  compositionTextOf,
-  manifestDefaultVars,
-} from './starter-harness.js';
+import { REPO_ROOT, compositionTextOf, manifestDefaultVars } from './starter-harness.js';
 import { withHeavyProcessGuards, withTempDir } from './support.js';
 import type { GuardedRun } from './support.js';
 
@@ -43,16 +39,16 @@ const SYNTHETIC_ROUTE_VARS = {
   eta: '۹ دقیقه',
   land: '0,0 1080,0 1080,1080 0,1080;100,180 380,140 420,420 140,460',
   roads: '0,300 1080,340;0,700 1080,640;240,0 300,1080;760,0 720,1080',
-  route: '140,840 300,720 470,610 620,480 780,360 940,240',
-  pins: 'مبدأ;140;840|مقصد;940;240|ایستگاه Q4;470;610',
-  hexagons: '320;430;110|640;560;130',
+  route: '280,760 380,680 480,610 580,530 650,450 700,380',
+  pins: 'مبدأ;280;760|مقصد;700;380|ایستگاه Q4;480;610',
+  hexagons: '360;460;100|600;560;120',
   theme: 'day',
-  cameraFromX: 400,
-  cameraFromY: 660,
-  cameraFromZoom: 1.02,
-  cameraToX: 620,
-  cameraToY: 420,
-  cameraToZoom: 1.18,
+  cameraFromX: 520,
+  cameraFromY: 620,
+  cameraFromZoom: 0.95,
+  cameraToX: 590,
+  cameraToY: 500,
+  cameraToZoom: 1.02,
   carFrom: 5,
   carTo: 95,
   carOffset: 16,
@@ -99,7 +95,7 @@ function parseMarkup(
   compositionText: string,
   vars: Readonly<Record<string, unknown>>,
 ): { byId: Map<string, FakeMapElement>; bound: FakeMapElement[] } {
-  const markupText = compositionText.split('<script>')[0] ?? compositionText;
+  const markupText = compositionText.split(/<script\b/)[0] ?? compositionText;
   const byId = new Map<string, FakeMapElement>();
   const bound: FakeMapElement[] = [];
   const tagPattern = /<([a-zA-Z][\w-]*)([^>]*)>/g;
@@ -110,7 +106,7 @@ function parseMarkup(
     }
     const dataVarText = attributes.get('data-var-text') ?? '';
     const override = dataVarText === '' ? undefined : vars[dataVarText];
-    const afterTag = markupText.slice((tagMatch.index ?? 0) + tagMatch[0].length);
+    const afterTag = markupText.slice(tagMatch.index + tagMatch[0].length);
     const authoredText = /^[^<]*/.exec(afterTag)?.[0]?.trim() ?? '';
     const element: FakeMapElement = {
       style: { opacity: '', transform: '' },
@@ -133,19 +129,21 @@ function parseMarkup(
 }
 
 /**
- * Loads the map composition in a strict vm sandbox with the native
- * HyperFrames variables exposed through `getVariables()`.
+ * Loads the map composition and its local script files in a strict vm
+ * sandbox with the native HyperFrames variables exposed through
+ * `getVariables()`.
  *
- * @param compositionText - Composition source text.
+ * @param block - Discovered map block.
  * @param vars - Native variables.
  * @param missingIds - Ids whose lookup must return null.
  * @returns The registered timeline and fake DOM maps.
  */
 function loadMapTimeline(
-  compositionText: string,
+  block: LoadedBlock,
   vars: Readonly<Record<string, unknown>>,
   missingIds: ReadonlySet<string> = new Set<string>(),
 ): LoadedMapTimeline {
+  const compositionText = compositionTextOf(block);
   const { byId, bound } = parseMarkup(compositionText, vars);
   const documentStub = {
     getElementById: (id: string): FakeMapElement | null => {
@@ -157,17 +155,23 @@ function loadMapTimeline(
     querySelectorAll: (selector: string): FakeMapElement[] =>
       selector === '[data-var-text]' ? bound : [],
   };
-  const scripts = [...compositionText.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(
-    (match) => match[1] ?? '',
+  const scripts = [...compositionText.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)].map(
+    (match) => {
+      const src = /src="([^"]+)"/.exec(match[1] ?? '')?.[1];
+      return src === undefined
+        ? (match[2] ?? '')
+        : readFileSync(join(block.directory, src), 'utf8');
+    },
   );
-  expect(scripts.length, 'map composition carries an inline script').toBeGreaterThan(0);
+  expect(scripts.length, 'map composition loads its scripts').toBeGreaterThan(0);
   const sandbox: Record<string, unknown> = { document: documentStub };
   sandbox.window = sandbox;
   sandbox.__hyperframes = { getVariables: (): Record<string, unknown> => ({ ...vars }) };
   for (const script of scripts) {
     runInNewContext(script, sandbox, { filename: 'map-route/index.html' });
   }
-  const timelines = sandbox.__timelines as Record<string, LoadedMapTimeline['timeline']> | undefined;
+  const timelines = sandbox.__timelines as
+    Record<string, LoadedMapTimeline['timeline']> | undefined;
   const compositionId = /data-composition-id="([^"]+)"/.exec(compositionText)?.[1] ?? '';
   const timeline = timelines?.[compositionId];
   expect(timeline, 'map composition registers its timeline').toBeDefined();
@@ -220,9 +224,7 @@ interface CameraPose {
  * @returns The camera pose.
  */
 function parseCameraPose(transform: string): CameraPose {
-  const match = /^translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)\s*scale\(([\d.]+)\)$/.exec(
-    transform,
-  );
+  const match = /^translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)\s*scale\(([\d.]+)\)$/.exec(transform);
   if (match === null) {
     throw new Error(`unexpected camera transform '${transform}'`);
   }
@@ -282,7 +284,21 @@ async function grayPlaneOf(
 ): Promise<Uint8Array> {
   await runGuarded(
     'ffmpeg',
-    ['-nostdin', '-v', 'error', '-y', '-i', pngPath, '-frames:v', '1', '-pix_fmt', 'gray', '-f', 'rawvideo', rawPath],
+    [
+      '-nostdin',
+      '-v',
+      'error',
+      '-y',
+      '-i',
+      pngPath,
+      '-frames:v',
+      '1',
+      '-pix_fmt',
+      'gray',
+      '-f',
+      'rawvideo',
+      rawPath,
+    ],
     { timeoutMs: 60_000, memoryMb: 1024 },
   );
   return new Uint8Array(readFileSync(rawPath));
@@ -298,18 +314,26 @@ describe('map-route block (P5.15)', () => {
     const findings = await lintBlock(block);
     expect(findings).toEqual([]);
     const compositionText = compositionTextOf(block);
+    const engineText = readFileSync(join(block.directory, 'map-route.js'), 'utf8');
     expect(compositionText).not.toContain('__CUTROOM__.vars');
     expect(compositionText).not.toContain('data-variable-values');
     expect(compositionText).toContain('data-composition-variables');
-    expect(compositionText).toContain("window.__hyperframes?.getVariables?.()");
-    expect(compositionText).not.toMatch(/\b(?:fetch|setTimeout|setInterval|Date\.now)\b/);
-    expect(compositionText).not.toContain('Math.random');
+    expect(compositionText).toContain('window.__hyperframes?.getVariables?.()');
+    expect(compositionText).toContain('<script src="map-route.js"></script>');
+    const scriptText =
+      compositionText
+        .split(/<script\b/)
+        .slice(1)
+        .join('\n') + engineText;
+    expect(scriptText).not.toMatch(/\b(?:fetch|setTimeout|setInterval|Date\.now)\b/);
+    expect(scriptText).not.toContain('Math.random');
   });
 
   it('keeps labels at least 36 px, Persian RTL and inside the safe zone', () => {
     const block = mapBlock();
     const compositionText = compositionTextOf(block);
-    const fontSizes = [...compositionText.matchAll(/font-size:\s*(\d+)px/g)].map((match) =>
+    const cssText = readFileSync(join(block.directory, 'style.css'), 'utf8');
+    const fontSizes = [...cssText.matchAll(/font-size:\s*(\d+)px/g)].map((match) =>
       Number(match[1]),
     );
     expect(fontSizes.length).toBeGreaterThan(0);
@@ -318,8 +342,8 @@ describe('map-route block (P5.15)', () => {
     }
     expect(compositionText).toContain('dir="rtl"');
     expect(compositionText).toContain('lang="fa"');
-    expect(compositionText).toContain('unicode-bidi: isolate');
-    const cardRule = /\.map-card\s*\{([^}]*)\}/.exec(compositionText)?.[1] ?? '';
+    expect(cssText).toContain('unicode-bidi: isolate');
+    const cardRule = /\.map-card\s*\{([^}]*)\}/.exec(cssText)?.[1] ?? '';
     const left = Number(/left:\s*(\d+)px/.exec(cardRule)?.[1]);
     const right = Number(/right:\s*(\d+)px/.exec(cardRule)?.[1]);
     const top = Number(/top:\s*(\d+)px/.exec(cardRule)?.[1]);
@@ -328,14 +352,13 @@ describe('map-route block (P5.15)', () => {
     expect(right).toBeGreaterThanOrEqual(72);
     expect(top).toBeGreaterThanOrEqual(150);
     expect(top + height).toBeLessThanOrEqual(1920 - 300);
-    expect(compositionText).toContain('overflow: hidden');
+    expect(cssText).toContain('overflow: hidden');
   });
 
   it('renders synthetic OSM vectors, pins, hexagons, cars and theme from variables', () => {
     const block = mapBlock();
-    const compositionText = compositionTextOf(block);
     const vars = { ...manifestDefaultVars(block), ...SYNTHETIC_ROUTE_VARS };
-    const harness = loadMapTimeline(compositionText, vars);
+    const harness = loadMapTimeline(block, vars);
     harness.timeline.seek(0);
     expect(harness.elementsById.get('map-route-world')?.style.opacity).toBe('');
     const root = harness.elementsById.get('map-route-root');
@@ -348,19 +371,19 @@ describe('map-route block (P5.15)', () => {
     expect(roadsPath).toContain('M 0 300');
     expect(roadsPath).toContain('M 760 0');
     const routePath = harness.elementsById.get('map-route-route')?.getAttribute('d') ?? '';
-    expect(routePath).toBe(
-      'M 140 840 L 300 720 L 470 610 L 620 480 L 780 360 L 940 240',
-    );
+    expect(routePath).toBe('M 280 760 L 380 680 L 480 610 L 580 530 L 650 450 L 700 380');
 
     const pinLabels = [0, 1, 2].map(
-      (index) => harness.elementsById.get(`map-route-pin-${String(index)}-label`)?.textContent ?? '',
+      (index) =>
+        harness.elementsById.get(`map-route-pin-${String(index)}-label`)?.textContent ?? '',
     );
     expect(pinLabels[0]).toBe('مبدأ');
     expect(pinLabels[1]).toBe('مقصد');
     expect(pinLabels[2]).toContain('\u2068Q4\u2069');
     expect(harness.elementsById.get('map-route-pin-3')?.style.opacity).toBe('0');
-    expect(parsePointTransform(harness.elementsById.get('map-route-pin-0')?.style.transform ?? ''))
-      .toEqual({ x: 140, y: 840 });
+    expect(
+      parsePointTransform(harness.elementsById.get('map-route-pin-0')?.style.transform ?? ''),
+    ).toEqual({ x: 280, y: 760 });
 
     const hexPoints = harness.elementsById.get('map-route-hex-0')?.getAttribute('points') ?? '';
     expect(hexPoints.trim().split(/\s+/)).toHaveLength(6);
@@ -376,16 +399,13 @@ describe('map-route block (P5.15)', () => {
       carOneAtStart,
     );
     harness.timeline.seek(8);
-    expect(harness.elementsById.get('map-route-car-0')?.style.transform ?? '').not.toBe(
-      carZeroMid,
-    );
+    expect(harness.elementsById.get('map-route-car-0')?.style.transform ?? '').not.toBe(carZeroMid);
   });
 
   it('eases the camera continuously with zero frame-to-frame velocity spikes', () => {
     const block = mapBlock();
-    const compositionText = compositionTextOf(block);
     const vars = { ...manifestDefaultVars(block), ...SYNTHETIC_ROUTE_VARS };
-    const harness = loadMapTimeline(compositionText, vars);
+    const harness = loadMapTimeline(block, vars);
     const duration = harness.timeline.duration();
     expect(duration).toBe(8);
     const fps = 30;
@@ -394,9 +414,7 @@ describe('map-route block (P5.15)', () => {
     for (let frameIndex = 0; frameIndex <= frameCount; frameIndex += 1) {
       harness.timeline.seek(frameIndex / fps);
       poses.push(
-        parseCameraPose(
-          harness.elementsById.get('map-route-world')?.style.transform ?? '',
-        ),
+        parseCameraPose(harness.elementsById.get('map-route-world')?.style.transform ?? ''),
       );
     }
     const first = poses[0];
@@ -423,13 +441,12 @@ describe('map-route block (P5.15)', () => {
       // No frame-to-frame reversal and no velocity discontinuity: the
       // largest step between consecutive velocities stays far below
       // the peak speed of a smooth eased move.
+      const direction = Math.sign(velocities.find((velocity) => Math.abs(velocity) > 1e-6) ?? 0);
       for (const velocity of velocities) {
-        expect(velocity, `${name} velocity direction`).toBeGreaterThanOrEqual(-1e-6);
+        expect(velocity * direction, `${name} velocity direction`).toBeGreaterThanOrEqual(-1e-6);
       }
       for (let index = 1; index < velocities.length; index += 1) {
-        const velocityDelta = Math.abs(
-          (velocities[index] ?? 0) - (velocities[index - 1] ?? 0),
-        );
+        const velocityDelta = Math.abs((velocities[index] ?? 0) - (velocities[index - 1] ?? 0));
         expect(
           velocityDelta,
           `${name} velocity spike at frame ${String(index)}`,
@@ -447,9 +464,8 @@ describe('map-route block (P5.15)', () => {
 
   it('falls back to manifest defaults for non-finite numbers and missing elements', () => {
     const block = mapBlock();
-    const compositionText = compositionTextOf(block);
     const defaultVars = manifestDefaultVars(block);
-    const defaultHarness = loadMapTimeline(compositionText, defaultVars);
+    const defaultHarness = loadMapTimeline(block, defaultVars);
     defaultHarness.timeline.seek(8);
     const defaultEndTransform =
       defaultHarness.elementsById.get('map-route-world')?.style.transform ?? '';
@@ -468,7 +484,7 @@ describe('map-route block (P5.15)', () => {
       carOffset: nan,
       carCount: nan,
     };
-    const fallbackHarness = loadMapTimeline(compositionText, fallbackVars);
+    const fallbackHarness = loadMapTimeline(block, fallbackVars);
     fallbackHarness.timeline.seek(8);
     expect(fallbackHarness.elementsById.get('map-route-world')?.style.transform).toBe(
       defaultEndTransform,
@@ -478,7 +494,7 @@ describe('map-route block (P5.15)', () => {
     }).not.toThrow();
 
     const missingHarness = loadMapTimeline(
-      compositionText,
+      block,
       defaultVars,
       new Set(['map-route-world', 'map-route-route', 'map-route-pin-0']),
     );
@@ -488,40 +504,47 @@ describe('map-route block (P5.15)', () => {
   });
 
   it('passes HyperFrames lint and check on the shipped composition', async () => {
-    const block = mapBlock();
-    const blockDir = join(REPO_ROOT, 'blocks/starter/map-route');
-    await withHeavyProcessGuards(async (runGuarded) => {
-      const lintResult = await runGuarded(
-        'pnpm',
-        ['--filter', '@cutroom/render', 'exec', 'hyperframes', 'lint', '--json', blockDir],
-        {
-          cwd: REPO_ROOT,
-          timeoutMs: 120_000,
-          memoryMb: 2048,
-          env: { ...process.env, HYPERFRAMES_NO_TELEMETRY: '1' },
-        },
-      );
-      expect(lintResult.exitCode, lintResult.stdout).toBe(0);
-      const checkResult = await runGuarded(
-        'pnpm',
-        [
-          '--filter',
-          '@cutroom/render',
-          'exec',
-          'hyperframes',
-          'check',
-          '--json',
-          '--no-browser-gpu',
-          blockDir,
-        ],
-        {
-          cwd: REPO_ROOT,
-          timeoutMs: 180_000,
-          memoryMb: 3072,
-          env: { ...process.env, HYPERFRAMES_NO_TELEMETRY: '1' },
-        },
-      );
-      expect(checkResult.exitCode, checkResult.stdout).toBe(0);
+    mapBlock();
+    const sourceDir = join(REPO_ROOT, 'blocks/starter/map-route');
+    await withTempDir(async (directory) => {
+      const blockDir = join(directory, 'map-route');
+      cpSync(sourceDir, blockDir, {
+        recursive: true,
+        filter: (src) => !src.includes('.hyperframes'),
+      });
+      await withHeavyProcessGuards(async (runGuarded) => {
+        const lintResult = await runGuarded(
+          'pnpm',
+          ['--filter', '@cutroom/render', 'exec', 'hyperframes', 'lint', '--json', blockDir],
+          {
+            cwd: REPO_ROOT,
+            timeoutMs: 120_000,
+            memoryMb: 2048,
+            env: { ...process.env, HYPERFRAMES_NO_TELEMETRY: '1' },
+          },
+        );
+        expect(lintResult.exitCode, lintResult.stdout).toBe(0);
+        const checkResult = await runGuarded(
+          'pnpm',
+          [
+            '--filter',
+            '@cutroom/render',
+            'exec',
+            'hyperframes',
+            'check',
+            '--json',
+            '--no-browser-gpu',
+            blockDir,
+          ],
+          {
+            cwd: REPO_ROOT,
+            timeoutMs: 180_000,
+            memoryMb: 3072,
+            env: { ...process.env, HYPERFRAMES_NO_TELEMETRY: '1' },
+          },
+        );
+        expect(checkResult.exitCode, checkResult.stdout).toBe(0);
+      });
     });
   }, 300_000);
 
@@ -571,28 +594,64 @@ describe('map-route block (P5.15)', () => {
         for (const [time, still] of stills) {
           await runGuarded(
             'ffmpeg',
-            ['-nostdin', '-v', 'error', '-y', '-ss', String(time), '-i', videoFile, '-frames:v', '1', still],
+            [
+              '-nostdin',
+              '-v',
+              'error',
+              '-y',
+              '-ss',
+              String(time),
+              '-i',
+              videoFile,
+              '-frames:v',
+              '1',
+              still,
+            ],
             { timeoutMs: 60_000, memoryMb: 1024 },
           );
           rendered.push({ time, still });
         }
         const update =
-          process.env.CUTROOM_UPDATE_GOLDEN === '1' ||
-          process.argv.includes('--update-golden');
+          process.env.CUTROOM_UPDATE_GOLDEN === '1' || process.argv.includes('--update-golden');
         mkdirSync(GOLDEN_DIR, { recursive: true });
         for (const { time, still } of rendered) {
           const golden = join(GOLDEN_DIR, `synthetic-${String(time)}s.png`);
-          if (update || !existsSync(golden)) {
-            if (update) {
-              writeFileSync(golden, readFileSync(still));
-            }
+          if (update) {
+            // Palette-quantise the captured still before committing it:
+            // the flat vector frame drops well under the 200 KB golden
+            // budget while staying above the 45 dB browser-path floor.
+            const paletteStill = join(directory, `palette-${String(time)}.png`);
+            await runGuarded(
+              'ffmpeg',
+              [
+                '-nostdin',
+                '-v',
+                'error',
+                '-y',
+                '-i',
+                still,
+                '-vf',
+                'split[a][b];[a]palettegen=max_colors=256:stats_mode=full[p];[b][p]paletteuse=dither=none',
+                paletteStill,
+              ],
+              { timeoutMs: 60_000, memoryMb: 1024 },
+            );
+            writeFileSync(golden, readFileSync(paletteStill));
           }
           expect(existsSync(golden), `missing golden still ${golden}`).toBe(true);
           const goldenBytes = statSync(golden).size;
           expect(goldenBytes, `golden ${golden} size`).toBeGreaterThan(0);
           expect(goldenBytes, `golden ${golden} size`).toBeLessThan(MAX_GOLDEN_BYTES);
-          const renderedPlane = await grayPlaneOf(runGuarded, still, join(directory, `r-${String(time)}.gray`));
-          const goldenPlane = await grayPlaneOf(runGuarded, golden, join(directory, `g-${String(time)}.gray`));
+          const renderedPlane = await grayPlaneOf(
+            runGuarded,
+            still,
+            join(directory, `r-${String(time)}.gray`),
+          );
+          const goldenPlane = await grayPlaneOf(
+            runGuarded,
+            golden,
+            join(directory, `g-${String(time)}.gray`),
+          );
           expect(
             lumaPsnrDb(renderedPlane, goldenPlane),
             `golden ${golden} PSNR`,

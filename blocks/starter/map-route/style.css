@@ -1,0 +1,193 @@
+/* TODO(#P5.04|lead): dedupe per-block Vazirmatn copies; fix when the P5.04 generator injects fonts from assets/fonts. Per-block copies keep standalone lint and snapshots working without a setup fetch. */
+@font-face {
+  font-family: 'Vazirmatn';
+  src: url('assets/fonts/Vazirmatn-Regular.ttf') format('truetype');
+  font-weight: 400;
+}
+@font-face {
+  font-family: 'Vazirmatn';
+  src: url('assets/fonts/Vazirmatn-Bold.ttf') format('truetype');
+  font-weight: 700;
+}
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+html,
+body {
+  width: 1080px;
+  height: 1920px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+}
+body {
+  font-family: 'Vazirmatn', sans-serif;
+}
+#root {
+  position: relative;
+  width: 1080px;
+  height: 1920px;
+  overflow: hidden;
+}
+.map-card {
+  position: absolute;
+  left: 72px;
+  right: 72px;
+  top: 260px;
+  height: 1280px;
+  border-radius: 36px;
+  overflow: hidden;
+  background: #0b1220;
+  color: #ffffff;
+}
+#map-route-root[data-theme='day'] .map-card {
+  background: #f4f8fb;
+  color: #0f172a;
+}
+.map-header {
+  height: 160px;
+  /* Padding keeps the heading and duration inside the strictest social
+     safe box (120..888 px across and 288..1248 px down on 1080x1920). */
+  padding: 32px 120px 32px 48px;
+  display: flex;
+  direction: rtl;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+.map-title {
+  display: block;
+  font-size: 56px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.map-eta {
+  display: block;
+  flex-shrink: 0;
+  font-size: 38px;
+  line-height: 1.4;
+  color: #ffb199;
+}
+#map-route-root[data-theme='day'] .map-eta {
+  color: #c2410c;
+}
+.map-viewport {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 1120px;
+  overflow: hidden;
+  background: #07101a;
+}
+#map-route-root[data-theme='day'] .map-viewport {
+  background: #cfe2ee;
+}
+#map-route-world {
+  position: absolute;
+  display: block;
+  left: 0;
+  top: 0;
+  width: 1080px;
+  height: 1080px;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+#map-route-svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1080px;
+  height: 1080px;
+}
+.map-land {
+  fill: #1b2f42;
+  fill-rule: evenodd;
+}
+#map-route-root[data-theme='day'] .map-land {
+  fill: #dce9df;
+}
+.map-roads {
+  fill: none;
+  stroke: #3d5a73;
+  stroke-width: 10;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#map-route-root[data-theme='day'] .map-roads {
+  stroke: #94a9b8;
+}
+.map-route {
+  fill: none;
+  stroke: #ff6b45;
+  stroke-width: 18;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.map-hex {
+  fill: rgba(255, 107, 69, 0.16);
+  stroke: rgba(255, 107, 69, 0.65);
+  stroke-width: 6;
+}
+#map-route-root[data-theme='day'] .map-hex {
+  fill: rgba(194, 65, 12, 0.12);
+  stroke: rgba(194, 65, 12, 0.55);
+}
+.map-pin {
+  position: absolute;
+  display: block;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+.pin-dot {
+  position: absolute;
+  left: -9px;
+  top: -9px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ff6b45;
+  border: 3px solid #ffffff;
+}
+.pin-label {
+  position: absolute;
+  right: -8px;
+  bottom: 18px;
+  display: block;
+  white-space: nowrap;
+  font-size: 38px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #ffffff;
+  unicode-bidi: isolate;
+}
+#map-route-root[data-theme='day'] .pin-label {
+  color: #0f172a;
+}
+.map-car {
+  position: absolute;
+  display: block;
+  left: 0;
+  top: 0;
+  width: 30px;
+  height: 18px;
+  border-radius: 9px;
+  background: #ffd166;
+  border: 3px solid #ffffff;
+  transform-origin: 15px 9px;
+}
+#map-route-root[data-theme='day'] .map-car {
+  border-color: #0f172a;
+}
+/* Bidi isolation for cue-bound and script-written text: an embedded
+   Latin run or number in an override must not reorder against the
+   surrounding Persian text. A <span> element would isolate too, but
+   HyperFrames lint treats <span> as a timeline element that needs a
+   sub-composition, so the equivalent CSS isolation carries it. */
+[data-var-text],
+.pin-label {
+  unicode-bidi: isolate;
+}

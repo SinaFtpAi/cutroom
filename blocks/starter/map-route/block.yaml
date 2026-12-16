@@ -1,0 +1,72 @@
+version: 1
+name: starter/map-route
+description: 'Reusable offline map: OSM-style land and road vectors, a route, pins, hexagons, animated cars and an eased camera.'
+layer: [back, front]
+duration: { min_s: 4, default: 8 }
+variables:
+  - {
+      id: title,
+      type: string,
+      default: 'مسیر پیشنهادی',
+      description: 'Map heading shown large at the top.',
+    }
+  - {
+      id: eta,
+      type: string,
+      default: '۱۲ دقیقه',
+      description: 'Short duration or subtitle shown beside the heading.',
+    }
+  - {
+      id: land,
+      type: string,
+      default: '0,140 300,80 520,160 480,420 180,520 0,460;520,160 1080,120 1080,980 760,1040 620,760 700,440;0,460 180,520 380,720 300,1040 0,1040',
+      description: 'Offline land polygons as "x,y x,y;..." in the 1080x1080 map world.',
+    }
+  - {
+      id: roads,
+      type: string,
+      default: '0,260 1080,300;0,520 1080,480;0,760 1080,820;180,0 260,1080;520,0 470,1080;820,0 880,1080;120,400 420,420 720,380 1000,360;300,180 340,540 420,880;620,220 700,580 780,900',
+      description: 'Offline road polylines as "x,y x,y;..." in the 1080x1080 map world.',
+    }
+  - {
+      id: route,
+      type: string,
+      default: '260,760 360,680 460,610 560,530 650,450 700,380',
+      description: 'Route polyline as "x,y x,y ..." in the 1080x1080 map world.',
+    }
+  - {
+      id: pins,
+      type: string,
+      default: 'مبدأ;260;760|مقصد;700;380|ایستگاه;500;590',
+      description: 'Up to four pins as "label;x;y|..." with Persian-safe labels.',
+    }
+  - {
+      id: hexagons,
+      type: string,
+      default: '360;460;100|600;560;120|640;400;90',
+      description: 'Up to three hexagons as "x;y;radius|..." in map world pixels.',
+    }
+  - {
+      id: theme,
+      type: enum,
+      default: night,
+      values: [night, day],
+      description: 'Map palette: night or day.',
+    }
+  - { id: cameraFromX, type: number, default: 520, description: 'Start camera centre x.' }
+  - { id: cameraFromY, type: number, default: 620, description: 'Start camera centre y.' }
+  - { id: cameraFromZoom, type: number, default: 0.95, description: 'Start camera zoom.' }
+  - { id: cameraToX, type: number, default: 590, description: 'End camera centre x.' }
+  - { id: cameraToY, type: number, default: 500, description: 'End camera centre y.' }
+  - { id: cameraToZoom, type: number, default: 1.02, description: 'End camera zoom.' }
+  - { id: carFrom, type: number, default: 8, description: 'Car start percent along the route.' }
+  - { id: carTo, type: number, default: 92, description: 'Car end percent along the route.' }
+  - {
+      id: carOffset,
+      type: number,
+      default: 14,
+      description: 'Percent gap between successive cars.',
+    }
+  - { id: carCount, type: number, default: 2, description: 'Cars on the route, from 1 to 3.' }
+safe_zone: true
+composition: index.html

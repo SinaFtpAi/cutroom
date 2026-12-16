@@ -54,14 +54,19 @@ const PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
 const ARABIC_INDIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 
 /**
- * Discovers the built-in blocks of this checkout.
+ * Discovers the twenty P5.11 talking-head starter blocks of this
+ * checkout. The P5.15 `starter/map-route` block shares the `starter/`
+ * group but has its own motion, safe-zone and golden suite
+ * (`map-route.test.ts`), so these generic card contracts keep naming
+ * only the twenty P5.11 blocks.
  *
- * @returns The discovered starter blocks, sorted by name.
+ * @returns The discovered P5.11 starter blocks, sorted by name.
  */
 export function discoverStarterBlocks(): LoadedBlock[] {
   const discovered = discoverBlocks({ builtinBlocksDir: join(REPO_ROOT, 'blocks') }, {});
   expect(discovered.findings).toEqual([]);
-  const starterBlocks = discovered.blocks.filter((block) => block.name.startsWith('starter/'));
+  const expectedNames = new Set(EXPECTED_BLOCK_NAMES);
+  const starterBlocks = discovered.blocks.filter((block) => expectedNames.has(block.name));
   // Guarding on the count keeps every caller test from passing vacuously
   // on an empty starter set.
   expect(starterBlocks).toHaveLength(EXPECTED_BLOCK_NAMES.length);
