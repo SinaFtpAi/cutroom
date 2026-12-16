@@ -26,8 +26,8 @@ These commands read schemas and example edits and change no files.
 ```bash
 cutroom schema edit
 cutroom schema preset
-cutroom lint examples/reel-min
-cutroom lint examples/story-min
+cutroom lint reel-min
+cutroom lint story-min
 ```
 
 ## Steps

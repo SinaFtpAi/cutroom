@@ -28,8 +28,8 @@ These commands read schemas and example edits and change no files.
 ```bash
 cutroom schema preset
 cutroom schema edit
-cutroom lint examples/reel-min
-cutroom preset explain sina/reel --key grade --workspace examples/reel-min
+cutroom lint reel-min
+cutroom preset explain sina/reel --key grade --workspace reel-min
 ```
 
 ## Steps
