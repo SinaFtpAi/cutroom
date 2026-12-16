@@ -349,6 +349,9 @@ async function handleRunError(
         })();
     // Build the finding once so JSON and human output share the exact
     // registered hint from the findings registry (quality section 2 rule 2).
+    // Loaded here, as in the JSON branch this replaces, so help and
+    // version paths never import the core module graph (CLI start budget).
+    const { finding } = await import('@cutroom/core');
     const usageFinding = finding('CR-E8001', { message: firstLine });
     if (fallbackGlobals.json) {
       return finishOutcome(

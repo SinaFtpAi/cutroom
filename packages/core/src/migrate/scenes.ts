@@ -462,7 +462,8 @@ export async function readOldScenes(
       report.push({
         file: label,
         key: scene.id,
-        reason: 'Scene belongs to a segment outside the chosen cut; its cues were dropped.',
+        reason:
+          'Legacy placement belongs to a segment outside the chosen cut; its cues were dropped.',
       });
       continue;
     }
@@ -513,12 +514,12 @@ function reportUnmappedScene(
     key: scene,
     code: SCENE_UNMAPPED_CODE,
     ...(frames === undefined ? {} : { frames }),
-    reason: 'Scene has no series block mapping.',
+    reason: 'Legacy placement has no series block mapping.',
   });
   findings.push(
     finding(SCENE_UNMAPPED_CODE, {
-      message: `Scene ${scene} has no series block mapping, so its graphics were not migrated.`,
-      hint: 'Add cues for this scene in the edit, or keep the old stage render for the scene.',
+      message: `Legacy placement ${scene} has no series block mapping, so its graphics were not migrated.`,
+      hint: 'Add cues for this legacy placement in the edit, or keep the old stage render for it.',
       location: { file: label, ...(frames === undefined ? {} : { frame: frames[0] as Frame }) },
       data: { scene, ...(frames === undefined ? {} : { frames }) },
     }),
@@ -637,7 +638,7 @@ async function readTimelineFrames(
 function timelineFinding(file: string): Finding {
   return finding(TIMELINE_INPUT_CODE, {
     message: 'The old timeline in timeline.json is not valid JSON with segment frames.',
-    hint: 'Fix timeline.json, or remove it to migrate the scenes without frame numbers.',
+    hint: 'Fix timeline.json, or remove it to migrate the legacy placements without frame numbers.',
     location: { file },
   });
 }

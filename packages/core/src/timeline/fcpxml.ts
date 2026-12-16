@@ -292,7 +292,7 @@ function attachAudio(pieces: readonly AudioPiece[], entries: readonly SpineEntry
       // broke; refuse the export instead of guessing a parent.
       if (entry === undefined || entryChildren === undefined) {
         throw interchangeWriteError(
-          'An audio clip does not fit under any video clip in the FCPXML spine.',
+          'An audio segment does not fit under any video segment in the FCPXML spine.',
           'Export the cut-only subset again after checking the audio track, or export OTIO instead.',
           { format: 'fcpxml', clip: piece.clip.name },
         );
@@ -311,7 +311,7 @@ function attachAudio(pieces: readonly AudioPiece[], entries: readonly SpineEntry
     const entryChildren = children[index];
     if (entryChildren === undefined) {
       throw interchangeWriteError(
-        'An audio clip does not fit under any video clip in the FCPXML spine.',
+        'An audio segment does not fit under any video segment in the FCPXML spine.',
         'Export the cut-only subset again after checking the audio track, or export OTIO instead.',
         { format: 'fcpxml' },
       );
@@ -438,7 +438,7 @@ export function writeFcpxml(timeline: Timeline, options: FcpxmlOptions = {}): st
     const asset = assets.get(assetKey(clip));
     if (asset === undefined) {
       throw interchangeWriteError(
-        `Clip "${clip.name}" has no FCPXML asset to reference.`,
+        `Segment "${clip.name}" has no FCPXML asset to reference.`,
         'Export the cut-only subset again, or export OTIO instead.',
         { format: 'fcpxml', clip: clip.name },
       );

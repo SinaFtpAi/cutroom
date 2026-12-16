@@ -976,8 +976,8 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   },
   'CR-W8201': {
     severity: 'warning',
-    title: 'Scene has no series block mapping',
-    hint: 'Add cues for the scene in the edit, or keep the old stage render for this scene.',
+    title: 'Legacy placement has no series block mapping',
+    hint: 'Add cues for the legacy placement in the edit, or keep the old stage render for it.',
   },
   // MCP server and scoped tools (E81xx, registered by P7.04).
   'CR-E8101': {
@@ -1019,7 +1019,7 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   },
   'CR-W8303': {
     severity: 'warning',
-    title: 'Adjustment clips are not in the cut-only export',
+    title: 'Adjustment segments are not in the cut-only export',
     hint: 'Re-apply the adjustment in your editor after importing, or keep that work in Cutroom.',
   },
   'CR-W8304': {

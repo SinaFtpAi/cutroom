@@ -8,8 +8,9 @@
  *   - string and template literals under every `packages/<pkg>/src/**`
  *     TypeScript file: CLI text, finding messages and hints, schema
  *     descriptions, and other user-visible strings;
- *   - technical identifiers and markup attributes are exempt (bare
- *     tokens, file paths, reason codes and HTML class names).
+ *   - technical identifiers, markup and interchange format names are
+ *     exempt (bare tokens, file paths, reason codes, HTML class names,
+ *     the FCPXML `clip` element and the EDL `FROM CLIP NAME` keyword).
  *
  * The exported `scanGlossaryText` is pure so tests can verify banned words,
  * canonical words and technical compounds without touching the repository.
@@ -32,7 +33,9 @@ const BANNED_SYNONYMS = [
 
 /**
  * Tests whether a matched word is part of an allowed technical compound
- * (cut detection says scene-change or --scene-threshold, never a cue).
+ * (cut detection says scene-change or --scene-threshold, never a cue), or
+ * is an interchange format keyword the output file must keep byte for
+ * byte (a CMX 3600 EDL line starts `* FROM CLIP NAME:`).
  *
  * @param {string} text - Text being scanned.
  * @param {number} matchIndex - Start index of the match in `text`.
@@ -40,11 +43,18 @@ const BANNED_SYNONYMS = [
  * @returns {boolean} True when the occurrence is an allowed compound.
  */
 function isAllowedCompound(text, matchIndex, matchedWord) {
-  if (!/^scenes?$/i.test(matchedWord)) {
-    return false;
+  if (/^scenes?$/i.test(matchedWord)) {
+    const after = text.slice(matchIndex + matchedWord.length);
+    if (/^-(?:change|threshold)\b/i.test(after)) {
+      return true;
+    }
   }
-  const after = text.slice(matchIndex + matchedWord.length);
-  return /^-(?:change|threshold)\b/i.test(after);
+  if (matchedWord === 'CLIP') {
+    const before = text.slice(0, matchIndex);
+    const after = text.slice(matchIndex + matchedWord.length);
+    return /\bFROM\s*$/.test(before) && /^\s+NAME:/.test(after);
+  }
+  return false;
 }
 
 /**
@@ -59,6 +69,16 @@ function isAllowedCompound(text, matchIndex, matchedWord) {
  * @returns {boolean} True when the match sits inside markup.
  */
 function isMarkupOccurrence(text, matchIndex, matchLength) {
+  // An element name sits right after `<` or `</`. Template literals split
+  // a tag at every interpolation, so the opening `<clip offset="...">` of
+  // an FCPXML element arrives as a fragment with no closing bracket; the
+  // element name is still a format name, never prose.
+  if (text[matchIndex - 1] === '<') {
+    return true;
+  }
+  if (matchIndex >= 2 && text.slice(matchIndex - 2, matchIndex) === '</') {
+    return true;
+  }
   const markupPatterns = [/<[^>]*>/g, /[A-Za-z][\w-]*\s*=\s*["'][^"']*["']/g];
   for (const pattern of markupPatterns) {
     pattern.lastIndex = 0;
