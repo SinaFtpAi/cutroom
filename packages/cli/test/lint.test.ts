@@ -498,6 +498,28 @@ describe('cutroom lint: every finding at once', () => {
     }
   });
 
+  it('accepts a workspace reached through a symlinked folder when blocks does not exist yet', async () => {
+    // Regression (P14.08 swarm TMPDIR): the workspace folder may sit
+    // under a symlinked temp root. The canonical workspace folder is
+    // realpathed while a not-yet-created `blocks` folder cannot be, so
+    // comparing the two raw prefixes falsely reports an escape.
+    const realDir = makeTempDir();
+    const linkDir = join(realDir, '..', `cutroom-cli-link-${basename(realDir)}`);
+    try {
+      writeWorkspaceFixture(realDir);
+      symlinkSync(realDir, linkDir, 'dir');
+      const { exitCode, envelope } = await lintJson([linkDir], linkDir);
+      expect(exitCode, JSON.stringify(envelope.findings)).toBe(0);
+      const boundaryFinding = envelope.findings.find(
+        (item) => item.location?.keyPath === 'paths.blocks',
+      );
+      expect(boundaryFinding).toBeUndefined();
+    } finally {
+      removeTempDir(realDir);
+      removeTempDir(linkDir);
+    }
+  });
+
   it('refuses a script symlink that resolves outside the edit folder', async () => {
     const fixtureDir = makeTempDir();
     const outsideFile = join(
