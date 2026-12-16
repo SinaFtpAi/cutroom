@@ -1,0 +1,8 @@
+scenario: graphics-sound
+summary: Drafted the graphics-sound station.
+tokensIn: 12
+tokensOut: 4
+changes:
+  - path: edit.yaml
+    append: |
+      # demo agent drafted the graphics-sound station

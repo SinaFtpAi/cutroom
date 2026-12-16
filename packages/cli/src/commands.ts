@@ -68,7 +68,12 @@ export type ExitCode = (typeof EXIT_CODES)[keyof typeof EXIT_CODES];
  * Help text and behaviour belong to the command implementations (P1.12 on).
  */
 export const COMMANDS: readonly CliCommand[] = [
-  { name: 'init', description: 'Create a workspace', args: '[dir]', flags: [] },
+  {
+    name: 'init',
+    description: 'Create a workspace',
+    args: '[dir]',
+    flags: [{ name: '--demo', description: 'Seed the neutral demo workspace', takesValue: false }],
+  },
   {
     name: 'new',
     description: 'Start a new reel or story edit',

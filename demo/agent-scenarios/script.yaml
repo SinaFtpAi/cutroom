@@ -1,0 +1,8 @@
+scenario: script
+summary: Drafted the script station.
+tokensIn: 12
+tokensOut: 4
+changes:
+  - path: edit.yaml
+    append: |
+      # demo agent drafted the script station

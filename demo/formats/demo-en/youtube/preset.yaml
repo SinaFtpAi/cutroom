@@ -1,0 +1,10 @@
+version: 1
+extends: base/youtube
+creator:
+  id: demo-en
+  display_name: Demo English Host
+  handle: demo_en
+language:
+  ui: en
+  digits: latin
+  latin_terms: latin

@@ -1,0 +1,8 @@
+version: 1
+name: demo
+creators:
+  - demo-en
+  - demo-fa
+paths:
+  presets: presets
+  blocks: blocks
