@@ -131,6 +131,26 @@ describe('scanGlossaryText', () => {
     );
   });
 
+  it('accepts interchange format names: an FCPXML element name and the EDL CLIP keyword', async () => {
+    const checker = await loadGlossaryCheckerModule();
+    // The FCPXML writer builds its <clip> element as a template whose tag
+    // is split by interpolations, and a CMX 3600 EDL line carries the
+    // literal FROM CLIP NAME keyword. Both are format names the output
+    // file must keep byte for byte, not prose calling a segment a clip.
+    expect(
+      checker.scanGlossaryText(
+        ['<clip offset="0s" name="', '* FROM CLIP NAME: intro', ''].join('\n'),
+        'packages/core/src/timeline/fcpxml.ts',
+      ),
+    ).toEqual([]);
+    // The same words in prose beside the format names still fail.
+    expect(
+      checker
+        .scanGlossaryText('<clip offset="0s">Remove the clip here.</clip>\n', 'docs/bad.md')
+        .map((item) => item.banned),
+    ).toEqual(['clip']);
+  });
+
   it('exempts markup class names without hiding banned prose beside them', async () => {
     const checker = await loadGlossaryCheckerModule();
     expect(

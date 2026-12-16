@@ -299,7 +299,7 @@ describe('cutroom migrate (P4.10)', () => {
     expect(report.unmapped).toContainEqual(
       expect.objectContaining({
         key: 'X99',
-        reason: 'Scene belongs to a segment outside the chosen cut; its cues were dropped.',
+        reason: 'Legacy placement belongs to a segment outside the chosen cut; its cues were dropped.',
       }),
     );
     expect(report.unmapped.find((entry) => entry.key === 'X99')?.code).toBeUndefined();
