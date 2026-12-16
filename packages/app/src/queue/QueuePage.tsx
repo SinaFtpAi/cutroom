@@ -270,7 +270,9 @@ export function QueuePage(props: QueuePageProps) {
     return (
       <section>
         <h1>{t('queue.title')}</h1>
-        <p role="status">{shellT('common.loading')}</p>
+        <p className="loading-state" data-testid="queue-loading" role="status">
+          {shellT('common.loading')}
+        </p>
       </section>
     );
   }

@@ -131,7 +131,7 @@ export const stationPersianMessages: Record<StationMessageKey, string> = {
   'station.approveFinal': 'تایید نهایی',
   'station.approveFinalConfirm': 'تایید نهایی را قطعی کنید',
   'station.approveFinalHint': 'تایید نهایی یعنی ویرایش تمام شده است و نسخه نهایی نوشته می‌شود.',
-  'station.cancel': 'لغو',
+  'station.cancel': 'انصراف',
   'station.requestChanges': 'درخواست تغییر',
   'station.redo': 'از نو',
   'station.redoReasonLabel': 'دلیل از نو ساختن',

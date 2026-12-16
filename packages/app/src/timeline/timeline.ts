@@ -1,6 +1,11 @@
 import type { Note, NoteInput, NoteTopic } from '@cutroom/schema';
 
 import { parseNoteInput } from '../station/frame.js';
+import {
+  playerShortcutForKey,
+  selectionWithEndAtPlayhead,
+  selectionWithStartAtPlayhead,
+} from '../player/player.js';
 import { clampFrame, normalizeFrameRange } from '../player/rate.js';
 import type { FrameSelection } from '../player/types.js';
 import { DEFAULT_TIMELINE_VISIBLE_LANES } from './types.js';
@@ -213,6 +218,75 @@ export function noteMarksForTimeline(notes: readonly Note[], totalFrames: number
       (first.noteId < second.noteId ? -1 : first.noteId > second.noteId ? 1 : 0),
   );
   return marks;
+}
+
+/**
+ * One keyboard event as the timeline sees it (design spec section
+ * 12: I sets the range start and O sets the range end at the
+ * playhead while the timeline is focused).
+ */
+export interface TimelineKeyInput {
+  key: string;
+  altKey?: boolean | undefined;
+  ctrlKey?: boolean | undefined;
+  metaKey?: boolean | undefined;
+  /** True while the key is held down and auto-repeating. */
+  repeat?: boolean | undefined;
+  targetIsField?: boolean | undefined;
+}
+
+/**
+ * What the timeline key handler decides: handled with the next
+ * selection, or not a timeline shortcut.
+ */
+export type TimelineKeyResult =
+  { handled: true; selection: FrameSelection | undefined } | { handled: false };
+
+/**
+ * The selection after I or O at the playhead. The key map and the
+ * set-in and set-out rules are the player's own
+ * ({@link playerShortcutForKey}, {@link selectionWithStartAtPlayhead},
+ * {@link selectionWithEndAtPlayhead}), so the timeline and the player
+ * surfaces cannot drift apart: a held key repeats into nothing, a
+ * field keeps the key, and an empty timeline clears the selection
+ * instead of keeping a stale one.
+ *
+ * @param input - The keyboard event fields.
+ * @param context - The playhead, length and current selection.
+ * @returns Handled with the next selection, or not handled.
+ */
+export function timelineSelectionForKey(
+  input: TimelineKeyInput,
+  context: {
+    currentFrame: number;
+    totalFrames: number;
+    selection?: FrameSelection | undefined;
+  },
+): TimelineKeyResult {
+  const shortcut = playerShortcutForKey({
+    key: input.key,
+    altKey: input.altKey,
+    ctrlKey: input.ctrlKey,
+    metaKey: input.metaKey,
+    repeat: input.repeat,
+    targetIsField: input.targetIsField,
+  });
+  if (shortcut !== 'setIn' && shortcut !== 'setOut') {
+    return { handled: false };
+  }
+  // The player state stores a truncated length (createPlayerState);
+  // the playhead is clamped into it like every other surface does.
+  const totalFrames = Number.isFinite(context.totalFrames) ? Math.trunc(context.totalFrames) : 0;
+  const playhead = {
+    currentFrame: clampFrame(context.currentFrame, totalFrames),
+    totalFrames,
+    selection: context.selection,
+  };
+  const selection =
+    shortcut === 'setIn'
+      ? selectionWithStartAtPlayhead(playhead)
+      : selectionWithEndAtPlayhead(playhead);
+  return { handled: true, selection };
 }
 
 /**

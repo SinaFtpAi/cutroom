@@ -14,6 +14,7 @@ import {
   noteMarksForTimeline,
   normalizeTimelineItems,
   spanPercent,
+  timelineSelectionForKey,
   toggleTimelineLane,
 } from './timeline.js';
 import { DEFAULT_TIMELINE_VISIBLE_LANES, TIMELINE_LANE_KINDS } from './types.js';
@@ -60,6 +61,23 @@ export interface TimelineProps {
   onVisibleLanesChange?: ((visible: TimelineVisibleLanes) => void) | undefined;
   /** Called when a note mark is activated, with its frames. */
   onNoteSelect?: ((noteId: string, range: FrameSelection | undefined) => void) | undefined;
+}
+
+/**
+ * Whether a keyboard event target is a field where I and O belong to
+ * the field, not the timeline.
+ *
+ * @param target - The event target.
+ * @returns True for inputs, textareas, selects and editable elements.
+ */
+function isFieldTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (target.tagName === 'INPUT' ||
+      target.tagName === 'TEXTAREA' ||
+      target.tagName === 'SELECT' ||
+      target.isContentEditable)
+  );
 }
 
 /**
@@ -254,7 +272,32 @@ export function Timeline(props: TimelineProps) {
 
       <div
         data-testid="timeline-track"
+        role="group"
+        tabIndex={0}
+        aria-label={t('timeline.track')}
         style={{ position: 'relative', touchAction: 'none' }}
+        onKeyDown={(event) => {
+          const result = timelineSelectionForKey(
+            {
+              key: event.key,
+              altKey: event.altKey,
+              ctrlKey: event.ctrlKey,
+              metaKey: event.metaKey,
+              repeat: event.repeat,
+              targetIsField: isFieldTarget(event.target),
+            },
+            {
+              currentFrame: props.currentFrame,
+              totalFrames,
+              selection: props.selection ?? undefined,
+            },
+          );
+          if (!result.handled) {
+            return;
+          }
+          event.preventDefault();
+          onSelectionChange(result.selection);
+        }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}

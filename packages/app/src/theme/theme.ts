@@ -119,22 +119,23 @@ const ThemeOverridesSchema = z
   .describe('Partial theme overrides from an instance.');
 
 /**
- * The neutral default theme (the P10.00 design spec is pending, so
- * these values are the shell's starting point, not a finished design;
- * see the open question in the task report). Colours are plain hex so
- * an instance override is a data change, never a code change.
+ * The neutral default theme, using the P10.00 design spec section 2
+ * token values: every text pair meets WCAG AA contrast and the
+ * primary token doubles as the focus ring (3:1 on the page canvas).
+ * Colours are plain hex so an instance override is a data change,
+ * never a code change.
  */
 export const defaultTheme: Theme = {
   name: 'default',
   tokens: {
-    background: '#f8fafc',
+    background: '#f7f8fa',
     surface: '#ffffff',
-    text: '#0f172a',
-    muted: '#64748b',
-    primary: '#2563eb',
+    text: '#171a20',
+    muted: '#525c6b',
+    primary: '#2456c8',
     onPrimary: '#ffffff',
-    border: '#e2e8f0',
-    danger: '#b91c1c',
+    border: '#d5dbe4',
+    danger: '#b3261e',
   },
   fonts: {
     sans: 'system-ui, -apple-system, "Segoe UI", sans-serif',

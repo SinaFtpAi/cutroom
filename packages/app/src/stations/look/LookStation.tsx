@@ -105,7 +105,7 @@ export function LookStation(props: LookStationProps) {
 
   return (
     <section data-testid="look-station" aria-label={t('look.title')}>
-      <h3>{t('look.title')}</h3>
+      <h2>{t('look.title')}</h2>
       <Player
         rate={rate}
         totalFrames={totalFrames}
@@ -131,7 +131,7 @@ export function LookStation(props: LookStationProps) {
       />
 
       <section aria-label={t('look.gradePreview')}>
-        <h4>{t('look.gradePreview')}</h4>
+        <h3>{t('look.gradePreview')}</h3>
         <button
           type="button"
           data-testid="look-grade-before"
@@ -178,7 +178,7 @@ export function LookStation(props: LookStationProps) {
       </section>
 
       <section aria-label={t('look.stillsTitle')}>
-        <h4>{t('look.stillsTitle')}</h4>
+        <h3>{t('look.stillsTitle')}</h3>
         {stills.length === 0 ? (
           <p>{t('look.noStills')}</p>
         ) : (

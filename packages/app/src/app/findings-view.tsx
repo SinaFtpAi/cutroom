@@ -18,12 +18,15 @@ import type { AppLanguage, MessageKey } from '../i18n/messages.js';
  * @param props - The findings to show.
  * @returns The alert list, or nothing when there are none.
  */
-export function FindingList(props: { findings: readonly DisplayFinding[] }) {
+export function FindingList(props: {
+  findings: readonly DisplayFinding[];
+  id?: string | undefined;
+}) {
   if (props.findings.length === 0) {
     return null;
   }
   return (
-    <div role="alert" data-testid="findings">
+    <div role="alert" data-testid="findings" id={props.id}>
       {props.findings.map((finding) => (
         <p key={`${finding.code}-${finding.message}`}>
           <strong>{finding.code}:</strong> {finding.message} {finding.hint}

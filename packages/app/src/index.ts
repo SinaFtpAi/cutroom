@@ -136,7 +136,7 @@ export {
   stationStateLabelKey,
   validateNewEditInput,
 } from './edits/edits.js';
-export type { NewEditInput } from './edits/edits.js';
+export type { NewEditField, NewEditInput, NewEditInputError } from './edits/edits.js';
 export {
   UPLOAD_CHUNK_BYTES,
   UploadAbortedError,

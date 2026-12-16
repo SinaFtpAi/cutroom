@@ -112,6 +112,7 @@ export function StationPage(props: StationPageProps) {
   if (loadFailed || editId === undefined) {
     return (
       <section>
+        <h1>{t('station.title')}</h1>
         <FindingList findings={findings} />
         <div data-testid="station-page-error">
           <h2>{t('edits.stationLoadFailedTitle')}</h2>
@@ -133,7 +134,10 @@ export function StationPage(props: StationPageProps) {
   if (loaded === undefined) {
     return (
       <section>
-        <p role="status">{t('common.loading')}</p>
+        <h1>{t('station.title')}</h1>
+        <p className="loading-state" data-testid="station-page-loading" role="status">
+          {t('common.loading')}
+        </p>
       </section>
     );
   }

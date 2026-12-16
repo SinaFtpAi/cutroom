@@ -127,7 +127,7 @@ describe('ScriptStation render', () => {
       }),
     );
     expect(html).toContain('خط ۱');
-    expect(html).toContain('ذخیره متن');
+    expect(html).toContain('ذخیره تغییرات');
     expect(html).toContain('برگه خواندن');
   });
 

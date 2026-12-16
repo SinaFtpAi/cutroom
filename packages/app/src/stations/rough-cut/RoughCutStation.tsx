@@ -220,7 +220,7 @@ export function RoughCutStation(props: RoughCutStationProps) {
 
   return (
     <section data-testid="rough-cut-station" aria-label={t('roughCut.title')}>
-      <h3>{t('roughCut.title')}</h3>
+      <h2>{t('roughCut.title')}</h2>
       <Player
         rate={rate}
         totalFrames={totalFrames}
@@ -253,7 +253,7 @@ export function RoughCutStation(props: RoughCutStationProps) {
       />
 
       <section aria-label={t('roughCut.segmentsTitle')}>
-        <h4>{t('roughCut.segmentsTitle')}</h4>
+        <h3>{t('roughCut.segmentsTitle')}</h3>
         {normalizeTimelineItems(props.segments, totalFrames).length === 0 ? (
           <p>{t('roughCut.noShots')}</p>
         ) : (
@@ -278,7 +278,7 @@ export function RoughCutStation(props: RoughCutStationProps) {
       </section>
 
       <section aria-label={t('roughCut.shotsTitle')}>
-        <h4>{t('roughCut.shotsTitle')}</h4>
+        <h3>{t('roughCut.shotsTitle')}</h3>
         {shots.length === 0 ? (
           <p>{t('roughCut.noShots')}</p>
         ) : (
@@ -303,7 +303,7 @@ export function RoughCutStation(props: RoughCutStationProps) {
       </section>
 
       <section aria-label={t('roughCut.cutsTitle')}>
-        <h4>{t('roughCut.cutsTitle')}</h4>
+        <h3>{t('roughCut.cutsTitle')}</h3>
         <ol>
           {cuts.map((cut) => {
             const changed = cutChanged(cut.frame);

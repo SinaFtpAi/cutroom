@@ -109,12 +109,16 @@ export type PlayerAction =
  * The selection after setting its start at the playhead. Without a
  * selection the start alone makes a one-frame range; a start at or
  * past the current end widens the end by one frame instead of
- * inverting the range, so the selection is never empty.
+ * inverting the range, so the selection is never empty. Exported so
+ * the timeline keyboard handler reuses this one rule (task P10.10
+ * fix round) instead of keeping a copy that can drift from it.
  *
- * @param state - The current state.
+ * @param state - Playhead, length and current selection.
  * @returns The next selection, or undefined on an empty timeline.
  */
-function selectionWithStartAtPlayhead(state: PlayerState): FrameSelection | undefined {
+export function selectionWithStartAtPlayhead(
+  state: Pick<PlayerState, 'currentFrame' | 'selection' | 'totalFrames'>,
+): FrameSelection | undefined {
   if (state.totalFrames <= 0) {
     return undefined;
   }
@@ -129,10 +133,12 @@ function selectionWithStartAtPlayhead(state: PlayerState): FrameSelection | unde
  * The selection after setting its end (exclusive) just after the
  * playhead frame, mirroring {@link selectionWithStartAtPlayhead}.
  *
- * @param state - The current state.
+ * @param state - Playhead, length and current selection.
  * @returns The next selection, or undefined on an empty timeline.
  */
-function selectionWithEndAtPlayhead(state: PlayerState): FrameSelection | undefined {
+export function selectionWithEndAtPlayhead(
+  state: Pick<PlayerState, 'currentFrame' | 'selection' | 'totalFrames'>,
+): FrameSelection | undefined {
   if (state.totalFrames <= 0) {
     return undefined;
   }
@@ -363,13 +369,13 @@ export function secondsInputText(frame: number, rate: EditRate): string {
  */
 export interface PlayerKeyEventLike {
   key: string;
-  shiftKey?: boolean;
-  ctrlKey?: boolean;
-  metaKey?: boolean;
-  altKey?: boolean;
-  repeat?: boolean;
+  shiftKey?: boolean | undefined;
+  ctrlKey?: boolean | undefined;
+  metaKey?: boolean | undefined;
+  altKey?: boolean | undefined;
+  repeat?: boolean | undefined;
   /** True when a text field, textarea, select or editable element has focus. */
-  targetIsField?: boolean;
+  targetIsField?: boolean | undefined;
 }
 
 /**

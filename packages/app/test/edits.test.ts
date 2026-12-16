@@ -158,16 +158,19 @@ describe('formatLabel', () => {
 });
 
 describe('validateNewEditInput', () => {
-  it('requires a title, a project and a format, in that order', () => {
-    expect(validateNewEditInput({ title: ' ', projectId: '', formatId: '' })).toBe(
-      'edits.titleRequired',
-    );
-    expect(validateNewEditInput({ title: 'Reel 16', projectId: '', formatId: '' })).toBe(
-      'edits.projectRequired',
-    );
-    expect(validateNewEditInput({ title: 'Reel 16', projectId: 'p1', formatId: '' })).toBe(
-      'edits.formatRequired',
-    );
+  it('requires a title, a project and a format, in that order, naming the failing field', () => {
+    expect(validateNewEditInput({ title: ' ', projectId: '', formatId: '' })).toEqual({
+      field: 'title',
+      message: 'edits.titleRequired',
+    });
+    expect(validateNewEditInput({ title: 'Reel 16', projectId: '', formatId: '' })).toEqual({
+      field: 'project',
+      message: 'edits.projectRequired',
+    });
+    expect(validateNewEditInput({ title: 'Reel 16', projectId: 'p1', formatId: '' })).toEqual({
+      field: 'format',
+      message: 'edits.formatRequired',
+    });
     expect(validateNewEditInput({ title: 'Reel 16', projectId: 'p1', formatId: 'f1' })).toBeNull();
   });
 });

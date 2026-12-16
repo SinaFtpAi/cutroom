@@ -214,7 +214,8 @@ export function GraphicsSoundStation(props: GraphicsSoundStationProps) {
     const label = t(soundLaneMessageKey(lane));
     return (
       <div key={lane} data-testid={`lane-${lane}`} data-audible={audible}>
-        <h5>{label}</h5>
+        {/* h4, not h5: the lane rows sit under the cues h3, so h5 skipped a level (P10.10 fix round). */}
+        <h4>{label}</h4>
         <p>{audible ? t('gs.audible') : t('gs.silent')}</p>
         <button
           type="button"
@@ -260,7 +261,7 @@ export function GraphicsSoundStation(props: GraphicsSoundStationProps) {
 
   return (
     <section data-testid="graphics-sound-station" aria-label={t('gs.title')}>
-      <h3>{t('gs.title')}</h3>
+      <h2>{t('gs.title')}</h2>
       <Player
         rate={rate}
         totalFrames={totalFrames}
@@ -297,7 +298,7 @@ export function GraphicsSoundStation(props: GraphicsSoundStationProps) {
       />
 
       <section aria-label={t('gs.cuesTitle')}>
-        <h4>{t('gs.cuesTitle')}</h4>
+        <h3>{t('gs.cuesTitle')}</h3>
         {cues.length === 0 ? (
           <p>{t('gs.noCues')}</p>
         ) : (

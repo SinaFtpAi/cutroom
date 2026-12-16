@@ -19,6 +19,7 @@ import type { TimelineLaneKind } from './types.js';
  */
 export const timelineEnglishMessages = {
   'timeline.title': 'Timeline',
+  'timeline.track': 'Timeline track',
   'timeline.lane.segments': 'Segments',
   'timeline.lane.shots': 'Shots',
   'timeline.lane.captions': 'Captions',
@@ -53,6 +54,7 @@ export type TimelineMessageKey = keyof typeof timelineEnglishMessages;
  */
 export const timelinePersianMessages: Record<TimelineMessageKey, string> = {
   'timeline.title': 'خط زمانی',
+  'timeline.track': 'مسیر خط زمانی',
   'timeline.lane.segments': 'بخش‌ها',
   'timeline.lane.shots': 'نماها',
   'timeline.lane.captions': 'زیرنویس‌ها',

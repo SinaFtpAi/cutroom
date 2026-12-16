@@ -339,10 +339,10 @@ export function CaptionsStation(props: CaptionsStationProps) {
 
   return (
     <section data-testid="captions-station" aria-label={t('captions.title')}>
-      <h3>{t('captions.title')}</h3>
+      <h2>{t('captions.title')}</h2>
       {actionFindings.length > 0 ? (
         <div role="alert" data-testid="captions-action-error">
-          <h4>{t('captions.actionFailedTitle')}</h4>
+          <h3>{t('captions.actionFailedTitle')}</h3>
           {actionFindings.map((finding) => (
             <p key={`${finding.code}-${finding.message}`}>
               <strong>{finding.code}:</strong> {finding.message} {finding.hint}
@@ -609,7 +609,7 @@ export function CaptionsStation(props: CaptionsStationProps) {
 
       {jobLog.length > 0 ? (
         <section aria-label={t('captions.jobLogTitle')}>
-          <h4>{t('captions.jobLogTitle')}</h4>
+          <h3>{t('captions.jobLogTitle')}</h3>
           <ul data-testid="caption-job-log">
             {jobLog.map((entry, entryIndex) => (
               <li

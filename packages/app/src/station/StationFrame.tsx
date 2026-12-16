@@ -403,7 +403,7 @@ export function StationFrame(props: StationFrameProps) {
   return (
     <section data-testid="station-frame" aria-label={t(stationNameMessageKey(state.stationName))}>
       <header>
-        <h2>{t(stationNameMessageKey(state.stationName))}</h2>
+        <h1>{t(stationNameMessageKey(state.stationName))}</h1>
         <span data-testid="station-state">{t(stationStateMessageKey(state.stationState))}</span>
         <span data-testid="station-round">{roundCountLabel(state.rounds, language)}</span>
         <p data-testid="station-hold" role="status">
@@ -473,7 +473,7 @@ export function StationFrame(props: StationFrameProps) {
 
       {state.actionFindings.length > 0 ? (
         <div role="alert" data-testid="station-action-error">
-          <h3>{t('station.actionFailedTitle')}</h3>
+          <h2>{t('station.actionFailedTitle')}</h2>
           {displayFindings(state.actionFindings, language).map((finding) => (
             <p key={`${finding.code}-${finding.message}`}>
               <strong>{finding.code}:</strong> {finding.message} {finding.hint}
@@ -484,7 +484,7 @@ export function StationFrame(props: StationFrameProps) {
 
       {state.changedRanges.length > 0 ? (
         <section aria-label={t('station.changedRangesTitle')}>
-          <h3>{t('station.changedRangesTitle')}</h3>
+          <h2>{t('station.changedRangesTitle')}</h2>
           <ul>
             {state.changedRanges.map((range) => (
               <li key={`${String(range.start)}-${String(range.end)}`} data-testid="changed-range">
@@ -501,7 +501,7 @@ export function StationFrame(props: StationFrameProps) {
 
       <aside>
         <section aria-label={t('station.notesTitle')}>
-          <h3>{t('station.notesTitle')}</h3>
+          <h2>{t('station.notesTitle')}</h2>
           {sortedNotes.length === 0 ? (
             <p>{t('station.note.empty')}</p>
           ) : (
@@ -574,7 +574,7 @@ export function StationFrame(props: StationFrameProps) {
 
         {sortedFindings.length > 0 ? (
           <section aria-label={t('station.findingsTitle')}>
-            <h3>{t('station.findingsTitle')}</h3>
+            <h2>{t('station.findingsTitle')}</h2>
             <ul>
               {sortedFindings.map((finding) => {
                 const seekFrame = seekFrameForFinding(finding);
@@ -605,7 +605,7 @@ export function StationFrame(props: StationFrameProps) {
 
         {sortedProblems.length > 0 ? (
           <section aria-label={t('station.judgeTitle')}>
-            <h3>{t('station.judgeTitle')}</h3>
+            <h2>{t('station.judgeTitle')}</h2>
             <ul>
               {sortedProblems.map((problem) => {
                 const seekFrame = seekFrameForJudgeProblem(problem);

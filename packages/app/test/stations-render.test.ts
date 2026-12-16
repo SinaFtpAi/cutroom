@@ -231,6 +231,11 @@ describe('GraphicsSoundStation render', () => {
     expect(html).toContain('data-testid="lane-mute-sfx"');
     expect(html).toContain('data-testid="lane-solo-sfx"');
     expect(html).toContain('data-audible="true"');
+    // Lane headings sit one level under the cues h3 (and the station
+    // h2): an h5 here skipped h4 in the page heading outline.
+    expect(html).toContain('<h4>Music</h4>');
+    expect(html).toContain('<h4>Sound effects</h4>');
+    expect(html).not.toContain('<h5>');
   });
 
   it('marks the cue in a changed range as changed for the revised draft', () => {
