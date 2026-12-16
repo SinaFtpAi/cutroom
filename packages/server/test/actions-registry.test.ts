@@ -158,17 +158,26 @@ const LOCAL_ONLY_BUTTONS = new Set([
 ]);
 
 /**
- * Tells whether one app button id only moves local view state.
+ * Button test id prefixes for generic Action Center controls that operate on
+ * an already-proposed action row (for example `POST /api/actions/:id/confirm`),
+ * rather than mapping 1-to-1 to one fixed action name in `ACTION_REGISTRY`.
+ */
+const ACTION_CONTROL_BUTTON_PREFIXES = ['action-confirm-'];
+
+/**
+ * Tells whether one app button id only moves local view state or is a
+ * generic Action Center control for an already-proposed action.
  *
  * @param id - Button test id from the app source.
- * @returns True when the button changes no server data.
+ * @returns True when the button does not map 1-to-1 to a single registry action.
  */
 function isLocalOnlyButton(id: string): boolean {
   return (
     id.endsWith('-retry') ||
     id.endsWith('-seek') ||
     LOCAL_ONLY_BUTTONS.has(id) ||
-    LOCAL_ONLY_BUTTON_PREFIXES.some((prefix) => id.startsWith(prefix))
+    LOCAL_ONLY_BUTTON_PREFIXES.some((prefix) => id.startsWith(prefix)) ||
+    ACTION_CONTROL_BUTTON_PREFIXES.some((prefix) => id.startsWith(prefix))
   );
 }
 
