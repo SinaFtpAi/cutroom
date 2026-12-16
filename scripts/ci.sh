@@ -41,6 +41,9 @@ else
   pnpm test
 fi
 
+echo "==> performance budgets"
+pnpm exec vitest run --config bench/vitest.config.ts --maxWorkers=1
+
 echo "==> picks e2e (Playwright)"
 pnpm --filter @cutroom/takes run test:e2e
 

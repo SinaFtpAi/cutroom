@@ -439,9 +439,10 @@ export type StationChecksRunner = (
 ) => Promise<Finding[]>;
 
 /**
- * One judge request for a rendered, checked draft. P13.02 fills the
- * judge port; until then the loop's default is a pass (see
- * {@link JUDGE_STATIONS}).
+ * One judge request for a rendered, checked draft (P13.02 fills the
+ * hook P12.05 left): the draft identity plus everything the vision
+ * judge reads, the format id needed for agreement per format, and the
+ * judge-role ladder step it runs on.
  */
 export interface StationJudgeInput {
   /** Edit the draft belongs to. */
@@ -452,11 +453,32 @@ export interface StationJudgeInput {
   station: StationName;
   /** Stored version that was rendered and checked. */
   versionId: string;
+  /** Format id of the edit, for agreement per format. */
+  formatId?: string | undefined;
+  /** Full format playbook text; the judge reads the playbook rubric. */
+  playbookText: string;
+  /** Format judge rubric text. */
+  rubricText: string;
+  /** Explicit rubric version; derived from playbook and rubric when absent. */
+  rubricVersion?: string | undefined;
+  /** Station notes; ranges and frame anchors are shown to the judge. */
+  notes: readonly Note[];
+  /** Draft stills at cuts, note ranges and anchors. */
+  stills: readonly StationBundleStillInput[];
+  /** QA findings of the checked draft. */
+  qaFindings: readonly Finding[];
+  /** Source edit folder the judge sandbox is materialized from. */
+  sourceEditDir: string;
+  /** Resolved judge-role ladder step; the concrete judge step runs on it. */
+  judgeAgent?: StationAgentTarget | undefined;
 }
 
 /**
  * Scores one draft with the judge and returns its problem findings.
- * Error findings fail the round like any other check failure.
+ * Error findings fail the round like any other check failure. The
+ * concrete P13.02 step built by `createStationJudgeRunner` runs the
+ * judge role on its ladder, validates the output, stores its
+ * `judge_scores` row and never changes a station state itself.
  *
  * @param input - The checked draft to judge.
  * @param signal - Caller cancellation, when given.
@@ -527,12 +549,23 @@ export interface StationDraftInput {
   preset: Record<string, unknown>;
   /** Worked examples for the bundle; sorted by name into it. */
   examples?: readonly StationBundleExampleInput[];
-  /** Candidate stills; only those at open note ranges enter. */
+  /**
+   * Candidate stills at cuts, note ranges and anchors; only those at
+   * open note ranges enter the station bundle, while the judge reads all.
+   */
   stills?: readonly StationBundleStillInput[];
   /** Transcript text, when the edit has one. */
   transcriptText?: string;
   /** Station notes; only the open ones enter each bundle. */
   notes?: readonly Note[];
+  /** Format id the edit belongs to, for judge agreement per format. */
+  formatId?: string;
+  /** Format judge rubric text; the judge reads it with the playbook. */
+  rubricText?: string;
+  /** Rubric version id stored on `judge_scores`; derived when absent. */
+  rubricVersion?: string;
+  /** Resolved judge-role ladder step the judge hook runs on. */
+  judgeAgent?: StationAgentTarget;
   /** Ladder step the attempts run on. */
   agent: StationAgentTarget;
   /** Person whose decision started the pass (redo, revision). */

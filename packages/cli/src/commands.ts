@@ -1,4 +1,4 @@
-import { STATION_NAMES } from '@cutroom/schema';
+import { PROJECT_ROLES, STATION_NAMES } from '@cutroom/schema';
 
 /**
  * One command-line flag as data: its spelling, whether it takes a value,
@@ -548,6 +548,40 @@ export const COMMANDS: readonly CliCommand[] = [
   //   Commands: db migrate, db status, serve, user, worker, station, project, sync push, sync pull,
   //   pull, push, export.
   {
+    name: 'db migrate',
+    description: 'Apply pending database migrations with the migrator role',
+    flags: [
+      {
+        name: '--config',
+        description: 'Factory config file',
+        takesValue: true,
+        valueName: '<file>',
+      },
+      {
+        name: '--dry-run',
+        description: 'Report pending migrations and apply nothing',
+        takesValue: false,
+      },
+    ],
+  },
+  {
+    name: 'db status',
+    description: 'Report applied and pending database migrations',
+    flags: [
+      {
+        name: '--config',
+        description: 'Factory config file',
+        takesValue: true,
+        valueName: '<file>',
+      },
+      {
+        name: '--dry-run',
+        description: 'Report migration status without changing the database',
+        takesValue: false,
+      },
+    ],
+  },
+  {
     name: 'serve',
     description: 'Run the factory HTTP API server',
     flags: [
@@ -667,6 +701,94 @@ export const COMMANDS: readonly CliCommand[] = [
       },
     ],
   },
+  {
+    name: 'pull',
+    description: 'Pull one edit and its format from the database into a folder',
+    args: '<edit-id> [dir]',
+    flags: [],
+  },
+  {
+    name: 'push',
+    description: 'Push a changed edit spec back as a new version',
+    args: '[dir]',
+    flags: [],
+  },
+  {
+    name: 'export',
+    description: 'Write every format and edit as plain files, never media',
+    flags: [
+      {
+        name: '--dir',
+        description: 'Export folder (default ./export)',
+        takesValue: true,
+        valueName: '<path>',
+      },
+    ],
+  },
+  {
+    name: 'project new',
+    description: 'Create a project on a server; you become its owner',
+    args: '<name>',
+    flags: [
+      {
+        name: '--server',
+        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        takesValue: true,
+        valueName: '<url>',
+      },
+      {
+        name: '--priority',
+        description: 'Project priority',
+        takesValue: true,
+        valueName: '<priority>',
+        choices: ['urgent', 'high', 'normal', 'low'],
+      },
+      {
+        name: '--daily-limit',
+        description: 'Daily slot-seconds limit for the project',
+        takesValue: true,
+        valueName: '<seconds>',
+      },
+    ],
+  },
+  {
+    name: 'project list',
+    description: 'List the projects you belong to on a server',
+    flags: [
+      {
+        name: '--server',
+        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        takesValue: true,
+        valueName: '<url>',
+      },
+    ],
+  },
+  {
+    name: 'project members',
+    description: "List a project's members, or add one with --add and --role",
+    args: '<project>',
+    flags: [
+      {
+        name: '--server',
+        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        takesValue: true,
+        valueName: '<url>',
+      },
+      {
+        name: '--add',
+        description: 'Account id to add or re-role in the project',
+        takesValue: true,
+        valueName: '<user>',
+      },
+      {
+        name: '--role',
+        description: 'Role to grant the added member',
+        takesValue: true,
+        valueName: '<role>',
+        choices: PROJECT_ROLES,
+      },
+    ],
+  },
   // <<< P9 end.
 
   // >>> P10 begin: app.
@@ -674,7 +796,25 @@ export const COMMANDS: readonly CliCommand[] = [
   // <<< P10 end.
 
   // >>> P12 begin: agents.
-  //   Commands: agents.
+  //   Commands: agents; action runs the registry action by name.
+  {
+    name: 'action',
+    description: 'List registry actions or run one through the server',
+    args: '[name]',
+    flags: [
+      {
+        name: '--input',
+        description: 'Action input as one JSON object',
+        takesValue: true,
+        valueName: '<json>',
+      },
+      {
+        name: '--confirm',
+        description: 'Confirm a destructive or publish action',
+        takesValue: false,
+      },
+    ],
+  },
   // <<< P12 end.
 
   // >>> P13 begin: learning.

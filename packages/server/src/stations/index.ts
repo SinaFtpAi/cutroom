@@ -16,12 +16,35 @@ export type {
   DirectChangeRecord,
   StationEditRecord,
   StationEventRecord,
+  StationHoldHistoryRecord,
   StationRecord,
   StationStore,
   StationVersionRecord,
 } from './store.js';
 export { applyDirectChangeToSpec, directChangeSummary } from './direct-change.js';
 export type { AppliedDirectChange } from './direct-change.js';
+export {
+  FeedbackEventTable,
+  buildResponseDiff,
+  feedbackRangeForDirectChange,
+  feedbackRangeForNote,
+  feedbackTopicForDirectChange,
+} from './feedback.js';
+export type {
+  FeedbackDiffChange,
+  FeedbackEventKind,
+  FeedbackEventRow,
+  FeedbackFrameRange,
+  FeedbackStation,
+  FeedbackTopic,
+  RecordFeedbackInput,
+  RevisionResponseInput,
+  StationDecision,
+  StationDecisionInput,
+  StationFeedbackSink,
+  SyncedFeedbackEventInput,
+  SyncedIngestResult,
+} from './feedback.js';
 export { canonicalJson, computeStationOutputHashes, sha256HexOf } from './hashes.js';
 export {
   DIRECT_CHANGE_CONFLICT_CODE,

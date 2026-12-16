@@ -35,14 +35,14 @@ interface ServerFinding {
 }
 
 /** The envelope shape station commands read from server answers. */
-interface ServerEnvelope {
+export interface ServerEnvelope {
   ok: boolean;
   result?: unknown;
   findings?: ServerFinding[];
 }
 
 /** A signed-in station session: cookie plus CSRF token for mutations. */
-interface StationSession {
+export interface StationSession {
   cookie: string;
   csrfToken: string;
 }
@@ -54,7 +54,7 @@ interface StationSession {
  * @param envelope - The parsed server envelope.
  * @returns The findings, or one generic refusal when none rode along.
  */
-function serverFindings(envelope: ServerEnvelope): Finding[] {
+export function serverFindings(envelope: ServerEnvelope): Finding[] {
   const findings = (envelope.findings ?? []).map((entry) =>
     finding(entry.code, {
       message: entry.message,
@@ -95,7 +95,7 @@ export function stationServerUrl(args: StationArgs, context: CommandContext): st
  * @param command - Envelope command name.
  * @returns The outcome to return.
  */
-function missingServerOutcome(command: string): CommandOutcome {
+export function missingServerOutcome(command: string): CommandOutcome {
   return {
     command,
     findings: [
@@ -118,7 +118,7 @@ function missingServerOutcome(command: string): CommandOutcome {
  * @param command - Envelope command name for failures.
  * @returns The session, or the outcome to return instead.
  */
-async function signInToStationServer(
+export async function signInToStationServer(
   baseUrl: string,
   context: CommandContext,
   command: string,
@@ -201,7 +201,7 @@ async function signInToStationServer(
  * @param body - JSON body for POST routes.
  * @returns The parsed envelope, or undefined when the answer was not one.
  */
-async function callStationRoute(
+export async function callStationRoute(
   baseUrl: string,
   session: StationSession,
   context: CommandContext,

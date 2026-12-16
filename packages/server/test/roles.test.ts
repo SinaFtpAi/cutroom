@@ -380,6 +380,9 @@ describe('role matrix: every route times every caller kind', () => {
             }
           } else if (route.id === 'health') {
             expect(response.statusCode, label).toBe(200);
+          } else if (route.id === 'metrics') {
+            // Built by P13.07: the dev app answers the empty F-135 report.
+            expect(response.statusCode, label).toBe(200);
           } else if (route.id === 'uploads.create') {
             // Built by P9.06: a valid declaration is admitted (the
             // matrix app reads the real filesystem with no reserve).
@@ -412,6 +415,57 @@ describe('role matrix: every route times every caller kind', () => {
             expect(response.statusCode, label).toBe(404);
             const body = JSON.parse(response.body) as { findings: { code: string }[] };
             expect(body.findings[0]?.code, label).toBe('CR-E9620');
+          } else if (route.id === 'edits.versions.list') {
+            // Built by P9.13: the matrix edit id has no version chain.
+            expect(response.statusCode, label).toBe(404);
+            const body = JSON.parse(response.body) as { findings: { code: string }[] };
+            expect(body.findings[0]?.code, label).toBe('CR-E9624');
+          } else if (route.id === 'formats.list') {
+            // Built by P9.13: the fresh app has no formats yet.
+            expect(response.statusCode, label).toBe(200);
+          } else if (route.id === 'formats.create') {
+            // Built by P9.13: the matrix body creates one format.
+            expect(response.statusCode, label).toBe(200);
+          } else if (
+            route.id === 'formats.versions.list' ||
+            route.id === 'formats.versions.create'
+          ) {
+            // Built by P9.13: the matrix format id does not exist.
+            expect(response.statusCode, label).toBe(404);
+            const body = JSON.parse(response.body) as { findings: { code: string }[] };
+            expect(body.findings[0]?.code, label).toBe('CR-E9633');
+          } else if (route.id === 'versions.undo') {
+            // Built by P9.13: the matrix version id does not exist.
+            expect(response.statusCode, label).toBe(404);
+            const body = JSON.parse(response.body) as { findings: { code: string }[] };
+            expect(body.findings[0]?.code, label).toBe('CR-E9630');
+          } else if (route.id === 'me.inbox') {
+            // Built by P9.11: the matrix caller has no waiting stations.
+            expect(response.statusCode, label).toBe(200);
+            const body = JSON.parse(response.body) as { result: { stations: unknown[] } };
+            expect(body.result.stations, label).toEqual([]);
+          } else if (route.id === 'projects.list' || route.id === 'edits.list') {
+            // Built by P9.11: caller-scoped lists answer (possibly empty).
+            expect(response.statusCode, label).toBe(200);
+          } else if (route.id === 'projects.create') {
+            // Built by P9.11: the valid body creates the caller's project.
+            expect(response.statusCode, label).toBe(200);
+            const body = JSON.parse(response.body) as { result: { name: string } };
+            expect(body.result.name, label).toBe('demo-project');
+          } else if (
+            route.id === 'projects.members.list' ||
+            route.id === 'projects.members.add' ||
+            route.id === 'edits.create'
+          ) {
+            // Built by P9.11: the matrix project id was never created.
+            expect(response.statusCode, label).toBe(404);
+            const body = JSON.parse(response.body) as { findings: { code: string }[] };
+            expect(body.findings[0]?.code, label).toBe('CR-E9640');
+          } else if (route.id === 'edits.get') {
+            // Built by P9.11: the matrix edit id was never created.
+            expect(response.statusCode, label).toBe(404);
+            const body = JSON.parse(response.body) as { findings: { code: string }[] };
+            expect(body.findings[0]?.code, label).toBe('CR-E9643');
           } else {
             // Every other handler belongs to a later P9 task and answers
             // the not-implemented finding once the role gate passes.

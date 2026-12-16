@@ -9,11 +9,13 @@ import type { Finding } from '@cutroom/core';
 import {
   asRecord,
   captureCli,
+  cliStartArgs,
   makeTempDir,
   parseEnvelopeJson,
   pathExists,
   readTextFile,
   removeTempDir,
+  repoRoot,
   resultRecord,
   runCutroomBin,
   writeWorkspaceFixture,
@@ -170,6 +172,37 @@ describe('CLI shell: help, usage errors and exit codes', () => {
     expect(exitCodeForFindings([usageFinding()])).toBe(2);
     expect(exitCodeForFindings([], true)).toBe(130);
     expect(exitCodeForFindings([finding('CR-E1101')], true)).toBe(130);
+  });
+
+  it('answers --version from the spawned bin without extra output', async () => {
+    const run = await runCutroomBin(['--version'], repoRoot);
+    expect(run.exitCode, run.stderr).toBe(0);
+    expect(run.stderr).toBe('');
+    expect(run.stdout.trim()).toMatch(/^\d+\.\d+\.\d+/);
+  });
+
+  it('answers --json --version from the spawned bin with an envelope', async () => {
+    const run = await runCutroomBin(['--json', '--version'], repoRoot);
+    expect(run.exitCode, run.stderr).toBe(0);
+    expect(run.stderr).toBe('');
+    const capturedEnvelope = parseEnvelopeJson(run.stdout);
+    expect(capturedEnvelope.ok).toBe(true);
+    expect(capturedEnvelope.command).toBe('cutroom');
+    expect(capturedEnvelope.findings).toEqual([]);
+    expect(resultRecord(capturedEnvelope).version).toMatch(/^\d+\.\d+\.\d+/);
+  });
+
+  it('runs the CLI-start benchmark path through full program startup', async () => {
+    // The benchmark must measure the startup every normal command pays,
+    // so its shared arguments have to pass loader registration, main.ts
+    // and commander construction. A version fast path would print only
+    // the version and never build this help text.
+    const run = await runCutroomBin(cliStartArgs, repoRoot);
+    expect(run.exitCode, run.stderr).toBe(0);
+    expect(run.stderr).toBe('');
+    expect(run.stdout).toContain('Usage: cutroom');
+    expect(run.stdout).toContain('--workspace <dir>');
+    expect(run.stdout).toContain('doctor');
   });
 
   it('runs the real bin executable end to end', async () => {

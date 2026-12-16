@@ -2,7 +2,15 @@ import { existsSync } from 'node:fs';
 import { access, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
-import { finding, readOldCut, readOldTakes, resolveMigrateSourceDir } from '@cutroom/core';
+import {
+  finding,
+  readOldCaptions,
+  readOldCut,
+  readOldScenes,
+  readOldSound,
+  readOldTakes,
+  resolveMigrateSourceDir,
+} from '@cutroom/core';
 import { stringifyYamlValue } from '@cutroom/schema';
 import type { CommandContext, CommandOutcome } from '../render.js';
 
@@ -86,6 +94,22 @@ export async function migrateCommand(
   }
   const { migration: cutMigration } = cutResult;
   const { migration: takesMigration } = takesResult;
+  const segmentIds = cutMigration.edit.segments.map((segment) => segment.id);
+  const captionsResult = await readOldCaptions(oldDir, segmentIds);
+  if (!captionsResult.ok) {
+    return { command, findings: captionsResult.findings };
+  }
+  const soundResult = await readOldSound(oldDir);
+  if (!soundResult.ok) {
+    return { command, findings: soundResult.findings };
+  }
+  const scenesResult = await readOldScenes(oldDir, segmentIds);
+  if (!scenesResult.ok) {
+    return { command, findings: scenesResult.findings };
+  }
+  const { migration: captionsMigration } = captionsResult;
+  const { migration: soundMigration } = soundResult;
+  const { migration: scenesMigration } = scenesResult;
   // Architecture section 3.3 freezes edit.yaml at the edit root and the
   // generated files under edit/: an old reel whose cut lives in edit/
   // still migrates to <reel>/edit.yaml, never <reel>/edit/edit.yaml.
@@ -102,12 +126,23 @@ export async function migrateCommand(
     ...(takesMigration.assignments.length > 0
       ? { takes: { from: takesMigration.assignments } }
       : {}),
+    ...(captionsMigration.overrides === undefined
+      ? {}
+      : { captions: { overrides: captionsMigration.overrides } }),
+    ...(scenesMigration.cues.length === 0 ? {} : { cues: scenesMigration.cues }),
+    ...(soundMigration.sound === undefined ? {} : { sound: soundMigration.sound }),
     segments: cutMigration.edit.segments,
     ...(cutMigration.edit.overrides === undefined
       ? {}
       : { overrides: cutMigration.edit.overrides }),
   };
-  const report = [...cutMigration.report, ...takesMigration.report];
+  const report = [
+    ...cutMigration.report,
+    ...takesMigration.report,
+    ...captionsMigration.report,
+    ...soundMigration.report,
+    ...scenesMigration.report,
+  ];
   const editPath = join(editRoot, 'edit.yaml');
   const reportPath = join(editRoot, 'edit', 'migration-report.json');
   // Never overwrite an existing edit without --force (audit #5b m1):
@@ -158,9 +193,9 @@ export async function migrateCommand(
   return {
     command,
     result,
-    findings: [],
+    findings: scenesMigration.findings,
     humanLines: [
-      `Wrote ${editPath} with ${String(result.segments)} segments.`,
+      `Wrote ${editPath} with ${String(result.segments)} segments and ${String(scenesMigration.cues.length)} cues.`,
       `Migration report: ${reportPath} (${String(result.unmapped)} unmapped items).`,
     ],
   };

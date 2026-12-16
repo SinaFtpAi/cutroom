@@ -278,11 +278,39 @@ export type {
   TakesMigrationResult,
 } from './migrate/takes.js';
 export {
+  OldCaptionGroupSchema,
+  OldCaptionsSchema,
+  readOldCaptions,
+  readOldTextFile,
+} from './migrate/captions.js';
+export type {
+  CaptionsMigration,
+  CaptionsMigrationResult,
+  OldTextFile,
+} from './migrate/captions.js';
+export {
+  OldBedSchema,
+  OldMasterSchema,
+  OldSfxCueSchema,
+  OldSoundSchema,
+  readOldSound,
+} from './migrate/sound.js';
+export type { OldSound, SoundMigration, SoundMigrationResult } from './migrate/sound.js';
+export { readOldScenes, SERIES_SCENE_MAP } from './migrate/scenes.js';
+export type {
+  SceneCueTemplate,
+  SceneMapEntry,
+  SceneMigrationReportEntry,
+  ScenesMigration,
+  ScenesMigrationResult,
+} from './migrate/scenes.js';
+export {
   TIMELINE_INVALID_CODE,
   TIMELINE_OPERATION_CODE,
   TIMELINE_TRANSITION_FIT_CODE,
   append,
   assertValidTimeline,
+  collectDroppedFeatures,
   createClip,
   createGap,
   createStack,
@@ -290,8 +318,10 @@ export {
   createTrack,
   createTransition,
   duration,
+  enabledTimelineTracks,
   flatten,
   insert,
+  interchangeWriteError,
   rangeOf,
   split,
   timelineError,
@@ -301,6 +331,8 @@ export {
   validateStack,
   validateTimeline,
   validateTrack,
+  writeEdl,
+  writeFcpxml,
   writeOtio,
 } from './timeline/index.js';
 export type {
@@ -309,6 +341,9 @@ export type {
   CreateClipOptions,
   CreateGapOptions,
   CreateTrackOptions,
+  DroppedFeature,
+  DroppedFeatureKind,
+  FcpxmlOptions,
   Gap,
   OtioObject,
   Stack,

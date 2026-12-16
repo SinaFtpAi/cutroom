@@ -9,6 +9,7 @@ import {
   scopedEditReferenceFinding,
   stationToolWriteFinding,
 } from './scope.js';
+import { ACTION_MCP_TOOLS } from './actions.js';
 import { MCP_TOOLS } from './tools.js';
 import type { McpToolSpec } from './tools.js';
 import { connectStdioTransport, refusalResult } from './transport.js';
@@ -125,16 +126,19 @@ function registerTool(server: McpServer, tool: McpToolSpec, options: McpServerOp
 }
 
 /**
- * Builds the MCP server with every tool of {@link MCP_TOOLS} registered.
- * The caller connects a transport: {@link startStdioServer} for the CLI,
- * an in-memory pair for a test client.
+ * Builds the MCP server with every tool of {@link MCP_TOOLS} and every
+ * agent-allowed action tool of {@link ACTION_MCP_TOOLS} registered. The
+ * caller connects a transport: {@link startStdioServer} for the CLI, an
+ * in-memory pair for a test client. Action tools run as the server's own
+ * authenticated identity: no caller-supplied actor or role is accepted,
+ * and the action write guard needs `confirm: true` like every other write.
  *
  * @param options - Server options (scope, cwd, runner).
  * @returns The server, ready to connect.
  */
 export function createMcpServer(options: McpServerOptions): McpServer {
   const server = new McpServer({ name: 'cutroom', version: '0.1.0' });
-  for (const tool of MCP_TOOLS) {
+  for (const tool of [...MCP_TOOLS, ...ACTION_MCP_TOOLS]) {
     registerTool(server, tool, options);
   }
   return server;

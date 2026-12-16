@@ -10,7 +10,13 @@ import {
   loadRunState,
 } from '@cutroom/core';
 import type { Finding, NodeStatus, Plan, RunOutcome, RunState } from '@cutroom/core';
-import { EventHub, Scheduler, Worker, createDatabase } from '@cutroom/server';
+import {
+  EventHub,
+  Scheduler,
+  Worker,
+  createDatabase,
+  createDatabaseDailyLimits,
+} from '@cutroom/server';
 import type {
   JobPool,
   JobStreamEvent,
@@ -519,7 +525,13 @@ export async function workerCommand(
       ],
     };
   }
-  const database = createDatabase(databaseUrl, { poolSize: Math.max(2, slots + 2) });
+  // Worker claims, lease renewals and run mirrors may wait behind locks
+  // longer than a health probe; query timeouts are opt-in, so keep them
+  // disabled explicitly here instead of inheriting a probe-sized bound.
+  const database = createDatabase(databaseUrl, {
+    poolSize: Math.max(2, slots + 2),
+    queryTimeoutMillis: 0,
+  });
   // The hub is built on this same database (audit #5b M3): membership
   // reads and job route lookups both run on the worker's connection,
   // so progress and job-state events publish under the job's project
@@ -559,7 +571,11 @@ export async function workerCommand(
         };
       },
     });
-    const scheduler = new Scheduler({ database, slotsByPool: { [pool]: slots } });
+    const scheduler = new Scheduler({
+      database,
+      slotsByPool: { [pool]: slots },
+      dailyLimits: createDatabaseDailyLimits(database),
+    });
     const worker = new Worker({
       pool,
       owner: args.owner ?? `worker-${pool}-${String(process.pid)}`,

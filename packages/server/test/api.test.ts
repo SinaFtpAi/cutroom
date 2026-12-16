@@ -69,7 +69,16 @@ describe('envelope and health', () => {
     const parsed = EnvelopeSchema.safeParse(JSON.parse(response.body));
     expect(parsed.success).toBe(true);
     expect(parsed.data?.ok).toBe(true);
-    expect(parsed.data?.result).toEqual({ status: 'ok' });
+    // P9.10: health reports every section; an unwired dev server is
+    // degraded (not-configured database), never a bare ok.
+    expect(parsed.data?.result).toMatchObject({
+      status: 'degraded',
+      database: { status: 'not-configured' },
+      disk: { status: 'unknown' },
+      agents: { status: 'not-configured', available: 0, configured: 0 },
+      lastBackup: { status: 'missing', lastBackupAt: null },
+      pools: [],
+    });
     await app.close();
   });
 
@@ -173,7 +182,8 @@ describe('login, sessions and cookies', () => {
       url: '/api/me/inbox',
       headers: { cookie },
     });
-    expect(before.statusCode).toBe(501);
+    // Built by P9.11: a live session reads the (empty) inbox with 200.
+    expect(before.statusCode).toBe(200);
     advanceSeconds(61);
     const after = await app.inject({
       method: 'GET',
@@ -519,7 +529,7 @@ describe('openapi document', () => {
     const { cookie } = await login(app, 'nadia');
     const response = await app.inject({
       method: 'GET',
-      url: '/api/projects',
+      url: '/api/proposals',
       headers: { cookie },
     });
     expect(response.statusCode).toBe(501);
@@ -621,8 +631,11 @@ describe('direct-change and format-version bodies', () => {
       headers: { cookie, [CSRF_HEADER_NAME]: csrfToken },
       payload: { preset: { version: 1 }, reason: 'Test version.' },
     });
-    // 501 is the P9.13 stub: the preset passed the shared schema.
-    expect(valid.statusCode).toBe(501);
+    // P9.13 built the handler: the preset passed the shared schema, then
+    // the unknown format id answers with its not-found finding.
+    expect(valid.statusCode).toBe(404);
+    const validBody = JSON.parse(valid.body) as { findings: { code: string }[] };
+    expect(validBody.findings[0]?.code).toBe('CR-E9633');
     await app.close();
   });
 });

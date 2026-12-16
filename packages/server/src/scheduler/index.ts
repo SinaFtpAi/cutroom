@@ -12,7 +12,16 @@ export {
   selectNextQueuedJob,
   sortQueueJobs,
 } from '@cutroom/db';
-export type { JobPool, JobState, QueueJobView } from '@cutroom/db';
+export type {
+  DailyLimitSnapshot,
+  DailyLimitWaitingJob,
+  JobPool,
+  JobState,
+  NextQueuedJobSelection,
+  ProjectDailySlotLimit,
+  QueueJobView,
+  SelectNextOptions,
+} from '@cutroom/db';
 export {
   DEFAULT_PRESSURE_THRESHOLDS,
   PressureGate,
@@ -37,5 +46,7 @@ export {
   queueEtaSeconds,
 } from './eta.js';
 export type { BenchEstimateInput, EstimateSample } from './eta.js';
+export { createDatabaseDailyLimits } from './daily-limits.js';
+export type { SchedulerDailyLimits } from './daily-limits.js';
 export { Scheduler } from './scheduler.js';
 export type { SchedulerEvent, SchedulerOptions } from './scheduler.js';

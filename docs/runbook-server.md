@@ -134,8 +134,12 @@ owner-requested migration, the migrator role.
      `cutroom db migrate`, and not a superuser (no `SUPERUSER`,
      `CREATEDB` or `CREATEROLE`);
    - a database both roles may connect to.
-2. Put the two connection strings in `/etc/cutroom/env` by hand, by
-   env var name, and keep mode 0600 on the file.
+2. Put the app connection string in `/etc/cutroom/env` and the
+   migrator connection string in `/etc/cutroom/migrator.env` (root
+   only), by hand and by env var name, keeping mode 0600 on both
+   files. The migrator value never goes into `/etc/cutroom/env`: every
+   service loads that file, and no service may receive the DDL
+   credential.
 3. Copy `deploy/factory.example.yaml` to `/etc/cutroom/factory.yaml`
    and edit it for this instance: slice sizes, pools, media and backup
    paths, and `database.listen` (`direct` when this host may hold its
@@ -152,12 +156,14 @@ owner-requested migration, the migrator role.
    `cutroom.slice` from `slice.day` plus the night and day timers from
    `slice.night`, installs every unit, enables the timers and
    services, and reloads systemd. It does not run a migration.
-6. Start the slice and the server, then check health (below):
+6. Start the slice, services and backup timer, then check health (below):
 
    ```sh
    sudo systemctl start cutroom.slice cutroom-serve.service
    sudo systemctl start cutroom-worker@heavy.service \
      cutroom-worker@render.service cutroom-worker@light.service
+   sudo systemctl start cutroom-backup.timer
+   systemctl is-active cutroom-backup.timer
    ```
 
 7. Run the database migration only when the instance owner asks:
@@ -168,7 +174,8 @@ owner-requested migration, the migrator role.
 
    The `--migrate` run re-points `current` at the same release and
    then runs `cutroom db migrate` with `CUTROOM_MIGRATOR_URL` sourced
-   from `/etc/cutroom/env`. Confirm with `cutroom db status`.
+   from the root-only `/etc/cutroom/migrator.env`. Confirm with
+   `cutroom db status`.
 
 ## Install with systemd and a bundled database
 
@@ -407,13 +414,27 @@ Never edit the live release folder in place:
 
 1. Take a backup first and confirm a fresh dump exists (`ls` the
    backup directory; the health route shows the same time).
-2. Review and run the install dry run from the new checkout, then the
+2. Move any legacy account state out of the release folder into
+   `/srv/cutroom/state` (skip when `/srv/cutroom/state/accounts.json`
+   already exists):
+
+   ```sh
+   sudo install -o cutroom -g cutroom -m 0600 \
+     /srv/cutroom/app/current/.cutroom/accounts.json \
+     /srv/cutroom/state/accounts.json
+   ```
+
+   The installer also moves any legacy `CUTROOM_MIGRATOR_URL` out of
+   `/etc/cutroom/env` into `/etc/cutroom/migrator.env` without
+   printing its value.
+
+3. Review and run the install dry run from the new checkout, then the
    real install. A new release folder appears under
    `/srv/cutroom/app/` and `current` moves to it; the old folder stays
    for rollback.
-3. Run the migration only when the owner asks:
+4. Run the migration only when the owner asks:
    `sudo bash deploy/install.sh --migrate`.
-4. Restart the services and verify health:
+5. Restart the services and verify health:
 
    ```sh
    sudo systemctl restart cutroom-serve.service \
@@ -421,7 +442,7 @@ Never edit the live release folder in place:
    curl -fsS "127.0.0.1:${CUTROOM_SERVE_PORT:-4310}/api/health"
    ```
 
-5. Watch the first jobs complete, then delete old release folders by
+6. Watch the first jobs complete, then delete old release folders by
    hand once the new version has soaked. Migrations are forward-only:
    an upgrade never rewrites an applied migration.
 
@@ -507,13 +528,18 @@ editing data by hand.
 
 `cutroom-backup.timer` (03:30) runs `deploy/backup.sh`, which either
 runs `pg_dump` into `backup.dir` (mode `pg_dump`) or records that the
-instance's own backups cover the database (mode `external`), then
-appends the media inventory to `media-backup.log` and prunes dumps
-past `backup.retention_days`. `cutroom-export.timer` (04:00) writes
+instance's own backups cover the database (mode `external`). The dump,
+the media inventory snapshot and the accounts-only copy are staged
+first and published together, then `backup-<stamp>.json` (also copied
+to `backup-complete.json`) records the dump hash, the matching media
+stamp and the accounts copy. Only then is the inventory appended to
+`media-backup.log` and are regular dump files past
+`backup.retention_days` pruned. `cutroom-export.timer` (04:00) writes
 the plain-file export of every format and edit into `export.dir`;
 media is never exported. The health route's backup section reads the
-newest dump in `backup.dir`, so a missed night shows up as `stale`
-within a day and a half.
+completion record (`backup-complete.json`), so a missed night shows up
+as `missing` or `stale` within a day and a half, and `backup.mode:
+external` reports `unverified`.
 
 ### Backups with containers
 
@@ -566,21 +592,21 @@ on the restored database shows every migration applied.
 
 1. Stop the writers: `cutroom-serve.service`, every
    `cutroom-worker@*.service` and `cutroom-agents.service`.
-2. Restore the dump into the (usually new, empty) database with the
-   migrator connection from `/etc/cutroom/env`, named above:
-
-   ```sh
-   pg_restore --dbname="$CUTROOM_MIGRATOR_URL" .../db-<stamp>.dump
-   ```
-
-   Print no connection value while doing this; the shell expands the
-   env var name for you.
-
-3. Restore the media store from its own backup, then prove nothing is
-   missing: the newest block of `media-backup.log` lists every object
-   with its size, and the restored folder must match it file for file.
-4. Verify: `cutroom db status` shows every migration applied, then
-   start the slice and services and check `GET /api/health`.
+2. Restore the dump into a verified non-live `restore-target`
+   database (never the live database named by `CUTROOM_DATABASE_URL`
+   in `/etc/cutroom/env`) using the completion record
+   `backup-complete.json` and the migrator credential from
+   `/etc/cutroom/migrator.env` split into libpq `PG*` environment
+   variables so no credential value reaches process arguments.
+   Print no connection value while doing this.
+3. Restore the media store from its own backup and the accounts-only
+   copy from the matching backup stamp, then prove nothing is missing:
+   the newest block of `media-backup.log` lists every object with its
+   size, and the restored folder must match it file for file.
+4. Point `CUTROOM_DATABASE_URL` in `/etc/cutroom/env` at the verified
+   restore target (or rename the restored database in place), verify
+   `cutroom db status` shows every migration applied, then start the
+   slice and services and check `GET /api/health`.
 5. Re-run one small edit end to end before reopening the factory.
 
 ### Restore with containers

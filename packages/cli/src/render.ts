@@ -10,6 +10,8 @@ import type { ZodType } from 'zod';
 
 import { findWorkspace } from './commands/preset.js';
 
+import type { ActionCliExecutor } from './commands/action.js';
+
 /**
  * One `sound search`/`sound fetch` bridge call as the CLI sees it: the
  * Openverse tool and operation, the validated params, optional input
@@ -347,6 +349,8 @@ export interface CliIO {
   soundRunner?: SoundBridgeRunner;
   /** Generic bridge runner override for tests (reference and broll, P7.12). */
   toolRunner?: ToolBridgeRunner;
+  /** Action server transport override for tests; built from the environment by default. */
+  actionExecutor?: ActionCliExecutor;
 }
 
 /**
@@ -377,6 +381,8 @@ export interface CommandContext {
   syncFetch?: typeof fetch;
   /** Generic bridge runner override for tests (reference and broll, P7.12). */
   toolRunner?: ToolBridgeRunner;
+  /** Action server transport override for tests; built from the environment by default. */
+  actionExecutor?: ActionCliExecutor;
   /** Machine locks for the executor run; the run command supplies its own. */
   locks?: Locks;
   /** Stderr writer for streamed progress lines; unset outside the binary. */

@@ -3,7 +3,7 @@ import type { Kysely, Selectable } from 'kysely';
 
 import { JOB_LEASE_SECONDS } from './order.js';
 import type { DatabaseConnection } from './connection.js';
-import type { JobPool } from './order.js';
+import type { DailyLimitSnapshot, JobPool, ProjectDailySlotLimit } from './order.js';
 import type { Database, JobsTable, JsonObject } from '../schema.js';
 
 /**
@@ -94,6 +94,12 @@ export interface ClaimOptions {
    * per-pool advisory lock so concurrent workers can never exceed it.
    */
   maxActiveSlots?: number;
+  /**
+   * Project ids whose daily slot limit is spent today (UTC). The claim
+   * skips their queued jobs, so another project's work can claim; the
+   * scheduler computes this list from today's usage before claiming.
+   */
+  blockedProjectIds?: readonly string[];
 }
 
 /**
@@ -168,6 +174,17 @@ async function claimStatement(
   );
   const backgroundGuard =
     options.excludeBackground === true ? sql`and cand.background = false` : sql``;
+  // Jobs of projects that spent today's slot limit wait in place; the
+  // predicate is in the same atomic claim so another project's job wins
+  // the lock without a second round trip.
+  const blockedProjectIds = options.blockedProjectIds ?? [];
+  const dailyLimitGuard =
+    blockedProjectIds.length === 0
+      ? sql``
+      : sql`and (cand.project_id is null or cand.project_id::text not in (${sql.join(
+          blockedProjectIds.map((projectId) => sql`${projectId}`),
+          sql`,`,
+        )}))`;
   // The `::timestamptz` casts matter: an untyped parameter next to an
   // interval is inferred as an interval, and the comparison then fails
   // with "operator does not exist: timestamptz >= interval" (live suite).
@@ -183,6 +200,7 @@ async function claimStatement(
         and cand.state = 'queued'
         and cand.not_before <= ${now}
         ${backgroundGuard}
+        ${dailyLimitGuard}
         and (
           not cand.background
           or not exists (
@@ -346,6 +364,52 @@ export async function setJobEtaSeconds(
     .where('id', '=', jobId)
     .executeTakeFirst();
   return result.numUpdatedRows > 0n;
+}
+
+/**
+ * Reads the daily-limit snapshot for the claim path (P9.11): every
+ * project's `daily_slot_seconds` and the slot-seconds its runs used
+ * during the current UTC day. Open runs count up to `now`, and a run
+ * that started before midnight counts only its part after midnight.
+ * Today's usage lives in `runs`; no separate daily-usage table exists.
+ *
+ * @param database - The database connection.
+ * @param now - The claim instant; its UTC day bounds the usage window.
+ * @returns Limits and used slot-seconds keyed by project id.
+ */
+export async function readDailyLimitSnapshot(
+  database: DatabaseConnection,
+  now: Date,
+): Promise<DailyLimitSnapshot> {
+  const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const [projects, usage] = await Promise.all([
+    database.selectFrom('projects').select(['id', 'name', 'daily_slot_seconds']).execute(),
+    sql<{ project_id: string; slot_seconds: number | string }>`
+      select j.project_id as project_id,
+             coalesce(sum(extract(epoch from (
+               least(coalesce(r.ended_at, ${now}::timestamptz), ${now}::timestamptz)
+               - greatest(r.started_at, ${dayStart}::timestamptz)
+             ))), 0) as slot_seconds
+      from runs as r
+      join jobs as j on j.id = r.job_id
+      where j.project_id is not null
+        and r.started_at < ${now}::timestamptz
+        and coalesce(r.ended_at, ${now}::timestamptz) > ${dayStart}::timestamptz
+      group by j.project_id
+    `.execute(database),
+  ]);
+  const limitsByProject = new Map<string, ProjectDailySlotLimit>();
+  for (const project of projects) {
+    limitsByProject.set(project.id, {
+      name: project.name,
+      dailySlotSeconds: project.daily_slot_seconds,
+    });
+  }
+  const usedSlotSecondsByProject = new Map<string, number>();
+  for (const row of usage.rows) {
+    usedSlotSecondsByProject.set(row.project_id, Number(row.slot_seconds));
+  }
+  return { limitsByProject, usedSlotSecondsByProject };
 }
 
 /**

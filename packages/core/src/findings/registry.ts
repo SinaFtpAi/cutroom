@@ -852,12 +852,90 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Asset licence is not allowed by the preset',
     hint: 'Replace the asset with a CC0, CC BY or own-work asset, or add its licence to the allowedLicences list passed to the credits check.',
   },
+  // Review notes and review pack codes (E74xx, registered by P6.08).
+  'CR-E7401': {
+    severity: 'error',
+    title: 'Review notes file or frame map is corrupt',
+    hint: 'Fix or delete the unreadable review notes or frame map file, then register the draft again.',
+  },
+  'CR-E7402': {
+    severity: 'error',
+    title: 'Review note or draft input is invalid',
+    hint: 'Use a registered draft, a frame inside its frame map, and a timestamp format such as 12.5 or 00:12.15.',
+  },
+  'CR-E7403': {
+    severity: 'error',
+    title: 'Review pack could not be written',
+    hint: 'Check the output folder path is writable and has enough free space, and that the final video, stills folder, findings and notes inputs exist.',
+  },
+  'CR-E7404': {
+    severity: 'error',
+    title: 'Review notes file operation failed',
+    hint: 'Check the edit folder is writable and no other Cutroom process holds the review notes lock, then run again.',
+  },
   // <<< P6 end.
 
   // >>> P7 begin: check, MCP, interchange, migrate part 2, cache commands, issue and feedback events.
   //   Reserved: CR-E75xx to CR-E77xx check audits, CR-E81xx MCP server and scoped tools, CR-E82xx
   //   migrate part 2, CR-E83xx interchange, CR-E84xx issue and feedback events (cache commands
   //   reuse CR-E45xx).
+  // Check page audits (E75xx, registered by P7.01).
+  'CR-E7501': {
+    severity: 'error',
+    title: 'Text overflows its box',
+    hint: 'Shorten the line, widen the box, or reduce the font size so the text stays inside its box.',
+  },
+  'CR-E7502': {
+    severity: 'error',
+    title: 'Element leaves the export safe zone',
+    hint: 'Move or shrink the element so its box stays inside the safe zone of every export preset.',
+  },
+  'CR-E7503': {
+    severity: 'error',
+    title: 'Caption text contrast is too low',
+    hint: 'Darken the background or lighten the text until the WCAG contrast ratio meets 4.5 for body text.',
+  },
+  'CR-E7504': {
+    severity: 'error',
+    title: 'Persian caption run order is wrong',
+    hint: 'Render each Latin run as an isolated bdi with dir="ltr" inside the dir="rtl" caption line.',
+  },
+  'CR-E7505': {
+    severity: 'error',
+    title: 'Caption boxes overlap',
+    hint: 'Move or shorten one caption so the caption boxes no longer share pixels at this frame.',
+  },
+  'CR-E7506': {
+    severity: 'error',
+    title: 'Page font is missing or failed to load',
+    hint: 'Add the font file named by the @font-face rule under assets/fonts, or use a font that exists.',
+  },
+  // Check media audits (E76xx, registered by P7.01).
+  'CR-E7601': {
+    severity: 'error',
+    title: 'Render head or tail is black',
+    hint: 'Trim or replace the black frames at the head or tail of the final, then render it again.',
+  },
+  'CR-E7602': {
+    severity: 'error',
+    title: 'Render head or tail is frozen',
+    hint: 'Trim or replace the frozen frames at the head or tail of the final, then render it again.',
+  },
+  'CR-E7603': {
+    severity: 'error',
+    title: 'Render loudness pre-check failed',
+    hint: 'Re-master the final audio to the preset loudness and true-peak ceiling, then render it again.',
+  },
+  'CR-E7604': {
+    severity: 'error',
+    title: 'Check browser session failed',
+    hint: 'Run bash setup.sh so HyperFrames has a Chrome browser, then run cutroom check again.',
+  },
+  'CR-E7605': {
+    severity: 'error',
+    title: 'Render media audit could not run',
+    hint: 'Check the rendered final is a complete media file and ffmpeg is installed, then run check again.',
+  },
   // Issue store errors (E47xx, registered by P7.09).
   'CR-E4701': {
     severity: 'error',
@@ -890,6 +968,17 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Invalid feedback event',
     hint: 'Fix the named field so the event matches the feedback event schema, then run the command again.',
   },
+  // Migrate part 2 (E82xx errors and W82xx warning, registered by P7.06).
+  'CR-E8202': {
+    severity: 'error',
+    title: 'Old timeline input is invalid',
+    hint: 'Fix timeline.json so it is valid JSON with segment ids and frame ranges, or remove it.',
+  },
+  'CR-W8201': {
+    severity: 'warning',
+    title: 'Scene has no series block mapping',
+    hint: 'Add cues for the scene in the edit, or keep the old stage render for this scene.',
+  },
   // MCP server and scoped tools (E81xx, registered by P7.04).
   'CR-E8101': {
     severity: 'error',
@@ -910,6 +999,33 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     severity: 'error',
     title: 'The command behind the tool failed',
     hint: 'Read the finding in the envelope, fix the edit, then call the tool again.',
+  },
+  // Interchange writers (E83xx, registered by P7.05).
+  'CR-E8301': {
+    severity: 'error',
+    title: 'Timeline cannot be written in the requested interchange format',
+    hint: 'Export another format, or split the cut so it fits the format limit named in the message, then try again.',
+  },
+  // Cut-only export warnings (W83xx, registered by P7.05).
+  'CR-W8301': {
+    severity: 'warning',
+    title: 'Effects are not in the cut-only export',
+    hint: 'Re-apply the effects in your editor after importing, or keep that work in Cutroom.',
+  },
+  'CR-W8302': {
+    severity: 'warning',
+    title: 'Retiming is not in the cut-only export',
+    hint: 'Re-apply the speed change in your editor after importing, or keep that work in Cutroom.',
+  },
+  'CR-W8303': {
+    severity: 'warning',
+    title: 'Adjustment clips are not in the cut-only export',
+    hint: 'Re-apply the adjustment in your editor after importing, or keep that work in Cutroom.',
+  },
+  'CR-W8304': {
+    severity: 'warning',
+    title: 'Generators are not in the cut-only export',
+    hint: 'Import the cut and re-add the graphic in your editor, or export the finished render from Cutroom.',
   },
   // <<< P7 end.
 
@@ -1110,6 +1226,63 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Invalid station request',
     hint: 'Fix the field named in the message (a note scope field, a direct-change target, or the station line) and send the request again.',
   },
+  // P9.13 versions, formats, export and pull/push.
+  'CR-E9630': {
+    severity: 'error',
+    title: 'Version not found',
+    hint: 'List the versions of the edit or format, then retry with a known version id.',
+  },
+  'CR-E9631': {
+    severity: 'error',
+    title: 'Push base version is stale',
+    hint: 'Pull the edit again, reapply your changes, then push the new base version.',
+  },
+  'CR-E9632': {
+    severity: 'error',
+    title: 'Invalid version request',
+    hint: 'Fix the named field: pass a non-empty reason and a valid author, and undo a version that has a parent.',
+  },
+  'CR-E9633': {
+    severity: 'error',
+    title: 'Format not found',
+    hint: 'List formats with GET /api/formats, then retry with a known format id.',
+  },
+  'CR-E9634': {
+    severity: 'error',
+    title: 'Export or import folder could not be read or written',
+    hint: 'Check the folder path and its permissions, fix any invalid exported file, then run the command again.',
+  },
+  'CR-E9635': {
+    severity: 'error',
+    title: 'Git mirror export failed',
+    hint: 'Point export.git_mirror at a writable git working tree and check its origin remote, or leave it null to skip the mirror.',
+  },
+  'CR-E9636': {
+    severity: 'error',
+    title: 'Pulled edit folder not found or ambiguous',
+    hint: 'Pull one edit with cutroom pull <edit-id> <dir>, then push that edit folder or workspace folder.',
+  },
+  // P9.11 projects, members, inbox and daily limits.
+  'CR-E9640': {
+    severity: 'error',
+    title: 'Project not found',
+    hint: 'Run cutroom project list --server <url> to see the project ids you belong to, then retry.',
+  },
+  'CR-E9641': {
+    severity: 'error',
+    title: 'Invalid project request',
+    hint: 'Fix the field named in the message (project name, daily slot limit, member or assignee) and send the request again.',
+  },
+  'CR-E9642': {
+    severity: 'error',
+    title: 'Project role too low',
+    hint: 'Ask a project owner to add or raise the membership named in the message, then retry.',
+  },
+  'CR-E9643': {
+    severity: 'error',
+    title: 'Edit not found in any project',
+    hint: 'Check the edit id against the edit list, then retry with a known edit id.',
+  },
   // <<< P9 end.
 
   // >>> P10 begin: the factory web app.
@@ -1128,11 +1301,78 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Agent changed a file outside its station',
     hint: "Change only the station's allowed files (edit.yaml, script.yaml, edit/choices.json, edit/segments.yaml, caption overrides).",
   },
+  // Action registry codes (E93xx, registered by P12.08).
+  'CR-E9350': {
+    severity: 'error',
+    title: 'Unknown action',
+    hint: 'Run cutroom action with no name to list the registry action names.',
+  },
+  'CR-E9351': {
+    severity: 'error',
+    title: 'Invalid action input',
+    hint: 'Fix the input named in the finding to match the action schema from GET /api/actions.',
+  },
+  'CR-E9352': {
+    severity: 'error',
+    title: 'Action role is too low',
+    hint: 'Ask a member of the project with the minimum role the action names.',
+  },
+  'CR-E9353': {
+    severity: 'error',
+    title: 'Action is not allowed for an agent',
+    hint: 'Let a person approve a station, request changes or decide a proposal.',
+  },
+  'CR-E9354': {
+    severity: 'error',
+    title: "Action needs a person's confirmation",
+    hint: 'Ask a person to confirm the action before it runs.',
+  },
+  'CR-E9355': {
+    severity: 'error',
+    title: 'Action confirmation is not valid',
+    hint: 'Confirm a proposed destructive or publish action that is still waiting.',
+  },
+  'CR-E9356': {
+    severity: 'error',
+    title: 'Action could not run',
+    hint: 'Read the message in the finding, fix the action plan or its target, then try again.',
+  },
   // <<< P12 end.
 
   // >>> P13 begin: feedback, judge, issues audit, learning pass, proposals, metrics.
   //   Reserved: CR-E98xx feedback events on the server, judge, issues audit, learning pass, replay
   //   and proposals.
+  'CR-E9801': {
+    severity: 'error',
+    title: 'Judge output is invalid',
+    hint: 'Return one JSON object with score from 0 to 10 and problems naming startFrame, endFrame and the rule each breaks.',
+  },
+  'CR-E9802': {
+    severity: 'error',
+    title: 'The judge found a problem in the draft',
+    hint: 'Fix what breaks the playbook rule named in the finding, then draft the station again.',
+  },
+  'CR-E9803': {
+    severity: 'error',
+    title: 'The replay test request is invalid',
+    hint: 'Replay a preset, playbook, skill or judge-rubric proposal that names its format and affected station, with a positive whole edit limit.',
+  },
+  'CR-E9804': {
+    severity: 'error',
+    title: 'The proposal has no replay evaluations',
+    hint: 'Run the replay test for this proposal and review its numbers before approving it.',
+  },
+  // Triage output validation (CR-E9805, registered by P13.04).
+  'CR-E9805': {
+    severity: 'error',
+    title: 'Triage agent output is invalid',
+    hint: 'Reply with one JSON object matching the triage bundle contract: group every issue once, give canonical merge suggestions, and draft one task with a failing edit for each fix candidate.',
+  },
+  'CR-E9806': {
+    severity: 'error',
+    title: 'The replay test failed',
+    hint: 'Check the station runner, judge port and approved edit inputs, then run the replay test again.',
+  },
   // <<< P13 end.
 
   // >>> P14 begin: YouTube kind, self-hosting, extensions, genericity check, clip finder.

@@ -648,7 +648,36 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   }
 
   const logoutResultSchema = z.strictObject({ loggedOut: z.literal(true) });
-  const healthResultSchema = z.strictObject({ status: z.string().min(1) });
+  // Mirrors the server health report (P9.10): the client only needs the
+  // call to succeed, but the strict schema must accept every section the
+  // server now reports or a healthy server parses as a failure.
+  const healthResultSchema = z.strictObject({
+    status: z.enum(['ok', 'degraded']),
+    database: z.strictObject({
+      status: z.enum(['ok', 'down', 'not-configured']),
+      poolSize: z.number().int().positive().optional(),
+    }),
+    pools: z.array(
+      z.strictObject({
+        pool: z.enum(['heavy', 'render', 'light', 'agent']),
+        slots: z.number().int().positive(),
+      }),
+    ),
+    disk: z.strictObject({
+      status: z.enum(['ok', 'low', 'unknown']),
+      freeBytes: z.number().int().nonnegative().optional(),
+      reserveBytes: z.number().int().nonnegative().optional(),
+    }),
+    agents: z.strictObject({
+      status: z.enum(['ok', 'degraded', 'not-configured']),
+      available: z.number().int().nonnegative(),
+      configured: z.number().int().nonnegative(),
+    }),
+    lastBackup: z.strictObject({
+      status: z.enum(['ok', 'missing', 'stale', 'unverified']),
+      lastBackupAt: z.string().nullable(),
+    }),
+  });
 
   return {
     async login(nameOrEmail, password) {

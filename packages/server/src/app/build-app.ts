@@ -27,34 +27,42 @@ import {
   BoundedEventLog,
   EVENT_POLL_INTERVAL_MS,
   EventHub,
-  StaticProjectMemberships,
   attachEventStream,
   parseLastEventId,
 } from '../events/index.js';
 import type { ListenClient, ProjectMembershipProvider } from '../events/index.js';
+import { collectHealthReport, shareProbe } from '../health.js';
+import type { HealthBackupMode, HealthProbes } from '../health.js';
 import {
   InMemoryMediaStore,
   LocalDiskMediaStore,
   isSha256Hex,
   parseRangeHeader,
+  systemDiskSpace,
 } from '../media/index.js';
 import type { DiskSpaceProvider, MediaStore } from '../media/index.js';
 import { InMemoryNotificationStore, NotificationService } from '../notifications/index.js';
 import type { NotificationStore } from '../notifications/index.js';
-import type { NoteInput } from '@cutroom/schema';
+import type { Actor, NoteInput, Preset, ProjectRole } from '@cutroom/schema';
 
 import type { DirectChange } from '../contracts/stations.js';
+import { InboxService } from '../inbox/index.js';
+import { ProjectService } from '../projects/index.js';
+import type { ProjectEditRecord, ProjectRecord } from '../projects/index.js';
 import { accountMeetsMinimum } from '../roles/roles.js';
 import { buildOpenApiDocument } from '../routes/openapi.js';
-import { StationService } from '../stations/index.js';
-import type { StationRecord } from '../stations/index.js';
+import { InMemoryStationStore, StationService } from '../stations/index.js';
+import type { StationRecord, StationStore, StationVersionRecord } from '../stations/index.js';
+import { VersionService } from '../versions/index.js';
+import type { FormatRecord, FormatVersionRecord } from '../versions/index.js';
 import { ROUTES } from '../routes/route-table.js';
 import type { RouteDefinition } from '../routes/route-table.js';
-import { InMemoryUploadStore, UploadService } from '../uploads/index.js';
+import { FileUploadStore, InMemoryUploadStore, UploadService } from '../uploads/index.js';
 import type { ChunkChecksum, UploadRecord, UploadStore } from '../uploads/index.js';
 import { InMemorySyncEventStore } from '../sync/index.js';
 import type { SyncEventStore } from '../sync/index.js';
 import { SYNC_EVENT_CONFLICT_CODE } from '../sync/store.js';
+import { MetricsService } from '@cutroom/learn';
 import {
   INTAKE_REFUSED_CODE,
   InMemoryIntakeStore,
@@ -113,6 +121,12 @@ export interface ServerAppOptions {
   syncEventStore?: SyncEventStore;
   /** Pre-built station service (P9.09); in-memory over the event hub when unset. */
   stationService?: StationService;
+  /** Station persistence shared by the station, project, version and inbox services. */
+  stationStore?: StationStore;
+  /** Pre-built project service (P9.11); in-memory when unset. */
+  projectService?: ProjectService;
+  /** Pre-built inbox service (P9.11); wired over the other services when unset. */
+  inboxService?: InboxService;
   /**
    * Intake service a completed upload runs through; built from
    * `intakeStore` when unset. Takes precedence over `intakeStore`.
@@ -131,6 +145,23 @@ export interface ServerAppOptions {
    * address (audit m3).
    */
   trustProxy?: boolean;
+  /**
+   * Health probes for `GET /api/health` (P9.10). Unset sections read
+   * honestly as not-configured or unknown; a disk probe is built from
+   * `diskSpaceProvider` and `diskReserveBytes` when those are set, and
+   * an explicit provider here always wins over that default.
+   */
+  healthProvider?: HealthProbes;
+  /**
+   * Who produces the database backup (`backup.mode`). `external`
+   * marks the health backup section `unverified` instead of missing
+   * or stale; production passes the factory.yaml value.
+   */
+  backupMode?: HealthBackupMode;
+  /** Pre-built version service (P9.13); shares the station store when unset. */
+  versionService?: VersionService;
+  /** Pre-built factory metrics service (P13.07); an empty report when unset. */
+  metricsService?: MetricsService;
 }
 
 /**
@@ -158,6 +189,10 @@ export type ServerApp = FastifyInstance & {
   syncStore: SyncEventStore;
   /** Stations, holds, notes and direct changes (P9.09). */
   stationService: StationService;
+  /** Projects, members, roles, daily limits and assignment (P9.11). */
+  projectService: ProjectService;
+  /** The per-person inbox and deadline risks (P9.11). */
+  inboxService: InboxService;
   /** Intake service a completed upload runs through (audit M1). */
   intakeService: IntakeService;
   /**
@@ -166,6 +201,10 @@ export type ServerApp = FastifyInstance & {
    * pre-built `intake` service was injected without its store.
    */
   intakeStore: IntakeStore | undefined;
+  /** Edit and format versions, diffs and undo (P9.13). */
+  versionService: VersionService;
+  /** Factory metrics report service (P13.07). */
+  metricsService: MetricsService;
 };
 
 /** The tus protocol version this server speaks (tus 1.0.0). */
@@ -520,7 +559,19 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
     trustProxy: options.trustProxy ?? false,
   }) as unknown as ServerApp;
   app.serverService = service;
-  const memberships = options.memberships ?? new StaticProjectMemberships();
+  // P9.11: one station store backs the station line, versions, project
+  // assignment and the inbox, so an assignment or a new station is visible
+  // to all of them at once. The project service also answers the event
+  // hub's membership reads (P9.08), replacing the static test provider.
+  const sharedStationStore = options.stationStore ?? new InMemoryStationStore();
+  const projectService =
+    options.projectService ??
+    new ProjectService({
+      stationStore: sharedStationStore,
+      ...(options.now !== undefined ? { now: options.now } : {}),
+    });
+  app.projectService = projectService;
+  const memberships = options.memberships ?? projectService;
   const eventHub =
     options.eventHub ??
     new EventHub({
@@ -553,6 +604,18 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
     stationHoldSweep.stop?.();
     eventHub.close();
   });
+  // Live SSE closers, ended at preClose so SIGTERM shutdown does not
+  // wait on open streams (fix round): Fastify awaits open responses
+  // before onClose, and a stream that never ends hangs close().
+  const activeEventStreams = new Set<() => void>();
+  let shuttingDown = false;
+  app.addHook('preClose', () => {
+    shuttingDown = true;
+    for (const closeStream of [...activeEventStreams]) {
+      closeStream();
+    }
+    activeEventStreams.clear();
+  });
 
   // P9.06: the media store and upload service every deployment carries,
   // disk-backed when a media root is configured, in-memory otherwise.
@@ -560,6 +623,22 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
     options.mediaRoot === undefined
       ? new InMemoryMediaStore()
       : new LocalDiskMediaStore(options.mediaRoot);
+  // A disk media root gets durable upload sessions too (fix round):
+  // records persist beside the staging files under the media root, so
+  // a restart resumes in-flight tus uploads instead of stranding
+  // staged bytes. The per-process temp staging default remains for
+  // the in-memory dev store only.
+  const uploadStagingDir =
+    options.uploadStagingDir ??
+    (options.mediaRoot !== undefined
+      ? join(options.mediaRoot, '.staging')
+      : join(tmpdir(), `cutroom-upload-staging-${String(process.pid)}`));
+  const baseUploadStore: UploadStore =
+    options.mediaRoot === undefined
+      ? new InMemoryUploadStore()
+      : new FileUploadStore(join(options.mediaRoot, '.uploads', 'uploads.json'), {
+          stagingDir: uploadStagingDir,
+        });
   // Audit M1: a completed upload runs intake through the wrapped
   // store, so finishing a tus upload queues the edit's intake jobs
   // with no second call. An injected intake service or store is used
@@ -571,8 +650,8 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
     options.intake ?? new IntakeService(intakeStore ?? new InMemoryIntakeStore());
   const uploadStore: UploadStore =
     options.intake === undefined && options.intakeStore === undefined
-      ? new DefaultIntakeUploadStore(new InMemoryUploadStore(), intakeService)
-      : new IntakeUploadStore(new InMemoryUploadStore(), intakeService);
+      ? new DefaultIntakeUploadStore(baseUploadStore, intakeService)
+      : new IntakeUploadStore(baseUploadStore, intakeService);
   app.intakeService = intakeService;
   app.intakeStore = intakeStore;
   // Edit each completed upload's media belongs to, by content hash:
@@ -582,8 +661,7 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   // stay readable by any signed-in viewer, as before.
   const editIdByMediaSha256 = new Map<string, string>();
   const uploadService = new UploadService(mediaStore, uploadStore, {
-    stagingDir:
-      options.uploadStagingDir ?? join(tmpdir(), `cutroom-upload-staging-${String(process.pid)}`),
+    stagingDir: uploadStagingDir,
     ...(options.mediaRoot !== undefined ? { mediaRoot: options.mediaRoot } : {}),
     ...(options.diskSpaceProvider !== undefined ? { diskSpace: options.diskSpaceProvider } : {}),
     ...(options.diskReserveBytes !== undefined
@@ -602,13 +680,190 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   const stationService =
     options.stationService ??
     new StationService({
+      store: sharedStationStore,
       eventHub,
       ...(options.now !== undefined ? { now: options.now } : {}),
     });
   app.stationService = stationService;
+  // P9.13: versions share the station store's edit chain so direct
+  // changes, revisions and pushes all land in one version history.
+  const versionService =
+    options.versionService ??
+    new VersionService({
+      editStore: sharedStationStore,
+      ...(options.now !== undefined ? { now: options.now } : {}),
+    });
+  app.versionService = versionService;
+  // P13.07: the dashboard reads the F-135 report; an unwired dev server
+  // answers honest zeroes from an empty in-memory source.
+  const metricsService =
+    options.metricsService ??
+    new MetricsService({
+      ...(options.now !== undefined ? { now: options.now } : {}),
+    });
+  app.metricsService = metricsService;
+  // P9.11: the inbox reads the same stations and projects, and its
+  // deadline risks notify through the same notification service.
+  const inboxService =
+    options.inboxService ??
+    new InboxService({
+      projects: projectService,
+      stations: stationService,
+      notifications,
+      ...(options.now !== undefined ? { now: options.now } : {}),
+    });
+  app.inboxService = inboxService;
   // Idle holds expire on their own (10 idle minutes), not only when the
   // next acquire or release happens to look; the sweep stops on close.
   stationHoldSweep.stop = stationService.startHoldSweep();
+
+  /**
+   * Maps a project finding code to its HTTP status: unknown projects and
+   * edits are 404, a role the project does not grant is 403, and every
+   * other project refusal is a plain 400 (P9.11).
+   *
+   * @param code - The finding code to map.
+   * @returns The HTTP status.
+   */
+  function projectErrorStatus(code: string): number {
+    switch (code) {
+      case 'CR-E9640':
+      case 'CR-E9643':
+        return 404;
+      case 'CR-E9642':
+        return 403;
+      default:
+        return 400;
+    }
+  }
+
+  /**
+   * Sends one thrown project finding as an envelope error at its mapped
+   * status, keeping the code the client must act on.
+   *
+   * @param reply - The reply to send through.
+   * @param command - Envelope command name (the route id).
+   * @param error - The caught error; rethrown when it is no finding.
+   * @param startedAtMs - Handler entry reading.
+   * @returns The reply, for chaining.
+   */
+  function sendProjectError(
+    reply: FastifyReply,
+    command: string,
+    error: unknown,
+    startedAtMs: number,
+  ): FastifyReply {
+    if (!(error instanceof CutroomError)) {
+      throw error;
+    }
+    return sendEnvelope(
+      reply,
+      projectErrorStatus(error.finding.code),
+      command,
+      undefined,
+      [error.finding],
+      startedAtMs,
+    );
+  }
+
+  /**
+   * Projects one project record onto the frozen project result shape.
+   *
+   * @param project - The project record to project.
+   * @returns The route result object.
+   */
+  function projectView(project: ProjectRecord): Record<string, unknown> {
+    return {
+      id: project.id,
+      workspaceId: project.workspaceId,
+      name: project.name,
+      priority: project.priority,
+      dailySlotSeconds: project.dailySlotSeconds,
+      archivedAt: project.archivedAt,
+    };
+  }
+
+  /**
+   * Projects one project edit onto the frozen edit result shape.
+   *
+   * @param edit - The edit record to project.
+   * @returns The route result object.
+   */
+  function editView(edit: ProjectEditRecord): Record<string, unknown> {
+    return {
+      id: edit.id,
+      projectId: edit.projectId,
+      formatId: edit.formatId,
+      title: edit.title,
+      state: edit.state,
+      deadline: edit.deadline,
+      createdBy: edit.createdBy,
+    };
+  }
+
+  /**
+   * Projects one inbox item onto the frozen inbox result shape (the
+   * waiting-time seconds stay service-side; clients derive them from
+   * `waitingSince` against their own clock reading).
+   *
+   * @param item - The inbox item to project.
+   * @returns The route result object.
+   */
+  function inboxView(item: {
+    id: string;
+    editId: string;
+    projectId: string;
+    name: string;
+    state: string;
+    assigneeId: string | null;
+    rounds: number;
+    priority: string;
+    deadline: string | null;
+    waitingSince: string;
+    estimatedReviewSeconds: number;
+  }): Record<string, unknown> {
+    return {
+      id: item.id,
+      editId: item.editId,
+      projectId: item.projectId,
+      name: item.name,
+      state: item.state,
+      assigneeId: item.assigneeId,
+      rounds: item.rounds,
+      priority: item.priority,
+      deadline: item.deadline,
+      waitingSince: item.waitingSince,
+      estimatedReviewSeconds: item.estimatedReviewSeconds,
+    };
+  }
+
+  // P9.10 health: the disk section reuses the admission reader every
+  // deployment already carries (a configured media root reads its own
+  // filesystem); every other section comes from the caller's probes.
+  // An explicit caller probe wins over the disk default.
+  const defaultDiskSpaceProvider =
+    options.diskSpaceProvider ??
+    (options.mediaRoot === undefined ? undefined : systemDiskSpace(options.mediaRoot));
+  const healthProbes: HealthProbes = {
+    ...(defaultDiskSpaceProvider !== undefined
+      ? {
+          disk: async () => ({
+            freeBytes: await defaultDiskSpaceProvider.freeBytes(),
+            reserveBytes: options.diskReserveBytes ?? 0,
+          }),
+        }
+      : {}),
+    ...options.healthProvider,
+    // One shared database probe for every health request: during an
+    // outage each request used to queue fresh pool work that neither
+    // the probe timeout nor the finished HTTP response could cancel,
+    // so a burst built an unbounded queue (fix round). Sharing bounds
+    // in-flight database work to one probe plus its cached answer.
+    ...(options.healthProvider?.database !== undefined
+      ? { database: shareProbe(options.healthProvider.database) }
+      : {}),
+  };
+  const healthNow = options.now ?? ((): Date => new Date());
 
   // tus chunks arrive as raw bytes under `application/offset+octet-stream`:
   // hand that payload stream to `appendChunk` so the service's per-piece
@@ -889,6 +1144,103 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   }
 
   /**
+   * Projects one edit version onto the route result shape.
+   *
+   * @param version - Edit version record.
+   * @returns The route result object.
+   */
+  function editVersionView(version: StationVersionRecord): Record<string, unknown> {
+    return {
+      id: version.id,
+      editId: version.editId,
+      parentId: version.parentId,
+      specSha256: version.specSha256,
+      author: version.author,
+      reason: version.reason,
+      createdAt: version.createdAt,
+    };
+  }
+
+  /**
+   * Projects one format onto the route result shape.
+   *
+   * @param format - Format record.
+   * @returns The route result object.
+   */
+  function formatView(format: FormatRecord): Record<string, unknown> {
+    return {
+      id: format.id,
+      workspaceId: format.workspaceId,
+      creatorId: format.creatorId,
+      kind: format.kind,
+      currentVersionId: format.currentVersionId,
+    };
+  }
+
+  /**
+   * Projects one format version onto the route result shape.
+   *
+   * @param version - Format version record.
+   * @returns The route result object.
+   */
+  function formatVersionView(version: FormatVersionRecord): Record<string, unknown> {
+    return {
+      id: version.id,
+      formatId: version.formatId,
+      preset: version.preset,
+      reason: version.reason,
+      createdAt: version.createdAt,
+    };
+  }
+
+  /**
+   * Maps a version or format finding to its HTTP status.
+   *
+   * @param code - Finding code.
+   * @returns The HTTP status.
+   */
+  function versionErrorStatus(code: string): number {
+    switch (code) {
+      case 'CR-E9624':
+      case 'CR-E9630':
+      case 'CR-E9633':
+        return 404;
+      case 'CR-E9631':
+        return 409;
+      default:
+        return 400;
+    }
+  }
+
+  /**
+   * Sends one thrown version finding as an envelope error.
+   *
+   * @param reply - Reply to send through.
+   * @param command - Envelope command name.
+   * @param error - Caught error; rethrown when not a finding.
+   * @param startedAtMs - Handler entry reading.
+   * @returns The reply, for chaining.
+   */
+  function sendVersionError(
+    reply: FastifyReply,
+    command: string,
+    error: unknown,
+    startedAtMs: number,
+  ): FastifyReply {
+    if (!(error instanceof CutroomError)) {
+      throw error;
+    }
+    return sendEnvelope(
+      reply,
+      versionErrorStatus(error.finding.code),
+      command,
+      undefined,
+      [error.finding],
+      startedAtMs,
+    );
+  }
+
+  /**
    * Parses the tus `Upload-Checksum` header (`sha1 <base64>`), or none
    * when the client sent none: a chunk without a checksum is trusted
    * to the offset bookkeeping, one with a broken header is refused.
@@ -1117,7 +1469,12 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
   ): Promise<FastifyReply> {
     const startedAtMs = performance.now();
     if (route.id === 'health') {
-      return sendEnvelope(reply, 200, route.id, { status: 'ok' }, [], startedAtMs);
+      // Collecting never throws (health.ts), so a down database still
+      // answers here with its section marked down instead of a 500.
+      const healthReport = await collectHealthReport(healthProbes, healthNow(), {
+        ...(options.backupMode !== undefined ? { backupMode: options.backupMode } : {}),
+      });
+      return sendEnvelope(reply, 200, route.id, healthReport, [], startedAtMs);
     }
     if (route.id === 'auth.login') {
       return await handleLogin(route, request, reply, startedAtMs);
@@ -1215,7 +1572,7 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
         }
         throw error;
       }
-      await attachEventStream(
+      const closeStream = await attachEventStream(
         reply.raw,
         eventHub,
         { userId: session.user.id, isAdmin: session.user.isAdmin },
@@ -1228,6 +1585,24 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
           },
         },
       );
+      // attachEventStream awaits the membership read, so preClose may
+      // have drained the set before this handler resumes. When shutdown
+      // has already begun, close the stream at once instead of
+      // registering it after the drain and keeping Fastify open.
+      if (shuttingDown) {
+        closeStream();
+        return reply;
+      }
+      // Tracked until the client disconnects (the closer runs then,
+      // via the raw response hook inside attachEventStream) or
+      // preClose ends it at shutdown; the wrapped closer removes
+      // itself either way, so the set cannot grow without bound.
+      const trackedClose = (): void => {
+        activeEventStreams.delete(trackedClose);
+        closeStream();
+      };
+      activeEventStreams.add(trackedClose);
+      reply.raw.on('close', trackedClose);
       return reply;
     }
     if (route.id === 'auth.logout') {
@@ -1360,6 +1735,10 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
         startedAtMs,
       );
     }
+    if (route.id === 'metrics') {
+      const report = await metricsService.report();
+      return await sendEnvelope(reply, 200, route.id, report, [], startedAtMs);
+    }
     if (route.id === 'edits.stations.list' || route.id.startsWith('stations.')) {
       const params = request.params as Record<string, string>;
       const stationId = params.id ?? '';
@@ -1432,6 +1811,210 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
         );
       } catch (error) {
         return sendStationError(reply, route.id, error, startedAtMs);
+      }
+    }
+    if (
+      route.id === 'edits.versions.list' ||
+      route.id === 'versions.undo' ||
+      route.id === 'formats.list' ||
+      route.id === 'formats.create' ||
+      route.id === 'formats.versions.list' ||
+      route.id === 'formats.versions.create'
+    ) {
+      const params = request.params as Record<string, string>;
+      const id = params.id ?? '';
+      const actor = `user:${session.user.id}` as Actor;
+      try {
+        if (route.id === 'edits.versions.list') {
+          const versions = await versionService.listEditVersions(id);
+          return await sendEnvelope(
+            reply,
+            200,
+            route.id,
+            { versions: versions.map((version) => editVersionView(version)) },
+            [],
+            startedAtMs,
+          );
+        }
+        if (route.id === 'versions.undo') {
+          const version = await versionService.undoEditVersion(id, actor);
+          return await sendEnvelope(
+            reply,
+            200,
+            route.id,
+            editVersionView(version),
+            [],
+            startedAtMs,
+          );
+        }
+        if (route.id === 'formats.list') {
+          const formats = await versionService.listFormats();
+          return await sendEnvelope(
+            reply,
+            200,
+            route.id,
+            { formats: formats.map((format) => formatView(format)) },
+            [],
+            startedAtMs,
+          );
+        }
+        if (route.id === 'formats.create') {
+          const body = request.body as {
+            workspaceId: string;
+            creatorId: string;
+            kind: FormatRecord['kind'];
+          };
+          const format = await versionService.createFormat({
+            workspaceId: body.workspaceId,
+            creatorId: body.creatorId,
+            kind: body.kind,
+          });
+          return await sendEnvelope(reply, 200, route.id, formatView(format), [], startedAtMs);
+        }
+        if (route.id === 'formats.versions.list') {
+          const versions = await versionService.listFormatVersions(id);
+          return await sendEnvelope(
+            reply,
+            200,
+            route.id,
+            { versions: versions.map((version) => formatVersionView(version)) },
+            [],
+            startedAtMs,
+          );
+        }
+        const body = request.body as { preset: Preset; reason: string };
+        const version = await versionService.publishFormatVersion(id, {
+          preset: body.preset,
+          reason: body.reason,
+          actor,
+        });
+        return await sendEnvelope(
+          reply,
+          200,
+          route.id,
+          formatVersionView(version),
+          [],
+          startedAtMs,
+        );
+      } catch (error) {
+        return sendVersionError(reply, route.id, error, startedAtMs);
+      }
+    }
+    if (
+      route.id === 'me.inbox' ||
+      route.id.startsWith('projects.') ||
+      route.id === 'edits.list' ||
+      route.id === 'edits.create' ||
+      route.id === 'edits.get'
+    ) {
+      const params = request.params as Record<string, string>;
+      const userId = session.user.id;
+      const isAdmin = session.user.isAdmin;
+      try {
+        if (route.id === 'me.inbox') {
+          const items = await inboxService.inboxForUser(userId, { isAdmin });
+          return await sendEnvelope(
+            reply,
+            200,
+            route.id,
+            { stations: items.map((item) => inboxView(item)) },
+            [],
+            startedAtMs,
+          );
+        }
+        if (route.id === 'projects.list') {
+          const projects = await projectService.listProjectsForUser(userId, isAdmin);
+          return await sendEnvelope(
+            reply,
+            200,
+            route.id,
+            { projects: projects.map((project) => projectView(project)) },
+            [],
+            startedAtMs,
+          );
+        }
+        if (route.id === 'projects.create') {
+          const body = request.body as {
+            name: string;
+            workspaceId?: string;
+            priority?: 'urgent' | 'high' | 'normal' | 'low';
+            dailySlotSeconds?: number | null;
+          };
+          const project = await projectService.createProject({
+            name: body.name,
+            ...(body.workspaceId !== undefined ? { workspaceId: body.workspaceId } : {}),
+            ...(body.priority !== undefined ? { priority: body.priority } : {}),
+            ...(body.dailySlotSeconds !== undefined
+              ? { dailySlotSeconds: body.dailySlotSeconds }
+              : {}),
+            createdBy: userId,
+          });
+          return await sendEnvelope(reply, 200, route.id, projectView(project), [], startedAtMs);
+        }
+        if (route.id === 'projects.members.list') {
+          const projectId = params.id ?? '';
+          await projectService.requireProjectRole(projectId, userId, 'viewer', isAdmin);
+          const members = await projectService.listMembers(projectId);
+          return await sendEnvelope(
+            reply,
+            200,
+            route.id,
+            { members: members.map((member) => ({ userId: member.userId, role: member.role })) },
+            [],
+            startedAtMs,
+          );
+        }
+        if (route.id === 'projects.members.add') {
+          const body = request.body as { userId: string; role: ProjectRole };
+          const member = await projectService.addMember(
+            params.id ?? '',
+            userId,
+            isAdmin,
+            body.userId,
+            body.role,
+          );
+          return await sendEnvelope(
+            reply,
+            200,
+            route.id,
+            { userId: member.userId, role: member.role },
+            [],
+            startedAtMs,
+          );
+        }
+        if (route.id === 'edits.list') {
+          const edits = await projectService.listEditsForUser(userId, isAdmin);
+          return await sendEnvelope(
+            reply,
+            200,
+            route.id,
+            { edits: edits.map((edit) => editView(edit)) },
+            [],
+            startedAtMs,
+          );
+        }
+        if (route.id === 'edits.create') {
+          const body = request.body as {
+            projectId: string;
+            title: string;
+            formatId?: string;
+            deadline?: string;
+          };
+          await projectService.requireProjectRole(body.projectId, userId, 'operator', isAdmin);
+          const edit = await projectService.createEdit({
+            projectId: body.projectId,
+            title: body.title,
+            ...(body.formatId !== undefined ? { formatId: body.formatId } : {}),
+            ...(body.deadline !== undefined ? { deadline: body.deadline } : {}),
+            createdBy: userId,
+          });
+          return await sendEnvelope(reply, 200, route.id, editView(edit), [], startedAtMs);
+        }
+        const edit = await projectService.requireEdit(params.id ?? '');
+        await projectService.requireProjectRole(edit.projectId, userId, 'viewer', isAdmin);
+        return await sendEnvelope(reply, 200, route.id, editView(edit), [], startedAtMs);
+      } catch (error) {
+        return sendProjectError(reply, route.id, error, startedAtMs);
       }
     }
     return sendEnvelope(reply, 501, route.id, undefined, [notImplemented(route.id)], startedAtMs);

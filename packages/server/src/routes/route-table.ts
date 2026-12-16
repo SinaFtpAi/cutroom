@@ -10,6 +10,7 @@ import {
   StationStateSchema,
 } from '@cutroom/schema';
 
+import { MetricsResultSchema } from '../metrics/index.js';
 import type { RouteMinimumRole } from '../roles/roles.js';
 
 /**
@@ -81,13 +82,45 @@ const LoginResultSchema = z.strictObject({
 /** Sign-out result: the session is gone (asserted by the logout test). */
 const LogoutResultSchema = z.strictObject({ signedOut: z.literal(true) });
 
-/** Health result: the server answers, nothing more is promised yet. */
-const HealthResultSchema = z.strictObject({ status: z.literal('ok') });
+/**
+ * Health result (P9.10): the collected report from `health.ts`,
+ * section by section. Counts and statuses only, because the route is
+ * public; `pools` and the byte counts stay absent when unwired.
+ */
+const HealthPoolResultSchema = z.strictObject({
+  pool: z.enum(['heavy', 'render', 'light', 'agent']),
+  slots: z.number().int().positive(),
+});
+
+const HealthResultSchema = z.strictObject({
+  status: z.enum(['ok', 'degraded']),
+  database: z.strictObject({
+    status: z.enum(['ok', 'down', 'not-configured']),
+    poolSize: z.number().int().positive().optional(),
+  }),
+  pools: z.array(HealthPoolResultSchema),
+  disk: z.strictObject({
+    status: z.enum(['ok', 'low', 'unknown']),
+    freeBytes: z.number().int().nonnegative().optional(),
+    reserveBytes: z.number().int().nonnegative().optional(),
+  }),
+  agents: z.strictObject({
+    status: z.enum(['ok', 'degraded', 'not-configured']),
+    available: z.number().int().nonnegative(),
+    configured: z.number().int().nonnegative(),
+  }),
+  lastBackup: z.strictObject({
+    status: z.enum(['ok', 'missing', 'stale', 'unverified']),
+    lastBackupAt: z.string().nullable(),
+  }),
+});
 
 /** Create-project body: name required, priority defaults to normal. */
 const ProjectCreateBodySchema = z.strictObject({
   name: z.string().min(1).max(200),
+  workspaceId: z.uuid().optional(),
   priority: z.enum(PROJECT_PRIORITIES).optional(),
+  dailySlotSeconds: z.number().int().positive().nullable().optional(),
 });
 
 /** Add-member body: target account id and the role to grant. */
@@ -311,7 +344,26 @@ const ProjectResultSchema = z.strictObject({
   workspaceId: ResultIdSchema,
   name: z.string(),
   priority: z.enum(PROJECT_PRIORITIES),
+  dailySlotSeconds: z.number().int().positive().nullable(),
   archivedAt: ResultDateTimeSchema.nullable(),
+});
+
+/**
+ * One inbox row (P9.11): a station awaiting this caller, with its
+ * project priority, edit deadline and learned review-time estimate.
+ */
+const InboxItemResultSchema = z.strictObject({
+  id: ResultIdSchema,
+  editId: ResultIdSchema,
+  projectId: ResultIdSchema,
+  name: StationNameSchema,
+  state: StationStateSchema,
+  assigneeId: ResultIdSchema.nullable(),
+  rounds: z.number().int().nonnegative(),
+  priority: z.enum(PROJECT_PRIORITIES),
+  deadline: ResultDateTimeSchema.nullable(),
+  waitingSince: ResultDateTimeSchema,
+  estimatedReviewSeconds: z.number().int().nonnegative(),
 });
 
 /** One project membership (`project_members`, section 11). */
@@ -430,11 +482,6 @@ const ProposedActionResultSchema = z.strictObject({
   input: z.record(z.string(), z.unknown()).optional(),
 });
 
-/** Factory metrics result: named numeric series (P9.10 owns the keys). */
-const MetricsResultSchema = z.strictObject({
-  metrics: z.record(z.string(), z.number()),
-});
-
 /**
  * Every section 12 route, in the order the architecture lists them.
  * Minimum roles follow F-104 and the factory permission lines: a
@@ -475,7 +522,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     path: '/api/me/inbox',
     summary: 'The callers inbox: stations waiting on them (P9.11).',
     minimumRole: 'viewer',
-    resultSchema: listResultSchema('stations', StationResultSchema),
+    resultSchema: listResultSchema('stations', InboxItemResultSchema),
   },
   {
     id: 'projects.list',
@@ -803,7 +850,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     id: 'metrics',
     method: 'GET',
     path: '/api/metrics',
-    summary: 'Factory metrics for the dashboard (P9.10).',
+    summary: 'Factory metrics for the dashboard (P13.07).',
     minimumRole: 'operator',
     resultSchema: MetricsResultSchema,
   },

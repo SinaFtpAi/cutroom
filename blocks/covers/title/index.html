@@ -1,0 +1,163 @@
+<!doctype html>
+<html
+  lang="fa"
+  dir="rtl"
+  data-composition-variables='[{"id": "background", "type": "string", "label": "Chosen cover frame image path, set by the cover node.", "default": ""}, {"id": "title_line1", "type": "string", "label": "First title line shown in the lower band.", "default": "عنوان ویدیو"}, {"id": "title_line2", "type": "string", "label": "Second title line shown under the first.", "default": "زیرعنوان کوتاه"}, {"id": "highlight", "type": "string", "label": "Optional phrase inside line 1 shown in the accent colour.", "default": ""}, {"id": "accent", "type": "color", "label": "Colour of the highlighted phrase in line 1.", "default": "#34D399"}]'
+>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <style>
+      /* TODO(#P5.04|lead): dedupe per-block Vazirmatn copies; fix when the P5.04 generator injects fonts from assets/fonts. Per-block copies keep standalone lint and snapshots working without a setup fetch. */
+      @font-face {
+        font-family: 'Vazirmatn';
+        src: url('assets/fonts/Vazirmatn-ExtraBold.ttf') format('truetype');
+        font-weight: 800;
+        font-style: normal;
+        font-display: block;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: #0b0d12;
+      }
+      body {
+        font-family: 'Vazirmatn', sans-serif;
+      }
+      #cover-root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+        overflow: hidden;
+        direction: rtl;
+      }
+      .bg {
+        position: absolute;
+        inset: 0;
+        background-color: #0b0d12;
+        background-position: center;
+        background-size: cover;
+        background-repeat: no-repeat;
+      }
+      .shade {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 1180px;
+        height: 740px;
+        background: linear-gradient(
+          to bottom,
+          rgba(8, 10, 14, 0) 0%,
+          rgba(8, 10, 14, 0.8) 42%,
+          rgba(8, 10, 14, 0.92) 100%
+        );
+      }
+      .title {
+        position: absolute;
+        left: 70px;
+        right: 70px;
+        top: 1355px;
+        text-align: center;
+        color: #ffffff;
+        font-weight: 800;
+        text-shadow: 0 4px 28px rgba(0, 0, 0, 0.72);
+      }
+      .line1 {
+        display: block;
+        font-size: 98px;
+        line-height: 1.15;
+      }
+      .line2 {
+        display: block;
+        margin-top: 8px;
+        font-size: 118px;
+        line-height: 1.15;
+      }
+      .accent {
+        color: #34d399;
+        unicode-bidi: isolate;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="cover-root"
+      data-composition-id="covers-title"
+      data-start="0"
+      data-duration="1"
+      data-width="1080"
+      data-height="1920"
+      data-no-timeline
+    >
+      <div id="cover-bg" class="bg"></div>
+      <div class="shade"></div>
+      <div class="title">
+        <span id="cover-line1" class="line1"
+          ><span id="cover-line1-before"></span><span id="cover-line1-accent" class="accent"></span
+          ><span id="cover-line1-after"></span
+        ></span>
+        <span id="cover-line2" class="line2"></span>
+      </div>
+    </div>
+    <script>
+      // Cover block (task P6.07): the chosen frame arrives as a relative
+      // image path via window.__hyperframes.getVariables() (P5.14 one-way
+      // contract), and title text arrives the same way; standalone preview
+      // keeps the declared defaults. The DOM is set from textContent nodes
+      // only, never innerHTML, because the title is user-authored text.
+      (() => {
+        const hf =
+          window.__hyperframes && typeof window.__hyperframes.getVariables === 'function'
+            ? window.__hyperframes.getVariables()
+            : {};
+        const background = hf.background ?? '';
+        const titleLine1 = hf.title_line1 ?? 'عنوان ویدیو';
+        const titleLine2 = hf.title_line2 ?? 'زیرعنوان کوتاه';
+        const highlight = hf.highlight ?? '';
+        const accent = hf.accent ?? '#34D399';
+
+        const bgElement = document.getElementById('cover-bg');
+        if (bgElement && typeof background === 'string' && background !== '') {
+          const safePath = background.replaceAll('"', '%22');
+          bgElement.style.backgroundImage = 'url("' + safePath + '")';
+        }
+        const accentElement = document.getElementById('cover-line1-accent');
+        if (accentElement && typeof accent === 'string' && accent !== '') {
+          accentElement.style.color = accent;
+        }
+        // Isolate Latin runs so mixed Persian and Latin titles keep their
+        // reading order in the RTL layout (constitution C8).
+        const isolateLatin = (text) =>
+          String(text)
+            .replace(/[\u2068\u2069]/g, '')
+            .replace(/[A-Za-z][A-Za-z0-9._%+\/-]*/g, '\u2068$&\u2069');
+        const line1Text = String(titleLine1);
+        const highlightText = typeof highlight === 'string' ? isolateLatin(highlight) : '';
+        const at = highlightText === '' ? -1 : line1Text.indexOf(String(highlight));
+        const before = document.getElementById('cover-line1-before');
+        const after = document.getElementById('cover-line1-after');
+        const line2 = document.getElementById('cover-line2');
+        if (at >= 0 && accentElement) {
+          if (before) before.textContent = isolateLatin(line1Text.slice(0, at));
+          accentElement.textContent = highlightText;
+          if (after)
+            after.textContent = isolateLatin(line1Text.slice(at + String(highlight).length));
+        } else {
+          if (before) before.textContent = isolateLatin(line1Text);
+          if (accentElement) accentElement.textContent = '';
+          if (after) after.textContent = '';
+        }
+        if (line2) line2.textContent = isolateLatin(titleLine2);
+      })();
+    </script>
+  </body>
+</html>

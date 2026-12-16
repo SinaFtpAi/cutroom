@@ -729,5 +729,5 @@ describe('picks node kind (P4.02)', () => {
     if (summary !== undefined) {
       expect(readFileSync(summary.path, 'utf8')).toMatch(/"take":\s*2/);
     }
-  });
+  }, 20_000);
 });

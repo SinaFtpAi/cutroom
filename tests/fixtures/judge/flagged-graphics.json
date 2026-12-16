@@ -1,0 +1,17 @@
+{
+  "score": 6.5,
+  "problems": [
+    {
+      "message": "The counter covers the speaker's face.",
+      "startFrame": 120,
+      "endFrame": 150,
+      "rule": "Never cover the speaker's face with a counter."
+    },
+    {
+      "message": "The caption is wider than the safe zone.",
+      "startFrame": 240,
+      "endFrame": 300,
+      "rule": "Keep captions inside the safe zone."
+    }
+  ]
+}

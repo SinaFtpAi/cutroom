@@ -456,6 +456,50 @@ describe('station draft loop (P12.05)', () => {
     expect(roughCut.judgeCalls).toEqual([]);
   });
 
+  it('passes the draft stills, notes, QA findings and judge ladder step to the judge hook', async () => {
+    const warning = finding('CR-W2103', {
+      message: 'A caption is long.',
+      hint: 'Split it.',
+    });
+    const harness = makeHarness([acceptedAttempt('version-2')], [[warning]]);
+    const stills = [{ name: 'cut-1.png', data: 'bytes', startFrame: 120, endFrame: 240 }];
+    const judgeAgent = {
+      adapter: 'fake' as const,
+      model: 'vision-judge',
+      account: 'judge-account',
+      maxSeconds: 90,
+    };
+    const result = await draftStation(
+      draftInput({
+        formatId: 'format-1',
+        rubricText: 'Check safe zones.',
+        rubricVersion: 'rubric-v1',
+        stills,
+        notes: [sampleNote()],
+        judgeAgent,
+      }),
+      harness.ports,
+    );
+    expect(result.status).toBe('awaiting-approval');
+    expect(harness.judgeCalls).toEqual([
+      {
+        editId: 'edit-1',
+        stationId: 'station-1',
+        station: 'captions',
+        versionId: 'version-2',
+        formatId: 'format-1',
+        playbookText: draftInput().playbookText,
+        rubricText: 'Check safe zones.',
+        rubricVersion: 'rubric-v1',
+        notes: [sampleNote()],
+        stills,
+        qaFindings: [warning],
+        sourceEditDir: '/unused/source-edit',
+        judgeAgent,
+      },
+    ]);
+  });
+
   it('skips the render call for the script station and renders final at full profile', async () => {
     const scriptHarness = makeHarness([acceptedAttempt('version-2')]);
     const scriptResult = await draftStation(draftInput({ station: 'script' }), scriptHarness.ports);

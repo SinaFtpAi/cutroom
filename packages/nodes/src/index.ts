@@ -181,10 +181,12 @@ export type { CuesParams } from './cues.js';
 export {
   COMPOSE_LAYERS_MEMORY_MB,
   ComposeLayersParamsSchema,
+  blockMatchesPatterns,
   createComposeLayersNode,
   composeLayersNode,
+  discoverBlockSources,
 } from './compose-layers.js';
-export type { ComposeLayersParams } from './compose-layers.js';
+export type { ComposeLayersParams, DiscoverBlockSourcesOptions } from './compose-layers.js';
 export {
   RENDER_LAYER_MEMORY_MB,
   RenderLayerParamsSchema,
@@ -396,6 +398,22 @@ export {
   voiceEnhanceNode,
 } from './voice-enhance.js';
 export type { VoiceEnhanceBridgeRunner, VoiceEnhanceParams } from './voice-enhance.js';
+export {
+  COVER_MEMORY_MB,
+  CoverParamsSchema,
+  DEFAULT_COVER_BLOCKS_DIR,
+  coverNode,
+  createCoverNode,
+  injectCoverVars,
+  resolveCoverBlock,
+  resolveCoverVars,
+} from './cover.js';
+export type {
+  CoverParams,
+  CoverSnapshotRequest,
+  CoverSnapshotRunner,
+  ResolvedCoverBlock,
+} from './cover.js';
 export { hashFileSha256, secondsText } from './internal/media-helpers.js';
 export {
   TIGHTEN_MEMORY_MB,
@@ -500,6 +518,13 @@ export type {
 // >>> P6 begin: finishing.
 //   Node kinds: composite, music follow-ups, sfx, mix, loudness, encode, stills, contact-sheet,
 //   cover, review-pack.
+export {
+  REVIEW_PACK_MEMORY_MB,
+  ReviewPackParamsSchema,
+  createReviewPackNode,
+  reviewPackNode,
+} from './review-pack.js';
+export type { ReviewPackManifest, ReviewPackParams, ReviewPackStillEntry } from './review-pack.js';
 export {
   ASSET_KINDS,
   AssetSourceParamsSchema,
