@@ -2,8 +2,8 @@
 
 Owner: root. Updated after every merge, phase event and pause. Shape: `templates/status.md`.
 
-- **Updated:** 2026-12-17 21:15 (+03:30) — **P15.02 DONE** (`train/52`): split all 42 TS source files > 1,000 lines across all 16 packages and wired `scripts/check-file-sizes.mjs` (1,000-line hard limit) into `scripts/ci.sh`; starting **P15.03** (config key audit)
-- **Phase:** P15 endgame (`P15.01` and `P15.02` complete; starting `P15.03`)
+- **Updated:** 2026-12-17 22:42 (+03:30) — **P15.03, P15.04, P15.05 DONE** (`train/53`): wired/tested all advertised config keys (`scripts/test/config-coverage.test.ts`), removed Studio/Siavash constants & provenance from `packages/*/src`, and reduced/documented Python `type: ignore` lines with `test_type_ignores.py`; starting **P15.06** (local mode)
+- **Phase:** P15 endgame (`P15.01`..`P15.05` complete; starting `P15.06` local mode)
 - **How to resume:** `ember/cr_task.py` on `OpenCode Go 2` (`opencode-go/deepseek-v4.1-flash#high`, cap <= 6 concurrent workers); root on `agy pink` (`gemini-4-neon-medium`); Codex/Opus on hold until Sina asks; `w1:pCB` notified after P15.01-P15.06.
 
 ## Setup
@@ -27,7 +27,7 @@ Owner: root. Updated after every merge, phase event and pause. Shape: `templates
 | P12 | 8/9 | 1 | Human tail `P12.07` |
 | P13 | 10/10 | 0 | All tasks merged |
 | P14 | 7/11 | 4 | `P14.04` (`R-26`), `P14.08` (`R-27`), and `P14.11` landed; only human tail `P14.03/05/06/07` remains |
-| P15 | 2/9 | 7 | `P15.01` and `P15.02` done (0 source files > 1k lines + CI guard); starting `P15.03` (config key audit) |
+| P15 | 5/9 | 4 | `P15.01`..`P15.05` done; starting `P15.06` (local mode) -> `P15.07` (`w1:pCB` review loop) -> `P15.08` (Reel 16) -> `P15.09` (UI review) |
 
 ## Active workers (0 / 6 cap)
 - None (all P0-P14 agent tasks complete; executing `P15.01`..`P15.09` in order).
