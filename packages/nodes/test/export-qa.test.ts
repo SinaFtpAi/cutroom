@@ -159,7 +159,12 @@ function cannedSoundResult(
   return {
     report: {
       ok: failure === undefined,
-      voiceChain: { declared, applied, rawMic: false, ok: declared.join('|') === applied.join('|') },
+      voiceChain: {
+        declared,
+        applied,
+        rawMic: false,
+        ok: declared.join('|') === applied.join('|'),
+      },
       metrics: {
         gapTailEnergyDb: failedName === 'voice_gap_tail' ? -20 : -120,
         rawGapTailEnergyDb: -120,

@@ -3,8 +3,14 @@ import { join } from 'node:path';
 
 import { CutroomError, finding } from '@cutroom/core';
 import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
-import { EXPORT_QA_MEMORY_MB, checkExportQa } from '@cutroom/qa';
-import type { ExportQaOptions, ExportQaResult, ExportQaTarget } from '@cutroom/qa';
+import { EXPORT_QA_MEMORY_MB, checkExportQa, checkSoundQa } from '@cutroom/qa';
+import type {
+  ExportQaOptions,
+  ExportQaResult,
+  ExportQaTarget,
+  SoundQaOptions,
+  SoundQaResult,
+} from '@cutroom/qa';
 import { z } from 'zod';
 
 import { hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
@@ -24,15 +30,46 @@ export { EXPORT_QA_MEMORY_MB };
 /**
  * Version of this node kind; bumped when its output can change, and
  * part of every cache key and of each produced asset's provenance.
+ * Version 3 (task P6.12) adds the voice chain record and sound QA
+ * results to the written report.
  */
-const EXPORT_QA_NODE_VERSION = '2' as const;
+const EXPORT_QA_NODE_VERSION = '3' as const;
+
+/**
+ * Voice chain lock params of the `export-qa` node (task P6.12): the
+ * chain the preset declares, the chain the run applied, and whether
+ * the preset mandates the raw mic and forbids enhancers. The node
+ * records this declaration in its report and fails a silent swap or a
+ * forbidden enhancer through `@cutroom/qa`'s sound QA.
+ */
+export const VoiceChainParamsSchema = z.strictObject({
+  declared: z
+    .array(z.string().trim().min(1))
+    .min(1)
+    .describe('Preset-declared voice chain stages in order.'),
+  applied: z
+    .array(z.string().trim().min(1))
+    .min(1)
+    .optional()
+    .describe('Voice chain stages the run applied; defaults to the declared chain.'),
+  rawMic: z
+    .boolean()
+    .default(false)
+    .describe('True when the preset mandates the raw mic and forbids voice enhancers.'),
+});
+
+/** Parsed voice chain lock params of the `export-qa` node kind. */
+export type VoiceChainParams = z.infer<typeof VoiceChainParamsSchema>;
 
 /**
  * Params of the `export-qa` node kind, mirroring the delivery profile
  * the compiler emits from the preset: 1080x1920, 30 fps, yuv420p,
  * H.264/AAC 48 kHz stereo, -14 LUFS within 1 LU and true peak at most
  * -1 dBTP. Colour tags, square pixels and the 0.5 s head/tail windows
- * use the Studio gate defaults inside `@cutroom/qa`.
+ * use the Studio gate defaults inside `@cutroom/qa`. The additive
+ * `voiceChain` and `rawVoicePath` params turn on the P6.12 voice chain
+ * lock and numeric sound quality checks, recording the chain in the
+ * report asset.
  */
 export const ExportQaParamsSchema = z.strictObject({
   width: z.number().int().min(1).default(1080),
@@ -46,6 +83,13 @@ export const ExportQaParamsSchema = z.strictObject({
   loudness: z.number().default(-14),
   loudnessTolerance: z.number().min(0).default(1),
   truePeakMaxDb: z.number().default(-1),
+  voiceChain: VoiceChainParamsSchema.optional(),
+  rawVoicePath: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe('Raw microphone reference media file for the spectrogram and tail checks.'),
 });
 
 /** Parsed params of the `export-qa` node kind. */
@@ -67,18 +111,46 @@ export type ExportQaChecker = (
 ) => Promise<ExportQaResult>;
 
 /**
+ * Runs sound QA over one rendered file and its raw reference. The real
+ * {@link checkSoundQa} by default, or a fake in tests so the node's
+ * report stamping and finding forwarding are pinned without decoding
+ * audio.
+ */
+export type SoundQaChecker = (options: SoundQaOptions) => Promise<SoundQaResult>;
+
+/**
+ * Raw microphone reference path named by the params, so replacing the
+ * raw fixture at the same path misses the cache key.
+ *
+ * @param params - Unparsed node params.
+ * @returns The raw voice path to hash, or an empty list.
+ */
+export function exportQaParamFilePaths(params: unknown): string[] {
+  if (typeof params !== 'object' || params === null) {
+    return [];
+  }
+  const rawVoicePath: unknown = (params as { rawVoicePath?: unknown }).rawVoicePath;
+  return typeof rawVoicePath === 'string' && rawVoicePath !== '' ? [rawVoicePath] : [];
+}
+
+/**
  * Creates the `export-qa` node kind around one QA checker.
  *
  * Execution maps params onto the QA target, runs the checker under the
- * node's memory cap and cancellation signal, forwards every finding,
- * and writes the report atomically under `tmpDir` before stamping it
- * as the `report` asset.
+ * node's memory cap and cancellation signal, runs sound QA when the
+ * params declare a voice chain or raw reference, forwards every
+ * finding, and writes the report atomically under `tmpDir` before
+ * stamping it as the `report` asset. The written report carries the
+ * preset-declared voice chain (`voiceChain`) and the numeric sound QA
+ * report (`soundQa`) when sound QA ran.
  *
- * @param checker - QA implementation to invoke; defaults to `checkExportQa`.
+ * @param checker - Export QA implementation; defaults to `checkExportQa`.
+ * @param soundChecker - Sound QA implementation; defaults to `checkSoundQa`.
  * @returns The `export-qa` node kind.
  */
 export function createExportQaNode(
   checker: ExportQaChecker = checkExportQa,
+  soundChecker: SoundQaChecker = checkSoundQa,
 ): NodeKind<ExportQaParams, { report: 'report' }> {
   return {
     kind: 'export-qa',
@@ -86,6 +158,7 @@ export function createExportQaNode(
     params: ExportQaParamsSchema,
     inputs: { video: 'video' },
     outputs: { report: 'report' },
+    paramFilePaths: exportQaParamFilePaths,
     // The QA scans decode the video head/tail windows, so a 4K final
     // takes the executor's single 4K decoder slot (C9).
     resources: { heavy: true, memoryMb: EXPORT_QA_MEMORY_MB, decoders4k: 1 },
@@ -121,12 +194,42 @@ export function createExportQaNode(
       for (const item of result.findings) {
         ctx.findings.add(item);
       }
+      let soundResult: SoundQaResult | undefined;
+      const voiceChain = ctx.params.voiceChain;
+      if (voiceChain !== undefined || ctx.params.rawVoicePath !== undefined) {
+        const declaredVoiceChain = voiceChain?.declared ?? ['raw'];
+        const appliedVoiceChain = voiceChain?.applied ?? declaredVoiceChain;
+        soundResult = await soundChecker({
+          processedPath: video.path,
+          ...(ctx.params.rawVoicePath === undefined ? {} : { rawPath: ctx.params.rawVoicePath }),
+          declaredVoiceChain,
+          appliedVoiceChain,
+          rawMic: voiceChain?.rawMic ?? true,
+          scratchDir: join(ctx.tmpDir, 'sound-qa'),
+          signal: ctx.signal,
+          memoryMb: EXPORT_QA_MEMORY_MB,
+        });
+        for (const item of soundResult.findings) {
+          ctx.findings.add(item);
+        }
+      }
+      const reportDocument = {
+        ...result.report,
+        ok: result.report.ok && (soundResult?.report.ok ?? true),
+        errors: [...result.report.errors, ...(soundResult?.report.errors ?? [])],
+        ...(soundResult === undefined
+          ? {}
+          : {
+              voiceChain: soundResult.report.voiceChain,
+              soundQa: soundResult.report,
+            }),
+      };
       const reportPath = join(ctx.tmpDir, 'export-qa-report.json');
       const temporaryPath = tempSiblingPath(reportPath);
       let hashed: { sha256: string; bytes: number };
       try {
         await mkdir(ctx.tmpDir, { recursive: true });
-        await writeFile(temporaryPath, `${JSON.stringify(result.report, null, 2)}\n`, {
+        await writeFile(temporaryPath, `${JSON.stringify(reportDocument, null, 2)}\n`, {
           encoding: 'utf8',
           signal: ctx.signal,
         });

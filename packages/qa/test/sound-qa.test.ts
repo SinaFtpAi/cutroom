@@ -95,11 +95,7 @@ function speechSignal(): Float32Array {
  * @param gain - Echo tap gain.
  * @returns Wet mono samples.
  */
-function addReverbTail(
-  dry: Float32Array,
-  delaySeconds = 0.25,
-  gain = 0.4,
-): Float32Array {
+function addReverbTail(dry: Float32Array, delaySeconds = 0.25, gain = 0.4): Float32Array {
   const delaySamples = Math.round(SAMPLE_RATE * delaySeconds);
   const wet = new Float32Array(dry.length);
   for (let index = 0; index < dry.length; index += 1) {
@@ -217,7 +213,9 @@ describe('voice quality analysis (P6.12)', () => {
     const audio = stereo(dry);
     const metrics = analyzeVoiceQuality({ raw: audio, processed: audio });
     expect(metrics.speechGapSeconds).toBeGreaterThan(0.3);
-    expect(metrics.gapTailEnergyDb).toBeLessThanOrEqual(DEFAULT_SOUND_QA_THRESHOLDS.maxGapTailEnergyDb);
+    expect(metrics.gapTailEnergyDb).toBeLessThanOrEqual(
+      DEFAULT_SOUND_QA_THRESHOLDS.maxGapTailEnergyDb,
+    );
     expect(metrics.gapTailExcessDb).toBeCloseTo(0, 5);
     expect(metrics.leftRightCorrelation).toBeCloseTo(1, 5);
     expect(metrics.spectralDeltaDb).toBeCloseTo(0, 5);
