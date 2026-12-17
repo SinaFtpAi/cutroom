@@ -700,4 +700,91 @@ describe('cutroom check', () => {
       removeTempDir(dir);
     }
   }, 120_000);
+
+  it('fails a reel that ships its own render.mjs renderer (P7.13)', async () => {
+    const dir = makeWorkspace();
+    try {
+      writeFileSync(join(dir, 'render.mjs'), '// reel-local renderer\n', 'utf8');
+      const { exitCode, envelope } = await checkJson([dir], dir);
+      expect(exitCode).toBe(1);
+      const findings = envelope.findings.filter((item) => item.code === 'CR-E7708');
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.location?.file).toContain('render.mjs');
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
+  it('requires review sign-off before a rendered final counts as final (P7.13)', async () => {
+    const dir = makeWorkspace();
+    try {
+      writeRenderedFinal(dir, 'black');
+      const { exitCode, envelope } = await checkJson([dir], dir);
+      expect(exitCode).toBe(1);
+      expect(envelope.findings.map((item) => item.code)).toContain('CR-E7709');
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
+  it('refuses edit-list lines that declare shots and cues but miss motion and sound (P7.13)', async () => {
+    const dir = makeWorkspace({
+      blocks: ['starter/stat-counter'],
+      cueLines: [
+        '  - block: starter/stat-counter',
+        '    at: { segment: L01 }',
+        '    layer: front',
+        '    vars: { value: "1234" }',
+      ],
+    });
+    try {
+      writeFileSync(
+        join(dir, 'edit.yaml'),
+        [
+          'version: 1',
+          'kind: reel',
+          'preset: sina/reel',
+          'title: Check fixture',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'script: script.yaml',
+          'takes:',
+          '  from: auto',
+          'segments:',
+          '  - id: L01',
+          '    source: A',
+          '    in: 0.0',
+          '    out: 4.2',
+          '    shots:',
+          '      - at: 0.0',
+          '        layout: F',
+          '        zoom: 1.5',
+          '  - id: L02',
+          '    source: A',
+          '    in: 5.0',
+          '    out: 9.5',
+          '    shots:',
+          '      - at: 5.0',
+          '        layout: F',
+          'cues:',
+          '  - block: starter/stat-counter',
+          '    at: { segment: L01 }',
+          '    layer: front',
+          '    vars: { value: "1234" }',
+          'export:',
+          '  - reel',
+          '',
+        ].join('\n'),
+        'utf8',
+      );
+      const { exitCode, envelope } = await checkJson([dir], dir);
+      expect(exitCode).toBe(1);
+      const codes = envelope.findings.map((item) => item.code);
+      expect(codes).toContain('CR-E7705');
+      expect(codes).toContain('CR-E7704');
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
 });

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -22,15 +22,27 @@ import {
   CHECK_BROWSER_FAILED_CODE,
   CHECK_LOUDNESS_CODE,
   CHECK_MEDIA_FAILED_CODE,
+  REVIEW_NOTES_FILENAME,
+  assertStillsCaptured,
+  auditCaptionHighlights,
+  auditCuesBeforeCuts,
+  auditLayersFollowPicture,
   auditLoudness,
   auditMediaEdges,
+  auditReelLineCompleteness,
+  auditReelLocalRenderers,
+  auditReviewSignoff,
+  auditSameZoomSplice,
+  auditUnspokenNumbers,
+  browserCrashToFinding,
   meanAbsoluteDifference,
   meanLuma,
+  readReviewNotesDocument,
   resolveChromeExecutable,
   resolveExportSafeZones,
   runPageAudits,
 } from '@cutroom/qa';
-import type { ExportEntryLike, MediaEdgeSample } from '@cutroom/qa';
+import type { ExportEntryLike, MediaEdgeSample, ReelLineRecord, ZoomSpliceLine } from '@cutroom/qa';
 import type { Edit, Layer, Preset } from '@cutroom/schema';
 import { captionLinesToHtml } from '@cutroom/text';
 import type { CaptionLine } from '@cutroom/text';
@@ -481,6 +493,153 @@ function captionLinesHtmlFor(
 }
 
 /**
+ * Lists every file under the edit folder for the reel-local
+ * renderer scan, skipping version control, installed packages and
+ * Cutroom run state where a stray `render.mjs` is not reel code the
+ * author shipped. The list is sorted so findings are deterministic.
+ *
+ * @param editDir - Edit folder to walk.
+ * @returns Absolute file paths under the edit folder.
+ */
+function collectEditFiles(editDir: string): string[] {
+  const files: string[] = [];
+  const pendingDirs = [editDir];
+  while (pendingDirs.length > 0) {
+    const currentDir = pendingDirs.pop();
+    if (currentDir === undefined) {
+      continue;
+    }
+    let entries;
+    try {
+      entries = readdirSync(currentDir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const entryPath = join(currentDir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name !== '.git' && entry.name !== 'node_modules' && entry.name !== '.cutroom') {
+          pendingDirs.push(entryPath);
+        }
+      } else if (entry.isFile()) {
+        files.push(entryPath);
+      }
+    }
+  }
+  return files.sort();
+}
+
+/** One resolved cue as `checkCommand` maps it, with its edit cue index. */
+interface CheckResolvedCue {
+  /** Block manifest name of the cue. */
+  block: string;
+  /** Graphics layer of the cue. */
+  layer: string;
+  /** First timeline frame the cue shows on. */
+  startFrame: number;
+  /** First timeline frame after the cue, exclusive. */
+  endFrame: number;
+  /** Resolved block variables of the cue. */
+  vars: Readonly<Record<string, unknown>>;
+  /** Index of the cue in the edit `cues:` list. */
+  cueIndex: number;
+}
+
+/**
+ * Builds the edit-list line records and zoom lines for the reel
+ * guards from the segments that declare camera `shots:`. A segment
+ * with shots is an author-declared edit-list line and must be
+ * complete (layout, block with vars, motion, sound cue, caption);
+ * a segment without shots takes its layout and treatments from the
+ * preset, so it has no edit-list line to refuse. Cues join a line by
+ * their resolved start frame, motion comes from cue effects, the
+ * sound cue from `sound.sfx` anchored to the segment, and the
+ * caption treatment from a caption block cue or caption overrides.
+ *
+ * @param edit - Loaded edit with segments merged in.
+ * @param spans - Declared segment spans in timeline frames.
+ * @param cues - Resolved cues with edit cue indices.
+ * @param manifests - Block manifests by name.
+ * @returns Line records for completeness and lines for the zoom splice guard.
+ */
+function reelLinesForEdit(
+  edit: Edit,
+  spans: readonly DeclaredSegmentSpan[],
+  cues: readonly CheckResolvedCue[],
+  manifests: ReadonlyMap<string, NonNullable<LayerBlockSource['manifest']>>,
+): { lines: ReelLineRecord[]; zoomLines: ZoomSpliceLine[] } {
+  const declared = Array.isArray(edit.segments) ? edit.segments : [];
+  const editCues = edit.cues ?? [];
+  const effects = edit.sound?.sfx ?? [];
+  const lines: ReelLineRecord[] = [];
+  const zoomLines: ZoomSpliceLine[] = [];
+  for (const segment of declared) {
+    if (segment.shots === undefined) {
+      continue;
+    }
+    const span = spans.find((candidate) => candidate.id === segment.id);
+    if (span === undefined) {
+      continue;
+    }
+    const segmentCues = cues.filter(
+      (cue) => cue.startFrame >= span.timelineStartFrame && cue.startFrame < span.timelineEndFrame,
+    );
+    const firstAuthoredCue = segmentCues
+      .map((cue) => editCues[cue.cueIndex])
+      .find((cue) => cue !== undefined);
+    const motionComponent = segmentCues
+      .map((cue) => editCues[cue.cueIndex]?.effects?.[0]?.component)
+      .find((component) => component !== undefined);
+    const soundCue = effects.find(
+      (effect) =>
+        effect.at.segment === segment.id ||
+        (effect.at.frame !== undefined &&
+          effect.at.frame >= span.timelineStartFrame &&
+          effect.at.frame < span.timelineEndFrame),
+    )?.sound;
+    const hasCaptionBlock = segmentCues.some(
+      (cue) =>
+        cue.block.includes('caption') ||
+        manifests.get(cue.block)?.variables.some((variable) => variable.id === 'lines_html') ===
+          true,
+    );
+    const hasCaptionOverrides = (edit.captions?.overrides[segment.id]?.length ?? 0) > 0;
+    const layout = segment.shots.find((shot) => shot.layout !== undefined)?.layout;
+    lines.push({
+      lineId: segment.id,
+      inFrame: span.timelineStartFrame,
+      outFrame: span.timelineEndFrame,
+      ...(layout === undefined ? {} : { layout }),
+      ...(segmentCues[0] === undefined ? {} : { block: segmentCues[0].block }),
+      ...(segmentCues.some((cue) => cueVarsOf(editCues[cue.cueIndex]?.vars) !== undefined) &&
+      firstAuthoredCue !== undefined
+        ? { hasBlockVars: true }
+        : {}),
+      ...(motionComponent === undefined ? {} : { motion: motionComponent }),
+      ...(soundCue === undefined ? {} : { soundCue }),
+      ...(hasCaptionBlock || hasCaptionOverrides ? { captionOrKinetic: 'caption' } : {}),
+    });
+    const zoom = segment.shots.find((shot) => shot.zoom !== undefined)?.zoom;
+    zoomLines.push({ lineId: segment.id, ...(zoom === undefined ? {} : { zoom }) });
+  }
+  return { lines, zoomLines };
+}
+
+/**
+ * Returns the authored vars record of one cue when it carries at
+ * least one key, so a cue that relies only on manifest defaults
+ * still reports its missing variable values to the reel guard.
+ *
+ * @param vars - Authored cue variables, when present.
+ * @returns The vars record, or undefined when absent or empty.
+ */
+function cueVarsOf(
+  vars: Readonly<Record<string, unknown>> | undefined,
+): Readonly<Record<string, unknown>> | undefined {
+  return vars === undefined || Object.keys(vars).length === 0 ? undefined : vars;
+}
+
+/**
  * Builds the edge samples of one rendered final: ffmpeg extracts the
  * first and last few frames as 32 by 32 grayscale thumbnails, and each
  * sample carries its mean luma and pixel difference from the previous
@@ -816,6 +975,58 @@ export async function checkCommand(
       cueIndex: cue.cueIndex,
     };
   });
+  // Reel guards (P7.13): a reel-local renderer, incomplete
+  // edit-list lines and same-zoom splices fail before the browser
+  // session, on data the edit file already declares.
+  findings.push(...auditReelLocalRenderers(collectEditFiles(editDir)));
+  const reelLines = reelLinesForEdit(edit, spans, cues, manifests);
+  findings.push(...auditReelLineCompleteness(reelLines.lines));
+  findings.push(...auditSameZoomSplice(reelLines.zoomLines));
+  const fps = rate.num / rate.den;
+  findings.push(
+    ...auditCuesBeforeCuts(
+      cues.map((cue) => ({ block: cue.block, startFrame: cue.startFrame })),
+      spans.slice(1).map((span) => span.timelineStartFrame),
+      fps,
+    ),
+  );
+  // Picture layers must stay clipped to their segment picture; the
+  // front layer follows speech and is exempt inside the guard.
+  findings.push(
+    ...auditLayersFollowPicture(
+      spans.map((span) => ({
+        lineId: span.id,
+        pictureStartFrame: span.timelineStartFrame,
+        pictureEndFrame: span.timelineEndFrame,
+        audioStartFrame: span.timelineStartFrame,
+        audioEndFrame: span.timelineEndFrame,
+        layers: cues
+          .filter(
+            (cue) =>
+              cue.startFrame >= span.timelineStartFrame && cue.startFrame < span.timelineEndFrame,
+          )
+          .map((cue) => ({ layer: cue.layer, startFrame: cue.startFrame, endFrame: cue.endFrame })),
+      })),
+    ),
+  );
+  if (artifacts.captionGroups.length > 0) {
+    findings.push(
+      ...auditCaptionHighlights(
+        artifacts.captionGroups.map((group) => ({
+          text: group.text,
+          highlightCount: group.highlights.length,
+        })),
+      ),
+    );
+    if (artifacts.wordsAvailable) {
+      findings.push(
+        ...auditUnspokenNumbers(
+          artifacts.captionGroups.map((group) => ({ text: group.text })),
+          artifacts.words.map((word) => word.text),
+        ),
+      );
+    }
+  }
   const requestedFrames: number[] = [];
   const requestedFindings: Finding[] = [];
   for (const value of args.at ?? []) {
@@ -937,14 +1148,44 @@ export async function checkCommand(
         } catch (error) {
           if (error instanceof CutroomError) {
             findings.push(error.finding);
-          } else {
+          } else if (snapshotDir === undefined || context.signal?.aborted === true) {
             throw error;
+          }
+          // Build integrity (P7.13): a browser crash while capturing
+          // requested stills is a hard stop. The crash finding names
+          // the error, and every planned frame reports as missing
+          // instead of the check silently shipping fewer stills.
+          if (snapshotDir !== undefined && context.signal?.aborted !== true) {
+            findings.push(browserCrashToFinding(error));
+            findings.push(
+              ...assertStillsCaptured({
+                expectedFrames: [...new Set(pages.flatMap((page) => page.frames))].sort(
+                  (left, right) => left - right,
+                ),
+                capturedFrames: pageAuditResult.stills.map((still) => still.frame),
+              }),
+            );
           }
         }
       }
     }
     const mediaResult = await mediaAuditFindings(editDir, preset, scratchDir, context);
     findings.push(...mediaResult.findings);
+    // A rendered final counts as final only with a review sign-off
+    // (P7.13): read the approvals the store recorded, treating a
+    // missing or unreadable file as no approval rather than a pass.
+    let approvals: string[] = [];
+    if (mediaResult.auditedFinal !== undefined) {
+      try {
+        const document = await readReviewNotesDocument(join(editDir, REVIEW_NOTES_FILENAME));
+        approvals = Object.keys(document.approvals);
+      } catch {
+        approvals = [];
+      }
+    }
+    findings.push(
+      ...auditReviewSignoff({ claimsFinal: mediaResult.auditedFinal !== undefined, approvals }),
+    );
     return {
       command,
       result: {
