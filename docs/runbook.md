@@ -112,11 +112,12 @@ changed edit reruns only the affected nodes.
   validates recorded outputs before reusing them. Use `cutroom plan
 --explain` to see cache hits and misses; do not edit run state files by
   hand.
-- **Home caches** (`~/.cache/cutroom/`): home for the heavy and GPU lock
-  directories, the bench media cache (`~/.cache/cutroom/bench`) and
-  real-world test outputs. `cutroom doctor` warns with `CR-W9124` when this
-  folder grows beyond its 20 GiB limit and prints the prune hint. Keep lock
-  files in place while trimming other cache contents.
+- **Home caches** (`~/.cache/cutroom/`): home for the heavy lock
+  directory, the bench media cache (`~/.cache/cutroom/bench`) and real-world
+  test outputs; the GPU lock lives beside it in `~/.cache/sina-tools/`.
+  `cutroom doctor` warns with `CR-W9124` when `~/.cache/cutroom` grows beyond
+  its 20 GiB limit and prints the prune hint. Keep lock files in place while
+  trimming other cache contents.
 
 ## Real-world fixtures
 

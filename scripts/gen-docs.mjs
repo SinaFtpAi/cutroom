@@ -8,6 +8,10 @@
  * finding reference comes from the registry's code entries and code ranges
  * and links each code to its generated page under `docs/findings/`.
  *
+ * The generator stays in one module because task P11.11 names only
+ * `scripts/gen-docs.mjs` and `node scripts/gen-docs.mjs` must run without a
+ * build step.
+ *
  * Run as `node scripts/gen-docs.mjs` to rewrite the pages, or
  * `node scripts/gen-docs.mjs --check` to fail when a committed page is
  * missing, stale or unexpected. Re-running the script without a schema or
