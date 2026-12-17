@@ -14,9 +14,6 @@ index fails and ``CR-E2151`` when a search has nothing to search or its
 saved index cannot be read.
 """
 
-# cutroom_py ships no py.typed marker; this keeps the workspace-root
-# mypy run (which installs cutroom_py untyped) in step.
-# mypy: disable-error-code="import-untyped"
 from __future__ import annotations
 
 import json
@@ -409,7 +406,7 @@ def search_to_request(params: SearchParams, request: BridgeRequest) -> SearchRes
     return SearchResponse(outputs={"results": results_path})
 
 
-@node("index", IndexParams, IndexResponse, tool_version=TOOL_VERSION)  # type: ignore[untyped-decorator]
+@node("index", IndexParams, IndexResponse, tool_version=TOOL_VERSION)
 def index_handler(params: IndexParams, request: BridgeRequest) -> IndexResponse:
     """Index B-roll folders for the broll CLI.
 
@@ -424,7 +421,7 @@ def index_handler(params: IndexParams, request: BridgeRequest) -> IndexResponse:
     return index_to_request(params, request)
 
 
-@node("search", SearchParams, SearchResponse, tool_version=TOOL_VERSION)  # type: ignore[untyped-decorator]
+@node("search", SearchParams, SearchResponse, tool_version=TOOL_VERSION)
 def search_handler(params: SearchParams, request: BridgeRequest) -> SearchResponse:
     """Search the B-roll library for the broll CLI.
 

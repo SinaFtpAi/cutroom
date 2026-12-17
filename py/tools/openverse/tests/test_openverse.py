@@ -92,7 +92,7 @@ def test_file_name_is_safe_and_keeps_the_extension() -> None:
 class _NoNetworkClient:
     """Stands in for the API client; the licence gate must refuse before any call."""
 
-    def open_file(self, url: str) -> None:  # pragma: no cover - must never run
+    def open_file(self, url: str) -> io.BytesIO:  # pragma: no cover - must never run
         raise AssertionError(f"downloaded {url} despite the licence gate")
 
 
@@ -113,7 +113,7 @@ class _BytesClient:
 def test_licence_gate_refuses_codes_outside_the_allowed_list(tmp_path: Path) -> None:
     """Licence gate refuses codes outside the allowed list."""
     hit = AudioHit.from_api(api_record(license="by-nc"))
-    downloader = Downloader(_NoNetworkClient(), ["cc0", "by"])  # type: ignore[arg-type]
+    downloader = Downloader(_NoNetworkClient(), ["cc0", "by"])
     with pytest.raises(LicenceRefusedError):
         downloader.fetch(hit, tmp_path, tmp_path / "credits.txt")
 
@@ -122,7 +122,7 @@ def test_fetch_writes_the_file_once_and_credits_it_once(tmp_path: Path) -> None:
     """Fetch writes the file once and credits it once."""
     hit = AudioHit.from_api(api_record())
     client = _BytesClient(b"fake audio bytes")
-    downloader = Downloader(client, ["cc0", "by"])  # type: ignore[arg-type]
+    downloader = Downloader(client, ["cc0", "by"])
     first = downloader.fetch(hit, tmp_path, tmp_path / "credits.txt")
     second = downloader.fetch(hit, tmp_path, tmp_path / "credits.txt")
     assert first == second
@@ -151,7 +151,7 @@ class _StubbedClient(OpenverseClient):
         self._body = json.dumps(payload).encode("utf-8")
         self.urls: list[str] = []
 
-    def _open(self, url: str, accept: str) -> io.BytesIO:  # type: ignore[override]
+    def _open(self, url: str, accept: str) -> io.BytesIO:
         """Record the URL and answer with the canned JSON body."""
         self.urls.append(url)
         return io.BytesIO(self._body)
@@ -202,7 +202,7 @@ def test_allow_any_licence_downloads_a_refused_code(tmp_path: Path) -> None:
     """Allow any licence downloads a refused code."""
     hit = AudioHit.from_api(api_record(license="by-sa"))
     client = _BytesClient(b"bytes")
-    downloader = Downloader(client, ["cc0", "by"])  # type: ignore[arg-type]
+    downloader = Downloader(client, ["cc0", "by"])
     saved = downloader.fetch(hit, tmp_path, tmp_path / "credits.txt", allow_any_licence=True)
     assert saved.exists()
 
@@ -267,7 +267,7 @@ def test_fetch_with_traversal_id_stays_inside_the_folder(tmp_path: Path) -> None
     """A hostile id and file type still save the file inside the target folder."""
     folder = tmp_path / "library"
     hit = AudioHit.from_api(api_record(id="../../../escape", filetype="../mp3"))
-    downloader = Downloader(_BytesClient(b"bytes"), ["cc0"])  # type: ignore[arg-type]
+    downloader = Downloader(_BytesClient(b"bytes"), ["cc0"])
     saved = downloader.fetch(hit, folder, tmp_path / "credits.txt")
     assert saved.parent == folder
     assert saved.name == "escape-deep-whoosh-1.mp3"
@@ -279,7 +279,7 @@ def test_fetch_refuses_a_name_that_leaves_the_folder(
 ) -> None:
     """The folder guard refuses a file name that would land outside the folder."""
     monkeypatch.setattr(Downloader, "file_name", staticmethod(lambda hit: "../outside.mp3"))
-    downloader = Downloader(_NoNetworkClient(), ["cc0"])  # type: ignore[arg-type]
+    downloader = Downloader(_NoNetworkClient(), ["cc0"])
     with pytest.raises(OpenverseError, match="leaves"):
         downloader.fetch(AudioHit.from_api(api_record()), tmp_path / "lib", tmp_path / "c.txt")
     assert not (tmp_path / "outside.mp3").exists()

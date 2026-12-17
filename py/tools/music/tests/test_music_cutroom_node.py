@@ -34,8 +34,8 @@ from music.grid import BeatGrid, LoopPlan, fit_beat_grid
 from numpy.typing import NDArray
 from pydantic import ValidationError
 
-from cutroom_py.node import run  # type: ignore[import-untyped]
-from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse  # type: ignore[import-untyped]
+from cutroom_py.node import run
+from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse
 
 ffmpeg = shutil.which("ffmpeg")
 pytestmark = pytest.mark.skipif(ffmpeg is None, reason="ffmpeg is not on PATH")
@@ -658,7 +658,9 @@ def test_hits_document_keeps_a_strong_final_beat(tmp_path: Path) -> None:
 
     hits = _hits_document(bed_path, plan, params)
 
-    kick_frames = [row[0] for row in hits["kicks"]]  # type: ignore[union-attr]
+    kicks = hits["kicks"]
+    assert isinstance(kicks, list)
+    kick_frames = [row[0] for row in kicks]
     expected_last = round((beat_count - 1) * period * 30)
     assert any(abs(frame - expected_last) <= 1 for frame in kick_frames), kick_frames
 

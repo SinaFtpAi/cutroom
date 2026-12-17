@@ -17,8 +17,10 @@ from depth.cutroom_node import (
 )
 from pydantic import ValidationError
 
+from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest
 
-def _request(tmp_path: Path, params: DepthRequest) -> object:
+
+def _request(tmp_path: Path, params: DepthRequest) -> BridgeRequest:
     """Build a depth bridge request carrying the given typed params.
 
     Args:
@@ -28,8 +30,6 @@ def _request(tmp_path: Path, params: DepthRequest) -> object:
     Returns:
         A BridgeRequest with one video input.
     """
-    from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest
-
     return BridgeRequest(
         protocol=PROTOCOL_VERSION,
         operation="depth",
@@ -279,7 +279,7 @@ def test_depth_request_defaults_to_vda_small_beats() -> None:
 def test_depth_request_rejects_an_unknown_engine() -> None:
     """Only the two P8.10 depth engines are accepted."""
     with pytest.raises(ValidationError):
-        DepthRequest(engine="dav2-large-onnx")  # type: ignore[arg-type]
+        DepthRequest.model_validate({"engine": "dav2-large-onnx"})
 
 
 def test_cue_range_must_end_after_it_starts() -> None:
@@ -462,7 +462,7 @@ def test_long_beat_warns_with_the_cost_estimate(
         device="cpu", fps=30.0, cue_ranges=[CueRange(start_frame=0, end_frame=180)]
     )
 
-    result = depth_handler(params, _request(tmp_path, params))  # type: ignore[arg-type]
+    result = depth_handler(params, _request(tmp_path, params))
 
     assert [finding.code for finding in result.findings] == [
         LONG_BEAT_CODE,
@@ -493,7 +493,7 @@ def test_short_beat_does_not_warn_and_runs_at_max_res_720(
         cue_ranges=[CueRange(start_frame=30, end_frame=120)],
     )
 
-    result = depth_handler(params, _request(tmp_path, params))  # type: ignore[arg-type]
+    result = depth_handler(params, _request(tmp_path, params))
 
     assert LONG_BEAT_CODE not in [finding.code for finding in result.findings]
     assert result.outputs.keys() == {"depth_0", "source_0"}
@@ -557,7 +557,7 @@ def test_dav2_stills_engine_writes_one_depth_png_per_range(
         ],
     )
 
-    result = depth_handler(params, _request(tmp_path, params))  # type: ignore[arg-type]
+    result = depth_handler(params, _request(tmp_path, params))
 
     assert seen_frames == [45, 345]
     assert result.outputs.keys() == {"still_0", "still_1"}
@@ -581,7 +581,7 @@ def test_dav2_stills_engine_reports_missing_onnx(
     monkeypatch.chdir(tmp_path)
     params = DepthRequest(engine="dav2-small-onnx", device="cpu")
 
-    result = depth_handler(params, _request(tmp_path, params))  # type: ignore[arg-type]
+    result = depth_handler(params, _request(tmp_path, params))
 
     assert result.outputs == {}
     assert [finding.code for finding in result.findings] == [SETUP_MISSING_CODE]
@@ -649,7 +649,7 @@ def test_depth_handler_failure_on_second_range_leaves_out_dir_empty(
     )
 
     with pytest.raises(RuntimeError, match="upstream died"):
-        depth_handler(params, _request(tmp_path, params))  # type: ignore[arg-type]
+        depth_handler(params, _request(tmp_path, params))
 
     assert list((tmp_path / "out").iterdir()) == []
 
@@ -715,6 +715,6 @@ def test_dav2_stills_failure_on_second_range_leaves_out_dir_empty(
     )
 
     with pytest.raises(RuntimeError, match="onnx died"):
-        depth_handler(params, _request(tmp_path, params))  # type: ignore[arg-type]
+        depth_handler(params, _request(tmp_path, params))
 
     assert list((tmp_path / "out").iterdir()) == []

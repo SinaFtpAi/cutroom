@@ -168,19 +168,19 @@ def _install_fakes(
         autocast_calls.append((device_type, dtype))
         return nullcontext()
 
-    fake_torch = types.ModuleType("torch")
-    fake_torch.bfloat16 = "bfloat16"  # type: ignore[attr-defined]
-    fake_torch.uint8 = "uint8"  # type: ignore[attr-defined]
-    fake_torch.autocast = fake_autocast  # type: ignore[attr-defined]
-    fake_torch.inference_mode = nullcontext  # type: ignore[attr-defined]
-    fake_torch.cuda = types.SimpleNamespace(  # type: ignore[attr-defined]
+    fake_torch: Any = types.ModuleType("torch")
+    fake_torch.bfloat16 = "bfloat16"
+    fake_torch.uint8 = "uint8"
+    fake_torch.autocast = fake_autocast
+    fake_torch.inference_mode = nullcontext
+    fake_torch.cuda = types.SimpleNamespace(
         reset_peak_memory_stats=lambda: None,
         synchronize=lambda: None,
     )
     monkeypatch.setitem(sys.modules, "torch", fake_torch)
 
     fake_sam2 = types.ModuleType("sam2")
-    fake_build = types.ModuleType("sam2.build_sam")
+    fake_build: Any = types.ModuleType("sam2.build_sam")
 
     def fake_build_predictor(
         config: str, checkpoint: str, device: str = "cpu"
@@ -197,7 +197,7 @@ def _install_fakes(
         """
         return predictor
 
-    fake_build.build_sam2_video_predictor = fake_build_predictor  # type: ignore[attr-defined]
+    fake_build.build_sam2_video_predictor = fake_build_predictor
     monkeypatch.setitem(sys.modules, "sam2", fake_sam2)
     monkeypatch.setitem(sys.modules, "sam2.build_sam", fake_build)
     return autocast_calls

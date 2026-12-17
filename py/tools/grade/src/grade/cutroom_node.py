@@ -25,8 +25,8 @@ import shutil
 import sys
 from pathlib import Path
 
-from cutroom_py.node import node, run  # type: ignore[import-untyped]
-from cutroom_py.protocol import BridgeRequest, Finding, Severity, log_stderr  # type: ignore[import-untyped]
+from cutroom_py.node import node, run
+from cutroom_py.protocol import BridgeRequest, Finding, Severity, log_stderr
 from grade.check_operation import CheckRegion, CheckRequest, CheckResponse, check_handler
 from grade.findings import (
     LUT_MISSING_CODE,
@@ -103,7 +103,7 @@ def _resolve_kind(params: GradeRequest, metadata: ColorMetadata) -> GradeKind | 
         )
 
 
-@node("grade", GradeRequest, GradeResponse, tool_version=TOOL_VERSION)  # type: ignore[untyped-decorator]
+@node("grade", GradeRequest, GradeResponse, tool_version=TOOL_VERSION)
 def grade_handler(params: GradeRequest, request: BridgeRequest) -> GradeResponse:
     """Grade the ``video`` input and report skin findings on the output.
 

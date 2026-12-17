@@ -28,7 +28,7 @@ from mattehq.mattehq import (
     run_matte_lite,
 )
 
-from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest  # type: ignore[import-untyped]
+from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest
 
 
 def _request(tmp_path: Path, params: dict[str, object] | None = None) -> BridgeRequest:

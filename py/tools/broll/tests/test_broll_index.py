@@ -192,11 +192,15 @@ def test_scan_excludes_a_sidecar_that_cannot_be_read(
     )
     original_read_text = Path.read_text
 
-    def guarded_read_text(self: Path, *args: object, **kwargs: object) -> str:
+    def guarded_read_text(
+        self: Path,
+        encoding: str | None = None,
+        errors: str | None = None,
+    ) -> str:
         """Refuse the per-file sidecar, read everything else for real."""
         if self.name.endswith(".rights.json"):
             raise PermissionError("denied")
-        return original_read_text(self, *args, **kwargs)  # type: ignore[arg-type]
+        return original_read_text(self, encoding=encoding, errors=errors)
 
     monkeypatch.setattr(Path, "read_text", guarded_read_text)
     assets, excluded = scan_roots([root])

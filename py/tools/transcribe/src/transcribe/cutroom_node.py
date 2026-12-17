@@ -14,9 +14,6 @@ no ML stack at all) loads only pydantic and the bridge protocol, never
 torch or a model engine.
 """
 
-# cutroom_py ships no py.typed marker (pyproject.toml points mypy at its
-# source for the in-tool run); this line keeps the workspace-root run in step.
-# mypy: disable-error-code="import-untyped"
 from __future__ import annotations
 
 import shutil

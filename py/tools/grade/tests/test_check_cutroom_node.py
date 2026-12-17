@@ -16,7 +16,7 @@ import pytest
 from grade.cutroom_node import CheckRegion, CheckRequest, check_handler
 from pydantic import ValidationError
 
-from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest  # type: ignore[import-untyped]
+from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest
 
 needs_ffmpeg = pytest.mark.skipif(
     shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,

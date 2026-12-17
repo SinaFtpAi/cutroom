@@ -20,9 +20,6 @@ the one dispatch handler in its single entry module, which the bridge
 runner loads by operation name.
 """
 
-# cutroom_py ships no py.typed marker; this keeps the workspace-root
-# mypy run (which installs cutroom_py untyped) in step.
-# mypy: disable-error-code="import-untyped"
 from __future__ import annotations
 
 import json
@@ -484,7 +481,7 @@ def _render_and_stamp(
     return BuildResponse(outputs={"bed": str(out_bed), "hits": str(out_hits)})
 
 
-@node("build", BuildRequest, BuildResponse, tool_version=TOOL_VERSION)  # type: ignore[untyped-decorator]
+@node("build", BuildRequest, BuildResponse, tool_version=TOOL_VERSION)
 def build_handler(params: BuildRequest, request: BridgeRequest) -> BuildResponse:
     """Build the looped bed and kick hits from the ``audio`` input.
 

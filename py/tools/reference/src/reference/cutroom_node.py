@@ -14,9 +14,6 @@ fetch fails, ``CR-E2141`` when a measure fails, and ``CR-E2110`` when the
 measure operation has no video input.
 """
 
-# cutroom_py ships no py.typed marker; this keeps the workspace-root
-# mypy run (which installs cutroom_py untyped) in step.
-# mypy: disable-error-code="import-untyped"
 from __future__ import annotations
 
 import json
@@ -262,12 +259,14 @@ def measure_to_request(params: MeasureParams, request: BridgeRequest) -> Measure
             ],
         )
     labels_value = request.inputs.get("labels")
-    crop = tuple(params.crop) if params.crop is not None else None
+    crop: tuple[int, int, int, int] | None = None
+    if params.crop is not None:
+        crop = (params.crop[0], params.crop[1], params.crop[2], params.crop[3])
     previews_tmp = Path(request.tmp_dir) / "previews" if params.previews else None
     try:
         report = measure_reference(
             Path(video_value),
-            crop=crop,  # type: ignore[arg-type]
+            crop=crop,
             scene_threshold=params.scene_threshold,
             onset_db=params.onset_db,
             labels_path=Path(labels_value) if labels_value else None,
@@ -304,16 +303,18 @@ def measure_to_request(params: MeasureParams, request: BridgeRequest) -> Measure
             shutil.rmtree(previews_out)
         shutil.move(str(previews_tmp), str(previews_out))
         outputs["previewsDir"] = str(previews_out)
+    cuts_value = report["cuts"]
+    assert isinstance(cuts_value, list)
     log_stderr(
         "info",
         "Reference measure done.",
         operation="measure",
-        cuts=len(report["cuts"]),  # type: ignore[arg-type]
+        cuts=len(cuts_value),
     )
     return MeasureResponse(outputs=outputs)
 
 
-@node("fetch", FetchParams, FetchResponse, tool_version=TOOL_VERSION)  # type: ignore[untyped-decorator]
+@node("fetch", FetchParams, FetchResponse, tool_version=TOOL_VERSION)
 def fetch_handler(params: FetchParams, request: BridgeRequest) -> FetchResponse:
     """Fetch one reference video for the reference CLI.
 
@@ -328,7 +329,7 @@ def fetch_handler(params: FetchParams, request: BridgeRequest) -> FetchResponse:
     return fetch_to_request(None, None, params, request)
 
 
-@node("measure", MeasureParams, MeasureResponse, tool_version=TOOL_VERSION)  # type: ignore[untyped-decorator]
+@node("measure", MeasureParams, MeasureResponse, tool_version=TOOL_VERSION)
 def measure_handler(params: MeasureParams, request: BridgeRequest) -> MeasureResponse:
     """Measure one reference video for the reference CLI.
 

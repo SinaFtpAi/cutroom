@@ -12,9 +12,6 @@ Importing this module loads no ML stack: torch and SAM are imported
 lazily inside the tracking runner (task P2.10 lead note).
 """
 
-# cutroom_py ships no py.typed marker; this keeps the workspace-root
-# mypy run (which installs cutroom_py untyped) in step.
-# mypy: disable-error-code="import-untyped"
 from __future__ import annotations
 
 import shutil
@@ -528,7 +525,7 @@ def _run_track(
     return TrackRunReport(frames=report.frames, seconds=report.seconds, device=report.device)
 
 
-@node("track", TrackRequest, TrackResponse, tool_version=TOOL_VERSION)  # type: ignore[untyped-decorator]
+@node("track", TrackRequest, TrackResponse, tool_version=TOOL_VERSION)
 def track_handler(params: TrackRequest, request: BridgeRequest) -> TrackResponse:
     """Track the prompted object in the ``video`` input into ``out_dir/mask.mp4``.
 

@@ -1,8 +1,10 @@
 """Tests for the bridge schema CLI that prints a tool's JSON Schemas."""
 
+import importlib
 import json
 import sys
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -20,12 +22,11 @@ if str(_ECHO_SRC) not in sys.path:
 
 def test_load_operations_finds_the_echo_operation() -> None:
     """Import the echo tool and see its registered request/response models."""
-    from echo.cutroom_node import EchoRequest, EchoResponse  # type: ignore[import-untyped]
-
+    echo_node = cast(Any, importlib.import_module("echo.cutroom_node"))
     operations = load_operations("echo")
 
-    assert operations["echo"].request_model is EchoRequest
-    assert operations["echo"].response_model is EchoResponse
+    assert operations["echo"].request_model is echo_node.EchoRequest
+    assert operations["echo"].response_model is echo_node.EchoResponse
 
 
 def test_operation_schemas_describe_echo_request_and_response() -> None:

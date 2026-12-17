@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 from matte.cutroom_node import MISSING_INPUT_CODE, HeadRequest, head_handler, main
 
-from cutroom_py.node import run  # type: ignore[import-untyped]
-from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse  # type: ignore[import-untyped]
+from cutroom_py.node import run
+from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse
 
 
 def _request(tmp_path: Path, inputs: dict[str, str] | None = None) -> BridgeRequest:

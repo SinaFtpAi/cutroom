@@ -224,8 +224,8 @@ class MediaPipeFaceDetector:
         """Loads the task file and creates the video-mode landmarker."""
         # Imported here so the geometry, tests and the missing-model path do
         # not require the optional camera stack at module import time.
-        from mediapipe.tasks import python as mp_python  # type: ignore[import-untyped]
-        from mediapipe.tasks.python import vision  # type: ignore[import-untyped]
+        from mediapipe.tasks import python as mp_python  # type: ignore[import-untyped]  # reason: no py.typed
+        from mediapipe.tasks.python import vision  # type: ignore[import-untyped]  # reason: no py.typed
 
         options = vision.FaceLandmarkerOptions(
             base_options=mp_python.BaseOptions(model_asset_path=str(model_path())),
@@ -245,7 +245,7 @@ class MediaPipeFaceDetector:
         Returns:
             The head sample in proxy pixels, or None when no face is found.
         """
-        import mediapipe as mp  # type: ignore[import-untyped]
+        import mediapipe as mp  # type: ignore[import-untyped]  # reason: no py.typed
 
         rgb = frame[:, :, ::-1].copy()
         image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)

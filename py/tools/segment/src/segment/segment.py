@@ -430,7 +430,7 @@ def track_clip(
     emit = log if log is not None else print
     sys.path.insert(0, str(sam2_dir))
     import torch
-    from sam2.build_sam import build_sam2_video_predictor  # type: ignore[import-not-found]
+    from sam2.build_sam import build_sam2_video_predictor  # type: ignore[import-not-found]  # reason: SAM 2 clone is added to sys.path at runtime
 
     width, height, fps = probe(clip)
     predictor: Any = build_sam2_video_predictor(config, str(checkpoint_path), device=device)

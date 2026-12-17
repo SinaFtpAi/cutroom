@@ -15,9 +15,6 @@ the duration window parameters are invalid, and ``CR-E2001`` when an
 input file cannot be read or parsed as its declared JSON shape.
 """
 
-# cutroom_py ships no py.typed marker; this keeps the workspace-root
-# mypy run (which installs cutroom_py untyped) in step.
-# mypy: disable-error-code="import-untyped"
 from __future__ import annotations
 
 import json

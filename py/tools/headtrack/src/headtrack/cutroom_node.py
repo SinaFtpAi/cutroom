@@ -7,9 +7,6 @@ single JSON response. This is a CPU tool: MediaPipe runs float32 on CPU and
 takes no GPU lock.
 """
 
-# cutroom_py ships no py.typed marker; this keeps the workspace-root
-# mypy run (which installs cutroom_py untyped) in step.
-# mypy: disable-error-code="import-untyped"
 from __future__ import annotations
 
 import json
@@ -106,7 +103,7 @@ class TrackResponse(BaseModel):
     findings: list[Finding] = Field(default_factory=list)
 
 
-@node("track", TrackRequest, TrackResponse, tool_version=TOOL_VERSION)  # type: ignore[untyped-decorator]
+@node("track", TrackRequest, TrackResponse, tool_version=TOOL_VERSION)
 def track_handler(params: TrackRequest, request: BridgeRequest) -> TrackResponse:
     """Track ``head.json`` from the ``video`` input and move it to out_dir.
 

@@ -69,7 +69,7 @@ def enhance_file(source: Path, output: Path, model: str = DEFAULT_MODEL) -> Enha
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     with contextlib.chdir(CACHE_DIR):
         import torch
-        from clearvoice import ClearVoice  # type: ignore[import-untyped]
+        from clearvoice import ClearVoice  # type: ignore[import-untyped]  # reason: no py.typed
 
         start = time.perf_counter()
         cv = ClearVoice(task="speech_enhancement", model_names=[model])

@@ -24,8 +24,8 @@ from typing import TYPE_CHECKING, Final
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from cutroom_py.node import node, run  # type: ignore[import-untyped]
-from cutroom_py.protocol import BridgeRequest, Finding, log_stderr  # type: ignore[import-untyped]
+from cutroom_py.node import node, run
+from cutroom_py.protocol import BridgeRequest, Finding, log_stderr
 
 if TYPE_CHECKING:
     from voiceenhance.enhance import EnhanceReport
@@ -90,7 +90,7 @@ def _run_enhancement(source: Path, output: Path, model: str) -> EnhanceReport:
     return enhance_file(source, output, model)
 
 
-@node("enhance", EnhanceRequest, EnhanceResponse, tool_version=TOOL_VERSION)  # type: ignore[untyped-decorator]
+@node("enhance", EnhanceRequest, EnhanceResponse, tool_version=TOOL_VERSION)
 def enhance_handler(params: EnhanceRequest, request: BridgeRequest) -> EnhanceResponse:
     """Enhance the ``audio`` input and report the finished wav path.
 

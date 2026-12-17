@@ -17,7 +17,7 @@ from broll.cutroom_node import (
 from pydantic import ValidationError
 from test_broll_index import _library
 
-from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest  # type: ignore[import-untyped]
+from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest
 
 
 def _request(

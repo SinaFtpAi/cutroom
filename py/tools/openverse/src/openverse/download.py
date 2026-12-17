@@ -6,14 +6,24 @@ import re
 import shutil
 import urllib.parse
 from collections.abc import Sequence
+from contextlib import AbstractContextManager
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, BinaryIO, Protocol
 
 from openverse.client import OpenverseError
 from openverse.credits import CreditsFile
 
 if TYPE_CHECKING:
-    from openverse.client import AudioClient, AudioHit
+    from openverse.client import AudioHit
+
+
+class FileClient(Protocol):
+    """The one Openverse call a download needs: open one file URL."""
+
+    def open_file(self, url: str) -> AbstractContextManager[BinaryIO]:
+        """Open one file URL as a readable byte stream."""
+        ...
+
 
 SLUG_MAX_LENGTH = 60
 UNKNOWN_EXTENSION = "bin"
@@ -33,7 +43,7 @@ class LicenceRefusedError(ValueError):
 class Downloader:
     """Fetches a hit's file, names it, and adds its credit line."""
 
-    def __init__(self, client: AudioClient, allowed_licenses: Sequence[str]) -> None:
+    def __init__(self, client: FileClient, allowed_licenses: Sequence[str]) -> None:
         """Keep the client and the lower cased licence codes a download may carry.
 
         Args:

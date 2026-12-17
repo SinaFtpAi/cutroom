@@ -10,6 +10,7 @@ import types
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 import pytest
 from mattehq.cutroom_node import (
@@ -24,8 +25,8 @@ from mattehq.cutroom_node import (
 )
 from mattehq.mattehq import MatteRunReport, MatteWeightsError, ensure_model_weights
 
-from cutroom_py.node import run  # type: ignore[import-untyped]
-from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse  # type: ignore[import-untyped]
+from cutroom_py.node import run
+from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse
 
 
 def _request(tmp_path: Path, inputs: dict[str, str] | None = None) -> BridgeRequest:
@@ -522,8 +523,8 @@ def test_resolve_cli_device_forces_cpu_and_refuses_cuda_without_fallback(
 
     assert resolve_cli_device("cpu", allow_cpu_fallback=False) == "cpu"
 
-    fake_torch = types.ModuleType("torch")
-    fake_torch.cuda = types.SimpleNamespace(is_available=lambda: False)  # type: ignore[attr-defined]
+    fake_torch: Any = types.ModuleType("torch")
+    fake_torch.cuda = types.SimpleNamespace(is_available=lambda: False)
     monkeypatch.setitem(sys.modules, "torch", fake_torch)
 
     with pytest.raises(RuntimeError, match="CUDA was requested"):

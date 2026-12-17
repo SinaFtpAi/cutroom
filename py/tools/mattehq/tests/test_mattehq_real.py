@@ -29,7 +29,7 @@ from mattehq.cutroom_node import MatteRequest, matte_handler
 from mattehq.mattehq import probe
 from numpy.typing import NDArray
 
-from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest  # type: ignore[import-untyped]
+from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest
 
 FRAMES_TO_COMPARE: int = 300
 """Frames of the Done-when check: 10 seconds at 30 fps."""

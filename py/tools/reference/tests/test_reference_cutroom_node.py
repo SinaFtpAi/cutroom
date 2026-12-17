@@ -21,7 +21,7 @@ from reference.cutroom_node import (
 from reference.measure import ReferenceMeasureError, load_labels
 from test_fetch import FakeYtDlp, _which_found
 
-from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest  # type: ignore[import-untyped]
+from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest
 
 
 def _request(
@@ -87,7 +87,7 @@ def test_fetch_params_reject_a_bad_max_height() -> None:
 def test_fetch_params_reject_a_playlist_param() -> None:
     """Fetch is one video only: a playlist param is refused, not honoured."""
     with pytest.raises(ValidationError, match="playlist"):
-        FetchParams(url="https://example.com/v", playlist=True)  # type: ignore[call-arg]
+        FetchParams.model_validate({"url": "https://example.com/v", "playlist": True})
 
 
 def test_load_labels_rejects_a_non_number_time(tmp_path: Path) -> None:

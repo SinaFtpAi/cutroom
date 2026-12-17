@@ -525,7 +525,8 @@ def match_labels(
     for entry in labels:
         label = str(entry["label"])
         expected_time = float(entry["expected_time"])
-        expected_frame = int(entry["expected_frame"])  # type: ignore[arg-type]
+        expected_frame = entry["expected_frame"]
+        assert isinstance(expected_frame, int)
         kind = str(entry["kind"])
 
         candidates: list[float] = []
