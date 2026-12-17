@@ -1,0 +1,8 @@
+version: 1
+name: registry/camera-shake
+description: 'Registry cue effect component that shakes the scene.'
+layer: [full]
+duration: { min_s: 0.2, default: 1 }
+variables:
+  - { id: strength, type: number, default: 4 }
+composition: compositions/components/camera-shake.html

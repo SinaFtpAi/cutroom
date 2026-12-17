@@ -3,19 +3,27 @@ import { join } from 'node:path';
 import type { Finding, Severity } from '@cutroom/core';
 
 import { parseDottedVersion, versionAtLeast } from './parsers.js';
-import type { DoctorCheckResult, DoctorFixAction, DoctorProbes } from './types.js';
+import type {
+  DoctorCheckResult,
+  DoctorFixAction,
+  DoctorProbes,
+  HyperframesTelemetryProbe,
+} from './types.js';
 import {
   FFMPEG_ENCODER_CODE,
   FFMPEG_VERSION_CODE,
   FONTS_CODE,
   HYPERFRAMES_BROWSER_CODE,
   HYPERFRAMES_CODE,
+  HYPERFRAMES_TELEMETRY_CODE,
   NODE_CHECK_CODE,
   PNPM_CHECK_CODE,
   PYTHON_SYNC_CODE,
   REQUIRED_FFMPEG_ENCODERS,
   UV_CHECK_CODE,
 } from './types.js';
+
+export type { HyperframesTelemetryObservation, HyperframesTelemetryProbe } from './types.js';
 
 /**
  * Tool doctor checks of task P2.11 (node, pnpm, uv, Python sync,
@@ -581,6 +589,95 @@ export async function checkHyperframesAll(
     checkHyperframes(context, observed.version),
     checkHyperframesBrowser(context, observed.browserPath, observed.browserLaunches),
   ];
+}
+
+/**
+ * Environment switches that turn every bundled HyperFrames telemetry,
+ * feedback and event channel off (constitution C15, task P5.12). Cutroom
+ * sets both variables in every HyperFrames child environment, so the
+ * pinned CLI sees an explicit opt-out even when the machine-level
+ * config has telemetry enabled.
+ */
+export const HYPERFRAMES_TELEMETRY_ENV: Readonly<Record<string, string>> = {
+  HYPERFRAMES_NO_TELEMETRY: '1',
+  DO_NOT_TRACK: '1',
+};
+
+/** Hint shared by the registry entry and both telemetry failure findings. */
+export const HYPERFRAMES_TELEMETRY_HINT =
+  'Check that Cutroom passes HYPERFRAMES_NO_TELEMETRY=1 and DO_NOT_TRACK=1 in every HyperFrames child environment, then run cutroom doctor again.';
+
+/**
+ * Merges {@link HYPERFRAMES_TELEMETRY_ENV} over an inherited child
+ * environment, keeping only string values so an unset inherited name
+ * never reaches a spawned HyperFrames process.
+ *
+ * @param baseEnv - Inherited environment to copy.
+ * @returns Child environment with both telemetry switches forced on.
+ */
+export function hyperframesTelemetryEnv(
+  baseEnv: Readonly<Record<string, string | undefined>> = process.env,
+): Record<string, string> {
+  const merged: Record<string, string> = {};
+  for (const [name, value] of Object.entries(baseEnv)) {
+    if (typeof value === 'string') {
+      merged[name] = value;
+    }
+  }
+  return { ...merged, ...HYPERFRAMES_TELEMETRY_ENV };
+}
+
+/**
+ * Checks that HyperFrames telemetry is off through Cutroom's own
+ * environment switch: the probe runs the pinned CLI with
+ * {@link HYPERFRAMES_TELEMETRY_ENV} applied, and the check passes only
+ * when the CLI reports telemetry disabled because of one of those
+ * variables. A machine-level config that leaves telemetry enabled is
+ * therefore fine, because Cutroom never calls HyperFrames without the
+ * switch (C15).
+ *
+ * @param probe - Telemetry status probe (real CLI or a canned test one).
+ * @returns The check outcome, with a finding when telemetry stayed on.
+ */
+export async function checkHyperframesTelemetry(
+  probe: HyperframesTelemetryProbe,
+): Promise<DoctorCheckOutcome> {
+  const checkId = 'hyperframes-telemetry';
+  const name = 'HyperFrames telemetry';
+  const attemptResult = await attempt(probe);
+  if (!attemptResult.succeeded) {
+    return failed(
+      checkId,
+      name,
+      true,
+      `telemetry status probe failed: ${attemptResult.errorText}`,
+      doctorFinding(
+        HYPERFRAMES_TELEMETRY_CODE,
+        'error',
+        `HyperFrames telemetry status could not be read (${attemptResult.errorText}).`,
+        HYPERFRAMES_TELEMETRY_HINT,
+      ),
+    );
+  }
+  const status = attemptResult.value;
+  const switchedOff =
+    status.source === 'HYPERFRAMES_NO_TELEMETRY' || status.source === 'DO_NOT_TRACK';
+  if (status.enabled || !switchedOff) {
+    return failed(
+      checkId,
+      name,
+      true,
+      `enabled: ${String(status.enabled)} (source ${status.source})`,
+      doctorFinding(
+        HYPERFRAMES_TELEMETRY_CODE,
+        'error',
+        `HyperFrames telemetry is not switched off by the environment override (enabled ${String(status.enabled)}, source ${status.source}).`,
+        HYPERFRAMES_TELEMETRY_HINT,
+        { enabled: status.enabled, source: status.source },
+      ),
+    );
+  }
+  return passed(checkId, name, true, `disabled via ${status.source}`);
 }
 
 /**

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 640px;
+        height: 360px;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 640px;
+        height: 360px;
+        background: #101828;
+        overflow: hidden;
+      }
+      #title {
+        position: absolute;
+        left: 40px;
+        top: 60px;
+        font: 700 32px sans-serif;
+        color: #ffffff;
+      }
+      #bleed {
+        position: absolute;
+        left: 520px;
+        top: 140px;
+        width: 240px;
+        height: 120px;
+        background: #ffcc33;
+      }
+      #over {
+        position: absolute;
+        left: 60px;
+        top: 160px;
+        font: 700 28px sans-serif;
+        color: #ffffff;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="parity-layout-allowed"
+      data-start="0"
+      data-duration="2"
+      data-width="640"
+      data-height="360"
+    >
+      <div id="title" class="clip" data-start="0" data-duration="2" data-track-index="1">
+        Layout parity
+      </div>
+      <div
+        id="bleed"
+        class="clip"
+        data-start="0"
+        data-duration="2"
+        data-track-index="1"
+        data-layout-allow-overflow
+      ></div>
+      <div
+        id="over"
+        class="clip"
+        data-start="0"
+        data-duration="2"
+        data-track-index="2"
+        data-layout-allow-overlap
+      >
+        Overlay
+      </div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      window.__timelines['parity-layout-allowed'] = {
+        duration: () => 2,
+        seek: (timeSeconds) => {
+          const bleed = document.getElementById('bleed');
+          if (bleed) {
+            bleed.style.transform = 'translateX(' + String(timeSeconds * 6) + 'px)';
+          }
+        },
+      };
+    </script>
+  </body>
+</html>

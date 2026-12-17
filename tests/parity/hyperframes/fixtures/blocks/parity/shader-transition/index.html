@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 640px;
+        height: 360px;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 640px;
+        height: 360px;
+        background: #101828;
+        overflow: hidden;
+      }
+      #wipe {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 640px;
+        height: 360px;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="parity-shader-transition"
+      data-start="0"
+      data-duration="1"
+      data-width="640"
+      data-height="360"
+    >
+      <canvas
+        id="wipe"
+        width="640"
+        height="360"
+        class="clip"
+        data-start="0"
+        data-duration="1"
+        data-track-index="1"
+        data-layout-allow-overflow
+      ></canvas>
+    </div>
+    <script>
+      const canvas = document.getElementById('wipe');
+      const gl = canvas && canvas.getContext ? canvas.getContext('webgl') : null;
+      const vertexSource =
+        'attribute vec2 a_pos; void main(){ gl_Position = vec4(a_pos, 0.0, 1.0); }';
+      const fragmentSource =
+        'precision mediump float; uniform float u_p; void main(){ float edge=smoothstep(0.0,0.08,u_p); vec3 first=vec3(0.9,0.1,0.1); vec3 second=vec3(0.1,0.2,0.9); gl_FragColor=vec4(mix(second,first,edge),1.0); }';
+      let program = null;
+      let position = null;
+      let progress = null;
+      if (gl) {
+        const compile = (type, source) => {
+          const shader = gl.createShader(type);
+          gl.shaderSource(shader, source);
+          gl.compileShader(shader);
+          return shader;
+        };
+        program = gl.createProgram();
+        gl.attachShader(program, compile(gl.VERTEX_SHADER, vertexSource));
+        gl.attachShader(program, compile(gl.FRAGMENT_SHADER, fragmentSource));
+        gl.linkProgram(program);
+        const buffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(
+          gl.ARRAY_BUFFER,
+          new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
+          gl.STATIC_DRAW,
+        );
+        position = gl.getAttribLocation(program, 'a_pos');
+        progress = gl.getUniformLocation(program, 'u_p');
+      }
+      function draw(timeSeconds) {
+        if (!gl || !program) {
+          return;
+        }
+        gl.viewport(0, 0, 640, 360);
+        gl.useProgram(program);
+        gl.enableVertexAttribArray(position);
+        gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+        gl.uniform1f(progress, Math.max(0, Math.min(1, timeSeconds)));
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+      window.__timelines = window.__timelines || {};
+      window.__timelines['parity-shader-transition'] = {
+        duration: () => 1,
+        seek: (timeSeconds) => {
+          draw(timeSeconds);
+        },
+      };
+      draw(0);
+    </script>
+  </body>
+</html>

@@ -1,0 +1,79 @@
+<!doctype html>
+<html
+  lang="en"
+  data-composition-variables='[{"id":"title","type":"string","label":"Title","default":"Hello"},{"id":"accent","type":"color","label":"Accent","default":"#ff0000"},{"id":"percent","type":"number","label":"Percent","default":50}]'
+>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 640px;
+        height: 360px;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 640px;
+        height: 360px;
+        overflow: hidden;
+        background: var(--accent, #ff0000);
+      }
+      #card-title {
+        position: absolute;
+        left: 32px;
+        top: 32px;
+        font: 700 36px sans-serif;
+        color: #ffffff;
+      }
+      #card-track {
+        position: absolute;
+        left: 32px;
+        bottom: 64px;
+        width: 576px;
+        height: 24px;
+        background: rgba(255, 255, 255, 0.35);
+      }
+      #card-fill {
+        height: 100%;
+        background: #ffffff;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="parity-card"
+      data-start="0"
+      data-duration="1"
+      data-width="640"
+      data-height="360"
+    >
+      <div id="card-title" data-var-text="title">Hello</div>
+      <div id="card-track"><div id="card-fill" style="width: 50%"></div></div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      const scoped =
+        window.__hyperframes && typeof window.__hyperframes.getVariables === 'function'
+          ? window.__hyperframes.getVariables()
+          : {};
+      const percentValue = typeof scoped.percent === 'number' ? scoped.percent : 50;
+      window.__timelines['parity-card'] = {
+        duration: () => 1,
+        seek: (timeSeconds) => {
+          const fill = document.getElementById('card-fill');
+          if (fill) {
+            fill.style.width = String(percentValue) + '%';
+          }
+        },
+      };
+    </script>
+  </body>
+</html>

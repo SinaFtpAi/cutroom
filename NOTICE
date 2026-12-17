@@ -76,3 +76,13 @@ Not included: RobustVideoMatting (GPL-3.0)
 The Studio matte tool's RVM engine is GPL-3.0 and constitution C6 forbids
 depending on GPL code, so it was not copied into Cutroom. Only its head
 tracking (py/tools/matte) migrated; the matte engine is BiRefNet above.
+
+Parity suite runtime vendors (tests/parity/hyperframes/fixtures/vendor)
+The HyperFrames parity fixtures load three pinned, test-only MIT libraries
+to prove the Lottie, Anime.js and Three.js runtimes: lottie-web 5.12.2,
+animejs 4.0.2 and three 0.180.0. Their licence texts sit beside them under
+LICENSE-lottie-web.txt, LICENSE-animejs.txt and LICENSE-three.txt, and
+fixtures/vendor/README.md records the upstream URLs and SHA-256 hashes.
+They are test fixtures, not runtime dependencies of Cutroom packages, and
+the tests copy them into temporary workspaces for offline renders. Decision
+record proposed for plan/decisions.md in the P5.12 fix report.

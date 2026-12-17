@@ -8,10 +8,9 @@ import type { MemoryCapKind } from '../spawn.js';
  * `E91xx` machine-and-doctor range; required checks are errors and
  * optional degradations with a CPU or local fallback (constitution
  * C9) are warnings, so a machine without a GPU can still pass. The
- * codes are constructed directly here because the registry is owned
- * by Lane A (task P1.12): register `CR-E9110` to `CR-E9118`,
+ * codes are registered in `@cutroom/core`: `CR-E9110` to `CR-E9118`,
  * `CR-W9119` to `CR-W9121`, `CR-E9122`, `CR-E9123`, `CR-W9124`,
- * `CR-E9125` and `CR-W9126` there.
+ * `CR-E9125`, `CR-W9126` and `CR-E9127`.
  */
 
 /** Finding code: Node.js missing or below the recorded minimum. */
@@ -48,6 +47,8 @@ export const CACHE_SIZE_CODE = 'CR-W9124';
 export const LOCK_DIR_CODE = 'CR-E9125';
 /** Finding code: `OPENROUTER_API_KEY` is not set by name (warning). */
 export const OPENROUTER_KEY_CODE = 'CR-W9126';
+/** Finding code: HyperFrames telemetry is not switched off or cannot be verified. */
+export const HYPERFRAMES_TELEMETRY_CODE = 'CR-E9127';
 
 /**
  * Encoders every ffmpeg must offer, in report order. Exact names only:
@@ -117,6 +118,21 @@ export interface HyperframesProbe {
   browserLaunches: boolean;
 }
 
+/** What one HyperFrames telemetry status probe observed. */
+export interface HyperframesTelemetryObservation {
+  /** Effective telemetry setting reported by the pinned CLI. */
+  enabled: boolean;
+  /** Why the CLI chose that setting, such as `HYPERFRAMES_NO_TELEMETRY`. */
+  source: string;
+}
+
+/**
+ * Reads the pinned HyperFrames telemetry status for the doctor check.
+ * The real probe runs `hyperframes telemetry status --json` with the
+ * telemetry switches applied; tests inject a canned one.
+ */
+export type HyperframesTelemetryProbe = () => Promise<HyperframesTelemetryObservation>;
+
 /** Why the torch CUDA probe did not report an available CUDA torch. */
 export type TorchCudaStatus = 'available' | 'torch-missing' | 'cuda-unavailable' | 'probe-failed';
 
@@ -164,6 +180,8 @@ export interface DoctorProbes {
   ffmpeg: () => Promise<FfmpegProbe>;
   /** Observed HyperFrames version and headless browser state. */
   hyperframes: () => Promise<HyperframesProbe>;
+  /** Observed HyperFrames telemetry setting under Cutroom's environment switches. */
+  hyperframesTelemetry: HyperframesTelemetryProbe;
   /** Dotted NVIDIA driver version from `nvidia-smi`, or null. */
   nvidiaDriverVersion: () => Promise<string | null>;
   /** Torch and CUDA state inside the mattehq environment. */

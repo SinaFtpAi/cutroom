@@ -1,0 +1,69 @@
+<!doctype html>
+<html
+  lang="en"
+  data-composition-variables='[{"id":"text","type":"string","label":"Text","default":"Caption"}]'
+>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 640px;
+        height: 360px;
+        overflow: hidden;
+        background: transparent;
+      }
+      #caption-root {
+        position: relative;
+        width: 640px;
+        height: 360px;
+        background: transparent;
+        overflow: hidden;
+      }
+      #caption-card {
+        position: absolute;
+        left: 80px;
+        bottom: 48px;
+        width: 480px;
+        padding: 20px 28px;
+        background: #111827;
+        border-radius: 16px;
+      }
+      #caption-text {
+        font: 700 34px sans-serif;
+        color: #ffffff;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="caption-root"
+      data-composition-id="caption-pop"
+      data-start="0"
+      data-duration="1"
+      data-width="640"
+      data-height="360"
+    >
+      <div id="caption-card" class="clip" data-start="0" data-duration="1" data-track-index="1">
+        <span id="caption-text" data-var-text="text">Caption</span>
+      </div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      window.__timelines['caption-pop'] = {
+        duration: () => 1,
+        seek: (timeSeconds) => {
+          const card = document.getElementById('caption-card');
+          if (card) {
+            card.style.opacity = String(0.4 + timeSeconds * 0.6);
+          }
+        },
+      };
+    </script>
+  </body>
+</html>

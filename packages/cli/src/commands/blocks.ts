@@ -30,7 +30,12 @@ import type {
   RegistryAdder,
   RegistryAddOutcome,
 } from '@cutroom/graphics';
-import { buildCappedCommand, detectMemoryCapKind, isOutOfMemoryOutcome } from '@cutroom/media';
+import {
+  buildCappedCommand,
+  detectMemoryCapKind,
+  hyperframesTelemetryEnv,
+  isOutOfMemoryOutcome,
+} from '@cutroom/media';
 import type { MemoryCapProbes } from '@cutroom/media';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
@@ -170,16 +175,15 @@ function childEnv(context: CommandContext): Record<string, string> {
 }
 
 /**
- * Child environment for the P5.14 HyperFrames wrappers (catalog,
- * check, dev): telemetry always off (constitution C15: every bundled
- * tool's telemetry is switched off in every call Cutroom makes),
- * whatever the inherited environment says.
+ * Child environment for every HyperFrames wrapper (lint, add, catalog,
+ * check, dev): telemetry always off through the shared media helper
+ * (constitution C15), whatever the inherited environment says.
  *
  * @param context - Run context carrying the command environment.
- * @returns The child environment with `HYPERFRAMES_NO_TELEMETRY=1`.
+ * @returns The child environment with both telemetry switches forced on.
  */
 function hyperframesChildEnv(context: CommandContext): Record<string, string> {
-  return { ...childEnv(context), HYPERFRAMES_NO_TELEMETRY: '1' };
+  return hyperframesTelemetryEnv(childEnv(context));
 }
 
 /**
@@ -933,7 +937,7 @@ export function createHyperframesLintRunner(
       ['--filter', '@cutroom/render', 'exec', 'hyperframes', 'lint', '--json', compositionFile],
       {
         cwd: context.repoRoot,
-        env: childEnv(context),
+        env: hyperframesChildEnv(context),
         timeoutMs: options.timeoutMs ?? HYPERFRAMES_LINT_TIMEOUT_MS,
         memoryMb: options.memoryMb ?? HYPERFRAMES_MEMORY_MB,
         ...(options.memoryCapProbes !== undefined
@@ -1131,7 +1135,7 @@ export function createRegistryAdder(
       ],
       {
         cwd: context.repoRoot,
-        env: childEnv(context),
+        env: hyperframesChildEnv(context),
         timeoutMs: options.timeoutMs ?? HYPERFRAMES_ADD_TIMEOUT_MS,
         memoryMb: options.memoryMb ?? HYPERFRAMES_MEMORY_MB,
         ...(options.memoryCapProbes !== undefined

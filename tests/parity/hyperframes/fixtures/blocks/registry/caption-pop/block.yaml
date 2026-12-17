@@ -1,0 +1,8 @@
+version: 1
+name: registry/caption-pop
+description: 'Registry caption component mounted as a caption style.'
+layer: [front]
+duration: { min_s: 0.2, default: 1 }
+variables:
+  - { id: text, type: string, default: Caption }
+composition: compositions/components/caption-pop.html

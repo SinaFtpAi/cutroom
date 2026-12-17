@@ -18,6 +18,7 @@ import {
   planFrameRanges,
   renderLayer,
   resolveLayerWorkers,
+  snapshotProjectStills,
 } from '../src/layer.js';
 
 /**
@@ -534,6 +535,77 @@ describe('renderLayer', () => {
       expect(error.finding.code).toBe('CR-E6203');
       expect(error.finding.data?.maxBytes).toBe(8);
       expect(Number(error.finding.data?.spoolBytes)).toBeGreaterThan(8);
+    }
+  });
+});
+
+describe('snapshotProjectStills', () => {
+  it('captures exact-time stills through Cutroom snapshot args, telemetry-off env and runner seam', async () => {
+    const { root, projectDir } = makeRequest();
+    const outDir = join(root, 'stills');
+    const { runner, calls } = fakeRunner({ renderFrames: 1 });
+    const stills = await snapshotProjectStills({
+      projectDir,
+      timesSeconds: [0.5, 1.5],
+      outDir,
+      runner,
+      timeoutMs: 1234,
+      memoryMb: 512,
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.args).toEqual(
+      buildFrontSnapshotArgs({ projectDir, timesSeconds: ['0.5', '1.5'], outDir }),
+    );
+    expect(calls[0]?.cwd).toBe(root);
+    expect(calls[0]?.env.HYPERFRAMES_NO_TELEMETRY).toBe('1');
+    expect(calls[0]?.env.DO_NOT_TRACK).toBe('1');
+    expect(calls[0]?.env.PRODUCER_DISABLE_GPU).toBe('1');
+    expect(stills.get('at-0.5s.png')).toBe(join(outDir, 'at-0.5s.png'));
+    expect(stills.get('at-1.5s.png')).toBe(join(outDir, 'at-1.5s.png'));
+  });
+
+  it('throws CR-E6201 when the snapshot run fails or a requested still is missing', async () => {
+    const { root, projectDir } = makeRequest();
+    const failing: HyperframesRunner = () =>
+      Promise.resolve({
+        exitCode: 2,
+        stdout: '',
+        stderrTail: ['snapshot blew up'],
+        timedOut: false,
+        memoryExceeded: false,
+        signal: null,
+      });
+    const failed = await snapshotProjectStills({
+      projectDir,
+      timesSeconds: [0.5],
+      outDir: join(root, 'stills-fail'),
+      runner: failing,
+    }).catch((caught: unknown) => caught);
+    expect(failed).toBeInstanceOf(CutroomError);
+    if (failed instanceof CutroomError) {
+      expect(failed.finding.code).toBe('CR-E6201');
+      expect(failed.finding.message).toContain('snapshot blew up');
+    }
+
+    const silent: HyperframesRunner = () =>
+      Promise.resolve({
+        exitCode: 0,
+        stdout: '',
+        stderrTail: [],
+        timedOut: false,
+        memoryExceeded: false,
+        signal: null,
+      });
+    const missing = await snapshotProjectStills({
+      projectDir,
+      timesSeconds: [0.5],
+      outDir: join(root, 'stills-empty'),
+      runner: silent,
+    }).catch((caught: unknown) => caught);
+    expect(missing).toBeInstanceOf(CutroomError);
+    if (missing instanceof CutroomError) {
+      expect(missing.finding.code).toBe('CR-E6201');
+      expect(missing.finding.message).toContain('did not write a still');
     }
   });
 });

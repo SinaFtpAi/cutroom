@@ -1,0 +1,8 @@
+version: 1
+name: parity/video-card
+description: 'Shows a b-roll clip bound through a video variable.'
+layer: [front]
+duration: { min_s: 0.2, default: 1 }
+variables:
+  - { id: clipMedia, type: string, default: 'assets/sample.mp4', description: 'Clip asset path.' }
+composition: index.html

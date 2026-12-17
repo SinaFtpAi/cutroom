@@ -1,0 +1,7 @@
+version: 1
+name: parity/golden-card
+description: 'Deterministic card used for the snapshot golden.'
+layer: [front]
+duration: { min_s: 0.2, default: 1 }
+variables: []
+composition: index.html

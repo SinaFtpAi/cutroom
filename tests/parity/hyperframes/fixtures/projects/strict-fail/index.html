@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+  </head>
+  <body>
+    <script>
+      setTimeout(() => {
+        const r = Math.random();
+        document.title = String(r);
+      }, 10);
+    </script>
+    <div
+      id="root"
+      data-composition-id="strict-fail"
+      data-start="0"
+      data-duration="0.2"
+      data-width="160"
+      data-height="90"
+      data-no-timeline
+    >
+      <div id="broken" class="clip" data-start="0">Missing duration</div>
+    </div>
+  </body>
+</html>

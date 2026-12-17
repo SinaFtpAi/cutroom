@@ -23,6 +23,8 @@ import {
   GPU_CODE,
   HYPERFRAMES_BROWSER_CODE,
   HYPERFRAMES_CODE,
+  HYPERFRAMES_TELEMETRY_CODE,
+  HYPERFRAMES_TELEMETRY_HINT,
   LOCK_DIR_CODE,
   MEMORY_CAP_CODE,
   MINIMUM_DISK_FREE_BYTES,
@@ -102,6 +104,8 @@ function healthyProbes(): DoctorProbes {
         browserPath: '/fake/chrome-headless-shell',
         browserLaunches: true,
       }),
+    hyperframesTelemetry: () =>
+      Promise.resolve({ enabled: false, source: 'HYPERFRAMES_NO_TELEMETRY' }),
     nvidiaDriverVersion: () => Promise.resolve('616.56'),
     torchCuda: () => Promise.resolve(HEALTHY_TORCH),
     memoryCapKind: () => Promise.resolve('systemd-run'),
@@ -169,7 +173,7 @@ describe('runDoctorChecks healthy machine', () => {
     expect(report.ok).toBe(true);
     expect(report.findings).toEqual([]);
     expect(report.fixActions).toEqual([]);
-    expect(report.checks).toHaveLength(16);
+    expect(report.checks).toHaveLength(17);
     for (const check of report.checks) {
       expect(check.ok, `${check.id} should pass`).toBe(true);
     }
@@ -367,6 +371,33 @@ describe('runDoctorChecks HyperFrames failures', () => {
     const found = findingByCode(report, HYPERFRAMES_CODE);
     expect(found.message).toContain('0.9.0');
     expect(found.message).toContain('0.10.27');
+  });
+
+  it('reports telemetry that stayed enabled with its dedicated finding code', async () => {
+    const report = await runDoctorChecks(
+      healthyOptions({
+        hyperframesTelemetry: () => Promise.resolve({ enabled: true, source: 'config' }),
+      }),
+    );
+
+    const found = findingByCode(report, HYPERFRAMES_TELEMETRY_CODE);
+    expect(found.hint).toBe(HYPERFRAMES_TELEMETRY_HINT);
+    expect(found.hint).toContain('HYPERFRAMES_NO_TELEMETRY=1');
+    expect(found.hint).toContain('DO_NOT_TRACK=1');
+    expect(checkById(report, 'hyperframes-telemetry').ok).toBe(false);
+    expect(report.findings.some((candidate) => candidate.code === HYPERFRAMES_CODE)).toBe(false);
+  });
+
+  it('reports a telemetry probe failure with the same dedicated code', async () => {
+    const report = await runDoctorChecks(
+      healthyOptions({
+        hyperframesTelemetry: () => Promise.reject(new Error('status unavailable')),
+      }),
+    );
+
+    const found = findingByCode(report, HYPERFRAMES_TELEMETRY_CODE);
+    expect(found.hint).toBe(HYPERFRAMES_TELEMETRY_HINT);
+    expect(found.message).toContain('status unavailable');
   });
 
   it('reports a browser that does not launch headless', async () => {
@@ -962,6 +993,13 @@ describe('real doctor probes against this machine', () => {
     expect(observed.version).not.toBeNull();
     expect(observed.browserPath).not.toBeNull();
     expect(observed.browserLaunches).toBe(true);
+  }, 120_000);
+
+  it('probes HyperFrames telemetry with the Cutroom environment switch', async () => {
+    await expect(probes.hyperframesTelemetry()).resolves.toMatchObject({
+      enabled: false,
+      source: 'HYPERFRAMES_NO_TELEMETRY',
+    });
   }, 120_000);
 
   it('answers uv sync --check and the torch probe without installing', async () => {

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 640px;
+        height: 360px;
+        overflow: hidden;
+        background: transparent;
+      }
+      #scene-root {
+        position: relative;
+        width: 640px;
+        height: 360px;
+        background: transparent;
+        overflow: hidden;
+      }
+      #scene-box {
+        position: absolute;
+        left: 40px;
+        top: 100px;
+        width: 180px;
+        height: 180px;
+        background: #22c55e;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="scene-root"
+      data-composition-id="parity-scene"
+      data-start="0"
+      data-duration="1"
+      data-width="640"
+      data-height="360"
+    >
+      <div id="scene-box" class="clip" data-start="0" data-duration="1" data-track-index="2"></div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      window.__timelines['parity-scene'] = {
+        duration: () => 1,
+        seek: (timeSeconds) => {
+          const box = document.getElementById('scene-box');
+          if (box) {
+            box.style.transform = 'translateX(' + String(timeSeconds * 200) + 'px)';
+          }
+        },
+      };
+    </script>
+  </body>
+</html>

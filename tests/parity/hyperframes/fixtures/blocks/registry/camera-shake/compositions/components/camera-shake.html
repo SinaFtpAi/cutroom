@@ -1,0 +1,68 @@
+<!doctype html>
+<html
+  lang="en"
+  data-composition-variables='[{"id":"strength","type":"number","label":"Strength","default":4}]'
+>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 640px;
+        height: 360px;
+        overflow: hidden;
+        background: transparent;
+      }
+      #shake-root {
+        position: relative;
+        width: 640px;
+        height: 360px;
+        background: transparent;
+        overflow: hidden;
+      }
+      #shake-tint {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 640px;
+        height: 360px;
+        background: rgba(255, 0, 0, 0.35);
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="shake-root"
+      data-composition-id="camera-shake"
+      data-start="0"
+      data-duration="1"
+      data-width="640"
+      data-height="360"
+    >
+      <div id="shake-tint" class="clip" data-start="0" data-duration="1" data-track-index="1"></div>
+    </div>
+    <script>
+      const scoped =
+        window.__hyperframes && typeof window.__hyperframes.getVariables === 'function'
+          ? window.__hyperframes.getVariables()
+          : {};
+      const strength = typeof scoped.strength === 'number' ? scoped.strength : 4;
+      window.__timelines = window.__timelines || {};
+      window.__timelines['camera-shake'] = {
+        duration: () => 1,
+        seek: (timeSeconds) => {
+          const tint = document.getElementById('shake-tint');
+          if (tint) {
+            const offset = Math.sin(timeSeconds * strength * 6.28) * 4;
+            tint.style.transform = 'translateX(' + String(offset) + 'px)';
+          }
+        },
+      };
+    </script>
+  </body>
+</html>

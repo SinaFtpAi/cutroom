@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 640px;
+        height: 360px;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 640px;
+        height: 360px;
+        background: #101828;
+        overflow: hidden;
+      }
+      #scene {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 640px;
+        height: 360px;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="runtime-three"
+      data-start="0"
+      data-duration="1"
+      data-width="640"
+      data-height="360"
+      data-no-timeline
+    >
+      <canvas id="scene" width="640" height="360" data-layout-allow-overflow></canvas>
+    </div>
+    <script type="module">
+      import * as THREE from './assets/vendor/three.module.min.js';
+
+      const canvas = document.getElementById('scene');
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
+      renderer.setPixelRatio(1);
+      renderer.setSize(640, 360, false);
+      const scene = new THREE.Scene();
+      const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+      const material = new THREE.MeshBasicMaterial({ color: 0x2244cc });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+      scene.add(mesh);
+
+      const draw = (timeSeconds) => {
+        const clamped = Math.max(0, Math.min(1, timeSeconds));
+        material.color.setRGB(0.1, 0.2 + 0.5 * clamped, 0.7);
+        renderer.render(scene, camera);
+      };
+
+      window.__hf = window.__hf || {};
+      window.__hf.buildReady = window.__hf.buildReady || {};
+      window.__hf.buildReady['three'] = Promise.resolve().then(() => draw(0));
+      window.addEventListener('hf-seek', (event) => {
+        draw(event.detail.time);
+      });
+      draw(0);
+    </script>
+  </body>
+</html>

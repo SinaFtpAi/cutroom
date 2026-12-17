@@ -1,0 +1,141 @@
+{
+  "suite": "hyperframes-parity",
+  "rows": [
+    {
+      "id": "compositions",
+      "capability": "Compositions, sub-compositions, `class=\"clip\"` timing, paused timelines",
+      "home": "Blocks are plain HyperFrames compositions; the composition generator mounts them with clip timing (P5.04)",
+      "test": "composition.test.ts > renders a block with a timed sub-composition through Cutroom blocks dev",
+      "fixture": "fixtures/blocks/parity/composition",
+      "evidence": "measured pixel colour of a rendered still"
+    },
+    {
+      "id": "native-variables",
+      "capability": "Native variables (`data-var-*`, `data-variable-values`, `var(--id)`)",
+      "home": "Cue variables reach a block only through HyperFrames native bindings (P5.14)",
+      "test": "composition.test.ts > renders a registry block with cue values through native variables",
+      "fixture": "fixtures/blocks/registry/parity-card",
+      "evidence": "two rendered stills with different measured cue colours"
+    },
+    {
+      "id": "runtimes",
+      "capability": "Runtimes: GSAP, CSS `@keyframes`, Anime.js, Lottie, Three.js, canvas, WebGL shaders, SVG paths",
+      "home": "Any HyperFrames runtime is allowed in blocks while `blocks lint` and `blocks check` pass (P5.14)",
+      "test": "runtimes.test.ts > renders one block per runtime and measures each still",
+      "fixture": "fixtures/blocks/parity/runtime-*",
+      "evidence": "one rendered still per runtime, measured pixel colour"
+    },
+    {
+      "id": "media-and-audio",
+      "capability": "`<video>`, `<audio>`, images, animated GIF and HEIF inside compositions",
+      "home": "Block media variables from the media store and block audio placed in the mix at the cue frame (P5.13)",
+      "test": "media-fonts.test.ts > renders a block with a video element and resolves media hashes; places a block audio element in the mix at the exact cue frame",
+      "fixture": "fixtures/blocks/parity/video-card; fixtures/blocks/parity/audio-card",
+      "evidence": "rendered video still measured; sound placement within 1 ms of the cue frame"
+    },
+    {
+      "id": "fonts",
+      "capability": "Fonts: bundled, `@font-face`, Google Fonts, `hyperframes-localize-fonts`",
+      "home": "Fonts are localised into the workspace before any render, with no network at render time (P5.13)",
+      "test": "media-fonts.test.ts > renders an @font-face block from local workspace fonts with no remote fetch",
+      "fixture": "fixtures/blocks/parity/font-card",
+      "evidence": "rendered still crop measured; zero remote font references; localiser untouched"
+    },
+    {
+      "id": "layout",
+      "capability": "Safe-area guides, `data-layout-allow-overflow/overlap`",
+      "home": "Block layout checks and allow markers are validated through `cutroom blocks check` (P5.14)",
+      "test": "checking.test.ts > passes cutroom blocks check for intentional overflow and overlap markers; refuses an unmarked layout overflow with a CR-E1104 finding and Fix hint",
+      "fixture": "fixtures/blocks/parity/layout-allowed; fixtures/blocks/parity/layout-bad",
+      "evidence": "passing layout check and failing CR-E1104 layout finding with Fix line"
+    },
+    {
+      "id": "shader-transition",
+      "capability": "Shader transitions",
+      "home": "HyperFrames shader transitions as blocks (F-48)",
+      "test": "transitions-snapshot.test.ts > renders a WebGL shader transition block and measures both scene colours",
+      "fixture": "fixtures/blocks/parity/shader-transition",
+      "evidence": "two rendered stills with measured channel swing"
+    },
+    {
+      "id": "motion-blur",
+      "capability": "Motion blur (capture and filter tiers)",
+      "home": "Per-block and per-layer page motion blur, off by default (P5.09)",
+      "test": "transitions-snapshot.test.ts > renders an authored motion-blur block and accepts the page switch",
+      "fixture": "fixtures/blocks/parity/motion-blur-card",
+      "evidence": "blurred and unblurred rendered frames differ; `data-motion-blur=\"on\"` accepted by lint and check"
+    },
+    {
+      "id": "output-formats",
+      "capability": "Output formats: MP4, MOV ProRes 4444 with alpha, WebM VP9 with alpha, PNG sequence",
+      "home": "Layer render output formats (P5.09)",
+      "test": "render-formats.test.ts > renders MP4, MOV ProRes 4444, WebM VP9 alpha and PNG sequence with --strict",
+      "fixture": "fixtures/projects/render-min",
+      "evidence": "rendered files probed for codec and alpha pixel format; PNG frame count"
+    },
+    {
+      "id": "catalog",
+      "capability": "`catalog` (words tier; on-device tier with a one-time download)",
+      "home": "`cutroom blocks search` wraps the local words tier; on-device only on opt-in (P5.14)",
+      "test": "authoring.test.ts > searches the catalog offline on the words tier through cutroom blocks search",
+      "fixture": "temporary workspace with recorded process output",
+      "evidence": "parsed words-tier result and telemetry-off environment"
+    },
+    {
+      "id": "add",
+      "capability": "`add` (blocks and components)",
+      "home": "`cutroom blocks add` installs blocks and components; components serve as caption styles and cue effects (P5.01, P5.13, P5.14)",
+      "test": "authoring.test.ts > accepts a registry component from addRegistryBlock as a component; mounts a registry caption component and cue effect in a generated page",
+      "fixture": "fixtures/blocks/registry/caption-pop; fixtures/blocks/registry/camera-shake",
+      "evidence": "added component manifest; rendered still and distinct prefixed effect ids"
+    },
+    {
+      "id": "media-treatment",
+      "capability": "`media-treatment` (HUD, light-leak, flash, freeze-frame overlay blocks)",
+      "home": "Overlay blocks installed with `blocks add`; footage finishing is P6.11 (F-38)",
+      "test": "transitions-snapshot.test.ts > renders a media-treatment overlay block with its animated HUD colour",
+      "fixture": "fixtures/blocks/parity/media-treatment-card",
+      "evidence": "rendered still measured for the HUD colour"
+    },
+    {
+      "id": "lint",
+      "capability": "`lint` (including Persian, Arabic and Urdu letters split into one element each; GSAP tweens past a clip's end; RTL word rows without dir or direction; `setTimeout`/`setInterval` in compositions)",
+      "home": "`blocks lint` refuses nondeterministic APIs and wraps HyperFrames lint (P5.02, P5.14)",
+      "test": "checking.test.ts > maps cutroom blocks lint findings for nondeterministic code",
+      "fixture": "fixtures/blocks/parity/lint-bad",
+      "evidence": "cutroom finding CR-E6102 with a seeded-random fix hint"
+    },
+    {
+      "id": "check",
+      "capability": "`check` (lint, runtime, layout, contrast, `sweep_static`, unmounted compositions, final resting frame, edge-cropped text pills, SVG strokes across labels, text over faces)",
+      "home": "`blocks check` maps HyperFrames check findings onto Cutroom findings carrying the `Fix:` line (P5.14)",
+      "test": "checking.test.ts > maps a check failure to a finding with the Fix line",
+      "fixture": "fixtures/blocks/parity/lint-bad",
+      "evidence": "mapped CR-E1104 finding with `Fix:` hint and HyperFrames rule code"
+    },
+    {
+      "id": "snapshot",
+      "capability": "`snapshot` (`--at`, `--range`, `--composition`, `--elements`, `--zoom`, `--angle`, `--against`, single HTML file)",
+      "home": "Block stills through `cutroom blocks dev --snapshot`; `--elements` feeds QA (P5.14)",
+      "test": "transitions-snapshot.test.ts > captures a snapshot still through cutroom blocks dev and matches its golden",
+      "fixture": "fixtures/blocks/parity/golden-card",
+      "evidence": "golden still compared at PSNR >= 45 dB"
+    },
+    {
+      "id": "render",
+      "capability": "`render` (`draft`, `looks`, `delivery`; `--strict`; `--batch`; `--docker`; detached)",
+      "home": "Layer render with `--strict` always on (P5.09)",
+      "test": "render-formats.test.ts > refuses a composition with a lint error under --strict; renders MP4, MOV ProRes 4444, WebM VP9 alpha and PNG sequence with --strict",
+      "fixture": "fixtures/projects/render-min; fixtures/projects/strict-fail",
+      "evidence": "non-zero strict failure and probed output files"
+    },
+    {
+      "id": "telemetry",
+      "capability": "`telemetry`, `feedback`, `events` (off in Cutroom)",
+      "home": "Telemetry and feedback switches forced in every call, checked by doctor (P5.12)",
+      "test": "telemetry.test.ts > switches telemetry off in the pinned CLI and passes the doctor check; passes Cutroom telemetry switches to HyperFrames CLI children",
+      "fixture": "pinned HyperFrames CLI telemetry status",
+      "evidence": "doctor telemetry check passes through Cutroom; child environment carries HYPERFRAMES_NO_TELEMETRY=1 and DO_NOT_TRACK=1"
+    }
+  ]
+}

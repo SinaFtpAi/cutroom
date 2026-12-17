@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 640px;
+        height: 360px;
+        overflow: hidden;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 640px;
+        height: 360px;
+        background: #101828;
+        overflow: hidden;
+      }
+      #svg {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 640px;
+        height: 360px;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="runtime-svg"
+      data-start="0"
+      data-duration="1"
+      data-width="640"
+      data-height="360"
+    >
+      <svg id="svg" viewBox="0 0 640 360" data-layout-allow-overflow>
+        <path
+          id="route"
+          d="M40 180 C 180 40, 460 320, 600 180"
+          fill="none"
+          stroke="#33ddaa"
+          stroke-width="18"
+          stroke-linecap="round"
+        ></path>
+      </svg>
+    </div>
+    <script>
+      const route = document.getElementById('route');
+      window.__timelines = window.__timelines || {};
+      window.__timelines['runtime-svg'] = {
+        duration: () => 1,
+        seek: (timeSeconds) => {
+          if (route) {
+            const length = route.getTotalLength ? route.getTotalLength() : 640;
+            route.style.strokeDasharray = String(length);
+            route.style.strokeDashoffset = String(length * (1 - timeSeconds));
+          }
+        },
+      };
+    </script>
+  </body>
+</html>

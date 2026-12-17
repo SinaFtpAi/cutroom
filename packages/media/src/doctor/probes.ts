@@ -7,6 +7,7 @@ import { CutroomError } from '@cutroom/core';
 import { z } from 'zod';
 
 import { detectMemoryCapKind, run } from '../spawn.js';
+import { hyperframesTelemetryEnv } from './checks.js';
 import {
   parseDottedVersion,
   parseEncoderList,
@@ -29,6 +30,12 @@ const TOOL_PROBE_TIMEOUT_MS = 15_000;
 const HYPERFRAMES_PROBE_TIMEOUT_MS = 60_000;
 /** Milliseconds the uv and torch probes may take (cold starts are slow). */
 const PYTHON_PROBE_TIMEOUT_MS = 120_000;
+
+/** Boundary schema for `hyperframes telemetry status --json`. */
+const TelemetryStatusSchema = z.looseObject({
+  enabled: z.boolean(),
+  source: z.string(),
+});
 
 /** Boundary schema for `scripts/fonts.json` as read from disk. */
 const FontsManifestSchema = z.looseObject({
@@ -324,6 +331,10 @@ export function createRealDoctorProbes(options: {
 }): DoctorProbes {
   const { repoRoot } = options;
   const env: NodeJS.ProcessEnv = { ...process.env, ...options.env };
+  // Every HyperFrames child carries the telemetry switches (C15), so
+  // the doctor's telemetry probe checks the same environment Cutroom
+  // uses everywhere else.
+  const hyperframesEnv = hyperframesTelemetryEnv(env);
   const hyperframesArgs = (extra: readonly string[]): readonly string[] => [
     '--filter',
     '@cutroom/render',
@@ -366,7 +377,7 @@ export function createRealDoctorProbes(options: {
     hyperframes: async () => {
       const versionCaptured = await captureCommand('pnpm', hyperframesArgs(['--version']), {
         cwd: repoRoot,
-        env,
+        env: hyperframesEnv,
         timeoutMs: HYPERFRAMES_PROBE_TIMEOUT_MS,
       });
       if (versionCaptured?.exitCode !== 0) {
@@ -375,7 +386,7 @@ export function createRealDoctorProbes(options: {
       const version = parseHyperframesVersion(versionCaptured.stdout);
       const pathCaptured = await captureCommand('pnpm', hyperframesArgs(['browser', 'path']), {
         cwd: repoRoot,
-        env,
+        env: hyperframesEnv,
         timeoutMs: HYPERFRAMES_PROBE_TIMEOUT_MS,
       });
       const browserPath =
@@ -389,7 +400,7 @@ export function createRealDoctorProbes(options: {
         return { version, browserPath: null, browserLaunches: false };
       }
       const launchCaptured = await captureCommand(browserPath, ['--version'], {
-        env,
+        env: hyperframesEnv,
         timeoutMs: TOOL_PROBE_TIMEOUT_MS,
       });
       return {
@@ -397,6 +408,39 @@ export function createRealDoctorProbes(options: {
         browserPath,
         browserLaunches: launchCaptured !== null && launchCaptured.exitCode === 0,
       };
+    },
+    hyperframesTelemetry: async () => {
+      const captured = await captureCommand(
+        'pnpm',
+        hyperframesArgs(['telemetry', 'status', '--json']),
+        { cwd: repoRoot, env: hyperframesEnv, timeoutMs: HYPERFRAMES_PROBE_TIMEOUT_MS },
+      );
+      if (captured === null) {
+        throw new Error('the HyperFrames telemetry status probe could not start pnpm');
+      }
+      if (captured.exitCode !== 0) {
+        const lastLine = [...captured.stderrTail].reverse().find((line) => line.trim() !== '');
+        throw new Error(
+          `hyperframes telemetry status exited with code ${String(captured.exitCode)}` +
+            (lastLine === undefined ? '' : `: ${lastLine.trim()}`),
+        );
+      }
+      const jsonStart = captured.stdout.indexOf('{');
+      const jsonEnd = captured.stdout.lastIndexOf('}');
+      let document: unknown;
+      try {
+        document =
+          jsonStart === -1 || jsonEnd <= jsonStart
+            ? null
+            : (JSON.parse(captured.stdout.slice(jsonStart, jsonEnd + 1)) as unknown);
+      } catch {
+        document = null;
+      }
+      const parsed = TelemetryStatusSchema.safeParse(document);
+      if (!parsed.success) {
+        throw new Error('hyperframes telemetry status returned unexpected JSON');
+      }
+      return { enabled: parsed.data.enabled, source: parsed.data.source };
     },
     nvidiaDriverVersion: async () =>
       captureToolVersion(
