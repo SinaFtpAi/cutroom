@@ -268,8 +268,9 @@ describe('cutroom blocks lint', () => {
       const result = asRecord(envelope.result, 'blocks lint result');
       // Exact pin (P5.11 review finding 8): this test is the one place the
       // real hyperframes lint runner covers the shipped starter set, so it
-      // pins the exact checked set rather than a lower bound. The same
-      // twenty names are pinned in the graphics starter-blocks test.
+      // pins the exact checked set rather than a lower bound. The twenty
+      // P5.11 names are pinned in the graphics starter-blocks test; P5.15
+      // adds the reusable map block beside them.
       const starterNames = [
         'starter/bar-chart',
         'starter/callout-card',
@@ -283,6 +284,7 @@ describe('cutroom blocks lint', () => {
         'starter/lt-clean-bar',
         'starter/lt-dark-card',
         'starter/lt-kicker-name',
+        'starter/map-route',
         'starter/poll-card',
         'starter/progress-bar',
         'starter/question-card',
