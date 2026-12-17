@@ -26,9 +26,14 @@ A format's `rubric.md` extends this file with its own taste:
 
 ## How to score
 
-- Return a score from 0 to 10. A draft with no problem scores 10; each
-  problem lowers the score with its severity and the span it covers. A
-  draft that breaks a guard or cannot be used scores near 0.
+- Return a score from 0 to 10 in whole or half points. A draft with no
+  problems scores 9 or 10: 10 when it meets every rule with margin, 9
+  when it is clean but close to a rule. A draft with problems scores 8 or
+  below.
+- Weigh each problem by its impact on the viewer: a guard break or an
+  unusable draft scores near 0, and a problem that covers many frames or
+  repeats across the draft lowers the score more than a brief local one.
+  Weight problems in the score only; the output has no severity field.
 - Report every real problem as an item with a message, a frame range and
   the playbook or rubric rule it breaks. Prefer a few precise problems
   over one vague complaint.
@@ -40,17 +45,20 @@ A format's `rubric.md` extends this file with its own taste:
 
 - Skin tones stay natural across the draft.
 - Brightness and white balance match between shots from the same take.
-- Framing stays steady, keeps the head and face in frame, and shows no
-  jump or flicker the playbook forbids.
+- Framing keeps the head and face in frame; a jump, flicker or unsteady
+  framing is reported only from a QA finding that shows it.
 
 ## captions
 
-- Captions match the spoken words, not the written script.
+- Caption text is whole, unclipped and readable where a still shows it;
+  the bundle carries no transcript or audio, so spoken-word match is not
+  scored.
 - Caption groups break at phrase ends and read at a glance at phone width.
 - Captions stay inside the safe zone and clear the speaker's face.
 - At most one key word or number is highlighted per caption group.
-- Persian text keeps correct ZWNJ and Persian digits, with no thousands
-  separator inside a number, and Latin runs stay whole.
+- Persian text keeps correct ZWNJ, uses the preset's digit style, has no
+  thousands separator inside a Persian number, and isolates each Latin run
+  as one LTR run.
 
 ## graphics-sound
 
@@ -59,7 +67,8 @@ A format's `rubric.md` extends this file with its own taste:
   to read.
 - Graphics and text stay inside the safe zone and clear the face.
 - Music stays under the voice, ducks or fades where the format asks, and
-  never hides a spoken word.
+  never hides a spoken word; the bundle has no audio, so report this only
+  from a QA finding that shows it.
 
 ## final
 
@@ -72,9 +81,16 @@ A format's `rubric.md` extends this file with its own taste:
 
 ## Evidence limits
 
-The judge scores what the stills and QA reports show. A still proves
-picture, text, contrast, framing and placement inside its frame range. A
-still does not prove audio, sync, motion between frames or timing outside
-its range; use a QA report or the matching still range for those, and do
-not invent a problem the evidence cannot show. A guard or error QA finding
-is confirmed evidence and is never dropped.
+The judge scores what the stills, notes and QA reports show. The bundle
+holds no transcript and no audio, so the judge cannot check whether a
+caption matches the spoken words or report a spoken-word mismatch. A
+still proves picture, text, contrast, framing and placement inside its
+frame range, not audio, sync, motion between frames or timing outside its
+range; report those only from a QA finding that shows them, and do not
+invent a problem the evidence cannot show. A guard or error QA finding is
+confirmed evidence and is never dropped: anchor a finding with a frame to
+`[frame, frame + 1)`, and anchor a file-level finding to the exact range
+of the earliest still that shows its cause. A file-level error finding
+that no still shows cannot take a frame range without inventing one; fail
+the output naming its code so the server records `CR-E9801` instead of a
+score.

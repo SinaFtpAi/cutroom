@@ -2,8 +2,9 @@
 
 Extends the generic Cutroom judge rubric (the `cutroom-judge` skill's
 `rubric.md`): the generic criteria apply to every station, and the rules
-below add or tighten this format's own taste. Score each station from 0 to 10. Report every problem with a time range and the playbook rule it breaks;
-a station with no problems scores 10.
+below add or tighten this format's own taste. Score each station from
+0 to 10 on the generic rubric's scale. Report every problem with a time
+range and the playbook rule it breaks.
 
 ## script
 
@@ -31,7 +32,7 @@ a station with no problems scores 10.
 
 ## captions
 
-- Captions match the spoken words.
+- Caption text is whole and readable where a still shows it; the bundle has no transcript or audio, so spoken-word match is not scored.
 - Caption groups read at a glance on a wide frame.
 - At most one key word or number is highlighted per line.
 

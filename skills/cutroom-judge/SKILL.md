@@ -30,26 +30,28 @@ The judge scores one visual station draft: `look`, `captions`, `graphics-sound` 
 2. Read the evidence.
    - List every still with its exact `[startFrame, endFrame)` range. Read each still as picture, text and placement; judge text and graphics at phone width, and faces, hands and clearance on close crops when the playbook asks.
    - Read every open note and its scope: range, frame anchor, caption, take or station. Use notes to find what the person already saw, but confirm each point on the stills or QA reports.
-   - Read every QA finding's code, severity, message, hint and location. An error finding is confirmed evidence: fix its cause in a problem or fail the output, never drop it. Read warnings and keep those that violate a playbook or rubric rule.
-   - A single still proves only what is visible inside its range. Do not claim audio, sync, motion between frames or timing outside the range from a still; use a QA report or a still range that shows the issue.
-   - Done when every still, open note and QA error is accounted for, and you can name any evidence gap instead of inventing a problem.
+   - Read every QA finding's code, severity, message, hint and location. An error finding is confirmed evidence: report its cause as a problem, using its frame as `[frame, frame + 1)` when it has one and the earliest still range that shows it when it is file-level. If no still shows the cause, do not invent a range: fail the output with a short plain message naming the finding code, and never drop it. Read warnings and keep those that break a playbook or rubric rule and that a still or QA finding shows.
+   - A single still proves only what is visible inside its range. The bundle holds no transcript and no audio, so do not claim spoken-word match, audio, sync, motion between frames or timing outside the range from a still; report those only from a QA finding that shows them.
+   - Done when every still, open note and QA error is accounted for (as a problem or as the evidence-gap failure), and you can name any evidence gap instead of inventing a problem.
 
 3. Write the problems.
    - For each distinct problem, write a plain message on what is wrong, the exact edit-timeline frame range, and the rule it breaks.
-   - Use whole frames at or above 0. `startFrame` is inclusive and `endFrame` is exclusive, and `endFrame` must be greater than `startFrame`. Use the still range or the QA frame location; a one-frame problem uses `[frame, frame + 1)`.
+   - Use whole frames at or above 0. `startFrame` is inclusive and `endFrame` is exclusive, and `endFrame` must be greater than `startFrame`. Use a QA finding's frame as `[frame, frame + 1)`, or the exact range of the earliest still that shows a file-level finding's cause. A one-frame problem uses `[frame, frame + 1)`.
    - Copy the rule from the format playbook or format rubric as it is written, without the markdown bullet or the `(source: ...)` note. If no format rule covers it, quote the generic criterion from `rubric.md`. Never invent a rule.
    - Keep one problem per distinct cause. Do not report the same issue twice from a still and its QA finding; use the QA finding's exact frame when both show it.
-   - Done when every problem has a message, a valid frame range and a real rule, no QA error is ignored, and a clean draft has an empty problem list.
+   - Done when every problem has a message, a valid frame range and a real rule, no QA error is ignored (each becomes a problem or fails the output), and a clean draft has an empty problem list.
 
 4. Score the draft.
-   - Score from 0 to 10. Score 10 only when `problems` is empty. Lower the score with the severity and frame span of each problem; a draft with a broken guard or an unusable result scores near 0.
-   - Whole and half points are allowed, for example `8` or `6.5`. The score summarizes the problems for the person and the agreement report; it is never an approval.
+   - Score from 0 to 10 in whole or half points, for example `8` or `6.5`. A draft with no problems scores 9 or 10: 10 when it meets every rule with margin, 9 when it is clean but close to a rule. A draft with problems scores 8 or below.
+   - Weigh each problem by its impact on the viewer: a guard break or an unusable result scores near 0, and a problem spanning many frames or repeating across the draft lowers the score more than a brief local one. Express that weight in the score only; add no severity key and no key beyond the output schema.
+   - The score summarizes the problems for the person and the agreement report; it is never an approval.
    - Done when the score is between 0 and 10 and matches the problems you reported.
 
 5. Reply with the JSON object only.
    - Return one JSON object and no prose outside it: `{"score": 8.5, "problems": [{"message": "The counter covers the speaker's face.", "startFrame": 120, "endFrame": 150, "rule": "Never cover the speaker's face with a counter."}]}`.
    - Use only the keys `score` and `problems`, and in each problem only `message`, `startFrame`, `endFrame` and `rule`. `problems` is always an array, empty for a clean draft. A bare JSON object is preferred; one fenced JSON block is also parsed.
-   - Done when the reply parses and matches the output schema, with no unknown key and no blank message or rule.
+   - The one exception: when a file-level error QA finding has no still range that shows its cause, fail the output with one short plain message naming its finding code instead of JSON, so the server records `CR-E9801` and no score.
+   - Done when the reply parses and matches the output schema, with no unknown key and no blank message or rule, or the evidence-gap failure names the finding code.
 
 6. Stop after the reply.
    - Do not approve, request changes, write files, call write tools, change a station state or edit format knowledge.
@@ -61,8 +63,8 @@ The judge scores one visual station draft: `look`, `captions`, `graphics-sound` 
 - **Output schema.** `score` is a finite number from 0 to 10. Each problem has a non-blank `message`, whole-number `startFrame` at or above 0, whole-number `endFrame` greater than `startFrame` and exclusive, and a non-blank `rule`. Unknown keys at either level are refused.
 - **Format rubric extension.** A format's `rubric.md` has one `## <station>` section per station and adds or tightens rules on top of `rubric.md`; generic criteria stay in force. The format sections for `script`, `takes` and `rough-cut` are not judged. A format rule never weakens a guard or a QA error.
 - **Invalid output.** A reply that is not JSON, has a broken schema or carries unknown keys fails with `CR-E9801` and stores no score. Each accepted problem becomes `CR-E9802` with the rule as its hint and the frame range in its data.
-- **QA reports.** A finding with a frame uses that frame range; a file-level finding must be tied to the still range that shows it. A warning is kept when it breaks a format rule; an info finding alone is not a problem.
-- **Evidence and critics.** A video model or a read-only critic is a lead, not proof. Confirm every flag on exact stills before reporting it, and never report frame-level sync from a sampled still.
+- **QA reports.** A finding with a frame uses that frame as `[frame, frame + 1)`. A file-level finding, or a finding with no frame, anchors to the exact range of the earliest still that shows its cause. A file-level error finding that no still shows cannot take a frame range without inventing one: fail the output naming its code instead of dropping it, which makes the server record `CR-E9801` and store no score. A warning is kept when it breaks a format rule and a still or QA finding shows it; an info finding alone is not a problem.
+- **Evidence and critics.** The bundle holds stills, notes, QA findings, the playbook and the rubric, with no transcript and no audio. A video model or a read-only critic is a lead, not proof. Confirm every flag on exact stills before reporting it, and never report spoken-word, audio or frame-level sync from a sampled still.
 
 ## Never
 
@@ -70,7 +72,7 @@ The judge scores one visual station draft: `look`, `captions`, `graphics-sound` 
 - Change a file, a note, a still, a QA report, a station state or format knowledge.
 - Invent a frame range, a rule or a problem that the stills and QA reports do not show.
 - Drop an error QA finding, weaken a guard, or let a format rule override a guard.
-- Add keys or prose outside the one JSON output object.
+- Add keys or prose outside the one JSON output object, apart from the evidence-gap failure that names an unanchorable QA error finding.
 - Print a secret value; refer to secrets by name and location only.
 
 ## Next
