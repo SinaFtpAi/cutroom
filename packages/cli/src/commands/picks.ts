@@ -59,7 +59,7 @@ export type {
  *
  * The target path may name the reel folder (holding `edit/`), the
  * `edit` folder itself, or the `takes.yaml` file. File layout mirrors
- * the Studio takepick tool: manifest and clips under
+ * the legacy take-pick tool: manifest and clips under
  * `tmp/take-choice/`, the page and choices under `edit/`. The serve
  * mode itself lives in `picks-serve.ts`. This file runs past the
  * 300-line guide on purpose: the three modes share one server

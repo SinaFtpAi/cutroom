@@ -37,9 +37,9 @@ import { DURATION_DECIMALS, hashFileSha256, tempSiblingPath } from './internal/m
  * sound effects from the `sfx` node, task P6.03) is summed with the
  * music bed (32-bit float throughout), the bed levelled so its
  * integrated loudness sits `underVoiceLu` below the voice's (the
- * kit `mix.py` rule), after the preset highpass and EQ bands and
- * before the frame dips that pull the bed down under lines which
- * must land in near silence (0.25 s ramps, the kit envelope).
+ * measured bed-placement rule), after the preset highpass and EQ bands
+ * and before the frame dips that pull the bed down under lines which
+ * must land in near silence (0.25 s ramps).
  * Optional fades shape the head and tail of the mixed bus. The
  * picture is stream-copied and the mix is written as float PCM in a
  * MOV intermediate; the `loudness` node masters it next.
@@ -73,7 +73,7 @@ const MIX_NODE_VERSION = '1' as const;
 /**
  * Loudnorm target of the measure passes, in the media builder's
  * shape. The measured integrated loudness does not depend on the
- * target, so the Studio master values serve as the dummy target;
+ * target, so the base preset master values serve as the dummy target;
  * only `measured_I` is read back.
  */
 const MEASURE_TARGET: { integratedLufs: number; loudnessRange: number; truePeakDb: number } = {
@@ -85,8 +85,8 @@ const MEASURE_TARGET: { integratedLufs: number; loudnessRange: number; truePeakD
 /**
  * One EQ band of the bed chain, in the media builder's terms: a
  * peaking band at `frequencyHz` with `gainDb` and an optional width.
- * Reel 15 carries two (`equalizer=f=300:t=q:w=1:g=-3` and the 3 kHz
- * twin at -2, its `sfx.yaml` bed block).
+ * A reel's `sfx.yaml` bed block can carry two
+ * (`equalizer=f=300:t=q:w=1:g=-3` and the 3 kHz twin at -2).
  */
 export const MixEqBandParamsSchema = z.strictObject({
   frequencyHz: z
@@ -141,9 +141,9 @@ export type MixDipParams = z.infer<typeof MixDipParamsSchema>;
  * Params of the `mix` node kind: the bed placement under the voice.
  * `underVoiceLu` and `highpassHz` mirror the preset `sound.bed`
  * block (base reel preset: 13 LU under the voice, 40 Hz highpass);
- * `eqBands`, `dips` and `dipRampSeconds` mirror the reel 15
- * `sfx.yaml` bed block (EQ at 300 Hz and 3 kHz, 0.25 s dip ramps).
- * Fades are seconds because they are ffmpeg `afade` durations on the
+ * `eqBands`, `dips` and `dipRampSeconds` carry optional bed EQ bands
+ * and dip ramps (0.25 s dip ramps). Fades are seconds because they are
+ * ffmpeg `afade` durations on the
  * mixed bus (the story chain precedent). The placement and highpass
  * bounds come from `@cutroom/core`, so the compiler refuses the same
  * preset values this schema does (audit #1, major 2).

@@ -774,7 +774,7 @@ export class ReviewNotesStore {
 
   /**
    * Builds the collision-free frame map path for a draft id and file
-   * hash, matching the Studio naming (sanitized id, id hash, file hash
+   * hash, matching the legacy naming (sanitized id, id hash, file hash
    * prefix).
    *
    * @param draftId - Draft id.

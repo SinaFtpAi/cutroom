@@ -45,7 +45,7 @@ export type VoiceCleanBridgeRunner = AudioBridgeRunner;
  * mappings: the CUDA build fails to import at 4 GiB
  * (``libtorch_cuda.so: failed to map segment``) and cuDNN fails to
  * load its sublibrary during the first convolution at 8 GiB, while
- * 16 GiB runs the real reel-15 clean. The bridge now prefers a
+ * 16 GiB runs a real clean. The bridge now prefers a
  * resident-memory systemd scope (section 9), where 16 GiB is
  * headroom rather than address space.
  */

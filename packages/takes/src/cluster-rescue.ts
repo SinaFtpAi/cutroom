@@ -15,8 +15,8 @@ import type { WindowCandidate } from './windows.js';
 /**
  * Seconds around a line's strong candidates searched for variant takes.
  * Takes of one line are recorded in one sitting, so its variants sit
- * within tens of seconds of its clean takes on reel 15 (line 13 spans
- * about 85 s of attempts).
+ * within tens of seconds of its clean takes (a line with many attempts
+ * can span about 85 s).
  */
 const CLUSTER_MARGIN_SECONDS = 40;
 

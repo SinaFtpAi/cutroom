@@ -51,7 +51,7 @@ const UNIX_PATH_PATTERN = /(?<![a-z0-9._~+@%=-])(?:\/[a-z0-9._~+@%=-]+)+\/?/g;
 
 /**
  * Workspace-relative path with at least one separator, such as
- * `presets/sina/reel.yaml` or `./edit.yaml`.
+ * `presets/demo/reel.yaml` or `./edit.yaml`.
  */
 const RELATIVE_PATH_PATTERN = /(?:\b[.=~+-]*[a-z0-9._~+@%=-]+\/)+(?:[a-z0-9._~+@%=-]*)/g;
 

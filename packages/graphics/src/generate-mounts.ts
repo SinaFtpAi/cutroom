@@ -222,7 +222,7 @@ export function mountForEffect(
  * HyperFrames-native mount from `generator.ts` (cue variables in
  * `data-variable-values`, timing converted from frames to seconds
  * at the timeline rate), carrying the stable element id and track
- * kind HyperFrames lint and Studio editing expect. Media variables
+ * kind HyperFrames lint and editing expect. Media variables
  * resolve to staged asset paths here (task P5.13), so the mount
  * never carries a bare store hash a browser cannot open.
  *

@@ -12,7 +12,7 @@ import { toCoreFindings } from './cut.js';
 import type { MigrationReportEntry } from './cut.js';
 
 /**
- * One stored Studio caption group: the transcript word count the group
+ * One stored legacy caption group: the transcript word count the group
  * takes, the display text, and optional `[phrase, swatch]` highlights.
  */
 export const OldCaptionGroupSchema = z.union([
@@ -27,13 +27,13 @@ export const OldCaptionGroupSchema = z.union([
 ]);
 
 /**
- * The old Studio captions file (`captions.yaml`): one key per segment id,
+ * The legacy captions file (`captions.yaml`): one key per segment id,
  * in the order of the transcript. Alternate openings of other cut
  * variants may be present, so the caller filters by the chosen cut.
  */
 export const OldCaptionsSchema = z
   .record(z.string().min(1), z.array(OldCaptionGroupSchema))
-  .describe('Old Studio captions: stored groups keyed by segment id.');
+  .describe('Legacy captions: stored groups keyed by segment id.');
 
 /**
  * Result of reading `captions.yaml`: the edit caption overrides and
@@ -193,7 +193,7 @@ export async function readOldCaptions(
 }
 
 /**
- * Converts one stored Studio group to an edit caption override group:
+ * Converts one stored legacy group to an edit caption override group:
  * no highlights stays a two-value tuple, and highlights become the
  * group's `{ highlight: { phrase: swatch } }` option.
  *

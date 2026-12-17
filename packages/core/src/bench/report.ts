@@ -241,8 +241,8 @@ function formatMeasured(value: number | undefined, digitsAfterPoint: number): st
 
 /**
  * Renders the bench report as a Markdown table: one row per fixture
- * run, the same evidence shape as the Studio cpu_bench.sh report,
- * so a bench result pastes into a report or review as-is.
+ * run, the same evidence shape as the bench report, so a bench result
+ * pastes into a report or review as-is.
  *
  * @param report - Bench report to render.
  * @returns Markdown text without a trailing newline.

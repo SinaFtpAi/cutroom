@@ -240,7 +240,7 @@ async function chromaGrid(
 
 /**
  * Builds the decode trim and optional crop filter, enforcing crop bounds
- * and chroma-block alignment exactly as `compare_frames.py` does.
+ * and chroma-block alignment like the frame comparison tool.
  *
  * @param startFrame - Zero-based first decoded frame.
  * @param crop - Optional crop rectangle.

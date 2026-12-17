@@ -195,7 +195,7 @@ export interface CutPlanSegmentInput {
    * Operator-settled edges in frames, per side. A side present here
    * replaces the measured edge on that side; the other side is still
    * measured. Used where the single preset noise floor cannot
-   * reproduce the settled edge (PAIX7174 in, PXHH0466 out).
+   * reproduce the settled edge.
    */
   pinFrames?: { inFrame?: number | undefined; outFrame?: number | undefined } | undefined;
 }

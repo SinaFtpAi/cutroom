@@ -2,10 +2,10 @@ import { finding, matchingWords, toFrame } from '@cutroom/core';
 import type { Finding } from '@cutroom/core';
 
 /**
- * Cue QA (task P5.03): the frame-exact checks the Studio series cue
- * list QA ran (`the legacy cue QA tool`, playbook 2026-11-06
- * anchor lessons), ported to resolved Cutroom cues. Word-anchored
- * cues must land within one frame of their spoken word, cues on one
+ * Cue QA (task P5.03): the frame-exact checks the legacy series cue
+ * list QA ran (playbook 2026-11-06 anchor lessons), ported to resolved
+ * Cutroom cues. Word-anchored cues must land within one frame of their
+ * spoken word, cues on one
  * layer must not overlap unless the layer allows it, and a cue crop
  * must stay inside the export safe area. Every failure is a finding
  * with the offending frame, so a seeded fault names the exact frame
@@ -69,10 +69,10 @@ export interface CueQaRect {
 }
 
 /**
- * The 9:16 reel safe area from the Studio cue QA defaults
- * (`DEFAULT_SAFE_AREA` in `the legacy cue QA tool`): it keeps
- * graphics clear of the top status bar, the bottom captions, and
- * the side action rail on a 1080 by 1920 export.
+ * The 9:16 reel safe area from the legacy cue QA defaults
+ * (`DEFAULT_SAFE_AREA`): it keeps graphics clear of the top status
+ * bar, the bottom captions, and the side action rail on a 1080 by 1920
+ * export.
  */
 export const REEL_SAFE_AREA: CueQaRect = Object.freeze({
   x: 60,
@@ -151,7 +151,7 @@ export interface CueQaOptions {
   words?: readonly CueQaWord[];
   /**
    * Safe area crops must fit inside; defaults to {@link REEL_SAFE_AREA},
-   * the Studio cue QA default, so a caller that forgets the option still
+   * the default safe area, so a caller that forgets the option still
    * gets the check instead of a vacuous pass.
    */
   safeArea?: CueQaRect;
@@ -511,7 +511,7 @@ function overlapFindings(
  */
 function cropInsideSafeArea(crop: CueQaRect, safeArea: CueQaRect): boolean {
   // A zero, negative, or non-finite size is an empty or inverted rect,
-  // never a crop inside anything: Studio's Rect.from_raw rejects
+  // never a crop inside anything: the rect validator rejects
   // non-positive sizes, and QA reports the same shapes as findings
   // instead of letting them pass vacuously.
   if (
@@ -588,7 +588,7 @@ export function runCueQa(cues: readonly CueQaCue[], options: CueQaOptions = {}):
     findings.push(...wordTimingFindings(validCues, boundary.validWords ?? []));
   }
   findings.push(...overlapFindings(validCues, options.allowOverlappingLayers ?? []));
-  // The safe-area check always runs (Studio's run_qa defaults it the
+  // The safe-area check always runs (the legacy QA defaults it the
   // same way): omitting the option must not turn QA into a vacuous pass.
   findings.push(...safeAreaFindings(validCues, options.safeArea ?? REEL_SAFE_AREA));
   return findings;

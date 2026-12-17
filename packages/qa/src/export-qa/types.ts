@@ -22,23 +22,23 @@ export const QA_FAILURE_PREFIX = 'Export QA could not run: ';
 /** Allowed distance between the probed and expected frame rates. */
 export const FPS_TOLERANCE = 0.01;
 
-/** Blackdetect pixel threshold of the Studio gate (unchanged). */
+/** Blackdetect pixel threshold of the export QA gate (unchanged). */
 export const BLACK_PIXEL_THRESHOLD = 0.1;
 
-/** Shortest black interval the head/tail scan reports (Studio gate). */
+/** Shortest black interval the head/tail scan reports (export QA gate). */
 export const BLACK_MINIMUM_SECONDS = 0.1;
 
-/** Freezedetect noise threshold of the Studio gate (unchanged). */
+/** Freezedetect noise threshold of the export QA gate (unchanged). */
 export const FREEZE_NOISE_THRESHOLD = 0.003;
 
-/** Shortest frozen interval the head/tail scan reports (Studio gate). */
+/** Shortest frozen interval the head/tail scan reports (export QA gate). */
 export const FREEZE_MINIMUM_SECONDS = 0.5;
 
-/** Ebur128 summary pattern carrying the integrated loudness (Studio gate). */
+/** Ebur128 summary pattern carrying the integrated loudness (export QA gate). */
 export const INTEGRATED_LOUDNESS_RE =
   /Integrated loudness:[\s\S]*?I:\s*(-?[0-9]+(?:\.[0-9]+)?)\s*LUFS/;
 
-/** Ebur128 summary pattern carrying the true peak (Studio gate). */
+/** Ebur128 summary pattern carrying the true peak (export QA gate). */
 export const TRUE_PEAK_RE = /True peak:[\s\S]*?Peak:\s*(-?[0-9]+(?:\.[0-9]+)?)\s*dBFS/;
 
 /** Memory cap for one export QA run in megabytes (C9). */
@@ -82,7 +82,7 @@ export type ExportQaCheckName = keyof typeof EXPORT_QA_CHECK_CODES;
 
 /**
  * The delivery profile an export is checked against. Every field has
- * the Studio `export_qa.py` default in {@link DEFAULT_EXPORT_QA_TARGET}.
+ * the generic export QA default in {@link DEFAULT_EXPORT_QA_TARGET}.
  */
 export interface ExportQaTarget {
   /** Expected displayed width in pixels. */
@@ -119,7 +119,7 @@ export interface ExportQaTarget {
   headTailSeconds: number;
 }
 
-/** Default delivery profile for an Instagram reel (Studio gate defaults). */
+/** Default delivery profile for an Instagram reel (generic gate defaults). */
 export const DEFAULT_EXPORT_QA_TARGET: Readonly<ExportQaTarget> = Object.freeze({
   width: 1080,
   height: 1920,

@@ -65,7 +65,7 @@ export type VoiceChainParams = z.infer<typeof VoiceChainParamsSchema>;
  * the compiler emits from the preset: 1080x1920, 30 fps, yuv420p,
  * H.264/AAC 48 kHz stereo, -14 LUFS within 1 LU and true peak at most
  * -1 dBTP. Colour tags, square pixels and the 0.5 s head/tail windows
- * use the Studio gate defaults inside `@cutroom/qa`. The additive
+ * use the default gate values inside `@cutroom/qa`. The additive
  * `voiceChain` and `rawVoicePath` params turn on the P6.12 voice chain
  * lock and numeric sound quality checks, recording the chain in the
  * report asset.

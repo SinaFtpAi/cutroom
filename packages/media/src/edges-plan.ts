@@ -85,8 +85,8 @@ export function planChoiceEdges(
     const lastInsideWord = insideWords.at(-1);
     if (level !== undefined) {
       const { levelsDb, quietDb, windowSeconds } = level;
-      // Kit level walks (`edges.py`): the onset walk starts at the
-      // pick start and the decay walk at the last word start (or
+      // Level walks: the onset walk starts at the pick start and the
+      // decay walk at the last word start (or
       // 0.3 s before the pick end for an untimed take), each bound
       // by the neighbouring spoken words. The measured decay wins
       // over a stretched aligner word end, and back-to-back takes
@@ -137,9 +137,9 @@ export function planChoiceEdges(
     }
     // Span fallback: the measured speech span bounds win over the
     // aligner word bounds. Aligned words can stretch past the
-    // measured decay (reel 15 words ending over a second after the
-    // sound died), and trusting that end capped the out edge
-    // inside the stretched word; the aligner bound is only the
+    // measured decay (words can end over a second after the sound
+    // died), and trusting that end capped the out edge inside the
+    // stretched word; the aligner bound is only the
     // fallback when no span holds the word.
     const onsetSeconds =
       firstInsideWord !== undefined

@@ -136,7 +136,7 @@ export function registerBlocksCommands(
   program.addCommand(blocksCmd);
 
   const migrateCmd = new Command('migrate')
-    .description('Turn an old Studio edit folder into an edit spec')
+    .description('Turn a legacy edit folder into an edit spec')
     .argument('<old-edit-dir>', 'Old reel folder or its edit folder')
     .option('--force', 'Overwrite an existing edit.yaml', false);
   addGlobalOptions(migrateCmd);

@@ -15,9 +15,9 @@ export const CAMERA_MEMORY_MB = 1024;
 export const CAMERA_NODE_VERSION = '1' as const;
 
 /**
- * Kit default `eye_F` table (reel 15 `cut.yaml` camera block): output
- * eye y per zoom for layouts `F` and `P`. Used only when neither the
- * params nor a preset layout supplies a table.
+ * Default `eye_F` table: output eye y per zoom for layouts `F` and `P`.
+ * Used only when neither the params nor a preset layout supplies a
+ * table.
  */
 export const CAMERA_DEFAULT_EYE_F: Record<string, number> = {
   '1': 690,
@@ -28,10 +28,9 @@ export const CAMERA_DEFAULT_EYE_F: Record<string, number> = {
 };
 
 /**
- * Kit default `eye_S` table (reel 15 `cut.yaml` camera block): output
- * eye y per zoom for layout `S`, where the face sits lower under the
- * top band. Used only when neither the params nor a preset layout
- * supplies a table.
+ * Default `eye_S` table: output eye y per zoom for layout `S`, where
+ * the face sits lower under the top band. Used only when neither the
+ * params nor a preset layout supplies a table.
  */
 export const CAMERA_DEFAULT_EYE_S: Record<string, number> = {
   '1': 990,
@@ -46,9 +45,9 @@ export const RateSchema = z.strictObject({
 });
 
 /**
- * One preset eye table: either the eye y for every zoom (a scalar, as
- * reel 06's `eye_S: 990`) or a zoom-to-eye-y map whose nearest key
- * wins (the kit lookup).
+ * One preset eye table: either the eye y for every zoom (a scalar such
+ * as `eye_S: 990`) or a zoom-to-eye-y map whose nearest key wins (the
+ * kit lookup).
  */
 export const CameraEyeTableSchema = z.union([z.number(), z.record(z.string(), z.number())]);
 

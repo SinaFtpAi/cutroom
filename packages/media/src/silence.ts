@@ -10,8 +10,8 @@ import { run } from './spawn.js';
 /**
  * Silence and RMS measurement on raw microphone audio (task P3.01):
  * {@link measureSilences} runs `ffmpeg` with `highpass=f=100` ahead of
- * `silencedetect` (the Demo2 story 01 measurement chain, PLAN.md
- * section 2), so low rumble cannot bridge a pause into false speech,
+ * `silencedetect` (the story measurement chain), so low rumble cannot
+ * bridge a pause into false speech,
  * and {@link measureRmsDb} measures one exact window with `astats` for
  * the cut-edge proof in `cut-report.json`. Parsing is pure and split
  * from spawning, so every line shape is unit-testable without ffmpeg;

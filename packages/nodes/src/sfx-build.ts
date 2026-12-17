@@ -399,11 +399,11 @@ export function assertSfxOutput(options: AssertSfxOutputOptions): void {
  * explicit `creditsPath` wins for every sound (resolved against the
  * library folder when relative, never the process working directory);
  * otherwise the nearest `credits.txt` or `CREDITS.txt` wins, searched
- * from the sound's own folder up to the library folder, because the
- * Studio banks keep their credits beside their sounds (per-folder
- * forge and playbook credits, the rec bank's folder crediting its
- * `pop/` path tokens). Only the nearest file counts: a nearer bank
- * file that omits the sound refuses, even when a farther file credits
+ * from the sound's own folder up to the library folder, because sound
+ * banks keep their credits beside their sounds (per-folder credits,
+ * with one bank's folder crediting its `pop/` path tokens). Only the
+ * nearest file counts: a nearer bank file that omits the sound refuses,
+ * even when a farther file credits
  * it. A sound resolved outside the library is covered only by a
  * credits file in its own folder.
  *

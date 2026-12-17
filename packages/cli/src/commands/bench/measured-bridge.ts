@@ -25,7 +25,7 @@ export interface BridgeMeasurement {
 
 /**
  * Parses `/usr/bin/time -v` output into CPU seconds and peak RSS
- * megabytes, the same fields cpu_bench.sh reads.
+ * megabytes, the same fields the bench reader records.
  *
  * @param timeText - Contents of the time output file.
  * @returns The parsed measurements, fields missing when unparseable.

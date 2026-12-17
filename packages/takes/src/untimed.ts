@@ -11,8 +11,8 @@ import type { SpeechBurst } from './types.js';
  */
 
 /**
- * Shortest untimed range worth offering. Reel 15's skipped takes run
- * past a second; shorter wordless bursts are back-chatter and breaths.
+ * Shortest untimed range worth offering. Skipped takes can run past a
+ * second; shorter wordless bursts are back-chatter and breaths.
  */
 const MIN_UNTIMED_SECONDS = 0.8;
 
@@ -26,8 +26,8 @@ const UNTIMED_MERGE_GAP_SECONDS = 2.2;
 /**
  * Most aligned-word time a gap between untimed pieces may hide while
  * the pieces still merge: a stray word the transcriber caught inside
- * an otherwise skipped take (reel 15 line 13, one word at 566.6 s
- * inside a five-second skipped take) must not split the take in two.
+ * an otherwise skipped take (one word inside a five-second skipped
+ * take) must not split the take in two.
  */
 const STRAY_WORD_MAX_SECONDS = 0.5;
 

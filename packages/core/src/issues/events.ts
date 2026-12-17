@@ -18,7 +18,7 @@ export const ISSUES_ARGUMENT_CODE = 'CR-E4703' as const;
 
 /**
  * Ratio at or above which two issue titles count as near-duplicates
- * (factory section 7, the `lessons.py` model): display only, no
+ * (factory section 7, the near-duplicate model): display only, no
  * groups merge.
  */
 export const ISSUE_NEAR_DUPLICATE_THRESHOLD = 0.8;
@@ -282,9 +282,8 @@ export const IssueGroupSchema = z.strictObject({
 });
 
 /**
- * Normalises one title for similarity comparison the way
- * `lessons.py` does: lowercase, then collapse every whitespace run
- * to one space.
+ * Normalises one title for similarity comparison: lowercase, then
+ * collapse every whitespace run to one space.
  *
  * @param title - Title to normalise.
  * @returns The normalised title.
@@ -403,8 +402,8 @@ function countTitleMatches(
 
 /**
  * Scores two issue titles by SequenceMatcher-style similarity (the
- * `lessons.py` near-duplicate model, factory section 7): twice the
- * matched characters over the combined length, after lowercasing
+ * near-duplicate model, factory section 7): twice the matched
+ * characters over the combined length, after lowercasing
  * and collapsing whitespace. Identical titles score 1; two empty
  * titles score 1; one empty title scores 0.
  *

@@ -2,9 +2,9 @@
  * The `audio-chain` node kind (task P3.08): the story audio finish that
  * runs after the overlay. Every shot of the timeline is trimmed from the
  * input audio, highpassed at 80 Hz, faded in over 0.02 s and out over
- * 0.04 s (the Demo2 story build.py shot chain), and the faded branches
- * are concatenated back into one stream in shot order. An optional
- * limiter (the preset master ceiling) guards the concat, and the whole
+ * 0.04 s, and the faded branches are concatenated back into one stream
+ * in shot order. An optional limiter (the preset master ceiling) guards
+ * the concat, and the whole
  * stream is then mastered with two-pass `loudnorm`: a measurement pass
  * (`print_format=json`) reads the integrated loudness, true peak, LRA
  * and threshold from ffmpeg's stderr report, and the apply pass bakes
@@ -40,6 +40,9 @@
  * kinds in this package).
  */
 export {
+  AUDIO_CHAIN_DEFAULT_FADE_IN_SECONDS,
+  AUDIO_CHAIN_DEFAULT_FADE_OUT_SECONDS,
+  AUDIO_CHAIN_DEFAULT_HIGHPASS_HZ,
   AUDIO_CHAIN_MEMORY_MB,
   STORY_AUDIO_HIGHPASS_HZ,
   STORY_FADE_IN_SECONDS,

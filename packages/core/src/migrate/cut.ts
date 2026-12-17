@@ -23,7 +23,7 @@ export interface MigrationReportEntry {
 }
 
 /**
- * The old Studio cut list (`cut.yaml`), the subset this migration reads.
+ * The legacy cut list (`cut.yaml`), the subset this migration reads.
  * Unknown keys are reported, so the schema stays permissive on purpose.
  */
 export const OldCutSchema = z
@@ -60,7 +60,7 @@ export const OldCutSchema = z
       )
       .min(1),
   })
-  .describe('Old Studio cut list: one source, camera, grade, matte and cut segments.');
+  .describe('Legacy cut list: one source, camera, grade, matte and cut segments.');
 
 /**
  * Inferred old cut type.

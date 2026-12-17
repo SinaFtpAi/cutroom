@@ -26,10 +26,10 @@ import { DURATION_DECIMALS, hashFileSha256, tempSiblingPath } from './internal/m
  * writes its outputs under `ctx.tmpDir` and returns those paths; the
  * executor publishes them into the store on success.
  *
- * Join rules, from the Studio lessons this node encodes:
+ * Join rules this node encodes:
  * - A single-part source is remuxed by stream copy with all metadata
- *   stripped. Copying is lossless and frame-exact, and it is the way
- *   Studio itself joined reel 15's camera files into `R15.MOV`.
+ *   stripped. Copying is lossless and frame-exact, and it is the way a
+ *   multi-camera reel can be joined into one file.
  * - A multi-part source is decoded and joined through the `concat`
  *   filter with every part re-timed by `setpts=N/(FPS*TB)`
  *   ({@link setptsForRate}), never by raw concat: a stream-copy concat
@@ -82,8 +82,8 @@ const RateSchema = z.strictObject({
  * Params of the `ingest` node kind. The compiler emits one ingest node
  * per declared source with `{ sourceId, path, rate }` (see
  * `packages/core/src/compile.ts`); `parts` is the same source declared
- * as several camera files that belong together (reel 15's two files),
- * listed in join order, and then wins over `path` and the input asset.
+ * as several camera files that belong together, listed in join order,
+ * and then wins over `path` and the input asset.
  * With neither, the single `source` input asset is the source file.
  */
 export const IngestParamsSchema = z.strictObject({

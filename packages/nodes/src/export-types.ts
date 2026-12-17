@@ -84,9 +84,8 @@ export type ExportSafeZones = z.infer<typeof ExportSafeZonesSchema>;
 
 /**
  * Delivery codec settings of an export preset: the exact H.264/AAC
- * profile `export_ig.sh` and the playbook section 4 use. The colour
- * tags are fixed to BT.709 TV range because the export QA gate checks
- * them on every final.
+ * profile the playbook section 4 uses. The colour tags are fixed to
+ * BT.709 TV range because the export QA gate checks them on every final.
  */
 export const ExportCodecSchema = z.strictObject({
   video: z.literal('h264').describe('Delivered video codec name checked by export QA.'),
@@ -97,7 +96,7 @@ export const ExportCodecSchema = z.strictObject({
   bitrate_kbps: z.number().int().positive().describe('Target video bitrate in kbit/s.'),
   maxrate_kbps: z.number().int().positive().describe('Maximum video bitrate in kbit/s.'),
   bufsize_kbps: z.number().int().positive().describe('Rate-control buffer in kbit/s.'),
-  passes: z.literal(2).describe('Two-pass rate control, as in export_ig.sh.'),
+  passes: z.literal(2).describe('Two-pass rate control.'),
   audio: z.literal('aac').describe('Delivered audio codec name checked by export QA.'),
   audio_bitrate_kbps: z.number().int().positive().describe('Audio bitrate in kbit/s.'),
   audio_sample_rate_hz: z.number().int().positive().describe('Audio sample rate in hertz.'),

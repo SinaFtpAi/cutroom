@@ -16,7 +16,7 @@ const PATH_NOT_FOUND_CODE = 'CR-E8002';
 /**
  * Runs `cutroom qa [path]`: export QA over an edit's published final
  * (using the preset's size, rate and loudness target), or over a
- * rendered video file passed directly with the Studio default
+ * rendered video file passed directly with the default delivery
  * profile. The machine-wide heavy lock is held for the decode scans
  * (constitution C9), and failed checks return their `CR-E7xxx`
  * findings while the measured report stays in the command result.
@@ -133,7 +133,7 @@ export async function qaCommand(
 /**
  * Builds the CLI outcome from one finished QA result: the report is
  * the envelope result, failed checks are the E7xxx findings, and
- * human mode shows the Studio-style pass or fail summary.
+ * human mode shows the compact pass or fail summary.
  *
  * @param result - Finished export QA result.
  * @returns The command outcome.

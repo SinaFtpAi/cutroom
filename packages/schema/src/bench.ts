@@ -243,8 +243,8 @@ export type BenchRunStatus = z.infer<typeof BenchRunStatusSchema>;
 
 /**
  * One per-fixture bench run: the evidence behind its aggregated
- * entry, mirroring the Studio cpu_bench.sh rows (one row per tool
- * run, skipped with a reason when it cannot run).
+ * entry, mirroring the bench table rows (one row per tool run,
+ * skipped with a reason when it cannot run).
  */
 export const BenchRunSchema = z
   .strictObject({

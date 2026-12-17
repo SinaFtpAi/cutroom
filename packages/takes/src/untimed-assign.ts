@@ -30,8 +30,8 @@ const UNTIMED_ONLY_WINDOW_SECONDS = 45;
 
 /**
  * A long untimed range right after two line clusters may hold takes of
- * both lines said in one breath (reel 15 lines 3 and 4), so it is
- * offered to both when the second cluster also ends within this many
+ * both lines said in one breath, so it is offered to both when the
+ * second cluster also ends within this many
  * seconds before it.
  */
 const MERGED_BREATH_WINDOW_SECONDS = 6;

@@ -347,7 +347,7 @@ function nonEmptyStringOrNull(value: unknown): string | null {
 }
 
 /**
- * Resolves line and shot ids for one frame from either the Studio
+ * Resolves line and shot ids for one frame from either the legacy
  * timeline/captions shape or a Cutroom timeline document.
  *
  * @param timelineData - Parsed timeline, captions list, or null.

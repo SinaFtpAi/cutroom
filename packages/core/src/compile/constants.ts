@@ -11,39 +11,37 @@ import { join, resolve } from 'node:path';
 export const COMPILE_ERROR_CODE = 'CR-E4601' as const;
 
 /**
- * Story voice highpass cutoff in hertz (task P3.08): the Demo2 story
- * audio chain runs `highpass=f=80` on every shot (Studio build.py). This
- * is the voice-chain cutoff, not the preset music-bed highpass. Named
- * here because core cannot import `@cutroom/nodes`, where the node
- * carries the same value as its default: both spellings cite the same
- * build.py source so they cannot drift silently (task P3.08 review,
- * finding 9).
+ * Default voice-chain highpass cutoff in hertz for the `audio-chain`
+ * node: every shot runs `highpass=f=80`. This is the chain cutoff, not
+ * the preset music-bed highpass. Named here because core cannot import
+ * `@cutroom/nodes`, where the node default carries the same value.
  */
-export const STORY_VOICE_HIGHPASS_HZ = 80;
+export const AUDIO_CHAIN_DEFAULT_HIGHPASS_HZ = 80;
 
 /**
- * Per-shot fade-in duration in seconds (task P3.08): the build.py
- * `afade=t=in:d=0.02` ending every story shot's start. See
- * {@link STORY_VOICE_HIGHPASS_HZ} for why the value is named in core.
+ * Default per-shot fade-in duration in seconds for the `audio-chain`
+ * node (`afade=t=in:d=0.02`). See
+ * {@link AUDIO_CHAIN_DEFAULT_HIGHPASS_HZ} for why the value is named
+ * in core.
  */
-export const STORY_SHOT_FADE_IN_SECONDS = 0.02;
+export const AUDIO_CHAIN_DEFAULT_FADE_IN_SECONDS = 0.02;
 
 /**
- * Per-shot fade-out duration in seconds (task P3.08): the build.py
- * `afade=t=out:d=0.04` ending every story shot. See
- * {@link STORY_VOICE_HIGHPASS_HZ} for why the value is named in core.
+ * Default per-shot fade-out duration in seconds for the `audio-chain`
+ * node (`afade=t=out:d=0.04`). See
+ * {@link AUDIO_CHAIN_DEFAULT_HIGHPASS_HZ} for why the value is named
+ * in core.
  */
-export const STORY_SHOT_FADE_OUT_SECONDS = 0.04;
+export const AUDIO_CHAIN_DEFAULT_FADE_OUT_SECONDS = 0.04;
 
 /**
- * Loudness range of the story master in LU (task P3.08): the Studio
- * master form (`loudnorm I=-14:TP=-1.5:LRA=11`, reference mix rule)
- * the base story preset's `sound.master` loudness values pair with.
- * The preset carries no LRA key, so the compiler supplies this named
- * constant instead of a bare literal that could drift from the node
- * default (task P3.08 review, finding 9).
+ * Default loudness range of the `audio-chain` master in LU: the base
+ * preset's `sound.master` values pair with a loudnorm form of
+ * `loudnorm I=-14:TP=-1.5:LRA=11`. The preset carries no LRA key, so
+ * the compiler supplies this generic default instead of a bare literal
+ * that could drift from the node default.
  */
-export const STORY_MASTER_LOUDNESS_RANGE_LU = 11;
+export const AUDIO_CHAIN_DEFAULT_LOUDNESS_RANGE_LU = 11;
 
 /**
  * Integrated-loudness bounds of the `audio-chain` node schema in LUFS:
@@ -139,17 +137,15 @@ export const VOICE_ENHANCE_ENGINE_MODELS: Readonly<Record<string, string>> = {
 export const VOICE_ENHANCE_DEVICES: ReadonlySet<string> = new Set(['auto', 'cuda']);
 
 /**
- * Export-QA loudness tolerance in LU (task P3.09): the Studio gate
- * allows the finished loudness within 1 LU of the preset master
- * (`DEFAULT_LOUDNESS_TOLERANCE` in the legacy export QA tool).
+ * Default export-QA loudness tolerance in LU: the gate allows the
+ * finished loudness within 1 LU of the preset master.
  */
 export const EXPORT_QA_LOUDNESS_TOLERANCE_LU = 1;
 
 /**
- * Export-QA true-peak ceiling in dBTP (task P3.09): the Studio gate
- * refuses a finished true peak above -1 dBTP
- * (`DEFAULT_TRUE_PEAK_MAX`), leaving headroom above the -1.5 dBTP
- * master the audio chain targets for the AAC encode.
+ * Default export-QA true-peak ceiling in dBTP: the gate refuses a
+ * finished true peak above -1 dBTP, leaving headroom above the
+ * -1.5 dBTP master the audio chain targets for the AAC encode.
  */
 export const EXPORT_QA_TRUE_PEAK_MAX_DB = -1;
 

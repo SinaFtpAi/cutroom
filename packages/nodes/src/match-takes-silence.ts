@@ -48,8 +48,8 @@ export const DEFAULT_SILENCE_DB = -40;
 
 /**
  * Default minimum silence, in seconds, that splits speech bursts: word
- * gaps inside speech on reel 15 are mostly under 0.35 s, while pauses
- * between takes are longer.
+ * gaps inside speech are mostly under 0.35 s, while pauses between
+ * takes are longer.
  */
 export const DEFAULT_SILENCE_MIN_SECONDS = 0.35;
 

@@ -259,7 +259,7 @@ export type BlockDevMode = 'preview' | 'snapshot' | 'keyframes';
 /**
  * Outcome of one dev run by an injected runner: it ran (with a detail
  * line for the user) or it could not run at all. A preview run may
- * carry the printed Studio `previewUrl` the user opens, and a
+ * carry the printed `previewUrl` the user opens, and a
  * keyframes run carries the parsed keyframes payload HyperFrames
  * reported, so `blocks dev` surfaces the data it asked for instead
  * of a bare confirmation line.
@@ -292,7 +292,7 @@ export type RunBlockDevResult =
       detail: string;
       stagingDir: string;
       hostFile: string;
-      /** Printed Studio URL for a preview run, when the runner reported one. */
+      /** Printed preview URL for a preview run, when the runner reported one. */
       previewUrl?: string;
       /** Parsed keyframes payload for a keyframes run, when reported. */
       keyframes?: unknown;

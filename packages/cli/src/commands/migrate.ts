@@ -50,7 +50,7 @@ const FILE_IO_CODE = 'CR-E8004';
 const EDIT_EXISTS_CODE = 'CR-E8003';
 
 /**
- * Runs `cutroom migrate <old-edit-dir>`: reads an old Studio reel folder
+ * Runs `cutroom migrate <old-edit-dir>`: reads a legacy reel folder
  * (`cut.yaml` or its variants, `takes.yaml`, `choices.json`, camera,
  * grade and matte blocks) and writes `edit.yaml` plus a migration report
  * of everything that could not be mapped. The output is written under a

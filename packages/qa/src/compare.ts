@@ -1,7 +1,7 @@
 /**
- * Frame comparison (task P6.07): the TypeScript port of Studio's
- * `system/studio/tools/compare_frames.py` plus the PSNR still check the
- * golden suites use. Videos are compared at zero offset on their first
+ * Frame comparison (task P6.07): the TypeScript port of the frame
+ * comparison tool plus the PSNR still check the golden suites use.
+ * Videos are compared at zero offset on their first
  * video stream: format metadata must match exactly, every frame is
  * hashed from its native decoded pixels (no pixel-format conversion),
  * and presentation timestamps are compared as exact rational seconds.

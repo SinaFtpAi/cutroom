@@ -5,7 +5,7 @@ import type { CheckRect, ExportSafeZone } from './types.js';
  * Export safe zones for the `cutroom check` browser audits (task
  * P7.01, feature F-53). The preset table lives here until P6.05's
  * `presets/base/exports.yaml` owns the delivery presets; the reel
- * numbers come from the Studio cue QA default already shared by
+ * numbers come from the cue QA default already shared by
  * `@cutroom/qa` (`REEL_SAFE_AREA`), and the other presets keep the
  * same side margin and the platform's top bar and bottom caption band.
  */

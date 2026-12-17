@@ -15,7 +15,7 @@ import type { PicksManifest } from './manifest.js';
  * through a {@link PicksCommandRunner}, so tests replace ffmpeg with
  * a fake that records commands and writes the output files.
  *
- * Encodes follow the Studio takepick rules: two threads so a render
+ * Encodes follow the legacy take-pick rules: two threads so a render
  * never starves the machine, veryfast CRF 22 video, 160k AAC audio,
  * a `.part` file renamed into place, and existing non-empty files
  * skipped so a second build renders nothing new. This file runs past

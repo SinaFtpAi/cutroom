@@ -219,9 +219,8 @@ export function orderWindowsForAcceptance(
  * score), up to the candidate cap. Equal windows survive suppression
  * here and are resolved after acceptance: a shifted window over the
  * same speech is dropped by `dropCoveredCandidates`, while a genuine
- * neighbouring take (reel 15 line 2B at 105 s, tied with the window
- * spanning both takes at 102 s) keeps words no other candidate
- * covers and survives.
+ * neighbouring take (one tied with the window spanning both takes)
+ * keeps words no other candidate covers and survives.
  *
  * @param ordered - Windows in acceptance order.
  * @param maxCandidates - Most candidates kept for the line.
@@ -336,9 +335,9 @@ export function dropBurstFragments(
         }
         // Only a fragment beside the full take drops: a candidate at
         // most half the other's span. Two genuine takes can share one
-        // burst (reel 15 line 14's attempts sit in a single burst) with
-        // slightly different coverage, and the weaker full take is a
-        // candidate of its own, not a fragment of the stronger one.
+        // burst (two attempts can sit in a single burst) with slightly
+        // different coverage, and the weaker full take is a candidate
+        // of its own, not a fragment of the stronger one.
         const candidateSpanWords = candidate.endWord - candidate.startWord + 1;
         const otherSpanWords = other.endWord - other.startWord + 1;
         if (candidateSpanWords * 2 > otherSpanWords) {

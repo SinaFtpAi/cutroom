@@ -7,6 +7,9 @@ export const packageName = '@cutroom/nodes' as const;
 
 export { ALIGN_MEMORY_MB, AlignParamsSchema, alignNode, createAlignNode } from './align.js';
 export {
+  AUDIO_CHAIN_DEFAULT_FADE_IN_SECONDS,
+  AUDIO_CHAIN_DEFAULT_FADE_OUT_SECONDS,
+  AUDIO_CHAIN_DEFAULT_HIGHPASS_HZ,
   AUDIO_CHAIN_MEMORY_MB,
   AudioChainDeclaredShotSchema,
   AudioChainParamsSchema,

@@ -14,19 +14,17 @@ import { resolveHighlightPhrases } from './highlight-phrase.js';
  * the preset band style: ExtraBold Vazirmatn (preset weight 800, the
  * pinned file in `assets/fonts/`) at the story block's 76 px, white text
  * on the dark band of `blocks/captions/story/style.css` drawn as a
- * libass opaque box (BorderStyle 3, the Demo2 story form: box padding
- * 20, shadow 6, margins 90, MarginV 165 from Studio's `captions.ass`
- * and PLAN.md caption decisions).
+ * libass opaque box (BorderStyle 3, the story form: box padding 20,
+ * shadow 6, margins 90, MarginV 165).
  *
- * Three Studio lessons are baked in. Encoding is -1 (auto base
- * direction): with Encoding 1 the libass build used for story 01 laid
- * colour-split Persian lines out left to right, because the base
- * direction was forced LTR (Studio commit 3100552, "Persian ASS
- * captions need an RTL base direction"). Trailing neutral punctuation
- * (period, exclamation and question marks) is removed by default,
- * because libass places a trailing neutral run on the wrong side in an
- * RTL line and clean Persian story captions read better without it
- * (story 01 PLAN.md, version 3). Highlighted phrases become inline
+ * Three caption lessons are baked in. Encoding is -1 (auto base
+ * direction): with Encoding 1 the libass build laid colour-split
+ * Persian lines out left to right, because the base direction was
+ * forced LTR. Trailing neutral punctuation (period, exclamation and
+ * question marks) is removed by default, because libass places a
+ * trailing neutral run on the wrong side in an RTL line and clean
+ * Persian story captions read better without it. Highlighted phrases
+ * become inline
  * `{\c}` colour tags inside the same event, never a separate event, so
  * the line keeps one bidi order: an isolated Latin run inside an RTL
  * line stays in logical order under libass shaping. Every Latin run
@@ -87,7 +85,7 @@ export interface AssStyleOptions {
    * story band `rgba(9, 12, 17, 0.86)` from the story block stylesheet.
    */
   outlineColour?: string;
-  /** Shadow colour; default semi-transparent black, as in story 01. */
+  /** Shadow colour; default semi-transparent black. */
   backColour?: string;
   /** Bold flag in the style line; default false (the font file carries the weight). */
   bold?: boolean;
@@ -103,14 +101,14 @@ export interface AssStyleOptions {
   marginL?: number;
   /** Right margin in PlayRes pixels; default 90. */
   marginR?: number;
-  /** Vertical margin in PlayRes pixels; default 165 (story 01 version 3). */
+  /** Vertical margin in PlayRes pixels; default 165. */
   marginV?: number;
   /**
    * ASS Encoding field of the style; one of the meaningful values -1
    * (auto), 0 or 1, with -1 the default. Auto gives Persian lines an
    * RTL base direction. Encoding 1 forces the LTR base that reversed
-   * colour-split Persian lines on story 01. Other integers are
-   * rejected, because libass does not document a fallback for them.
+   * colour-split Persian lines. Other integers are rejected, because
+   * libass does not document a fallback for them.
    */
   encoding?: -1 | 0 | 1;
   /** Highlight tone colours by swatch name; defaults to {@link defaultHighlightColours}. */
@@ -152,19 +150,19 @@ const DEFAULT_FONT_SIZE = 76;
 const DEFAULT_PRIMARY_COLOUR = '#FFFFFF';
 /** Default box fill or outline colour: the story band rgba(9, 12, 17, 0.86). */
 const DEFAULT_OUTLINE_COLOUR = '#090C11DB';
-/** Default shadow colour: semi-transparent black, story 01 `&H70000000` (CSS alpha 8F). */
+/** Default shadow colour: semi-transparent black (`&H70000000`, CSS alpha 8F). */
 const DEFAULT_BACK_COLOUR = '#0000008F';
 /** Default border style: 3, the opaque band box. */
 const DEFAULT_BORDER_STYLE: 1 | 3 = 3;
-/** Default outline width or box padding: story 01 `Above` style. */
+/** Default outline width or box padding: the band style. */
 const DEFAULT_OUTLINE = 20;
-/** Default shadow offset: story 01 `Above` style. */
+/** Default shadow offset: the band style. */
 const DEFAULT_SHADOW = 6;
 /** Default alignment: bottom centre, above the story bottom bar. */
 const DEFAULT_ALIGNMENT = 2;
-/** Default side margins: story 01 `Above` style. */
+/** Default side margins: the band style. */
 const DEFAULT_MARGIN_LR = 90;
-/** Default vertical margin: below the signup card on story 01 version 3. */
+/** Default vertical margin: below the signup card. */
 const DEFAULT_MARGIN_V = 165;
 /** Default Encoding: auto base direction, RTL for Persian (commit 3100552). */
 const DEFAULT_ENCODING: -1 | 0 | 1 = -1;
@@ -538,7 +536,7 @@ function frameCentiseconds(frame: Frame, rate: Rate, segmentId: string): number 
  * Removes the trailing run of neutral punctuation from caption text:
  * periods, exclamation marks, Latin question marks and Arabic question
  * marks at the very end. Internal marks (commas between words, a
- * question mark before more words) stay, matching story 01 version 3.
+ * question mark before more words) stay.
  *
  * @param text - Caption text as chunked.
  * @returns The text without its trailing neutral punctuation run.

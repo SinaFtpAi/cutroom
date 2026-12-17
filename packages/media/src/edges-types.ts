@@ -2,25 +2,25 @@ import type { SilenceSpan } from './silence.js';
 
 export const EDGE_SILENCE_CODE = 'CR-E3301' as const;
 
-/** Level window of the kit edge trace, in seconds (`edges.py` WIN). */
+/** Level window of the edge trace, in seconds (`WIN`). */
 export const EDGE_LEVEL_WINDOW_SECONDS = 0.02;
 
-/** Silence kept before the first word onset, in seconds (kit LEAD). */
+/** Silence kept before the first word onset, in seconds (`LEAD`). */
 export const EDGE_LEAD_SECONDS = 0.06;
 
-/** Guard kept after the previous spoken word at the in edge (kit `lo + 0.02`). */
+/** Guard kept after the previous spoken word at the in edge (`lo + 0.02`). */
 export const EDGE_IN_GUARD_SECONDS = 0.02;
 
-/** Decay kept past the last offset, and guard before the next word (kit `+ 0.04` / `- 0.04`). */
+/** Decay kept past the last offset, and guard before the next word (`+ 0.04` / `- 0.04`). */
 export const EDGE_OUT_GUARD_SECONDS = 0.04;
 
-/** Quiet hold that proves the last word decayed, in seconds (kit `TAIL_HOLD`). */
+/** Quiet hold that proves the last word decayed, in seconds (`TAIL_HOLD`). */
 export const EDGE_TAIL_HOLD_SECONDS = 0.1;
 
-/** Room-floor percentile of the whole-file levels (kit `percentile(lv, 8)`). */
+/** Room-floor percentile of the whole-file levels (`percentile(lv, 8)`). */
 export const EDGE_FLOOR_PERCENTILE = 8;
 
-/** Quiet line offset above the room floor, in dB (kit `FLOOR_DB`). */
+/** Quiet line offset above the room floor, in dB (`FLOOR_DB`). */
 export const EDGE_QUIET_ABOVE_FLOOR_DB = 9;
 
 /**
@@ -32,7 +32,7 @@ export const EDGE_LEVEL_SAMPLE_RATE_HZ = 48_000;
 
 /**
  * Level of an exactly silent window in dB for percentile purposes:
- * the kit adds a `1e-9` epsilon before the logarithm, which puts
+ * the formula adds a `1e-9` epsilon before the logarithm, which puts
  * digital silence at -180 dB.
  */
 export const SILENT_LEVEL_DB = -180;
@@ -43,10 +43,10 @@ export const JOIN_FADE_SECONDS = 0.008;
 /** Boundary tolerance in seconds: frame-quantized edges land within a millisecond of a span edge. */
 export const EDGE_EPSILON_SECONDS = 0.001;
 
-/** Pick look-back for the previous word, in seconds (kit `end < s - 0.005`). */
+/** Pick look-back for the previous word, in seconds (`end < s - 0.005`). */
 export const PREVIOUS_WORD_LOOKBACK_SECONDS = 0.005;
 
-/** Pick look-ahead for the next word, in seconds (kit `start >= e - 0.02`). */
+/** Pick look-ahead for the next word, in seconds (`start >= e - 0.02`). */
 export const NEXT_WORD_LOOKAHEAD_SECONDS = 0.02;
 
 /**

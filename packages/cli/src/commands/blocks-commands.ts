@@ -509,7 +509,7 @@ export async function blocksDevCommand(
     humanLines.push(`Staging folder: ${dev.stagingDir}`);
   }
   if (mode === 'preview') {
-    // The printed Studio URL is the whole point of a preview: surface
+    // The printed preview URL is the whole point of a preview: surface
     // it verbatim so the user (or agent) can open it without hunting
     // through the child output this command captured and discarded.
     if (dev.previewUrl !== undefined) {

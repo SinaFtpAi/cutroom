@@ -618,11 +618,10 @@ export function createHyperframesCheckRunner(
 }
 
 /**
- * Reads the printed Studio URL out of one background preview start:
+ * Reads the printed preview URL out of one background preview start:
  * the `--json` lifecycle report carries `result.studioUrl` (verified
- * live against hyperframes 0.10.42), and the plain-text form prints
- * a `Studio    http://...` line, which is the fallback for output
- * without JSON.
+ * live against hyperframes 0.10.42), and the plain-text form prints a
+ * labelled URL line, which is the fallback for output without JSON.
  *
  * @param stdout - Captured HyperFrames stdout.
  * @returns The preview URL, or undefined when the output carries none.
@@ -639,9 +638,9 @@ function previewUrlFromStdout(stdout: string): string | undefined {
       return result.serverUrl;
     }
   }
-  const studioLine = /Studio\s+(https?:\/\/\S+)/.exec(stdout);
-  if (studioLine?.[1] !== undefined) {
-    return studioLine[1];
+  const labelledLine = /^[A-Za-z]+\s+(https?:\/\/\S+)/m.exec(stdout);
+  if (labelledLine?.[1] !== undefined) {
+    return labelledLine[1];
   }
   const anyUrl = /(https?:\/\/\S+)/.exec(stdout);
   return anyUrl?.[1]?.replace(/[.,)]$/, '');
@@ -695,7 +694,7 @@ export function keyframesSummaryLines(payload: unknown): string[] {
  * 0.10.42 CLI's own documented form (its `--help` lists
  * `--background`, `--no-open`, and the lifecycle `--json`, and a
  * live background start with them returns the JSON report carrying
- * the Studio URL, which this runner surfaces as `previewUrl`):
+ * the preview URL, which this runner surfaces as `previewUrl`):
  * preview starts detached so the command returns while the server
  * keeps serving the staging folder; snapshot stills land in the
  * staging folder's usual `.hyperframes/artifacts/snapshots` output,
@@ -748,7 +747,7 @@ export function createBlockDevRunner(
     }
     if (mode === 'preview') {
       // The background start answers with the lifecycle JSON report
-      // carrying the Studio URL; surface that URL instead of
+      // carrying the preview URL; surface that URL instead of
       // discarding the child output that printed it. A report with
       // `ok: false` is a failed start even on a zero exit.
       const report = parseHyperframesJsonReport(captured.stdout);

@@ -11,7 +11,7 @@ export { renderChoicesTable } from './read-table.js';
 /**
  * The saved picks choices (task P4.02): validation against the
  * manifest, the atomic `edit/choices.json` store, and the plain table
- * `cutroom picks --read` prints. Ported from the Studio takepick
+ * `cutroom picks --read` prints. Ported from the legacy take-pick
  * choices module behaviour for behaviour: a choice may only point at
  * a take or a range that exists in the manifest the page was built
  * from, and a write replaces the file atomically so a reader never

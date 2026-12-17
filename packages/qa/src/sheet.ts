@@ -14,7 +14,7 @@ import { escapeFilterPath, escapeFilterValue, probeMedia, run } from '@cutroom/m
  * source frame number into a label band with `drawtext`, selects only
  * the requested frames, and tiles them into one sheet. No full-size
  * frames are held in Node memory and no per-tile decoder is spawned,
- * so a reel 15 sheet stays far below the 2 GB peak RSS limit.
+ * so a full-reel sheet stays far below the 2 GB peak RSS limit.
  *
  * The sheet is written to a pid-stamped temp sibling and renamed only
  * after FFmpeg succeeds and the PNG header verifies (C4). All child

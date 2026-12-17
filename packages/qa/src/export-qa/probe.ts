@@ -70,7 +70,7 @@ export function floatValue(value: unknown): number | null {
 
 /**
  * Formats a number for check details without trailing `.0`, matching
- * the Python `:g` spelling used by the Studio gate.
+ * the Python `:g` spelling used by the gate.
  *
  * @param value - Number to format.
  * @returns The readable number text.

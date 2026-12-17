@@ -24,8 +24,8 @@ import { readPicksPageAssets, renderPicksPage } from './page.js';
  * The loopback picks server (task P4.02): the page, its script and
  * styles, the preview clips with HTTP Range support so the browser
  * can seek, and the saved choices. Only 127.0.0.1 is bound, routes
- * are a fixed set, and everything else answers 404 (the Studio
- * takepick server, behaviour for behaviour). A choices POST is
+ * are a fixed set, and everything else answers 404 (the legacy
+ * take-pick server, behaviour for behaviour). A choices POST is
  * origin-checked, size-capped, validated against the manifest, and
  * stored atomically. This file runs past the 300-line guide on
  * purpose: page, clip and choices routes are one fixed route set
