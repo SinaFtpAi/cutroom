@@ -171,9 +171,7 @@ describe('cutroom pull, push and export (P9.13)', () => {
     expect(result.edits).toBe(1);
     expect(existsSync(join(outDir, 'creators/demo2/stories/01-cli-story/edit.yaml'))).toBe(true);
     expect(existsSync(join(outDir, 'presets/demo2/story.yaml'))).toBe(true);
-    expect(readFileSync(join(outDir, 'presets/demo2/story.yaml'), 'utf8')).toContain(
-      'version: 1',
-    );
+    expect(readFileSync(join(outDir, 'presets/demo2/story.yaml'), 'utf8')).toContain('version: 1');
   });
 
   it('reports a missing edit as a finding', async () => {
