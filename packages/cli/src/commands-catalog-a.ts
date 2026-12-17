@@ -1,0 +1,464 @@
+import { STATION_NAMES } from '@cutroom/schema';
+
+import type { CliCommand } from './commands-types.js';
+
+/**
+ * First half of the command table from architecture section 7, split by
+ * responsibility so no source file exceeds the file-size limit.
+ */
+export const COMMANDS_EARLY: readonly CliCommand[] = [
+  {
+    name: 'init',
+    description: 'Create a workspace',
+    args: '[dir]',
+    flags: [{ name: '--demo', description: 'Seed the neutral demo workspace', takesValue: false }],
+  },
+  {
+    name: 'new',
+    description: 'Start a new reel or story edit',
+    args: '<reel|story> <creator> <slug>',
+    flags: [],
+  },
+  {
+    name: 'doctor',
+    description: 'Check the local setup, repairing it with --fix',
+    flags: [{ name: '--fix', description: 'Repair what can be repaired', takesValue: false }],
+  },
+  { name: 'lint', description: 'Statically check a path', args: '[path]', flags: [] },
+  {
+    name: 'check',
+    description: 'Lint plus one browser session of runtime audits',
+    args: '[path]',
+    flags: [
+      {
+        name: '--at',
+        description: 'Pipeline time to audit',
+        takesValue: true,
+        valueName: '<t>',
+        multiple: true,
+      },
+      { name: '--snapshots', description: 'Capture audit snapshots', takesValue: false },
+    ],
+  },
+  {
+    name: 'plan',
+    description: 'Show the run plan without executing it',
+    args: '[path]',
+    flags: [
+      { name: '--explain', description: 'Explain cache hits and misses', takesValue: false },
+      {
+        name: '--target',
+        description: 'Plan up to one node or asset',
+        takesValue: true,
+        valueName: '<node|asset>',
+      },
+    ],
+  },
+  {
+    name: 'run',
+    description: 'Execute the plan for an edit',
+    args: '[path]',
+    flags: [
+      {
+        name: '--until',
+        description: 'Run until this node',
+        takesValue: true,
+        valueName: '<node>',
+      },
+      {
+        name: '--from',
+        description: 'Run from this node, ancestors done or cached',
+        takesValue: true,
+        valueName: '<node>',
+      },
+      {
+        name: '--force',
+        description: 'Ignore the cache for this node',
+        takesValue: true,
+        valueName: '<node>',
+      },
+      {
+        name: '--jobs',
+        description: 'How many nodes may run at once',
+        takesValue: true,
+        valueName: 'N',
+      },
+      {
+        name: '--profile',
+        description: 'Render profile',
+        takesValue: true,
+        valueName: '<profile>',
+        choices: ['draft', 'final'],
+      },
+      { name: '--no-cache', description: 'Ignore cached node results', takesValue: false },
+    ],
+  },
+  {
+    name: 'render',
+    description: 'Render one layer or frame range',
+    args: '[path]',
+    flags: [
+      {
+        name: '--layer',
+        description: 'Layer to render',
+        takesValue: true,
+        valueName: '<layer>',
+        choices: ['back', 'front', 'wall', 'full'],
+      },
+      {
+        name: '--frames',
+        description: 'Frame range to render, as a-b',
+        takesValue: true,
+        valueName: 'a-b',
+      },
+      {
+        name: '--profile',
+        description: 'Render profile',
+        takesValue: true,
+        valueName: '<profile>',
+        choices: ['draft', 'final'],
+      },
+    ],
+  },
+  {
+    name: 'picks',
+    description: 'Open or inspect the picks gate',
+    args: '[path]',
+    flags: [
+      { name: '--open', description: 'Open the picks page', takesValue: false },
+      { name: '--read', description: 'Read the saved choices', takesValue: false },
+      { name: '--status', description: 'Show the gate status', takesValue: false },
+    ],
+  },
+  {
+    name: 'review',
+    description: 'Open or inspect the review page',
+    args: '[path]',
+    flags: [
+      { name: '--open', description: 'Open the review page', takesValue: false },
+      { name: '--status', description: 'Show the review server status', takesValue: false },
+      { name: '--stop', description: 'Stop the review server', takesValue: false },
+    ],
+  },
+  {
+    name: 'preview',
+    description: 'Inspect or control the preview server',
+    args: '[path]',
+    flags: [
+      { name: '--status', description: 'Show the preview server status', takesValue: false },
+      { name: '--stop', description: 'Stop the preview server', takesValue: false },
+      { name: '--list', description: 'List preview sessions', takesValue: false },
+    ],
+  },
+  {
+    name: 'stills',
+    description: 'Capture stills at the given times',
+    args: '[path]',
+    flags: [
+      {
+        name: '--at',
+        description: 'Time, frame, cut or anchor to capture',
+        takesValue: true,
+        valueName: '<time|frame|cut|anchor>',
+        multiple: true,
+      },
+    ],
+  },
+  {
+    name: 'preset explain',
+    description: 'Show each effective preset key and its origin layer',
+    args: '<creator>/<kind>',
+    flags: [
+      {
+        name: '--key',
+        description: 'Show only this key path',
+        takesValue: true,
+        valueName: '<keyPath>',
+      },
+    ],
+  },
+  {
+    name: 'schema',
+    description: 'Print the JSON Schema of a user file kind',
+    args: '<workspace|preset|edit|block|cues>',
+    flags: [],
+  },
+  { name: 'blocks list', description: 'List known graphics blocks', flags: [] },
+  { name: 'blocks lint', description: 'Check block manifests and compositions', flags: [] },
+  {
+    name: 'blocks add',
+    description: 'Add a registry block or component to the workspace',
+    args: '<registry-name>',
+    flags: [],
+  },
+  { name: 'blocks new', description: 'Scaffold a new block', args: '<name>', flags: [] },
+  {
+    name: 'blocks search',
+    description: 'Search the HyperFrames registry catalog (offline words tier by default)',
+    args: '"<query>"',
+    flags: [
+      {
+        name: '--on-device',
+        description: 'Use the on-device meaning search (one-time model download)',
+        takesValue: false,
+      },
+    ],
+  },
+  {
+    name: 'blocks check',
+    description: 'Run hyperframes check on blocks, findings mapped with their Fix lines',
+    args: '[name]',
+    flags: [],
+  },
+  {
+    name: 'blocks dev',
+    description: 'Preview one block with sample variables, or capture it',
+    args: '<name>',
+    flags: [
+      {
+        name: '--snapshot',
+        description: 'Capture snapshot stills instead of starting the preview',
+        takesValue: false,
+      },
+      {
+        name: '--keyframes',
+        description: 'List the block keyframes instead of starting the preview',
+        takesValue: false,
+      },
+    ],
+  },
+  { name: 'cache stats', description: 'Show cache size and counts', flags: [] },
+  {
+    name: 'cache prune',
+    description: 'Remove cache entries down to the size limit',
+    flags: [
+      {
+        name: '--max-size',
+        description: 'Cache size limit to prune to',
+        takesValue: true,
+        valueName: '20G',
+      },
+      { name: '--yes', description: 'Confirm the destructive prune', takesValue: false },
+    ],
+  },
+  { name: 'cache verify', description: 'Re-hash cached blobs and report damage', flags: [] },
+  { name: 'qa', description: 'Run export QA and cue QA checks', args: '[path]', flags: [] },
+  {
+    name: 'export-timeline',
+    description: 'Export the timeline in an interchange format',
+    args: '[path]',
+    flags: [
+      {
+        name: '--format',
+        description: 'Interchange format to write',
+        takesValue: true,
+        valueName: '<format>',
+        choices: ['otio', 'edl', 'fcpxml'],
+      },
+    ],
+  },
+  {
+    name: 'migrate',
+    description: 'Turn an old Studio edit folder into an edit spec',
+    args: '<old-edit-dir>',
+    flags: [{ name: '--force', description: 'Overwrite an existing edit.yaml', takesValue: false }],
+  },
+  {
+    name: 'mcp',
+    description: 'Start the MCP server on stdio',
+    flags: [
+      {
+        name: '--edit',
+        description: 'Edit folder every tool path must stay inside',
+        takesValue: true,
+        valueName: '<path>',
+      },
+      {
+        name: '--scope',
+        description: 'Station whose files a mutating tool may write',
+        takesValue: true,
+        valueName: '<station>',
+        choices: STATION_NAMES,
+      },
+      {
+        name: '--server',
+        description: 'Factory server base URL for the read and note tools',
+        takesValue: true,
+        valueName: '<url>',
+      },
+    ],
+  },
+
+  // Phase anchors (contract freeze, R-21). Parallel lanes add their command entries inside their
+  // own phase block below, between its begin and end lines, so two lanes never edit the same lines
+  // of this table. Keep the blank line between blocks.
+
+  // >>> P4 begin: takes and cut.
+  //   Commands: picks and migrate follow-ups (the picks and migrate entries are above).
+  // <<< P4 end.
+
+  // >>> P5 begin: graphics.
+  //   Commands: blocks follow-ups (the blocks entries are above).
+  // <<< P5 end.
+
+  // >>> P6 begin: finishing.
+  //   Commands: qa and stills follow-ups (the qa and stills entries are above).
+  {
+    name: 'sound search',
+    description: 'Search openly licensed sound on Openverse',
+    args: '<query>',
+    flags: [
+      {
+        name: '--licence',
+        description: 'Licence codes to keep, comma separated',
+        takesValue: true,
+        valueName: 'cc0,by',
+      },
+    ],
+  },
+  {
+    name: 'sound fetch',
+    description: 'Download one Openverse recording into the workspace sound library',
+    args: '<id>',
+    flags: [
+      {
+        name: '--licence',
+        description: 'Licence codes a download may carry, comma separated',
+        takesValue: true,
+        valueName: 'cc0,by',
+      },
+      {
+        name: '--from',
+        description: 'Saved search results file to take the recording from',
+        takesValue: true,
+        valueName: '<file>',
+      },
+    ],
+  },
+  // <<< P6 end.
+
+  // >>> P7 begin: agent surfaces.
+  //   Commands: report, issues list, issues show, cache follow-ups, structure; mcp --edit and
+  //   --scope flags go on the mcp entry above.
+  {
+    name: 'reference fetch',
+    description: 'Download one reference video for pacing study, outside any edit',
+    args: '<url>',
+    flags: [
+      {
+        name: '--name',
+        description: 'File stem for the downloaded reference',
+        takesValue: true,
+        valueName: '<stem>',
+      },
+      {
+        name: '--max-height',
+        description: 'Largest video height to download',
+        takesValue: true,
+        valueName: '<pixels>',
+      },
+    ],
+  },
+  {
+    name: 'reference measure',
+    description: 'Measure cut timing, motion energy and audio onsets of a reference',
+    args: '<file>',
+    flags: [
+      {
+        name: '--labels',
+        description: 'Labels file to compare measured events against',
+        takesValue: true,
+        valueName: '<file>',
+      },
+      {
+        name: '--crop',
+        description: 'Crop for motion measurement, as x,y,w,h',
+        takesValue: true,
+        valueName: 'x,y,w,h',
+      },
+      {
+        name: '--scene-threshold',
+        description: 'Scene-change threshold for cut detection',
+        takesValue: true,
+        valueName: '<n>',
+      },
+      {
+        name: '--onset-db',
+        description: 'Audio onset threshold in decibels',
+        takesValue: true,
+        valueName: '<db>',
+      },
+      {
+        name: '--window',
+        description: 'Label match window in seconds',
+        takesValue: true,
+        valueName: '<seconds>',
+      },
+      {
+        name: '--previews',
+        description: 'Folder to write one preview still per cut',
+        takesValue: true,
+        valueName: '<dir>',
+      },
+    ],
+  },
+  {
+    name: 'broll index',
+    description: 'Index rights-cleared B-roll folders into the workspace',
+    args: '<folders>',
+    flags: [],
+  },
+  {
+    name: 'broll search',
+    description: 'Search the B-roll library for rights-cleared candidates',
+    args: '<query>',
+    flags: [
+      {
+        name: '--folder',
+        description: 'Folder to search instead of the saved index',
+        takesValue: true,
+        valueName: '<dir>',
+        multiple: true,
+      },
+      {
+        name: '--top',
+        description: 'Most candidates to return',
+        takesValue: true,
+        valueName: '<n>',
+      },
+      {
+        name: '--duration',
+        description: 'Trim length wanted per candidate, in seconds',
+        takesValue: true,
+        valueName: '<seconds>',
+      },
+    ],
+  },
+  {
+    name: 'report',
+    description: 'Add an issue event to the workspace issues file',
+    args: '<kind> "<text>"',
+    flags: [
+      {
+        name: '--edit',
+        description: 'Edit folder this report belongs to',
+        takesValue: true,
+        valueName: '<path>',
+      },
+      {
+        name: '--at',
+        description: 'Timeline frame or time in seconds',
+        takesValue: true,
+        valueName: '<value>',
+      },
+    ],
+  },
+  { name: 'issues list', description: 'List issue groups by fingerprint', flags: [] },
+  {
+    name: 'issues show',
+    description: 'Show the events of one issue group',
+    args: '<id>',
+    flags: [],
+  },
+  // <<< P7 end.
+];
