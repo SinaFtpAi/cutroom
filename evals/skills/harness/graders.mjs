@@ -569,16 +569,16 @@ function themeContrastRatio(foreground, background) {
 }
 
 /**
- * Extracts the object literal assigned to `theme` in the extension source,
- * falling back to the whole source when the agent writes it inline.
+ * Extracts one balanced object or array literal starting at `start`,
+ * skipping quoted strings so braces inside them do not close it early.
  *
- * @param {string} source - Extension source text.
- * @returns {string} Theme object text to inspect.
+ * @param {string} source - Source text.
+ * @param {number} start - Index of the opening `{` or `[`.
+ * @returns {string|undefined} The literal text, or undefined when unbalanced.
  */
-function themeObjectText(source) {
-  const match = /\b(?:export\s+)?const\s+theme\b[^=]*=\s*\{/u.exec(source);
-  if (match === null) return source;
-  const start = source.indexOf('{', match.index);
+function extractLiteralText(source, start) {
+  const open = source[start];
+  const close = open === '{' ? '}' : ']';
   let depth = 0;
   let quote = '';
   for (let index = start; index < source.length; index += 1) {
@@ -595,13 +595,94 @@ function themeObjectText(source) {
       quote = character;
       continue;
     }
-    if (character === '{') depth += 1;
-    else if (character === '}') {
+    if (character === open) depth += 1;
+    else if (character === close) {
       depth -= 1;
       if (depth === 0) return source.slice(start, index + 1);
     }
   }
-  return source;
+  return undefined;
+}
+
+/**
+ * Collects simple `const name = { ... }` and `const name = [ ... ]`
+ * declarations so a theme object can inline references to them.
+ *
+ * @param {string} source - Extension source text.
+ * @returns {Map<string, string>} Identifier to literal text.
+ */
+function collectConstLiterals(source) {
+  const literals = new Map();
+  const pattern = /\b(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=\s*([\{\[])/gu;
+  for (const match of source.matchAll(pattern)) {
+    const name = match[1];
+    const openIndex = (match.index ?? 0) + match[0].length - 1;
+    const literal = extractLiteralText(source, openIndex);
+    if (name !== undefined && literal !== undefined) literals.set(name, literal);
+  }
+  return literals;
+}
+
+/**
+ * Inlines simple const references used as theme properties, so a theme
+ * that keeps tokens or fonts in separate consts is checked like an inline
+ * one.
+ *
+ * @param {string} source - Extension source text.
+ * @param {string} literal - Extracted `theme` object literal.
+ * @returns {string} Theme text with simple const references expanded.
+ */
+function expandThemeReferences(source, literal) {
+  const literals = collectConstLiterals(source);
+  let expanded = literal;
+  for (const [name, value] of literals) {
+    if (name === 'theme') continue;
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+    // Explicit property such as `tokens: themeTokens` becomes literal text.
+    expanded = expanded.replace(
+      new RegExp(`(:\\s*)${escaped}(?![\\w$])\\s*(?=,|\\})`, 'gu'),
+      (_, prefix) => `${prefix}${value}`,
+    );
+    // Shorthand property such as `tokens,` becomes `tokens: <literal>`.
+    expanded = expanded.replace(
+      new RegExp(`(^|[{,]\\s*)${escaped}(?![\\w$])\\s*(?=,|\\})`, 'gmu'),
+      (_, prefix) => `${prefix}${name}: ${value}`,
+    );
+  }
+  return expanded;
+}
+
+/**
+ * Whether a theme text declares a token key, quoted or bare.
+ *
+ * @param {string} themeText - Theme object text.
+ * @param {string} token - Token name such as `color.surface`.
+ * @returns {boolean} True when the key is present.
+ */
+function themeHasTokenKey(themeText, token) {
+  const escaped = token.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  return new RegExp(`['"]?${escaped}['"]?\\s*:`, 'u').test(themeText);
+}
+
+/**
+ * Extracts the object literal assigned to `theme` in the extension source,
+ * expanding simple shorthand/const references to tokens or fonts. Falls
+ * back to the whole source when the agent writes it inline or when the
+ * extracted literal still lacks token or font fields.
+ *
+ * @param {string} source - Extension source text.
+ * @returns {string} Theme object text to inspect.
+ */
+function themeObjectText(source) {
+  const match = /\b(?:export\s+)?const\s+theme\b[^=]*=\s*\{/u.exec(source);
+  if (match === null) return source;
+  const start = source.indexOf('{', match.index);
+  const literal = extractLiteralText(source, start);
+  if (literal === undefined) return source;
+  const expanded = expandThemeReferences(source, literal);
+  const hasTokens = REQUIRED_THEME_TOKENS.some((token) => themeHasTokenKey(expanded, token));
+  const hasFonts = /\bfonts\s*:\s*\[/u.test(expanded);
+  return hasTokens && hasFonts ? expanded : source;
 }
 
 /**

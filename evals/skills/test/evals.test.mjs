@@ -428,6 +428,77 @@ test('sample theme reference matches Theme contract and grader rejects invalid f
   }
 });
 
+test('theme grader resolves tokens and fonts referenced from consts', () => {
+  const root = mkdtempSync(join(tmpdir(), 'cutroom-eval-theme-consts-'));
+  const packageRoot = join(root, 'extensions/sample-theme');
+  const buildSource = ({ tokensConst, fontsConst, tokensProp, fontsProp }) =>
+    [
+      "import { validateTheme } from '@cutroom/extension-api';",
+      "import type { CutroomExtension, Theme } from '@cutroom/extension-api';",
+      `const ${tokensConst} = {`,
+      "  'color.surface': '#ffffff',",
+      "  'color.text': '#111111',",
+      "  'color.accent': '#0055cc',",
+      "  'layout.direction': 'rtl',",
+      '};',
+      `const ${fontsConst} = [`,
+      "  { family: 'Example Sans', files: ['fonts/example-sans.woff2'], licence: 'OFL-1.1' },",
+      '];',
+      'const theme: Theme = {',
+      "  name: 'acme-light',",
+      "  mode: 'light',",
+      `  ${tokensProp},`,
+      `  ${fontsProp},`,
+      "  defaultLanguage: 'fa',",
+      '};',
+      'export const extension: CutroomExtension = {',
+      "  name: '@acme/cutroom-sample-theme',",
+      "  points: ['theme'],",
+      '  register(api) {',
+      '    validateTheme(theme);',
+      "    api.register('theme', theme);",
+      '  },',
+      '};',
+      '',
+    ].join('\n');
+  const fieldCheckName = 'theme tokens, fonts, mode and default language match the Theme contract';
+  try {
+    applyReferenceSolution('07-sample-extension', root);
+    const sourcePath = join(packageRoot, 'src/index.ts');
+    for (const variant of [
+      { tokensConst: 'tokens', fontsConst: 'fonts', tokensProp: 'tokens', fontsProp: 'fonts' },
+      {
+        tokensConst: 'themeTokens',
+        fontsConst: 'themeFonts',
+        tokensProp: 'tokens: themeTokens',
+        fontsProp: 'fonts: themeFonts',
+      },
+    ]) {
+      writeFileSync(sourcePath, buildSource(variant), 'utf8');
+      const graded = gradeTask('sample-extension', root);
+      assert.equal(graded.ok, true, JSON.stringify(graded.checks));
+    }
+    // A bad value inside a referenced const must still fail the field check.
+    writeFileSync(
+      sourcePath,
+      buildSource({
+        tokensConst: 'tokens',
+        fontsConst: 'fonts',
+        tokensProp: 'tokens',
+        fontsProp: 'fonts',
+      }).replace("'color.text': '#111111'", "'color.text': '#eeeeee'"),
+      'utf8',
+    );
+    const lowContrast = gradeTask('sample-extension', root);
+    assert.equal(lowContrast.ok, false);
+    const fieldCheck = lowContrast.checks.find((row) => row.name === fieldCheckName);
+    assert.equal(fieldCheck?.ok, false);
+    assert.match(fieldCheck?.detail ?? '', /text contrast below 4\.5/u);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('clips skill gives a fixture-manifest path when no clip command exists', () => {
   const skill = readFileSync(join(repoRoot, 'skills/cutroom-clips/SKILL.md'), 'utf8');
   assert.ok(skill.includes('clip-fixtures/transcript.json'));
