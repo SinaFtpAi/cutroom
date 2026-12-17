@@ -1,0 +1,6 @@
+# Worked example: the approved caption list for this golden edit, one group
+# per card, in the edit `captions.overrides` shape.
+L01:
+  - [5, 'Begin with one slow breath.', { highlight: { breath: brand } }]
+L02:
+  - [6, 'Then drink a glass of water.', { highlight: { water: brand } }]

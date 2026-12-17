@@ -1,0 +1,10 @@
+# Worked example: the cut list extracted from the golden edit above.
+# L01 opens on the single point; L02 starts a fresh thought after a short beat.
+- id: L01
+  source: A
+  in: 0.0
+  out: 2.4
+- id: L02
+  source: A
+  in: 2.8
+  out: 5.2

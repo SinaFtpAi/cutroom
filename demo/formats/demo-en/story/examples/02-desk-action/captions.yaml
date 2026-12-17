@@ -1,0 +1,6 @@
+# Worked example: the approved caption list for this golden edit, one group
+# per card, in the edit `captions.overrides` shape.
+L01:
+  - [6, 'Picture a quiet desk before work.', { highlight: { desk: blue } }]
+L02:
+  - [6, 'Put your phone in a drawer.', { highlight: { drawer: blue } }]

@@ -1,0 +1,10 @@
+# Worked example: the cut list extracted from the golden edit above.
+# The head is trimmed, and the pause between the two thoughts is cut away.
+- id: L01
+  source: A
+  in: 0.0
+  out: 2.2
+- id: L02
+  source: A
+  in: 2.8
+  out: 5.2

@@ -1,0 +1,9 @@
+# Worked example: the approved caption list for this golden edit, in the
+# edit `captions.overrides` shape (word count, text, optional highlight).
+# Persian text keeps ZWNJ and has at most one highlighted word per line.
+L01:
+  - [7, 'هر جمله را در یک برداشت کوتاه', { highlight: { کوتاه: brand } }]
+  - [2, 'نگه دار.']
+L02:
+  - [5, 'فقط مکث بین دو ایده', { highlight: { مکث: brand } }]
+  - [3, 'را حذف کن.']

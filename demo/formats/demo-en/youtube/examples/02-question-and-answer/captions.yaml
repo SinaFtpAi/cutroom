@@ -1,0 +1,8 @@
+# Worked example: the approved caption list for this golden edit, in the
+# edit `captions.overrides` shape (word count, text, optional highlight).
+L01:
+  - [4, 'Start with the question', { highlight: { question: blue } }]
+  - [4, 'the viewer came for.']
+L02:
+  - [6, 'Answer it in one short chapter']
+  - [3, 'with an example.', { highlight: { example: blue } }]

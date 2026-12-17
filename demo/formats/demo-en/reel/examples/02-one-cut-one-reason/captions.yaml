@@ -1,0 +1,8 @@
+# Worked example: the approved caption list for this golden edit, in the
+# edit `captions.overrides` shape (word count, text, optional highlight).
+L01:
+  - [3, 'Keep each thought']
+  - [5, 'in its own short take.']
+L02:
+  - [5, 'Cut away only the pause', { highlight: { pause: brand } }]
+  - [2, 'between ideas.']

@@ -1,0 +1,7 @@
+# Golden set for demo-fa/youtube (F-83).
+# Each entry names an approved demo edit under examples/ and gives one line
+# on why it sets the bar for this format.
+- edit: 01-promise-and-example
+  why: States the video promise in the opening line and starts each chapter on its topic change.
+- edit: 02-question-and-answer
+  why: Gives each chapter one idea and one short example, with the first chapter at zero.

@@ -1,0 +1,7 @@
+# Worked example: the approved caption list for this golden edit, one group
+# per card, in the edit `captions.overrides` shape.
+# Persian text keeps ZWNJ and has at most one highlighted word per card.
+L01:
+  - [8, 'میز کارت را قبل از شروع مرتب کن.', { highlight: { میز: blue } }]
+L02:
+  - [6, 'بعد گوشی را در کشو بگذار.', { highlight: { گوشی: blue } }]
