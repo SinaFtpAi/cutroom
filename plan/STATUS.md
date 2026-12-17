@@ -2,8 +2,8 @@
 
 Owner: root. Updated after every merge, phase event and pause. Shape: `templates/status.md`.
 
-- **Updated:** 2026-12-17 20:35 (+03:30) — **P15.01 DONE**: tagged `phase-4`, `phase-6`, `phase-9`, `phase-13`, fast-forwarded `main` to `integration` (`train/51`, **175 / 185 P0-P14 = 94.6%**, 50/50 green trains); starting **P15.02** (`P7.11` + <1k-line file splits)
-- **Phase:** P15 endgame (`P15.01` complete; starting `P15.02`)
+- **Updated:** 2026-12-17 21:15 (+03:30) — **P15.02 DONE** (`train/52`): split all 42 TS source files > 1,000 lines across all 16 packages and wired `scripts/check-file-sizes.mjs` (1,000-line hard limit) into `scripts/ci.sh`; starting **P15.03** (config key audit)
+- **Phase:** P15 endgame (`P15.01` and `P15.02` complete; starting `P15.03`)
 - **How to resume:** `ember/cr_task.py` on `OpenCode Go 2` (`opencode-go/deepseek-v4.1-flash#high`, cap <= 6 concurrent workers); root on `agy pink` (`gemini-4-neon-medium`); Codex/Opus on hold until Sina asks; `w1:pCB` notified after P15.01-P15.06.
 
 ## Setup
@@ -27,7 +27,7 @@ Owner: root. Updated after every merge, phase event and pause. Shape: `templates
 | P12 | 8/9 | 1 | Human tail `P12.07` |
 | P13 | 10/10 | 0 | All tasks merged |
 | P14 | 7/11 | 4 | `P14.04` (`R-26`), `P14.08` (`R-27`), and `P14.11` landed; only human tail `P14.03/05/06/07` remains |
-| P15 | 1/9 | 8 | `P15.01` done (`plan/reviews/P4-P14-gates.md`); starting `P15.02` (`P7.11` + <1k-line splits) |
+| P15 | 2/9 | 7 | `P15.01` and `P15.02` done (0 source files > 1k lines + CI guard); starting `P15.03` (config key audit) |
 
 ## Active workers (0 / 6 cap)
 - None (all P0-P14 agent tasks complete; executing `P15.01`..`P15.09` in order).

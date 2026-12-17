@@ -89,6 +89,11 @@ else
   echo "==> glossary check skipped (no scripts/check-glossary.mjs yet)"
 fi
 
+if [[ -f "scripts/check-file-sizes.mjs" ]]; then
+  echo "==> file size check"
+  node scripts/check-file-sizes.mjs
+fi
+
 if [[ -f "scripts/check-generic.mjs" ]]; then
   echo "==> generic check"
   node scripts/check-generic.mjs
