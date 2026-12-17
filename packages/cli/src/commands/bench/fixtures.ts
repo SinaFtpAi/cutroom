@@ -302,11 +302,23 @@ async function resolveOneFixture(
   if ('unavailableReason' in sliced) {
     return { ...base, unavailableReason: sliced.unavailableReason };
   }
-  const referenceRelativePath =
-    fixture.reference_transcript ??
-    (fixture.manifest_transcript_file === undefined
+  // An explicitly named manifest transcript must resolve: silently
+  // dropping it to undefined would disable transcript/align scoring and
+  // let a typo look like a clean bench run.
+  const manifestTranscriptRelativePath =
+    fixture.manifest_transcript_file === undefined
       ? undefined
-      : findManifestFile(manifestFiles?.transcripts ?? [], fixture.manifest_transcript_file));
+      : findManifestFile(manifestFiles?.transcripts ?? [], fixture.manifest_transcript_file);
+  if (
+    fixture.manifest_transcript_file !== undefined &&
+    manifestTranscriptRelativePath === undefined
+  ) {
+    return {
+      ...base,
+      unavailableReason: `manifest fixture ${fixture.manifest_fixture ?? ''} has no transcript file ${fixture.manifest_transcript_file}`,
+    };
+  }
+  const referenceRelativePath = fixture.reference_transcript ?? manifestTranscriptRelativePath;
   const referenceTranscriptPath =
     referenceRelativePath === undefined
       ? undefined

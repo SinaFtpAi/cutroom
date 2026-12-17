@@ -953,6 +953,67 @@ describe('resolveBenchFixtures', () => {
     }
   });
 
+  it('marks a fixture unavailable when its named transcript is missing (task P14.08)', async () => {
+    const repoRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-transcript-miss-'));
+    const fixturesRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-transcript-miss-root-'));
+    const cacheDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-transcript-miss-cache-'));
+    try {
+      const mediaPath = join(fixturesRoot, 'source.mov');
+      writeFileSync(mediaPath, 'media bytes');
+      writeFileSync(
+        join(repoRoot, 'fixtures.manifest.yaml'),
+        [
+          'version: 1',
+          `fixtures_root_default: "${fixturesRoot}"`,
+          'fixtures:',
+          '  RW-9:',
+          '    present: true',
+          '    footage:',
+          '      - path: "source.mov"',
+          '        sha256: "abc"',
+          '        bytes: 3',
+          '',
+        ].join('\n'),
+      );
+      const seededSlicePath = await benchMediaCachePath(
+        cacheDir,
+        'talking-head-10s',
+        mediaPath,
+        60,
+        10,
+      );
+      writeFileSync(seededSlicePath, 'sliced bytes');
+      const fixturesFile: BenchFixturesFile = {
+        version: 1,
+        fixtures: [
+          {
+            id: 'talking-head-10s',
+            kind: 'manifest',
+            description: 'Names a transcript the manifest does not hold.',
+            duration_s: 10,
+            manifest_fixture: 'RW-9',
+            manifest_file: 'source.mov',
+            manifest_transcript_file: 'missing-reference.json',
+            start_s: 60,
+          },
+        ],
+      };
+      const fixtures = await resolveBenchFixtures(repoRoot, fixturesFile, {
+        env: {},
+        cacheDir,
+        signal: new AbortController().signal,
+      });
+      expect(fixtures[0]?.path).toBeUndefined();
+      expect(fixtures[0]?.referenceTranscriptPath).toBeUndefined();
+      expect(fixtures[0]?.unavailableReason).toContain('RW-9');
+      expect(fixtures[0]?.unavailableReason).toContain('missing-reference.json');
+    } finally {
+      rmSync(repoRoot, { recursive: true, force: true });
+      rmSync(fixturesRoot, { recursive: true, force: true });
+      rmSync(cacheDir, { recursive: true, force: true });
+    }
+  });
+
   it('records why a manifest file name matches no manifest entry', async () => {
     const repoRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-manifest-miss-'));
     const fixturesRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-manifest-miss-root-'));
