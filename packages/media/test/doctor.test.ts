@@ -613,6 +613,21 @@ describe('runDoctorChecks machine guard failures', () => {
     expect(found.hint).toContain('mkdir -p');
     expect(found.hint).toContain('.cache/cutroom');
   });
+
+  it('names the configured GPU lock folder in the finding and fix (task P14.08)', async () => {
+    const customLock = join(tmpdir(), 'cutroom-custom-gpu-lock', 'gpu.lock');
+    const customDirectory = dirname(customLock);
+    const report = await runDoctorChecks({
+      ...healthyOptions({ lockDirWritable: () => Promise.resolve(false) }),
+      env: { CUTROOM_GPU_LOCK_PATH: customLock },
+    });
+
+    const found = findingByCode(report, LOCK_DIR_CODE);
+    expect(found.data?.gpuDirectory).toBe(customDirectory);
+    expect(found.hint).toContain(customDirectory);
+    const action = report.fixActions.find((candidate) => candidate.code === LOCK_DIR_CODE);
+    expect(action?.command).toContain(customDirectory);
+  });
 });
 
 describe('runDoctorChecks OpenRouter key check (name only)', () => {
@@ -798,6 +813,32 @@ describe('real filesystem doctor probes', () => {
     const status = await probeFontsStatus(tempDirectory);
 
     expect(status.manifestPresent).toBe(false);
+  });
+
+  it('verifies the configured fonts folder override and doctor uses it (task P14.08)', async () => {
+    const files = { 'Vazirmatn-Bold.ttf': 'bold-bytes', 'OFL.txt': 'license-bytes' };
+    writeFontsRepo(files);
+    // The install folder is incomplete; only the override is complete.
+    rmSync(join(tempDirectory, 'assets', 'fonts', 'Vazirmatn-Bold.ttf'));
+    const overrideDirectory = join(tempDirectory, 'custom-fonts');
+    mkdirSync(overrideDirectory, { recursive: true });
+    for (const [fileName, content] of Object.entries(files)) {
+      writeFileSync(join(overrideDirectory, fileName), content);
+    }
+
+    const status = await probeFontsStatus(tempDirectory, overrideDirectory);
+    expect(status.missing).toEqual([]);
+    expect(status.mismatched).toEqual([]);
+
+    const otherProbes: Partial<DoctorProbes> = { ...healthyProbes() };
+    Reflect.deleteProperty(otherProbes, 'fontsStatus');
+    const report = await runDoctorChecks({
+      repoRoot: tempDirectory,
+      env: { CUTROOM_FONTS_DIR: overrideDirectory },
+      expectedHyperframesVersion: '0.10.27',
+      probes: otherProbes,
+    });
+    expect(report.findings.map((finding) => finding.code)).not.toContain(FONTS_CODE);
   });
 
   it('sums a directory tree for the cache size probe', async () => {

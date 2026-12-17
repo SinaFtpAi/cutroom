@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
+import { resolveGpuLockPath } from '@cutroom/core';
 import { z } from 'zod';
 
 import {
@@ -204,6 +205,7 @@ export async function runDoctorChecks(options: DoctorOptions = {}): Promise<Doct
     ...(expectedHyperframesVersion === undefined ? {} : { expectedHyperframesVersion }),
     minimumDiskFreeBytes: options.minimumDiskFreeBytes ?? MINIMUM_DISK_FREE_BYTES,
     cacheSizeLimitBytes: options.cacheSizeLimitBytes ?? CACHE_SIZE_LIMIT_BYTES,
+    gpuLockDirectory: dirname(resolveGpuLockPath(env)),
   };
   const outcomes = await runAllChecks(context);
   const findings = outcomes.flatMap((outcome) =>

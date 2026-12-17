@@ -37,7 +37,7 @@ const TEXT_FRAGMENTS = [
   'ـه',
   'agent',
   'plan',
-  '@sina_codes',
+  '@demo_codes',
   'C++',
   'é',
 ] as const;

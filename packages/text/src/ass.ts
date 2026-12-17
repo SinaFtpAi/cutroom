@@ -14,7 +14,7 @@ import { resolveHighlightPhrases } from './highlight-phrase.js';
  * the preset band style: ExtraBold Vazirmatn (preset weight 800, the
  * pinned file in `assets/fonts/`) at the story block's 76 px, white text
  * on the dark band of `blocks/captions/story/style.css` drawn as a
- * libass opaque box (BorderStyle 3, the Siavash story form: box padding
+ * libass opaque box (BorderStyle 3, the Demo2 story form: box padding
  * 20, shadow 6, margins 90, MarginV 165 from Studio's `captions.ass`
  * and PLAN.md caption decisions).
  *

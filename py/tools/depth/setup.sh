@@ -59,7 +59,7 @@ if [ "${GOT}" != "${CKPT_SHA256}" ]; then
 fi
 
 # 3. Python env (the ml extra uses the pinned CPU torch index).
-export UV_CACHE_DIR="${UV_CACHE_DIR:-/home/sina/.cache/cutroom/uv-cache}"
+export UV_CACHE_DIR="${UV_CACHE_DIR:-$HOME/.cache/cutroom/uv-cache}"
 cd "${HERE}"
 uv sync --project "${ROOT}/py" --package depth --extra ml
 

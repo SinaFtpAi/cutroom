@@ -78,7 +78,7 @@ describe('cutroom plan', () => {
     expect(envelope.command).toBe('plan');
     expect(envelope.ok).toBe(true);
     expect(envelope.findings).toEqual([]);
-    expect(result.preset).toBe('sina/reel');
+    expect(result.preset).toBe('demo/reel');
     expect(typeof result.edit).toBe('string');
 
     const nodes = planNodes(result);
@@ -153,7 +153,7 @@ describe('cutroom plan', () => {
           'version: 1',
           'extends: base/reel',
           'creator:',
-          '  id: sina',
+          '  id: demo',
           'nodes:',
           '  voice-enhance:',
           '    engine: mossformer2',
@@ -317,7 +317,7 @@ describe('cutroom plan', () => {
           'version: 1',
           'extends: base/story',
           'creator:',
-          '  id: sina',
+          '  id: demo',
           'captions:',
           '  engine: libass',
           '  style: band',
@@ -331,7 +331,7 @@ describe('cutroom plan', () => {
         editYaml: [
           'version: 1',
           'kind: story',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Libass story plan',
           'sources:',
           '  - id: A',
@@ -386,7 +386,7 @@ describe('cutroom plan', () => {
           'version: 1',
           'extends: base/story',
           'creator:',
-          '  id: sina',
+          '  id: demo',
           'captions:',
           '  engine: libass',
           '  style: band',
@@ -400,7 +400,7 @@ describe('cutroom plan', () => {
         editYaml: [
           'version: 1',
           'kind: story',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Libass story without fonts',
           'sources:',
           '  - id: A',
@@ -507,7 +507,7 @@ describe('cutroom plan', () => {
         editYaml: [
           'version: 1',
           'kind: reel',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: External segments plan',
           'sources:',
           '  - id: A',
@@ -541,7 +541,7 @@ describe('cutroom plan', () => {
         editYaml: [
           'version: 1',
           'kind: reel',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Bad overrides reel',
           'sources:',
           '  - id: A',
@@ -574,7 +574,7 @@ describe('cutroom plan', () => {
         editYaml: [
           'version: 1',
           'kind: reel',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Unknown source reel',
           'sources:',
           '  - id: A',
@@ -640,7 +640,7 @@ describe('cutroom plan', () => {
         editYaml: [
           'version: 1',
           'kind: reel',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Missing segments plan',
           'sources:',
           '  - id: A',
@@ -668,7 +668,7 @@ describe('cutroom plan', () => {
         editYaml: [
           'version: 1',
           'kind: reel',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Unknown source human reel',
           'sources:',
           '  - id: A',

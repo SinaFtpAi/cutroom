@@ -30,7 +30,7 @@ git -C "${CACHE}/sam2" fetch -q origin
 git -C "${CACHE}/sam2" checkout -q "${SAM2_COMMIT}"
 
 # 2. Python env (the ml extra: CUDA 12.6 torch, as in the mattehq tool).
-export UV_CACHE_DIR="${UV_CACHE_DIR:-/home/sina/.cache/cutroom/uv-cache}"
+export UV_CACHE_DIR="${UV_CACHE_DIR:-$HOME/.cache/cutroom/uv-cache}"
 uv sync --project "${ROOT}/py" --package segment --extra ml
 
 # 3. The SAM 2.1 hiera-large checkpoint, fetched once and hash-checked.

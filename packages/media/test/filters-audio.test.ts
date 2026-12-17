@@ -24,7 +24,7 @@ import { expectFilterArgumentError } from './filter-test-helpers.js';
 /**
  * Golden strings for the audio filter builders (task P2.03). Several
  * goldens reproduce the exact filter text Studio's kit `mix.py` and
- * `music.py` and the Siavash story build already run in production.
+ * `music.py` and the Demo2 story build already run in production.
  */
 describe('audio filter builders', () => {
   it('builds atrim from seconds and rejects empty or inverted ranges', () => {
@@ -45,7 +45,7 @@ describe('audio filter builders', () => {
   });
 
   it('builds afade for in and out fades', () => {
-    // Siavash build.py segment audio chain
+    // Demo2 build.py segment audio chain
     expect(afade({ type: 'in', startTimeSeconds: 0, durationSeconds: 0.05 })).toBe(
       'afade=t=in:st=0:d=0.05',
     );
@@ -58,7 +58,7 @@ describe('audio filter builders', () => {
   });
 
   it('builds highpass and lowpass with the short option names', () => {
-    // kit/mix.py bed EQ and Siavash build.py: highpass=f=HZ
+    // kit/mix.py bed EQ and Demo2 build.py: highpass=f=HZ
     expect(highpass({ frequencyHz: 40 })).toBe('highpass=f=40');
     expect(highpass({ frequencyHz: 80, widthType: 'q', width: 0.707, poles: 2 })).toBe(
       'highpass=f=80:t=q:w=0.707:p=2',
@@ -99,7 +99,7 @@ describe('audio filter builders', () => {
   });
 
   it('builds the loudnorm measure form used by Studio two-pass mastering', () => {
-    // kit/mix.py and Siavash build.py measure pass
+    // kit/mix.py and Demo2 build.py measure pass
     expect(loudnormMeasure({ integratedLufs: -14, truePeakDb: -1.5 })).toBe(
       'loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json',
     );
@@ -109,7 +109,7 @@ describe('audio filter builders', () => {
   });
 
   it('builds the loudnorm apply form from a measurement', () => {
-    // kit/mix.py and Siavash build.py apply pass, in Studio option order
+    // kit/mix.py and Demo2 build.py apply pass, in Studio option order
     expect(
       loudnormApply(
         { integratedLufs: -14, truePeakDb: -1.5 },

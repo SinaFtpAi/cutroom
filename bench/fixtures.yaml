@@ -3,27 +3,30 @@ version: 1
 # slices are .mov with an audio stream but no extracted wav, so the
 # wav-in voice-enhance tool stays off them; the synthetic clip is
 # video-only (no audio stream), so the audio-decode nodes stay off it.
+# Manifest fixtures name their media and transcript by file name only
+# (task P14.08): the full paths behind the manifest fixture stay in
+# fixtures.manifest.yaml, outside the public bench list.
 fixtures:
   - id: talking-head-10s
     kind: manifest
-    description: Ten seconds of talking head with speech from reel 15.
+    description: Ten seconds of talking head with speech from the RW-1 fixture.
     duration_s: 10
     manifest_fixture: RW-1
-    path: creators/sina/reels/15-twenty-times-faster/footage/R15.MOV
+    manifest_file: R15.MOV
     start_s: 60
-    reference_transcript: creators/sina/reels/15-twenty-times-faster/transcripts/R15-aligned.json
+    manifest_transcript_file: R15-aligned.json
     applicable_nodes:
       - transcribe
       - align
       - voice-clean
   - id: reel-60s
     kind: manifest
-    description: Sixty seconds of the reel 15 section starting at one minute.
+    description: Sixty seconds of the RW-1 section starting at one minute.
     duration_s: 60
     manifest_fixture: RW-1
-    path: creators/sina/reels/15-twenty-times-faster/footage/R15.MOV
+    manifest_file: R15.MOV
     start_s: 60
-    reference_transcript: creators/sina/reels/15-twenty-times-faster/transcripts/R15-aligned.json
+    manifest_transcript_file: R15-aligned.json
     applicable_nodes:
       - transcribe
       - align

@@ -20,7 +20,7 @@ import {
  * ffmpeg filter text; `atempo` outside the 0.5..2 range returns a comma
  * chain of several `atempo` filters, which the chain joiners and graph
  * accept like any other built filter string. Where Studio's kit scripts
- * run a form in production (`mix.py`, `music.py`) or the Siavash story
+ * run a form in production (`mix.py`, `music.py`) or the Demo2 story
  * build does, the output reproduces that form.
  */
 
@@ -192,7 +192,7 @@ export interface AfadeOptions {
 }
 
 /**
- * Builds an `afade` filter. The Siavash segment chain fades every shot
+ * Builds an `afade` filter. The Demo2 segment chain fades every shot
  * in and out with this; the kit music tail fades the looped bed out.
  *
  * @param options - Direction, window and curve.
@@ -283,7 +283,7 @@ function biquadShelf(filterName: string, options: BiquadShelfOptions): string {
 }
 
 /**
- * Builds a `highpass` filter. Studio's bed EQ and the Siavash segment
+ * Builds a `highpass` filter. Studio's bed EQ and the Demo2 segment
  * audio both run `highpass=f=HZ`.
  *
  * @param options - Cutoff frequency and optional shaping.

@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 
 import {
   CutroomError,
@@ -8,6 +8,7 @@ import {
   finding,
   fontManifestForDir,
   plannedRegistry,
+  resolveFontsDir,
   selectTargets,
   summarizePlan,
 } from '@cutroom/core';
@@ -119,8 +120,9 @@ export function planCommand(
   // A libass preset burns with the install fonts; an unfetched
   // assets/fonts must refuse here instead of being passed blindly
   // into a silent system-font fallback (task P3.08 review round 2,
-  // finding 7).
-  const fontsDir = join(context.repoRoot, 'assets', 'fonts');
+  // finding 7). The folder is configuration (task P14.08):
+  // CUTROOM_FONTS_DIR wins over the install checkout's assets/fonts.
+  const fontsDir = resolveFontsDir(context.repoRoot, context.env);
   if (resolution.resolved.value.captions?.engine === 'libass') {
     const fontsFinding = installFontsFinding(fontsDir);
     if (fontsFinding !== undefined) {
@@ -132,9 +134,8 @@ export function planCommand(
   try {
     const compileOptions: CompileOptions = {
       editDir,
-      // The install fonts folder (task P3.08 review, finding 4): a
-      // libass preset needs it to compile at all, and plan runs from
-      // the install checkout, so the folder is repoRoot/assets/fonts.
+      // The configured install fonts folder (task P3.08 review,
+      // finding 4): a libass preset needs it to compile at all.
       fontsDir,
       fontsManifest: fontManifestForDir(fontsDir),
       builtinBlocksDir: join(context.repoRoot, 'blocks'),

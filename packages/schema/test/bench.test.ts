@@ -18,11 +18,51 @@ describe('BenchFixtureSchema', () => {
       description: 'Ten seconds of talking head from reel 15.',
       duration_s: 10,
       manifest_fixture: 'RW-1',
-      path: 'creators/sina/reels/15/footage/R15.MOV',
+      path: 'creators/demo/reels/15/footage/R15.MOV',
       start_s: 60,
-      reference_transcript: 'creators/sina/reels/15/transcripts/R15.json',
+      reference_transcript: 'creators/demo/reels/15/transcripts/R15.json',
     });
     expect(parsed.success).toBe(true);
+  });
+
+  it('accepts a manifest fixture named by manifest file names instead of private paths', () => {
+    // Task P14.08 part c: the shipped bench list must not carry the
+    // maintainer's private fixture paths, so a manifest fixture can
+    // name its media and transcript by file name only; the bench
+    // resolver finds the full paths in fixtures.manifest.yaml.
+    const parsed = BenchFixtureSchema.safeParse({
+      id: 'talking-head-10s',
+      kind: 'manifest',
+      description: 'Ten seconds of talking head with speech.',
+      duration_s: 10,
+      manifest_fixture: 'RW-1',
+      manifest_file: 'source.mov',
+      manifest_transcript_file: 'reference.json',
+      start_s: 60,
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it('refuses manifest file names without the manifest fixture id they look up', () => {
+    expect(
+      BenchFixtureSchema.safeParse({
+        id: 'broken',
+        kind: 'manifest',
+        description: 'Names a file but no manifest fixture.',
+        duration_s: 10,
+        manifest_file: 'source.mov',
+      }).success,
+    ).toBe(false);
+    expect(
+      BenchFixtureSchema.safeParse({
+        id: 'broken',
+        kind: 'manifest',
+        description: 'Names a transcript but no manifest fixture.',
+        duration_s: 10,
+        path: 'a/b.mov',
+        manifest_transcript_file: 'reference.json',
+      }).success,
+    ).toBe(false);
   });
 
   it('accepts a synthetic fixture without a manifest path', () => {

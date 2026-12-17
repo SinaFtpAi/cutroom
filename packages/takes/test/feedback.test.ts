@@ -51,8 +51,8 @@ describe('picks feedback writers (P7.10)', () => {
     const workspaceRoot = await makeTempWorkspace();
     const event = await recordPicksChange(workspaceRoot, {
       edit: 'reels/demo',
-      formatId: 'sina/reel',
-      authorId: 'sina',
+      formatId: 'demo/reel',
+      authorId: 'demo',
       lineId: 'L01',
       takeId: 'take-2',
     });
@@ -63,8 +63,8 @@ describe('picks feedback writers (P7.10)', () => {
     expect(event.kind).toBe('direct-change');
     expect(event.station).toBe('takes');
     expect(event.edit).toBe('reels/demo');
-    expect(event.formatId).toBe('sina/reel');
-    expect(event.authorId).toBe('sina');
+    expect(event.formatId).toBe('demo/reel');
+    expect(event.authorId).toBe('demo');
     expect(event.topic).toBe('L01');
     expect(event.text).toBe('Picked take take-2 for line L01.');
     expect(event.responseDiff).toEqual({ lineId: 'L01', takeId: 'take-2' });
@@ -111,7 +111,7 @@ describe('picks feedback writers (P7.10)', () => {
     const workspaceRoot = await makeTempWorkspace();
     const event = await recordPicksNote(workspaceRoot, {
       edit: 'reels/demo',
-      authorId: 'sepehr',
+      authorId: 'demo3',
       lineId: 'L09',
       text: 'Check the mouth shape on this take.',
     });

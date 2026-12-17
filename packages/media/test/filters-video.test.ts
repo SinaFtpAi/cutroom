@@ -26,7 +26,7 @@ import { expectFilterArgumentError } from './filter-test-helpers.js';
 /**
  * Golden strings for the video filter builders (task P2.03). Several
  * goldens reproduce the exact filter text Studio's kit scripts and the
- * Siavash story build already run in production.
+ * Demo2 story build already run in production.
  */
 describe('video filter builders', () => {
   it('builds trim from seconds and from frames', () => {
@@ -98,7 +98,7 @@ describe('video filter builders', () => {
     expectFilterArgumentError(() => scale({ width: 0, height: 10 }));
   });
 
-  it('builds crop, including the Siavash punch crop expressions', () => {
+  it('builds crop, including the Demo2 punch crop expressions', () => {
     expect(crop({ width: 'iw/1.5', height: 'ih/1.5', x: '(iw-ow)/2', y: '(ih-oh)*0.42' })).toBe(
       'crop=iw/1.5:ih/1.5:(iw-ow)/2:(ih-oh)*0.42',
     );
@@ -151,7 +151,7 @@ describe('video filter builders', () => {
 
   it('builds unsharp positional values with ffmpeg defaults', () => {
     expect(unsharp()).toBe('unsharp=5:5:1:5:5:0');
-    // Siavash build.py: unsharp=5:5:0.45:5:5:0.0 (0.0 formats as 0)
+    // Demo2 build.py: unsharp=5:5:0.45:5:5:0.0 (0.0 formats as 0)
     expect(unsharp({ lumaAmount: 0.45, chromaAmount: 0 })).toBe('unsharp=5:5:0.45:5:5:0');
     expectFilterArgumentError(() => unsharp({ lumaMatrixX: 4 }));
     expectFilterArgumentError(() => unsharp({ lumaAmount: 9 }));
@@ -174,7 +174,7 @@ describe('video filter builders', () => {
     expectFilterArgumentError(() => setparams({}));
   });
 
-  it('builds video fade, including the Siavash card alpha fade', () => {
+  it('builds video fade, including the Demo2 card alpha fade', () => {
     expect(fade({ type: 'in', startTimeSeconds: 12.5, durationSeconds: 0.4, alpha: true })).toBe(
       'fade=t=in:st=12.5:d=0.4:alpha=1',
     );
@@ -194,7 +194,7 @@ describe('video filter builders', () => {
     expect(subtitles({ filename: '/caps.ass', fontsDir: '/fonts' })).toBe(
       'subtitles=/caps.ass:fontsdir=/fonts',
     );
-    // Siavash build.py: ass=CAPTIONS_PATH:fontsdir=FONTS_DIR
+    // Demo2 build.py: ass=CAPTIONS_PATH:fontsdir=FONTS_DIR
     expect(ass({ filename: '/edit/captions.ass', fontsDir: '/assets/fonts' })).toBe(
       'ass=/edit/captions.ass:fontsdir=/assets/fonts',
     );

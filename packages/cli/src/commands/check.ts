@@ -23,6 +23,7 @@ import {
   loadRunState,
   rangeOf,
   rateFromFps,
+  resolveFontsDir,
   secondsToFrame,
   toFrame,
 } from '@cutroom/core';
@@ -2242,7 +2243,7 @@ export async function checkCommand(
           })),
           markers,
           palette: preset.graphics?.palette ?? {},
-          fontsDir: join(context.repoRoot, 'assets', 'fonts'),
+          fontsDir: resolveFontsDir(context.repoRoot, context.env),
           stageDir,
         });
         publishFramingFactsOnPage(generated.pageFile, productionFraming);

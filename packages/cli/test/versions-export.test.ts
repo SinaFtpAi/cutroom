@@ -54,7 +54,7 @@ async function seedStore(dataFile: string): Promise<void> {
     workspaceId: '0193b0c4-7a2e-7c3d-8f00-0000000000b1',
     creatorId: '0193b0c4-7a2e-7c3d-8f00-0000000000c1',
     kind: 'story',
-    creatorSlug: 'siavash',
+    creatorSlug: 'demo2',
     workspaceName: 'studio',
   });
   await versions.publishFormatVersion(format.id, {
@@ -71,7 +71,7 @@ async function seedStore(dataFile: string): Promise<void> {
     spec: {
       version: 1,
       kind: 'story',
-      preset: 'siavash/story',
+      preset: 'demo2/story',
       title: 'CLI story',
       sources: [{ id: 'A', path: 'footage/cli.mov' }],
       segments: [{ id: 'L01', source: 'A', in: 0, out: 2 }],
@@ -79,7 +79,7 @@ async function seedStore(dataFile: string): Promise<void> {
     author: 'user:creator-1',
     reason: 'First version.',
     formatId: format.id,
-    creatorSlug: 'siavash',
+    creatorSlug: 'demo2',
     slug: 'cli-story',
     number: 1,
   });
@@ -105,7 +105,7 @@ describe('cutroom pull, push and export (P9.13)', () => {
     const editedSpec = {
       version: 1,
       kind: 'story',
-      preset: 'siavash/story',
+      preset: 'demo2/story',
       title: 'CLI story edited',
       sources: [{ id: 'A', path: 'footage/cli.mov' }],
       segments: [{ id: 'L01', source: 'A', in: 0, out: 2 }],
@@ -169,9 +169,9 @@ describe('cutroom pull, push and export (P9.13)', () => {
     const result = resultRecord(parseEnvelopeJson(capture.stdoutText()));
     expect(result.formats).toBe(1);
     expect(result.edits).toBe(1);
-    expect(existsSync(join(outDir, 'creators/siavash/stories/01-cli-story/edit.yaml'))).toBe(true);
-    expect(existsSync(join(outDir, 'presets/siavash/story.yaml'))).toBe(true);
-    expect(readFileSync(join(outDir, 'presets/siavash/story.yaml'), 'utf8')).toContain(
+    expect(existsSync(join(outDir, 'creators/demo2/stories/01-cli-story/edit.yaml'))).toBe(true);
+    expect(existsSync(join(outDir, 'presets/demo2/story.yaml'))).toBe(true);
+    expect(readFileSync(join(outDir, 'presets/demo2/story.yaml'), 'utf8')).toContain(
       'version: 1',
     );
   });

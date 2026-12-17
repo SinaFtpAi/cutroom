@@ -3,7 +3,7 @@ import type { Finding } from '@cutroom/core';
 
 /**
  * Cue QA (task P5.03): the frame-exact checks the Studio series cue
- * list QA ran (`system/studio/tools/cues.py`, playbook 2026-11-06
+ * list QA ran (`the legacy cue QA tool`, playbook 2026-11-06
  * anchor lessons), ported to resolved Cutroom cues. Word-anchored
  * cues must land within one frame of their spoken word, cues on one
  * layer must not overlap unless the layer allows it, and a cue crop
@@ -70,7 +70,7 @@ export interface CueQaRect {
 
 /**
  * The 9:16 reel safe area from the Studio cue QA defaults
- * (`DEFAULT_SAFE_AREA` in `system/studio/tools/cues.py`): it keeps
+ * (`DEFAULT_SAFE_AREA` in `the legacy cue QA tool`): it keeps
  * graphics clear of the top status bar, the bottom captions, and
  * the side action rail on a 1080 by 1920 export.
  */

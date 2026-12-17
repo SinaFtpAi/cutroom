@@ -169,6 +169,7 @@ export {
   AUDIO_CHAIN_MIN_LIMITER,
   AUDIO_CHAIN_MIN_TRUE_PEAK_DB,
   COMPILE_ERROR_CODE,
+  FONTS_DIR_ENV_VAR,
   HEAD_TRACK_ASSET_KEY,
   MIX_MAX_HIGHPASS_HZ,
   MIX_MAX_UNDER_VOICE_LU,
@@ -179,9 +180,11 @@ export {
   compileReelShape,
   compileStoryShape,
   fontManifestForDir,
+  fontsDirFromEnv,
   plannedNodeKinds,
   plannedRegistry,
   rateFromFps,
+  resolveFontsDir,
   sourceAssetKey,
   sourceAudioAssetKey,
 } from './compile.js';
@@ -200,9 +203,12 @@ export type { ExecutePlanOptions, RunOutcome } from './executor.js';
 export {
   HEAVY_LOCK_PATH,
   GPU_LOCK_PATH,
+  GPU_LOCK_PATH_ENV_VAR,
   LOCK_IO_CODE,
   STALE_LOCK_TAKEOVER_CODE,
   FileLocks,
+  gpuLockPathFromEnv,
+  resolveGpuLockPath,
 } from './locks.js';
 export type { FileLocksOptions, LockHandle, Locks } from './locks.js';
 export { fingerprintIssue, normaliseIssueMessage } from './issues/fingerprint.js';
@@ -256,7 +262,7 @@ export type {
   SyncPushReport,
   SyncTransport,
 } from './sync/index.js';
-export { CompletePresetSchema, explainPreset, resolvePreset } from './preset.js';
+export { CompletePresetSchema, explainPreset, resolvePreset, textBanDashes } from './preset.js';
 export type { PresetExplanation, PresetExplanationEntry, Resolved } from './preset.js';
 export { OldCutSchema, readOldCut, resolveMigrateSourceDir } from './migrate/cut.js';
 export type {

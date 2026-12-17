@@ -399,8 +399,8 @@ describe.skipIf(databaseUrl === undefined)(
           .values({
             id: creatorId,
             workspace_id: workspaceId,
-            slug: 'siavash',
-            display_name: 'Siavash',
+            slug: 'demo2',
+            display_name: 'Demo2',
             handle: null,
           })
           .execute();

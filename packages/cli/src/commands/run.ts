@@ -61,6 +61,7 @@ import {
   outputAssetKey,
   plannedRegistry,
   rateFromFps,
+  resolveFontsDir,
   selectTargets,
   sourceAssetKey,
   sourceAudioAssetKey,
@@ -745,7 +746,9 @@ export async function runCommand(
       const explicitDir =
         context.workspaceDir === undefined ? undefined : resolve(context.cwd, context.workspaceDir);
       const workspaceLoad = findWorkspace(editDir, explicitDir, context.env);
-      const fontsDir = join(context.repoRoot, 'assets', 'fonts');
+      // Configured install fonts folder (task P14.08):
+      // CUTROOM_FONTS_DIR wins over the checkout's assets/fonts.
+      const fontsDir = resolveFontsDir(context.repoRoot, context.env);
       if (resolution.resolved.value.captions?.engine === 'libass') {
         const fontsFinding = installFontsFinding(fontsDir);
         if (fontsFinding !== undefined) {

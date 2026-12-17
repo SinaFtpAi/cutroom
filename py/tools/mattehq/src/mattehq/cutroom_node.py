@@ -2,7 +2,7 @@
 
 Run as ``python -m mattehq.cutroom_node matte``, it reads one request on
 stdin (architecture.md section 6), takes the shared GPU lock when the
-matte runs on the GPU (``~/.cache/sina-tools/gpu.lock``, section 9),
+matte runs on the GPU (``~/.cache/cutroom/gpu.lock``, section 9),
 downloads the BiRefNet weights on first use into
 ``~/.cache/cutroom/models/mattehq`` with a SHA-256 check, writes the
 alpha video to ``tmp_dir``, moves it into ``out_dir``, and answers with

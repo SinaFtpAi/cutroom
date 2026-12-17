@@ -9,6 +9,8 @@
 #   - Python checks when `py/pyproject.toml` exists (P0.06)
 #   - licence check when `scripts/check-licences.mjs` exists (P0.07)
 #   - secret scan when `scripts/scan-secrets.mjs` exists (P0.07)
+#   - generic check when `scripts/check-generic.mjs` exists (P14.08); it
+#     reports SKIP, never PASS, while `CUTROOM_BANNED_FILE` is unset
 #
 # Coverage floors (`plan/testing.md` section 1) are enforced from P1:
 # run with `COVERAGE_ENFORCE=1` and the Vitest configs turn coverage on
@@ -85,6 +87,13 @@ if [[ -f "scripts/check-glossary.mjs" ]]; then
   node scripts/check-glossary.mjs
 else
   echo "==> glossary check skipped (no scripts/check-glossary.mjs yet)"
+fi
+
+if [[ -f "scripts/check-generic.mjs" ]]; then
+  echo "==> generic check"
+  node scripts/check-generic.mjs
+else
+  echo "==> generic check skipped (no scripts/check-generic.mjs yet)"
 fi
 
 echo "==> ci green"

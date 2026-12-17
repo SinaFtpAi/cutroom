@@ -1,9 +1,9 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, stat, statfs, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
+import { CutroomError, resolveFontsDir, resolveGpuLockPath } from '@cutroom/core';
 import { z } from 'zod';
 
 import { detectMemoryCapKind, run } from '../spawn.js';
@@ -256,15 +256,18 @@ export async function probeOpenRouterKeyPresent(
 
 /**
  * Verifies every pinned font in `<repoRoot>/scripts/fonts.json`
- * against the files under its target directory: absent files are
- * `missing`, files whose SHA-256 differs are `mismatched`. An
+ * against the files under its target directory (or the configured
+ * fonts folder when `fontsDir` is given, task P14.08): absent files
+ * are `missing`, files whose SHA-256 differs are `mismatched`. An
  * unreadable manifest, or a target directory escaping the repo,
  * reports `manifestPresent: false` so the check fails kindly.
  *
  * @param repoRoot - Repo root holding `scripts/fonts.json`.
+ * @param fontsDir - Resolved fonts folder override (`CUTROOM_FONTS_DIR`
+ *   or the install `assets/fonts`); defaults to the manifest target.
  * @returns Font presence and hash state by file name.
  */
-export async function probeFontsStatus(repoRoot: string): Promise<FontsProbe> {
+export async function probeFontsStatus(repoRoot: string, fontsDir?: string): Promise<FontsProbe> {
   let manifestText: string;
   try {
     manifestText = await readFile(join(repoRoot, 'scripts', 'fonts.json'), 'utf8');
@@ -286,10 +289,11 @@ export async function probeFontsStatus(repoRoot: string): Promise<FontsProbe> {
   if (targetDir.startsWith('/') || targetParts.includes('..')) {
     return { manifestPresent: false, total: 0, missing: [], mismatched: [] };
   }
+  const resolvedFontsDir = fontsDir ?? join(repoRoot, targetDir);
   const missing: string[] = [];
   const mismatched: string[] = [];
   for (const entry of files) {
-    const filePath = join(repoRoot, targetDir, entry.file);
+    const filePath = join(resolvedFontsDir, entry.file);
     let content: Buffer;
     try {
       content = await readFile(filePath);
@@ -500,12 +504,15 @@ export function createRealDoctorProbes(options: {
     // and probes writability; creating them here is intentional.
     lockDirWritable: async () => {
       const heavyDirectory = join(homedir(), '.cache', 'cutroom');
-      const gpuDirectory = join(homedir(), '.cache', 'sina-tools');
+      // The GPU lock directory follows the same CUTROOM_GPU_LOCK_PATH
+      // config as the locks themselves (task P14.08), so doctor probes
+      // the folder the runs will actually contend on.
+      const gpuDirectory = dirname(resolveGpuLockPath(env));
       const heavyWritable = await probeLockDirWritable(heavyDirectory);
       const gpuWritable = await probeLockDirWritable(gpuDirectory);
       return heavyWritable && gpuWritable;
     },
     openRouterKeyPresent: async () => probeOpenRouterKeyPresent(options.env, repoRoot),
-    fontsStatus: async () => probeFontsStatus(repoRoot),
+    fontsStatus: async () => probeFontsStatus(repoRoot, resolveFontsDir(repoRoot, env)),
   };
 }

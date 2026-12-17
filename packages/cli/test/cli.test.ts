@@ -222,7 +222,7 @@ describe('CLI shell: human rendering, colour and quiet', () => {
         editYaml: [
           'version: 1',
           'kind: reel',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'bogus_key: true',
           'sources:',
           '  - id: A',
@@ -258,7 +258,7 @@ describe('CLI shell: human rendering, colour and quiet', () => {
     const fixtureDir = makeTempDir();
     try {
       writeWorkspaceFixture(fixtureDir, {
-        editYaml: 'version: 1\nkind: reel\npreset: sina/reel\nbogus_key: true\n',
+        editYaml: 'version: 1\nkind: reel\npreset: demo/reel\nbogus_key: true\n',
       });
       const captured = captureCli({ cwd: fixtureDir });
       const exitCode = await runCli(['lint', fixtureDir, '--no-color'], captured.io);

@@ -348,7 +348,7 @@ describe('feedback-event sync handler (P9.12)', () => {
           kind: 'redo',
           editId: '/workspace/edits/one',
           topic: 'colour-grade-again',
-          authorId: 'sina-laptop',
+          authorId: 'demo-laptop',
           range: { start: 10, end: 20 },
         },
       });

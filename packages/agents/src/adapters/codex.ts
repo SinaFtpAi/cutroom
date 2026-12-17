@@ -520,7 +520,7 @@ export function createCodexAdapter(options: CodexAdapterOptions = {}): AgentAdap
       // A mapped name with its own `.codex-<name>` folder runs from
       // that profile, so its rollouts in any folder are never the
       // default account's; a mapped name with no folder (the kit map
-      // names the live default-home login, for example `sina`) runs
+      // names the live default-home login, for example `demo`) runs
       // from the default home itself. Folder checks are per distinct
       // mapped name, never per rollout.
       const profiledNames = new Set<string>();

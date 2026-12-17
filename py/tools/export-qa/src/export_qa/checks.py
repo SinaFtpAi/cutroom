@@ -1,7 +1,7 @@
 """Export-QA checks against the delivery profile (task P3.09).
 
 This module is the bridge port of Studio's
-``system/studio/tools/export_qa.py``: the same checks in the same
+``the legacy export QA tool``: the same checks in the same
 spirit - container and streams, video codec, displayed resolution
 and orientation, frame rate, pixel format, colour tags, head and
 tail black or frozen frames, the audio stream, and integrated

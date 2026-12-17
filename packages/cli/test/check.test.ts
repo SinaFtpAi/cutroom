@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { checkCommand } from '../src/commands/check.js';
 import { runCli } from '../src/index.js';
 
 import {
@@ -91,7 +92,7 @@ function fixturePresetYaml(blocks?: readonly string[]): string {
     'version: 1',
     'extends: base/reel',
     'creator:',
-    '  id: sina',
+    '  id: demo',
     'language:',
     '  ui: fa',
     '  digits: persian',
@@ -274,7 +275,7 @@ function fixtureEditYaml(cueLines: readonly string[] = []): string {
   return [
     'version: 1',
     'kind: reel',
-    'preset: sina/reel',
+    'preset: demo/reel',
     'title: Check fixture',
     'sources:',
     '  - id: A',
@@ -717,6 +718,29 @@ describe('cutroom check', () => {
       expect(envelope.result).toMatchObject({ framesAudited: 4, mediaAudited: false });
       expect(envelope.durationMs).toBeLessThan(20_000);
       expect(elapsed).toBeLessThan(20_000);
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
+  it('uses CUTROOM_FONTS_DIR for generated check pages (task P14.08)', async () => {
+    const dir = makeWorkspace({
+      blocks: ['starter/stat-counter'],
+      cueLines: [
+        '  - block: starter/stat-counter',
+        '    at: { segment: L01 }',
+        '    layer: front',
+        '    vars: { value: "1234" }',
+      ],
+    });
+    const customFonts = join(dir, 'missing-custom-fonts');
+    try {
+      await expect(
+        checkCommand(
+          { path: dir },
+          { cwd: dir, env: { CUTROOM_FONTS_DIR: customFonts }, repoRoot },
+        ),
+      ).rejects.toThrow(customFonts);
     } finally {
       removeTempDir(dir);
     }

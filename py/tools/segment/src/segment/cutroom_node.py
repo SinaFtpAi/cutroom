@@ -5,7 +5,7 @@ stdin (architecture.md section 6), tracks the clicked object through the
 ``video`` input with SAM 2.1 from the pinned clone and checkpoint in
 ``~/.cache/cutroom/models/segment``, writes the mask video to ``tmp_dir``,
 moves it into ``out_dir``, and answers with the single JSON response.
-GPU runs hold the shared GPU lock (``~/.cache/sina-tools/gpu.lock``,
+GPU runs hold the shared GPU lock (``~/.cache/cutroom/gpu.lock``,
 section 9); CPU runs report an info finding with the estimated time.
 
 Importing this module loads no ML stack: torch and SAM are imported

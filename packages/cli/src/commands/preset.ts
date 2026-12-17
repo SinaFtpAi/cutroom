@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 
 import { CutroomError, explainPreset, finding, resolvePreset } from '@cutroom/core';
 import type { Finding, PresetExplanation, Resolved } from '@cutroom/core';
@@ -206,6 +206,37 @@ export function readTextFileOrFinding(
 }
 
 /**
+ * Canonicalizes a path whose tail may not exist yet. `realpathSync` needs
+ * an existing path, so the nearest existing ancestor is realpathed and the
+ * missing tail is appended unchanged. Without this, a workspace reached
+ * through a symlinked folder (for example a symlinked temp root) compares
+ * a realpathed workspace folder against a non-realpathed `blocks` path and
+ * falsely reports that the folder escapes the workspace.
+ *
+ * @param candidatePath - Path to canonicalize.
+ * @returns The canonical path, with any missing tail preserved.
+ */
+function canonicalPathFor(candidatePath: string): string {
+  const missingTail: string[] = [];
+  let existingPath = resolve(candidatePath);
+  while (!existsSync(existingPath)) {
+    const parentPath = dirname(existingPath);
+    if (parentPath === existingPath) {
+      break;
+    }
+    missingTail.unshift(basename(existingPath));
+    existingPath = parentPath;
+  }
+  let canonicalExistingPath = existingPath;
+  try {
+    canonicalExistingPath = realpathSync(existingPath);
+  } catch {
+    // Keep the resolved path: the boundary check below still applies.
+  }
+  return join(canonicalExistingPath, ...missingTail);
+}
+
+/**
  * Loads and validates the workspace file in one folder.
  *
  * @param dir - Absolute folder that should hold the workspace file.
@@ -243,19 +274,12 @@ export function loadWorkspaceAt(
   // folder: a scoped MCP lint (or any lint under an edit boundary) must
   // never follow a workspace config path outside that boundary, and a
   // symlinked folder cannot redirect the walk either.
-  const canonicalDir = existsSync(dir) ? realpathSync(dir) : resolve(dir);
+  const canonicalDir = canonicalPathFor(dir);
   for (const keyPath of ['paths.presets', 'paths.blocks'] as const) {
     const relativeValue =
       keyPath === 'paths.presets' ? loaded.data.paths.presets : loaded.data.paths.blocks;
     const resolvedPath = resolve(dir, relativeValue);
-    let canonicalPath = resolvedPath;
-    if (existsSync(resolvedPath)) {
-      try {
-        canonicalPath = realpathSync(resolvedPath);
-      } catch {
-        canonicalPath = resolvedPath;
-      }
-    }
+    const canonicalPath = canonicalPathFor(resolvedPath);
     if (canonicalPath !== canonicalDir && !canonicalPath.startsWith(`${canonicalDir}${sep}`)) {
       return {
         ok: false,
@@ -329,10 +353,10 @@ export function findWorkspace(
  * Parses a preset name `<creator>/<kind>`: exactly two non-empty segments,
  * neither a dot segment (so a name can never escape the presets folder).
  * The kind segment is not restricted to `reel`/`story` here: a name like
- * `sina/nope` is well-shaped but matches no preset file, which is a
+ * `demo/nope` is well-shaped but matches no preset file, which is a
  * not-found finding (`CR-E1202`), not a usage error.
  *
- * @param presetName - Name as given, for example `sina/reel`.
+ * @param presetName - Name as given, for example `demo/reel`.
  * @returns The creator and kind, or undefined when the shape is wrong.
  */
 export function parsePresetName(presetName: string): { creator: string; kind: string } | undefined {
@@ -355,7 +379,7 @@ export function parsePresetName(presetName: string): { creator: string; kind: st
  * "did you mean" suggestions when a name matches nothing.
  *
  * @param workspace - Loaded workspace, when one was found.
- * @returns Sorted preset names such as `base/reel` and `sina/reel`.
+ * @returns Sorted preset names such as `base/reel` and `demo/reel`.
  */
 function availablePresetNames(workspace: LoadedWorkspace | undefined): string[] {
   const names = new Set<string>(['base/reel', 'base/story']);
@@ -415,7 +439,7 @@ function collectPresetLayers(
         findings: [
           finding(INVALID_EXTENDS_CODE, {
             message: `Preset name '${currentName}' is not a <creator>/<kind> name.`,
-            hint: 'Name presets as <creator>/<kind>, for example sina/reel or base/reel.',
+            hint: 'Name presets as <creator>/<kind>, for example demo/reel or base/reel.',
             data: { preset: currentName },
           }),
         ],
@@ -514,7 +538,7 @@ function collectPresetLayers(
  * are shared by those three commands; splitting them would let the paths
  * drift apart.
  *
- * @param presetName - Preset name such as `sina/reel` or `base/reel`.
+ * @param presetName - Preset name such as `demo/reel` or `base/reel`.
  * @param options - Workspace search folders, checkout root and overrides.
  * @returns The resolved preset, or every finding that stopped resolution.
  */
@@ -529,7 +553,7 @@ export function resolveNamedPreset(
       findings: [
         finding(USAGE_FINDING_CODE, {
           message: `Preset name '${presetName}' must look like <creator>/<kind>.`,
-          hint: 'Use a name such as sina/reel, siavash/story or base/reel.',
+          hint: 'Use a name such as demo/reel, demo/story or base/reel.',
           data: { preset: presetName },
         }),
       ],

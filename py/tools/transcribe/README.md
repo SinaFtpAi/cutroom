@@ -71,7 +71,7 @@ uv sync --extra fast # local engines (includes --extra local; or use --extra loc
 The first run clones the Taraneh code and downloads the model (about 3 GB)
 into `~/.cache`. With `--extra fast` installed, it also converts the model to
 CTranslate2 once (about 3 GB more, in
-`~/.cache/sina-transcribe/ct2/areffarhadi--Taraneh-WLarge-float16`). A run
+`~/.cache/cutroom/transcribe/ct2/areffarhadi--Taraneh-WLarge-float16`). A run
 prints `Converting ... to CTranslate2 (one time)` the first time and nothing
 after that. If you see `CTranslate2 conversion failed`, the run carries on
 with the slower Transformers decoder; delete that folder and run again.
@@ -102,7 +102,7 @@ meanwhile. Make the int8 weights once, into the same gitignored
 cache as the float16 copy:
 
 ```bash
-uv run transcribe convert            # writes ~/.cache/sina-transcribe/ct2/areffarhadi--Taraneh-WLarge-int8
+uv run transcribe convert            # writes ~/.cache/cutroom/transcribe/ct2/areffarhadi--Taraneh-WLarge-int8
 uv run transcribe run take-03.mov --engine taraneh-ct2-int8
 ```
 
@@ -111,7 +111,7 @@ uv run transcribe run take-03.mov --engine taraneh-ct2-int8
 preprocessor files) next to the weights, prints the sha256 of
 `model.bin` and records it in `scripts/models.json` at the repo root
 (`--models-json` overrides that path). Verify a cached copy with
-`sha256sum ~/.cache/sina-transcribe/ct2/areffarhadi--Taraneh-WLarge-int8/model.bin`.
+`sha256sum ~/.cache/cutroom/transcribe/ct2/areffarhadi--Taraneh-WLarge-int8/model.bin`.
 The checkpoint licence is MIT (model card), recorded with the hash.
 Decoder threads come from `taraneh.threads` in
 `config/transcribe.yaml` (0 = CTranslate2 default); set it to the
@@ -164,7 +164,7 @@ uv run transcribe run take-03.mov -o out/take-03.json --engine whisper
 uv run transcribe bakeoff test-10s.mov -o bakeoff/
 ```
 
-**First real run (2026-10-13), about 28 minutes of Sina's takes:** Taraneh's
+**First real run (2026-10-13), about 28 minutes of Demo's takes:** Taraneh's
 Persian is accurate and its word times are usable for cutting. English terms
 often come out in Persian script, so the glossary matters; add each new
 spelling a transcript gets wrong. The Whisper baseline could not be downloaded
@@ -183,7 +183,7 @@ The `gemini` engine sends the audio through OpenRouter to
 `google/gemini-3.8-flash` (set as `model` in the `gemini:` block of
 [`config/transcribe.yaml`](config/transcribe.yaml)) in one call and returns timed
 phrases. It needs no GPU, torch or downloaded weights, so it runs on a plain CPU
-server; Siavash uses this engine.
+server; some creators use this engine.
 
 ```bash
 uv run transcribe run <file> --engine gemini -o <out.json>
@@ -223,9 +223,9 @@ Unit tests cover everything except the local model wrappers (`vad.py` and the
 local engines), which need the downloaded weights and are checked with
 `transcribe bakeoff`. Tests for the gemini engine need no key and no network.
 
-## Notes moved from sina_codes memory
+## Notes moved from demo_codes memory
 
-- Test local transcription on a real Sina clip before reporting quality. Check Persian accuracy, English terms in Latin and word timing. If local results are poor, recommend a speech-to-text API only after testing it (Sina, 2026-10-12).
+- Test local transcription on a real clip before reporting quality. Check Persian accuracy, English terms in Latin and word timing. If local results are poor, recommend a speech-to-text API only after testing it (maintainer, 2026-10-12).
 
 ## On CPU
 

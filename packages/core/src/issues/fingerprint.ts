@@ -47,7 +47,7 @@ const WINDOWS_PATH_PATTERN = /(?:[a-z]:\\|\\\\)[^\s"']*/g;
 
 /**
  * Unix absolute path: one or more `/segment` parts. The lookbehind
- * keeps a slash inside a relative path (`presets/sina/reel.yaml`)
+ * keeps a slash inside a relative path (`presets/demo/reel.yaml`)
  * from starting an absolute match halfway through it; that path is
  * the relative pattern's job below. The segment characters exclude
  * query and fragment markers so a URL tail keeps its punctuation
@@ -57,7 +57,7 @@ const UNIX_PATH_PATTERN = /(?<![a-z0-9._~+@%=-])(?:\/[a-z0-9._~+@%=-]+)+\/?/g;
 
 /**
  * Workspace-relative path with at least one separator, such as
- * `presets/sina/reel.yaml` or `./edit.yaml`.
+ * `presets/demo/reel.yaml` or `./edit.yaml`.
  */
 const RELATIVE_PATH_PATTERN = /(?:\b[.=~+-]*[a-z0-9._~+@%=-]+\/)+(?:[a-z0-9._~+@%=-]*)/g;
 

@@ -1,7 +1,7 @@
 [project]
 name = "matte"
 version = "0.1.0"
-description = "Head and shoulder tracking from an alpha matte video for the sina_codes takes"
+description = "Head and shoulder tracking from an alpha matte video for the demo_codes takes"
 requires-python = ">=3.12"
 dependencies = [
     "cutroom-py",

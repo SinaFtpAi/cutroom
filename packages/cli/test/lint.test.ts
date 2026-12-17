@@ -92,7 +92,7 @@ describe('cutroom lint: valid workspaces', () => {
           'version: 1',
           'extends: base/story',
           'creator:',
-          '  id: sina',
+          '  id: demo',
           'captions:',
           '  engine: libass',
           '  style: band',
@@ -106,7 +106,7 @@ describe('cutroom lint: valid workspaces', () => {
         editYaml: [
           'version: 1',
           'kind: story',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Libass story lint',
           'sources:',
           '  - id: A',
@@ -148,7 +148,7 @@ describe('cutroom lint: valid workspaces', () => {
           'version: 1',
           'extends: base/story',
           'creator:',
-          '  id: sina',
+          '  id: demo',
           'captions:',
           '  engine: libass',
           '  style: band',
@@ -162,7 +162,7 @@ describe('cutroom lint: valid workspaces', () => {
         editYaml: [
           'version: 1',
           'kind: story',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Libass story lint without fonts',
           'sources:',
           '  - id: A',
@@ -193,6 +193,68 @@ describe('cutroom lint: valid workspaces', () => {
     }
   });
 
+  it('reads the install fonts from CUTROOM_FONTS_DIR when the override is set', async () => {
+    // Part c of task P14.08: fonts are configuration. The fake install
+    // root holds an empty assets/fonts folder, so lint would refuse
+    // the libass story; pointing CUTROOM_FONTS_DIR at the real
+    // checkout fonts must let the same lint pass.
+    const fixtureDir = makeTempDir();
+    const fakeRoot = makeTempDir();
+    try {
+      symlinkSync(join(repoRoot, 'presets'), join(fakeRoot, 'presets'));
+      mkdirSync(join(fakeRoot, 'assets', 'fonts'), { recursive: true });
+      writeWorkspaceFixture(fixtureDir, {
+        presetYaml: [
+          'version: 1',
+          'extends: base/story',
+          'creator:',
+          '  id: demo',
+          'captions:',
+          '  engine: libass',
+          '  style: band',
+          '  font: Vazirmatn',
+          '  weight: 800',
+          '  words: [3, 5]',
+          '  position:',
+          '    marginV: 165',
+          '',
+        ].join('\n'),
+        editYaml: [
+          'version: 1',
+          'kind: story',
+          'preset: demo/reel',
+          'title: Libass story lint with configured fonts',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'script: script.yaml',
+          'takes:',
+          '  from: auto',
+          'segments:',
+          '  - id: L01',
+          '    source: A',
+          '    in: 0.0',
+          '    out: 3.6',
+          'export:',
+          '  - story',
+          '',
+        ].join('\n'),
+      });
+      const captured = captureCli({
+        cwd: fixtureDir,
+        repoRoot: fakeRoot,
+        env: { CUTROOM_FONTS_DIR: join(repoRoot, 'assets', 'fonts') },
+      });
+      const exitCode = await runCli(['lint', fixtureDir, '--json'], captured.io);
+      const envelope = parseEnvelopeJson(captured.stdoutText());
+      expect(exitCode, JSON.stringify(envelope.findings)).toBe(0);
+      expect(envelope.findings.map((item) => item.code)).not.toContain('CR-E4601');
+    } finally {
+      removeTempDir(fixtureDir);
+      removeTempDir(fakeRoot);
+    }
+  });
+
   it('lints the current directory when no path is given', async () => {
     const { exitCode, envelope } = await lintJson([], join(repoRoot, 'examples/reel-min'));
     expect(exitCode).toBe(0);
@@ -212,7 +274,7 @@ describe('cutroom lint: valid workspaces', () => {
         editYaml: [
           'version: 1',
           'kind: reel',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: External segments reel',
           'sources:',
           '  - id: A',
@@ -247,7 +309,7 @@ describe('cutroom lint: every finding at once', () => {
         editYaml: [
           'version: 1',
           'kind: reel',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'bogus_key: true',
           'sources:',
           '  - id: A',
@@ -289,7 +351,7 @@ describe('cutroom lint: every finding at once', () => {
         editYaml: [
           'version: 1',
           'kind: reel',
-          'preset: sina/nope',
+          'preset: demo/nope',
           'title: Missing preset reel',
           'sources:',
           '  - id: A',
@@ -319,7 +381,7 @@ describe('cutroom lint: every finding at once', () => {
         editYaml: [
           'version: 1',
           'kind: reel',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Missing script reel',
           'sources:',
           '  - id: A',
@@ -352,7 +414,7 @@ describe('cutroom lint: every finding at once', () => {
         editYaml: [
           'version: 1',
           'kind: reel',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Escaping script reel',
           'sources:',
           '  - id: A',
@@ -387,7 +449,7 @@ describe('cutroom lint: every finding at once', () => {
         editYaml: [
           'version: 1',
           'kind: reel',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Escaping segments reel',
           'sources:',
           '  - id: A',
@@ -418,7 +480,7 @@ describe('cutroom lint: every finding at once', () => {
           'version: 1',
           'name: cli-fixture',
           'creators:',
-          '  - sina',
+          '  - demo',
           'paths:',
           '  presets: ../outside-presets',
           '  blocks: blocks',
@@ -433,6 +495,28 @@ describe('cutroom lint: every finding at once', () => {
       expect(finding).toBeDefined();
     } finally {
       removeTempDir(fixtureDir);
+    }
+  });
+
+  it('accepts a workspace reached through a symlinked folder when blocks does not exist yet', async () => {
+    // Regression (P14.08 swarm TMPDIR): the workspace folder may sit
+    // under a symlinked temp root. The canonical workspace folder is
+    // realpathed while a not-yet-created `blocks` folder cannot be, so
+    // comparing the two raw prefixes falsely reports an escape.
+    const realDir = makeTempDir();
+    const linkDir = join(realDir, '..', `cutroom-cli-link-${basename(realDir)}`);
+    try {
+      writeWorkspaceFixture(realDir);
+      symlinkSync(realDir, linkDir, 'dir');
+      const { exitCode, envelope } = await lintJson([linkDir], linkDir);
+      expect(exitCode, JSON.stringify(envelope.findings)).toBe(0);
+      const boundaryFinding = envelope.findings.find(
+        (item) => item.location?.keyPath === 'paths.blocks',
+      );
+      expect(boundaryFinding).toBeUndefined();
+    } finally {
+      removeTempDir(realDir);
+      removeTempDir(linkDir);
     }
   });
 
@@ -465,7 +549,7 @@ describe('cutroom lint: every finding at once', () => {
       const editLines = [
         'version: 1',
         'kind: reel',
-        'preset: sina/reel',
+        'preset: demo/reel',
         'title: Dash override reel',
         'sources:',
         '  - id: A',
@@ -512,6 +596,59 @@ describe('cutroom lint: every finding at once', () => {
       expect(dashFinding?.location?.file?.endsWith('script.yaml')).toBe(true);
       expect(dashFinding?.location?.line).toBe(2);
       expect(dashFinding?.location?.keyPath).toBe('[1]');
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  });
+
+  it('keeps dashes when the preset sets text.ban_dashes false (task P14.08)', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      const editLines = [
+        'version: 1',
+        'kind: reel',
+        'preset: demo/reel',
+        'title: Dash allowed reel',
+        'sources:',
+        '  - id: A',
+        '    path: footage/fixture.mov',
+        'script: script.yaml',
+        'segments:',
+        '  - id: L01',
+        '    source: A',
+        '    in: 0.0',
+        '    out: 4.2',
+        'captions:',
+        '  overrides:',
+        '    L01:',
+        '      - [2, "سلام \u2014 دنیا", {highlight: {"دنیا": blue}}]',
+        'export:',
+        '  - reel',
+        '',
+      ];
+      // The fa fixture preset with the dash ban explicitly off: the same
+      // em dashes the two tests above report must now pass lint.
+      const presetYaml = [
+        'version: 1',
+        'extends: base/reel',
+        'creator:',
+        '  id: demo',
+        'language:',
+        '  ui: fa',
+        '  digits: persian',
+        '  latin_terms: latin',
+        'text:',
+        '  ban_dashes: false',
+        '',
+      ].join('\n');
+      writeWorkspaceFixture(fixtureDir, {
+        editYaml: editLines.join('\n'),
+        presetYaml,
+        scriptYaml: '- خط اول سالم است\n- خط دوم \u2014 بد است\n',
+      });
+      const { exitCode, envelope } = await lintJson([fixtureDir], fixtureDir);
+      expect(envelope.findings.find((item) => item.code === 'CR-E5202')).toBeUndefined();
+      expect(exitCode).toBe(0);
     } finally {
       removeTempDir(fixtureDir);
     }
@@ -564,6 +701,76 @@ describe('cutroom lint: script files validate against the script schema', () => 
   });
 });
 
+/**
+ * Builds a two-minute-plus reel workspace in a directory: thirty segments
+ * of five seconds each (150 seconds of timeline), the budget fixture the
+ * lint performance test lints.
+ *
+ * @param directory - Fixture root to create.
+ */
+function writeTwoMinuteFixture(directory: string): void {
+  const segmentLines: string[] = [];
+  const scriptLines: string[] = [];
+  for (let index = 0; index < 30; index += 1) {
+    const startSeconds = index * 6;
+    segmentLines.push(
+      `  - id: L${String(index + 1).padStart(2, '0')}`,
+      '    source: A',
+      `    in: ${startSeconds.toFixed(1)}`,
+      `    out: ${(startSeconds + 5).toFixed(1)}`,
+    );
+    scriptLines.push(`- Spoken line number ${String(index + 1)} of the budget fixture script.`);
+  }
+  writeWorkspaceFixture(directory, {
+    editYaml: [
+      'version: 1',
+      'kind: reel',
+      'preset: demo/reel',
+      'title: Two minute budget reel',
+      'sources:',
+      '  - id: A',
+      '    path: footage/fixture.mov',
+      'script: script.yaml',
+      'segments:',
+      ...segmentLines,
+      'export:',
+      '  - reel',
+      '',
+    ].join('\n'),
+    scriptYaml: `${scriptLines.join('\n')}\n`,
+  });
+}
+
+describe('cutroom lint: performance budget', () => {
+  it('lints a 2-minute spec with a median under 1000 ms', async () => {
+    const fixtureDir = makeTempDir();
+    try {
+      writeTwoMinuteFixture(fixtureDir);
+
+      // One warm-up run so module loading is not timed as lint work.
+      const warmCaptured = captureCli({ cwd: fixtureDir });
+      expect(await runCli(['lint', fixtureDir, '--quiet'], warmCaptured.io)).toBe(0);
+
+      const durationsMs: number[] = [];
+      for (let runIndex = 0; runIndex < 5; runIndex += 1) {
+        const captured = captureCli({ cwd: fixtureDir });
+        const startedAt = performance.now();
+        const exitCode = await runCli(['lint', fixtureDir, '--quiet'], captured.io);
+        durationsMs.push(performance.now() - startedAt);
+        expect(exitCode).toBe(0);
+      }
+      const sortedDurations = [...durationsMs].sort((left, right) => left - right);
+      const medianMs = sortedDurations[2] ?? Number.POSITIVE_INFINITY;
+      expect(
+        medianMs,
+        `lint durations ${durationsMs.map((value) => Math.round(value)).join(', ')} ms`,
+      ).toBeLessThan(1000);
+    } finally {
+      removeTempDir(fixtureDir);
+    }
+  }, 60_000);
+});
+
 describe('cutroom lint: file roles', () => {
   it('lints single script, workspace and preset files by role', async () => {
     const fixtureDir = makeTempDir();
@@ -574,7 +781,7 @@ describe('cutroom lint: file roles', () => {
       const workspaceRun = await lintJson([join(fixtureDir, 'cutroom.workspace.yaml')], fixtureDir);
       expect(workspaceRun.exitCode).toBe(0);
       const presetRun = await lintJson(
-        [join(repoRoot, 'examples/reel-min/presets/sina/reel.yaml')],
+        [join(repoRoot, 'examples/reel-min/presets/demo/reel.yaml')],
         fixtureDir,
       );
       expect(presetRun.exitCode).toBe(0);
@@ -624,7 +831,7 @@ describe('cutroom lint: file roles', () => {
     const fixtureDir = makeTempDir();
     try {
       writeWorkspaceFixture(fixtureDir, {
-        presetYaml: 'version: 1\nextends: base/reel\nbogus_key: true\ncreator:\n  id: sina\n',
+        presetYaml: 'version: 1\nextends: base/reel\nbogus_key: true\ncreator:\n  id: demo\n',
       });
       const { exitCode, envelope } = await lintJson([fixtureDir], fixtureDir);
       expect(exitCode).toBe(1);
@@ -646,7 +853,7 @@ describe('cutroom lint: file roles', () => {
         editYaml: [
           'version: 1',
           'kind: reel',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Missing segments reel',
           'sources:',
           '  - id: A',
@@ -674,7 +881,7 @@ describe('cutroom lint: file roles', () => {
         editYaml: [
           'version: 1',
           'kind: reel',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Broken segments reel',
           'sources:',
           '  - id: A',
@@ -736,7 +943,7 @@ describe('cutroom lint: preset engine choices (task P8.01)', () => {
           'version: 1',
           'extends: base/reel',
           'creator:',
-          '  id: sina',
+          '  id: demo',
           'nodes:',
           '  transcribe:',
           '    engine: tarane',
@@ -766,7 +973,7 @@ describe('cutroom lint: preset engine choices (task P8.01)', () => {
           'version: 1',
           'extends: base/reel',
           'creator:',
-          '  id: sina',
+          '  id: demo',
           'nodes:',
           '  transcribe:',
           '    engine: taraneh',
@@ -803,7 +1010,7 @@ describe('cutroom lint: preset engine choices (task P8.01)', () => {
           'version: 1',
           'extends: base/reel',
           'creator:',
-          '  id: sina',
+          '  id: demo',
           'nodes:',
           '  transcribe:',
           '    engine: taraneh',

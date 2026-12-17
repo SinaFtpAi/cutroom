@@ -7,7 +7,13 @@ import { describe, expect, it } from 'vitest';
 import { PresetSchema, loadYamlWithSchema } from '@cutroom/schema';
 
 import type { Finding } from '../src/index.js';
-import { CompletePresetSchema, CutroomError, explainPreset, resolvePreset } from '../src/index.js';
+import {
+  CompletePresetSchema,
+  CutroomError,
+  explainPreset,
+  resolvePreset,
+  textBanDashes,
+} from '../src/index.js';
 
 /**
  * Tests for preset resolution (task P1.06): deep merge with `null` deleting,
@@ -70,7 +76,7 @@ function completePresetData(): Record<string, unknown> {
 /**
  * Builds one named layer holding a fresh complete preset data object.
  *
- * @param name - Layer name, as in `base/reel` or `sina/reel`.
+ * @param name - Layer name, as in `base/reel` or `demo/reel`.
  * @returns The layer for {@link resolvePreset}.
  */
 function baseLayer(name = 'base/reel'): { name: string; data: unknown } {
@@ -133,7 +139,7 @@ describe('resolvePreset deep merge', () => {
     const resolved = resolvePreset([
       baseLayer(),
       {
-        name: 'sina/reel',
+        name: 'demo/reel',
         data: { sound: { master: { lufs: -16 } }, cut: { gap_s: [0.2, 0.3] } },
       },
       { name: 'edit', data: { sound: { master: { true_peak: -2 } } } },
@@ -146,10 +152,10 @@ describe('resolvePreset deep merge', () => {
     expect(resolved.value.cut?.gap_s).toEqual([0.2, 0.3]);
 
     // Origin of every leaf is the last layer that set it.
-    expect(resolved.origin['sound.master.lufs']).toBe('sina/reel');
+    expect(resolved.origin['sound.master.lufs']).toBe('demo/reel');
     expect(resolved.origin['sound.master.true_peak']).toBe('edit');
     expect(resolved.origin['sound.master.limiter']).toBe('base/reel');
-    expect(resolved.origin['cut.gap_s']).toBe('sina/reel');
+    expect(resolved.origin['cut.gap_s']).toBe('demo/reel');
     expect(resolved.origin['format.width']).toBe('base/reel');
     // An intermediate path names the last layer that touched below it.
     expect(resolved.origin['sound.master']).toBe('edit');
@@ -159,7 +165,7 @@ describe('resolvePreset deep merge', () => {
   it('deletes a key set to null by a later layer, with its origin', () => {
     const resolved = resolvePreset([
       baseLayer(),
-      { name: 'sina/reel', data: { transcribe: { model: null } } },
+      { name: 'demo/reel', data: { transcribe: { model: null } } },
     ]);
     const transcribe = resolved.value.transcribe;
     expect(transcribe?.engine).toBe('local');
@@ -186,10 +192,10 @@ describe('resolvePreset deep merge', () => {
     grade.lut = 'looks/base.lut';
     const resolved = resolvePreset([
       { name: 'base/reel', data: base },
-      { name: 'sina/reel', data: { grade: { lut: null } } },
+      { name: 'demo/reel', data: { grade: { lut: null } } },
     ]);
     expect(resolved.value.grade?.lut).toBeNull();
-    expect(resolved.origin['grade.lut']).toBe('sina/reel');
+    expect(resolved.origin['grade.lut']).toBe('demo/reel');
     expect(resolved.value.grade?.look).toBeNull();
     expect(resolved.origin['grade.look']).toBe('base/reel');
   });
@@ -199,7 +205,7 @@ describe('resolvePreset deep merge', () => {
       () =>
         resolvePreset([
           baseLayer(),
-          { name: 'sina/reel', data: { sound: { master: { lufs: null } } } },
+          { name: 'demo/reel', data: { sound: { master: { lufs: null } } } },
         ]),
       'CR-E1103',
     );
@@ -210,7 +216,7 @@ describe('resolvePreset deep merge', () => {
   it('leaves a value untouched when a later layer sets it to undefined', () => {
     const resolved = resolvePreset([
       baseLayer(),
-      { name: 'sina/reel', data: { sound: { master: { lufs: undefined } } } },
+      { name: 'demo/reel', data: { sound: { master: { lufs: undefined } } } },
     ]);
     expect(resolved.value.sound?.master?.lufs).toBe(-14);
     expect(resolved.origin['sound.master.lufs']).toBe('base/reel');
@@ -218,7 +224,7 @@ describe('resolvePreset deep merge', () => {
 
   it('does not mutate the input layers or alias their data', () => {
     const creatorData = { sound: { master: { lufs: -16 } } };
-    const layers = [baseLayer(), { name: 'sina/reel', data: creatorData }];
+    const layers = [baseLayer(), { name: 'demo/reel', data: creatorData }];
     const snapshot = JSON.stringify(layers);
     const resolved = resolvePreset(layers);
     expect(JSON.stringify(layers)).toBe(snapshot);
@@ -234,20 +240,20 @@ describe('resolvePreset extends chains', () => {
   it('applies a named parent before its child even when listed after it', () => {
     const resolved = resolvePreset([
       {
-        name: 'sina/reel',
+        name: 'demo/reel',
         data: { extends: 'base/reel', sound: { master: { lufs: -16 } } },
       },
       baseLayer(),
     ]);
     expect(resolved.value.sound?.master?.lufs).toBe(-16);
-    expect(resolved.origin['sound.master.lufs']).toBe('sina/reel');
+    expect(resolved.origin['sound.master.lufs']).toBe('demo/reel');
     expect(resolved.origin['sound.master.limiter']).toBe('base/reel');
   });
 
   it('resolves a three level chain listed child first', () => {
     const resolved = resolvePreset([
       {
-        name: 'sina/reel',
+        name: 'demo/reel',
         data: { extends: 'team/reel', cut: { silence_db: -36 } },
       },
       {
@@ -257,7 +263,7 @@ describe('resolvePreset extends chains', () => {
       baseLayer(),
     ]);
     expect(resolved.value.cut?.silence_db).toBe(-36);
-    expect(resolved.origin['cut.silence_db']).toBe('sina/reel');
+    expect(resolved.origin['cut.silence_db']).toBe('demo/reel');
     expect(resolved.value.cut?.silence_min_s).toBe(0.2);
     expect(resolved.origin['cut.silence_min_s']).toBe('team/reel');
     expect(resolved.origin['cut.gap_s']).toBe('base/reel');
@@ -287,7 +293,7 @@ describe('resolvePreset extends chains', () => {
 
   it('reports a missing parent with CR-E1202 and a suggestion', () => {
     const finding = expectFindingCode(
-      () => resolvePreset([baseLayer(), { name: 'sina/reel', data: { extends: 'base/rele' } }]),
+      () => resolvePreset([baseLayer(), { name: 'demo/reel', data: { extends: 'base/rele' } }]),
       'CR-E1202',
     );
     expect(finding.message).toContain('base/rele');
@@ -299,7 +305,7 @@ describe('resolvePreset extends chains', () => {
 
   it('reports a missing parent without a suggestion when nothing is near', () => {
     const finding = expectFindingCode(
-      () => resolvePreset([baseLayer(), { name: 'sina/reel', data: { extends: 'zzz/nope' } }]),
+      () => resolvePreset([baseLayer(), { name: 'demo/reel', data: { extends: 'zzz/nope' } }]),
       'CR-E1202',
     );
     expect(finding.data?.suggestions).toEqual([]);
@@ -308,11 +314,11 @@ describe('resolvePreset extends chains', () => {
 
   it('refuses a non-string extends value with CR-E1203', () => {
     expectFindingCode(
-      () => resolvePreset([baseLayer(), { name: 'sina/reel', data: { extends: 42 } }]),
+      () => resolvePreset([baseLayer(), { name: 'demo/reel', data: { extends: 42 } }]),
       'CR-E1203',
     );
     expectFindingCode(
-      () => resolvePreset([baseLayer(), { name: 'sina/reel', data: { extends: '' } }]),
+      () => resolvePreset([baseLayer(), { name: 'demo/reel', data: { extends: '' } }]),
       'CR-E1203',
     );
   });
@@ -337,7 +343,7 @@ describe('resolvePreset completeness (ruling LA-1)', () => {
 
   it('refuses a resolved preset with a wrongly typed leaf with CR-E1104', () => {
     const finding = expectFindingCode(
-      () => resolvePreset([baseLayer(), { name: 'sina/reel', data: { cut: { gap_s: 'fast' } } }]),
+      () => resolvePreset([baseLayer(), { name: 'demo/reel', data: { cut: { gap_s: 'fast' } } }]),
       'CR-E1104',
     );
     expect(finding.data?.keyPaths).toContain('cut.gap_s');
@@ -345,7 +351,7 @@ describe('resolvePreset completeness (ruling LA-1)', () => {
 
   it('refuses a resolved preset with an unknown key with CR-E1104', () => {
     const finding = expectFindingCode(
-      () => resolvePreset([baseLayer(), { name: 'sina/reel', data: { bogus: 1 } }]),
+      () => resolvePreset([baseLayer(), { name: 'demo/reel', data: { bogus: 1 } }]),
       'CR-E1104',
     );
     expect(finding.data?.keyPaths).toContain('bogus');
@@ -370,7 +376,7 @@ describe('explainPreset', () => {
     const resolved = resolvePreset([
       baseLayer(),
       {
-        name: 'sina/reel',
+        name: 'demo/reel',
         data: { sound: { master: { lufs: -16 } }, cut: { gap_s: [0.2, 0.3] } },
       },
       { name: 'edit', data: { sound: { master: { true_peak: -2 } } } },
@@ -381,7 +387,7 @@ describe('explainPreset', () => {
     expect(explanation.entries).toContainEqual({
       keyPath: 'sound.master.lufs',
       value: -16,
-      origin: 'sina/reel',
+      origin: 'demo/reel',
     });
     expect(explanation.entries).toContainEqual({
       keyPath: 'sound.master.true_peak',
@@ -391,7 +397,7 @@ describe('explainPreset', () => {
     expect(explanation.entries).toContainEqual({
       keyPath: 'cut.gap_s',
       value: [0.2, 0.3],
-      origin: 'sina/reel',
+      origin: 'demo/reel',
     });
     // Every listed leaf origin agrees with the origin map.
     for (const entry of explanation.entries) {
@@ -408,7 +414,7 @@ describe('explainPreset', () => {
   it('lists only the leaves below an intermediate key path', () => {
     const resolved = resolvePreset([
       baseLayer(),
-      { name: 'sina/reel', data: { sound: { master: { lufs: -16 } } } },
+      { name: 'demo/reel', data: { sound: { master: { lufs: -16 } } } },
     ]);
     const explanation = explainPreset(resolved, 'sound.master');
     expect(explanation.keyPath).toBe('sound.master');
@@ -490,7 +496,7 @@ describe('built-in base presets', () => {
     const resolved = resolvePreset([
       { name: 'base/youtube', data: loadRepoPreset('presets/base/youtube.yaml') },
       {
-        name: 'sina/youtube',
+        name: 'demo/youtube',
         data: { version: 1, extends: 'base/youtube', youtube: { thumbnail_at_s: 5 } },
       },
     ]);
@@ -500,7 +506,7 @@ describe('built-in base presets', () => {
       thumbnail_height: 720,
       thumbnail_at_s: 5,
     });
-    expect(resolved.origin['youtube.thumbnail_at_s']).toBe('sina/youtube');
+    expect(resolved.origin['youtube.thumbnail_at_s']).toBe('demo/youtube');
     expect(resolved.origin['youtube.thumbnail_width']).toBe('base/youtube');
   });
 
@@ -516,29 +522,29 @@ describe('built-in base presets', () => {
   });
 
   it('resolves the reel-min example creator preset over base/reel with origins', () => {
-    const creator = loadRepoPreset('examples/reel-min/presets/sina/reel.yaml');
+    const creator = loadRepoPreset('examples/reel-min/presets/demo/reel.yaml');
     const resolved = resolvePreset([
       { name: 'base/reel', data: loadRepoPreset('presets/base/reel.yaml') },
-      { name: 'sina/reel', data: creator },
+      { name: 'demo/reel', data: creator },
     ]);
-    expect(resolved.value.creator?.id).toBe('sina');
-    expect(resolved.origin['creator.id']).toBe('sina/reel');
-    expect(resolved.origin['language.ui']).toBe('sina/reel');
+    expect(resolved.value.creator?.id).toBe('demo');
+    expect(resolved.origin['creator.id']).toBe('demo/reel');
+    expect(resolved.origin['language.ui']).toBe('demo/reel');
     expect(resolved.value.cut?.gap_s).toEqual([0.12, 0.18]);
     expect(resolved.origin['cut.gap_s']).toBe('base/reel');
     expect(resolved.origin['format.export']).toBe('base/reel');
   });
 
   it('resolves the story-min example creator preset over base/story with origins', () => {
-    const creator = loadRepoPreset('examples/story-min/presets/siavash/story.yaml');
+    const creator = loadRepoPreset('examples/story-min/presets/demo/story.yaml');
     const resolved = resolvePreset([
       { name: 'base/story', data: loadRepoPreset('presets/base/story.yaml') },
-      { name: 'siavash/story', data: creator },
+      { name: 'demo/story', data: creator },
     ]);
-    expect(resolved.value.creator?.id).toBe('siavash');
-    expect(resolved.origin['creator.id']).toBe('siavash/story');
+    expect(resolved.value.creator?.id).toBe('demo');
+    expect(resolved.origin['creator.id']).toBe('demo/story');
     expect(resolved.value.transcribe?.engine).toBe('gemini');
-    expect(resolved.origin['transcribe.model']).toBe('siavash/story');
+    expect(resolved.origin['transcribe.model']).toBe('demo/story');
     expect(resolved.value.format?.export).toBe('story');
     expect(resolved.origin['format.export']).toBe('base/story');
   });
@@ -554,7 +560,7 @@ describe('nodes preset key (task P8.01)', () => {
     const resolved = resolvePreset([
       { name: 'base/reel', data: base },
       {
-        name: 'sina/reel',
+        name: 'demo/reel',
         data: {
           nodes: { transcribe: { device: 'cpu' }, align: { engine: 'wav2vec2-persian-ctc' } },
         },
@@ -563,14 +569,14 @@ describe('nodes preset key (task P8.01)', () => {
 
     // The creator layer changes only the device; the base engine survives.
     expect(resolved.value.nodes?.transcribe).toEqual({ engine: 'taraneh', device: 'cpu' });
-    expect(resolved.origin['nodes.transcribe.device']).toBe('sina/reel');
+    expect(resolved.origin['nodes.transcribe.device']).toBe('demo/reel');
     expect(resolved.origin['nodes.transcribe.engine']).toBe('base/reel');
     // Engine-specific params ride along untouched.
     expect(resolved.value.nodes?.matte?.keyframe_every).toBe(3);
     expect(resolved.origin['nodes.matte.keyframe_every']).toBe('base/reel');
     // A node set only by the creator layer resolves whole.
     expect(resolved.value.nodes?.align?.engine).toBe('wav2vec2-persian-ctc');
-    expect(resolved.origin['nodes.align.engine']).toBe('sina/reel');
+    expect(resolved.origin['nodes.align.engine']).toBe('demo/reel');
   });
 
   it('accepts a preset layer without a nodes key, as older presets carry none', () => {
@@ -597,14 +603,14 @@ describe('render preset key (task P8.08)', () => {
     base.render = { draft: { height: 720, encode: 'veryfast' }, final: { encode: 'slow' } };
     const resolved = resolvePreset([
       { name: 'base/reel', data: base },
-      { name: 'sina/reel', data: { render: { draft: { height: 540 } } } },
+      { name: 'demo/reel', data: { render: { draft: { height: 540 } } } },
     ]);
 
     // The creator layer changes only the draft height; the base encode
     // presets survive the merge.
     expect(resolved.value.render?.draft).toEqual({ height: 540, encode: 'veryfast' });
     expect(resolved.value.render?.final).toEqual({ encode: 'slow' });
-    expect(resolved.origin['render.draft.height']).toBe('sina/reel');
+    expect(resolved.origin['render.draft.height']).toBe('demo/reel');
     expect(resolved.origin['render.draft.encode']).toBe('base/reel');
     expect(resolved.origin['render.final.encode']).toBe('base/reel');
   });
@@ -629,5 +635,37 @@ describe('render preset key (task P8.08)', () => {
     ).toThrow();
     // Unknown keys inside a profile stay refused: the section is strict.
     expect(() => PresetSchema.parse({ version: 1, render: { draft: { width: 720 } } })).toThrow();
+  });
+});
+
+describe('text.ban_dashes preset key (task P14.08)', () => {
+  it('defaults the dash ban on for a fa preset and off for other languages', () => {
+    // The complete base layer carries language.ui fa, so the constitution
+    // C8 dash ban applies without any explicit key.
+    expect(textBanDashes(resolvePreset([baseLayer()]).value)).toBe(true);
+    const english = completePresetData();
+    (english.language as { ui: string }).ui = 'en';
+    expect(textBanDashes(resolvePreset([{ name: 'base/reel', data: english }]).value)).toBe(false);
+  });
+
+  it('lets the explicit key win over the language default in both directions', () => {
+    const faOff = completePresetData();
+    faOff.text = { ban_dashes: false };
+    expect(textBanDashes(resolvePreset([{ name: 'base/reel', data: faOff }]).value)).toBe(false);
+    const enOn = completePresetData();
+    (enOn.language as { ui: string }).ui = 'en';
+    enOn.text = { ban_dashes: true };
+    expect(textBanDashes(resolvePreset([{ name: 'base/reel', data: enOn }]).value)).toBe(true);
+  });
+
+  it('accepts a preset layer without a text key and rejects bad values', () => {
+    // Older layers carry no text section; the resolved preset must still
+    // pass the completeness schema beside the optional key.
+    const resolved = resolvePreset([baseLayer()]);
+    expect(resolved.value.text).toBeUndefined();
+    expect(CompletePresetSchema.safeParse(resolved.value).success).toBe(true);
+    // The key is a strict boolean: a string value is refused at the boundary.
+    expect(() => PresetSchema.parse({ version: 1, text: { ban_dashes: 'no' } })).toThrow();
+    expect(() => PresetSchema.parse({ version: 1, text: { other_rule: true } })).toThrow();
   });
 });

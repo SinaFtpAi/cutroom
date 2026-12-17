@@ -128,7 +128,7 @@ export function newCommand(
       findings: [
         finding(USAGE_FINDING_CODE, {
           message: `Creator '${args.creator}' is not a valid creator id.`,
-          hint: 'Use a short lowercase id starting with a letter, such as sina or siavash.',
+          hint: 'Use a short lowercase id starting with a letter, such as demo.',
           data: { creator: args.creator },
         }),
       ],

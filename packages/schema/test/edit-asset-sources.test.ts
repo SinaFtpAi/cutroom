@@ -16,7 +16,7 @@ import { AssetSourceSchema, EditSchema } from '../src/index.js';
 const EDIT_WITH_ASSET_SOURCE = {
   version: 1,
   kind: 'reel',
-  preset: 'sina/reel',
+  preset: 'demo/reel',
   title: 'Asset source fixture',
   sources: [{ id: 'A', path: 'footage/R15.MOV' }],
   sound: {
@@ -55,7 +55,7 @@ describe('edit asset_sources (P6.10)', () => {
     const parsed = EditSchema.parse({
       version: 1,
       kind: 'reel',
-      preset: 'sina/reel',
+      preset: 'demo/reel',
       title: 'No asset sources',
       sources: [{ id: 'A', path: 'footage/R15.MOV' }],
     });

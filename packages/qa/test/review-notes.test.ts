@@ -799,12 +799,12 @@ describe('review notes regions, CRUD and timeline resolution (P6.08)', () => {
     expect(second.lineId).toBe('custom-line');
     expect(second.shotId).toBe('custom-shot');
 
-    const resolved = await store.resolveNote(first.id, { actor: 'sina', comment: 'fixed' });
+    const resolved = await store.resolveNote(first.id, { actor: 'demo', comment: 'fixed' });
     expect(resolved.status).toBe('resolved');
     expect(resolved.history.map((entry) => entry.action)).toEqual(['created', 'resolved']);
     expect(resolved.history[1]?.comment).toBe('fixed');
 
-    const reopened = await store.reopenNote(first.id, { actor: 'sina' });
+    const reopened = await store.reopenNote(first.id, { actor: 'demo' });
     expect(reopened.status).toBe('reopened');
     expect(reopened.history.map((entry) => entry.action)).toEqual([
       'created',

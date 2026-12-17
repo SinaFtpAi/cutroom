@@ -23,7 +23,7 @@ const workspaceExample = {
   version: 1,
   name: 'studio',
   fixtures: '${CUTROOM_FIXTURES}',
-  creators: ['sina', 'sepehr', 'siavash'],
+  creators: ['demo', 'demo3', 'demo2'],
   paths: { presets: 'presets', blocks: 'blocks' },
 };
 
@@ -33,7 +33,7 @@ const workspaceExample = {
 const presetExample = {
   version: 1,
   extends: 'base/reel',
-  creator: { id: 'sina', display_name: 'سینا', handle: 'sina_codes' },
+  creator: { id: 'demo', display_name: 'Demo', handle: 'demo_codes' },
   format: { width: 1080, height: 1920, fps: 30, export: 'reel' },
   language: { ui: 'fa', digits: 'persian', latin_terms: 'latin' },
   cut: {
@@ -78,7 +78,7 @@ const presetExample = {
 const editExample = {
   version: 1,
   kind: 'reel',
-  preset: 'sina/reel',
+  preset: 'demo/reel',
   title: 'How I made my site 20 times faster',
   sources: [{ id: 'A', path: 'footage/R15.MOV' }],
   script: 'script.yaml',
@@ -143,7 +143,7 @@ describe('@cutroom/schema section 3 examples', () => {
   it('accepts the section 3.1 workspace example verbatim', () => {
     const parsed: Workspace = WorkspaceSchema.parse(workspaceExample);
     expect(parsed.name).toBe('studio');
-    expect(parsed.creators).toEqual(['sina', 'sepehr', 'siavash']);
+    expect(parsed.creators).toEqual(['demo', 'demo3', 'demo2']);
     expect(parsed.paths.presets).toBe('presets');
   });
 
@@ -202,7 +202,7 @@ describe('@cutroom/schema section 3 examples', () => {
     ).toThrow(ZodError);
   });
 
-  it('accepts the siavash transcribe variant noted in section 3.2', () => {
+  it('accepts the demo2 transcribe variant noted in section 3.2', () => {
     const parsed = PresetSchema.parse({
       ...presetExample,
       transcribe: { engine: 'gemini', model: 'google/gemini-3.8-flash' },

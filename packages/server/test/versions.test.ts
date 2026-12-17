@@ -38,7 +38,7 @@ function storySpec(title = 'Minimal story example'): Record<string, unknown> {
   return {
     version: 1,
     kind: 'story',
-    preset: 'siavash/story',
+    preset: 'demo2/story',
     title,
     sources: [{ id: 'A', path: 'footage/story-min.mov' }],
     segments: [
@@ -98,7 +98,7 @@ describe('format versions (P9.13)', () => {
       workspaceId: 'ws-1',
       creatorId: 'creator-1',
       kind: 'reel',
-      creatorSlug: 'sina',
+      creatorSlug: 'demo',
       workspaceName: 'studio',
     });
     expect(format.currentVersionId).toBeNull();
@@ -144,7 +144,7 @@ describe('format versions (P9.13)', () => {
       workspaceId: 'ws-1',
       creatorId: 'creator-1',
       kind: 'story',
-      creatorSlug: 'siavash',
+      creatorSlug: 'demo2',
     });
     await expectFinding(
       service.publishFormatVersion(format.id, {
@@ -182,7 +182,7 @@ describe('format versions (P9.13)', () => {
       workspaceId: 'ws-1',
       creatorId: 'creator-1',
       kind: 'reel',
-      creatorSlug: 'sina',
+      creatorSlug: 'demo',
     });
     const first = await service.publishFormatVersion(format.id, {
       preset: { version: 1 },
@@ -268,7 +268,7 @@ describe('edit versions, diff and undo (P9.13)', () => {
       spec: storySpec(),
       author: 'user:creator-1',
       reason: 'First version.',
-      creatorSlug: 'siavash',
+      creatorSlug: 'demo2',
       slug: 'story-min',
       number: 1,
     });
@@ -351,7 +351,7 @@ describe('edit versions, diff and undo (P9.13)', () => {
       spec: storySpec('Title one'),
       author: 'user:creator-1',
       reason: 'First version.',
-      creatorSlug: 'siavash',
+      creatorSlug: 'demo2',
       slug: 'story-min',
     });
     const first = await service.latestVersion(EDIT_ID);
@@ -501,7 +501,7 @@ describe('edit versions, diff and undo (P9.13)', () => {
 
   it('rejects unsafe creator and edit slugs at the service boundary', async () => {
     const { service } = makeVersions();
-    const unsafeSlugs = ['../outside', '..', '.', 'Sina', 'bad_slug', 'a/b', '-lead', ''];
+    const unsafeSlugs = ['../outside', '..', '.', 'Demo', 'bad_slug', 'a/b', '-lead', ''];
     for (const badSlug of unsafeSlugs) {
       await expectFinding(
         service.createFormat({
@@ -535,7 +535,7 @@ describe('edit versions, diff and undo (P9.13)', () => {
           spec: storySpec(),
           author: 'user:creator-1',
           reason: 'Bad edit slug.',
-          creatorSlug: 'siavash',
+          creatorSlug: 'demo2',
           slug: badSlug,
         }),
         VERSION_INVALID_CODE,
@@ -549,9 +549,9 @@ describe('edit versions, diff and undo (P9.13)', () => {
       workspaceId: 'ws-1',
       creatorId: 'creator-1',
       kind: 'reel',
-      creatorSlug: 'sina-2',
+      creatorSlug: 'demo-2',
     });
-    expect(format.creatorSlug).toBe('sina-2');
+    expect(format.creatorSlug).toBe('demo-2');
     await service.createEdit({
       editId: EDIT_ID,
       projectId: PROJECT_ID,
@@ -560,7 +560,7 @@ describe('edit versions, diff and undo (P9.13)', () => {
       spec: storySpec(),
       author: 'user:creator-1',
       reason: 'Safe slugs.',
-      creatorSlug: 'sina-2',
+      creatorSlug: 'demo-2',
       slug: 'launch-reel-2',
     });
     expect(await service.listEdits()).toHaveLength(1);
@@ -590,7 +590,7 @@ describe('edit versions, diff and undo (P9.13)', () => {
         editStore.saveEditMeta({
           editId: EDIT_ID,
           formatId: null,
-          creatorSlug: 'siavash',
+          creatorSlug: 'demo2',
           slug: '../outside',
           number: 1,
         }),

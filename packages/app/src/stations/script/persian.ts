@@ -178,10 +178,19 @@ function dashIssues(text: string): ScriptTextIssue[] {
  * reports them in).
  *
  * @param text - The line text as typed.
+ * @param options - Rule switches; `banDashes` mirrors the preset key
+ *   `text.ban_dashes` (task P14.08) and defaults to true, so callers
+ *   without a resolved preset keep the strict constitution C8 default.
  * @returns The live issues for the line.
  */
-export function scriptTextIssues(text: string): ScriptTextIssue[] {
-  return [...thousandsSeparatorIssues(text), ...dashIssues(text)];
+export function scriptTextIssues(
+  text: string,
+  options: { banDashes?: boolean } = {},
+): ScriptTextIssue[] {
+  return [
+    ...thousandsSeparatorIssues(text),
+    ...(options.banDashes === false ? [] : dashIssues(text)),
+  ];
 }
 
 /**

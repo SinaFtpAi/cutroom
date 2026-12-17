@@ -90,7 +90,7 @@ function sampleEvent(overrides: SampleEventOverrides = {}): IssueEvent {
       code: overrides.code ?? 'CR-E4304',
       nodeKind: 'encode-final',
       nodeVersion: '1',
-      presetFamily: 'sina/reel',
+      presetFamily: 'demo/reel',
       ...(overrides.edit === undefined ? {} : { edit: overrides.edit }),
       text: overrides.text ?? 'Node "encode" failed.',
       data: { node: 'encode' },
@@ -172,13 +172,13 @@ describe('normaliseIssueMessage (P7.09)', () => {
   });
 
   it('replaces absolute, relative and Windows paths', () => {
-    expect(normaliseIssueMessage('missing /home/sina/reels/a.mov here')).toBe(
+    expect(normaliseIssueMessage('missing /home/user/reels/a.mov here')).toBe(
       'missing <path> here',
     );
-    expect(normaliseIssueMessage('missing presets/sina/reel.yaml here')).toBe(
+    expect(normaliseIssueMessage('missing presets/demo/reel.yaml here')).toBe(
       'missing <path> here',
     );
-    expect(normaliseIssueMessage('missing C:\\Users\\sina\\a.mov here')).toBe(
+    expect(normaliseIssueMessage('missing C:\\Users\\user\\a.mov here')).toBe(
       'missing <path> here',
     );
   });
@@ -234,7 +234,7 @@ describe('fingerprintIssue (P7.09, architecture section 16)', () => {
       code: 'CR-E4304',
       nodeKind: 'encode-final',
       nodeVersion: '1',
-      presetFamily: 'sina/reel',
+      presetFamily: 'demo/reel',
       message: 'Node "encode" failed after 12 frames.',
     };
     expect(fingerprintIssue(input)).toBe(fingerprintIssue({ ...input }));
@@ -246,7 +246,7 @@ describe('fingerprintIssue (P7.09, architecture section 16)', () => {
       code: 'CR-E4304',
       nodeKind: 'encode-final',
       nodeVersion: '1',
-      presetFamily: 'sina/reel',
+      presetFamily: 'demo/reel',
     };
     expect(
       fingerprintIssue({
@@ -266,14 +266,14 @@ describe('fingerprintIssue (P7.09, architecture section 16)', () => {
       code: 'CR-E4304',
       nodeKind: 'encode-final',
       nodeVersion: '1',
-      presetFamily: 'sina/reel',
+      presetFamily: 'demo/reel',
       message: 'Node failed.',
     };
     const basePrint = fingerprintIssue(base);
     expect(fingerprintIssue({ ...base, code: 'CR-E4305' })).not.toBe(basePrint);
     expect(fingerprintIssue({ ...base, nodeKind: 'punch' })).not.toBe(basePrint);
     expect(fingerprintIssue({ ...base, nodeVersion: '2' })).not.toBe(basePrint);
-    expect(fingerprintIssue({ ...base, presetFamily: 'sina/story' })).not.toBe(basePrint);
+    expect(fingerprintIssue({ ...base, presetFamily: 'demo/story' })).not.toBe(basePrint);
     expect(fingerprintIssue({ ...base, message: 'Other failure.' })).not.toBe(basePrint);
   });
 
@@ -301,7 +301,7 @@ describe('makeIssueEvent and finding conversion (P7.09)', () => {
         code: 'CR-E4304',
         nodeKind: 'encode-final',
         nodeVersion: '1',
-        presetFamily: 'sina/reel',
+        presetFamily: 'demo/reel',
         edit: '/workspace/edits/reel-01',
         run: 'run-current',
         text: 'Node "encode" failed.',
@@ -316,12 +316,12 @@ describe('makeIssueEvent and finding conversion (P7.09)', () => {
         code: 'CR-E4304',
         nodeKind: 'encode-final',
         nodeVersion: '1',
-        presetFamily: 'sina/reel',
+        presetFamily: 'demo/reel',
         message: 'Node "encode" failed.',
       }),
     );
     expect(event).not.toHaveProperty('nodeVersion');
-    expect(event.data).toEqual({ node: 'encode', presetFamily: 'sina/reel' });
+    expect(event.data).toEqual({ node: 'encode', presetFamily: 'demo/reel' });
   });
 
   it('defaults data to an empty record', () => {
@@ -358,7 +358,7 @@ describe('makeIssueEvent and finding conversion (P7.09)', () => {
       kind: 'wrong',
       nodeKind: 'export-qa',
       nodeVersion: '1',
-      presetFamily: 'sina/reel',
+      presetFamily: 'demo/reel',
       edit: '/workspace/edits/reel-01',
       run: 'run-1',
     });
@@ -398,7 +398,7 @@ describe('issueTitleSimilarity and groupIssueEvents (P7.09)', () => {
         code: 'CR-E4304',
         nodeKind: 'encode-final',
         nodeVersion: '1',
-        presetFamily: 'sina/reel',
+        presetFamily: 'demo/reel',
         edit: '/e2',
         text: 'Boom one.',
         data: { node: 'encode' },
@@ -415,7 +415,7 @@ describe('issueTitleSimilarity and groupIssueEvents (P7.09)', () => {
     expect(mainGroup?.edits).toEqual(['/e1', '/e2']);
     expect(mainGroup?.code).toBe('CR-E4304');
     expect(mainGroup?.nodeKind).toBe('encode-final');
-    expect(mainGroup?.presetFamily).toBe('sina/reel');
+    expect(mainGroup?.presetFamily).toBe('demo/reel');
     expect(mainGroup?.title).toBe('Boom one.');
   });
 
@@ -626,7 +626,7 @@ describe('executor issue hook (P7.09)', () => {
       issueSink: {
         record: (event: IssueEvent): Promise<void> => store.append(event),
       },
-      presetFamily: 'sina/reel',
+      presetFamily: 'demo/reel',
     };
   }
 
@@ -658,7 +658,7 @@ describe('executor issue hook (P7.09)', () => {
     expect(events[0]?.code).toBe('CR-E4304');
     expect(events[0]?.nodeKind).toBe('failing-fake');
     expect(events[0]?.run).toBe('fail-hook-run');
-    expect(events[0]?.data).toMatchObject({ node: 'failing-node', presetFamily: 'sina/reel' });
+    expect(events[0]?.data).toMatchObject({ node: 'failing-node', presetFamily: 'demo/reel' });
   });
 
   it('writes one event per finding code when a run ends with error findings', async () => {

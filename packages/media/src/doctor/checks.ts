@@ -50,6 +50,12 @@ export interface DoctorCheckContext {
   minimumDiskFreeBytes: number;
   /** Cache warning threshold in bytes. */
   cacheSizeLimitBytes: number;
+  /**
+   * Effective GPU lock directory resolved from the doctor environment
+   * (`CUTROOM_GPU_LOCK_PATH` or the default, task P14.08), so the
+   * lock check names the same folder the probe creates.
+   */
+  gpuLockDirectory: string;
 }
 
 /** One check's outcome: result line, optional finding, optional fix. */

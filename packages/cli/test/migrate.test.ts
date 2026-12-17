@@ -75,7 +75,7 @@ describe('cutroom migrate (P4.10)', () => {
 
     // The fixture edit.yaml already exists, so the overwrite needs --force (audit #5b m1).
     const outcome = await migrateCommand(
-      { path: 'edit', preset: 'sina/reel', force: true },
+      { path: 'edit', preset: 'demo/reel', force: true },
       context,
     );
 
@@ -88,7 +88,7 @@ describe('cutroom migrate (P4.10)', () => {
     expect(pathExists(join(dir, 'edit', 'migration-report.json'))).toBe(true);
     expect(pathExists(join(dir, 'edit', 'edit.yaml'))).toBe(false);
     const editYaml = readTextFile(join(dir, 'edit.yaml'));
-    expect(editYaml).toContain('preset: sina/reel');
+    expect(editYaml).toContain('preset: demo/reel');
     expect(editYaml).toContain('choices: edit/choices.json');
 
     const lint = lintCommand({ path: dir }, context);
@@ -126,7 +126,7 @@ describe('cutroom migrate (P4.10)', () => {
     );
     const context: CommandContext = { cwd: dir, env: {}, repoRoot };
 
-    const outcome = await migrateCommand({ path: 'reel', preset: 'sina/reel' }, context);
+    const outcome = await migrateCommand({ path: 'reel', preset: 'demo/reel' }, context);
 
     expect(outcome.findings).toEqual([]);
     expect(pathExists(join(reel, 'edit.yaml'))).toBe(true);
@@ -153,19 +153,19 @@ describe('cutroom migrate (P4.10)', () => {
     const context: CommandContext = { cwd: dir, env: {}, repoRoot };
     writeTextFile(
       join(dir, 'edit.yaml'),
-      'version: 1\nkind: reel\npreset: sina/reel\ntitle: Mine\n',
+      'version: 1\nkind: reel\npreset: demo/reel\ntitle: Mine\n',
     );
 
-    const refused = await migrateCommand({ path: 'edit', preset: 'sina/reel' }, context);
+    const refused = await migrateCommand({ path: 'edit', preset: 'demo/reel' }, context);
     expect(refused.findings[0]?.code).toBe('CR-E8003');
     expect(readTextFile(join(dir, 'edit.yaml'))).toContain('title: Mine');
 
     const forced = await migrateCommand(
-      { path: 'edit', preset: 'sina/reel', force: true },
+      { path: 'edit', preset: 'demo/reel', force: true },
       context,
     );
     expect(forced.findings).toEqual([]);
-    expect(readTextFile(join(dir, 'edit.yaml'))).toContain('preset: sina/reel');
+    expect(readTextFile(join(dir, 'edit.yaml'))).toContain('preset: demo/reel');
   });
 
   it('refuses a mixed layout instead of splitting cut and takes across folders (audit #5b m3)', async () => {
@@ -176,7 +176,7 @@ describe('cutroom migrate (P4.10)', () => {
     writeTextFile(join(dir, 'cut.yaml'), readTextFile(join(dir, 'edit', 'cut.yaml')));
 
     const before = readTextFile(join(dir, 'edit.yaml'));
-    const outcome = await migrateCommand({ path: '.', preset: 'sina/reel' }, context);
+    const outcome = await migrateCommand({ path: '.', preset: 'demo/reel' }, context);
 
     expect(outcome.findings[0]?.code).toBe('CR-E8004');
     // The readers refuse before any write, so the fixture edit is untouched.
@@ -192,7 +192,7 @@ describe('cutroom migrate (P4.10)', () => {
     mkdirSync(join(dir, 'edit.yaml'));
 
     const outcome = await migrateCommand(
-      { path: 'edit', preset: 'sina/reel', force: true },
+      { path: 'edit', preset: 'demo/reel', force: true },
       context,
     );
 
@@ -269,7 +269,7 @@ describe('cutroom migrate (P4.10)', () => {
     const context: CommandContext = { cwd: dir, env: {}, repoRoot };
 
     const outcome = await migrateCommand(
-      { path: 'edit', preset: 'sina/reel', force: true },
+      { path: 'edit', preset: 'demo/reel', force: true },
       context,
     );
 

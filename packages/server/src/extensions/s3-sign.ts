@@ -6,7 +6,7 @@ import { createHash, createHmac } from 'node:crypto';
  *
  * Implemented directly on `node:crypto` so the backend needs no S3 SDK
  * dependency: every S3-compatible server (AWS S3, MinIO, Garage,
- * Arvan's object storage, ...) speaks SigV4, and signing is a fixed
+ * for example MinIO or Garage) speaks SigV4, and signing is a fixed
  * HMAC chain over the canonical request. Path-style addressing
  * (`<endpoint>/<bucket>/<key>`) is used because it works unchanged on
  * self-hosted servers that have no wildcard DNS.

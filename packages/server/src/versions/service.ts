@@ -225,7 +225,7 @@ export class VersionService {
     if (!isPathSafeSlug(value)) {
       throw this.#invalid(
         `The ${field} ${JSON.stringify(value)} is not a single path-safe segment.`,
-        'Use lowercase letters, digits and single hyphens, such as sina or launch-reel, never . or ..',
+        'Use lowercase letters, digits and single hyphens, such as demo or launch-reel, never . or ..',
         { ...data, field, value },
       );
     }

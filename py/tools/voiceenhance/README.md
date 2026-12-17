@@ -2,7 +2,7 @@
 
 A GPU speech enhancement test: ClearerVoice-Studio (Alibaba) with the MossFormer2_SE_48K model, run on
 one wav file at a time. It sits next to `system/tools/voiceclean/` (DeepFilterNet 3 plus an EQ chain)
-as an option. Sina picks by ear: keep it only if it clearly beats voiceclean on the same take.
+as an option. The maintainer picks by ear: keep it only if it clearly beats voiceclean on the same take.
 In a compiled plan this tool is off unless the preset names `nodes.voice-enhance.engine`
 (task P8.11); when on, it runs on the cut audio after `voice-clean`, never on a raw take.
 
@@ -24,7 +24,7 @@ Torch is pinned to 2.11.0, not the 2.14.1 of the matte tool, because the pytorch
 torchaudio newer than 2.11.0 and torchaudio must match torch exactly. This folder has its own venv, so
 the two pins do not clash.
 
-The first run downloads the weights (about 0.2 GB) into `~/.cache/sina-tools/voiceenhance/checkpoints/`.
+The first run downloads the weights (about 0.2 GB) into `~/.cache/cutroom/voiceenhance/checkpoints/`.
 The weights stay out of the repo.
 
 ## Use
@@ -32,7 +32,7 @@ The weights stay out of the repo.
 Always run it under the shared GPU lock:
 
 ```bash
-flock ~/.cache/sina-tools/gpu.lock uv run python enhance_voice.py take.wav take-clearvoice.wav
+flock ~/.cache/cutroom/gpu.lock uv run python enhance_voice.py take.wav take-clearvoice.wav
 ```
 
 The script prints the time taken and the peak VRAM that torch allocated.
@@ -47,7 +47,7 @@ The script prints the time taken and the peak VRAM that torch allocated.
 
 The test is recorded in `notes/records/2026-11-22-voiceenhance-clearvoice-test.md`. The three takes
 for listening are the `_lufs` files in `notes/tmp/gpu-tests/voiceenhance/` (gitignored): `raw_lufs.wav`,
-`voiceclean_lufs.wav` and `clearvoice_lufs.wav`. Sina picks by ear.
+`voiceclean_lufs.wav` and `clearvoice_lufs.wav`. the maintainer picks by ear.
 
 ## On CPU
 

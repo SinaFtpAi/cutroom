@@ -2,7 +2,7 @@
 
 Cutroom grows through extensions: typed interfaces in
 `packages/core/src/extensions/`, published as `@cutroom/extension-api`.
-An instance (for example Studio) ships its own packages; company code
+An instance (for example a company instance) ships its own packages; company code
 never enters Cutroom (D-43, constitution C17). This page is the
 contract an extension author writes against.
 

@@ -93,7 +93,7 @@ const SMALL_PRESET_YAML = [
   'version: 1',
   'extends: base/reel',
   'creator:',
-  '  id: sina',
+  '  id: demo',
   'language:',
   '  ui: fa',
   '  digits: persian',

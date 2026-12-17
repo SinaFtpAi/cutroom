@@ -85,6 +85,17 @@
       "additionalProperties": false,
       "description": "Display-language choices (digits, Latin terms)."
     },
+    "text": {
+      "type": "object",
+      "properties": {
+        "ban_dashes": {
+          "type": "boolean",
+          "description": "Whether em and en dashes in user-visible text are findings; defaults on for fa and off otherwise."
+        }
+      },
+      "additionalProperties": false,
+      "description": "User-visible text rules, such as the dash ban."
+    },
     "cut": {
       "type": "object",
       "properties": {

@@ -5,6 +5,7 @@ import type { ScriptLine } from '@cutroom/schema';
 
 import type { ScriptApi } from '../src/stations/script/api.js';
 import { ReadSheet } from '../src/stations/script/ReadSheet.js';
+import { ScriptEditor } from '../src/stations/script/ScriptEditor.js';
 import { ScriptStation } from '../src/stations/script/ScriptStation.js';
 import { readSheetCacheKey } from '../src/stations/script/read-sheet.js';
 import type { TranscriptWordView } from '../src/stations/script/types.js';
@@ -156,6 +157,58 @@ describe('ScriptStation render', () => {
     );
     expect(persian).toContain('data-code="CR-E5202"');
     expect(persian).toContain('خط تیره بلند');
+  });
+
+  it('keeps dash findings silent only when the preset allows dashes (task P14.08)', () => {
+    const lines: ScriptLine[] = [{ id: '1', text: 'سلام \u2014 دنیا' }];
+    const allowed = renderToStaticMarkup(
+      createElement(ScriptStation, {
+        editId: 'edit-1',
+        language: 'fa',
+        api: UNUSED_API,
+        storage: fakeStorage(),
+        initialLines: lines,
+        banDashes: false,
+      }),
+    );
+    expect(allowed).not.toContain('data-code="CR-E5202"');
+
+    const banned = renderToStaticMarkup(
+      createElement(ScriptStation, {
+        editId: 'edit-1',
+        language: 'fa',
+        api: UNUSED_API,
+        storage: fakeStorage(),
+        initialLines: lines,
+        banDashes: true,
+      }),
+    );
+    expect(banned).toContain('data-code="CR-E5202"');
+
+    // The editor itself also honours the resolved switch.
+    const editorAllowed = renderToStaticMarkup(
+      createElement(ScriptEditor, {
+        lines,
+        language: 'fa',
+        banDashes: false,
+        onTextChange: () => undefined,
+        onOptionalChange: () => undefined,
+        onAddLine: () => undefined,
+        onRemoveLine: () => undefined,
+      }),
+    );
+    expect(editorAllowed).not.toContain('data-code="CR-E5202"');
+    const editorBanned = renderToStaticMarkup(
+      createElement(ScriptEditor, {
+        lines,
+        language: 'fa',
+        onTextChange: () => undefined,
+        onOptionalChange: () => undefined,
+        onAddLine: () => undefined,
+        onRemoveLine: () => undefined,
+      }),
+    );
+    expect(editorBanned).toContain('data-code="CR-E5202"');
   });
 
   it('marks the seeded transcript mismatches beside the script', () => {

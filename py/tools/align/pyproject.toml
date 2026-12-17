@@ -1,7 +1,7 @@
 [project]
 name = "align"
 version = "0.1.0"
-description = "Forced alignment of known Persian text against audio, for per-word times in the sina_codes reels"
+description = "Forced alignment of known Persian text against audio, for per-word times in the demo_codes reels"
 requires-python = ">=3.12"
 dependencies = [
   "cutroom-py",

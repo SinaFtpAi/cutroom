@@ -67,9 +67,9 @@ function sampleEvent(overrides: Partial<FeedbackEventInput> = {}): FeedbackEvent
     {
       kind: 'note',
       edit: 'reels/demo',
-      formatId: 'sina/reel',
+      formatId: 'demo/reel',
       station: 'takes',
-      authorId: 'sina',
+      authorId: 'demo',
       range: { startFrame: 90, endFrame: 150 },
       topic: 'opening line',
       text: 'The first take reads clearer.',
@@ -100,9 +100,9 @@ describe('makeFeedbackEvent (P7.10)', () => {
     expect(event.at).toBe(FIXED_AT);
     expect(event.kind).toBe('note');
     expect(event.edit).toBe('reels/demo');
-    expect(event.formatId).toBe('sina/reel');
+    expect(event.formatId).toBe('demo/reel');
     expect(event.station).toBe('takes');
-    expect(event.authorId).toBe('sina');
+    expect(event.authorId).toBe('demo');
     expect(event.range).toEqual({ startFrame: 90, endFrame: 150 });
     expect(event.topic).toBe('opening line');
     expect(event.text).toBe('The first take reads clearer.');

@@ -7,7 +7,8 @@ import type { ResolvedBenchFixture } from '@cutroom/core';
 import { run as runCappedCommand } from '@cutroom/media';
 import type { BenchFixture, BenchFixturesFile } from '@cutroom/schema';
 
-import { resolveFixturesRoot } from './fixtures-file.js';
+import { loadManifestFixtureFiles, resolveFixturesRoot } from './fixtures-file.js';
+import type { ManifestFixtureFiles } from './fixtures-file.js';
 
 import {
   benchMediaCachePath,
@@ -201,6 +202,53 @@ async function sliceManifestFixture(
 }
 
 /**
+ * Finds the first manifest path whose file name equals the named
+ * file. Manifest paths are written with forward slashes, so the
+ * file name is the last slash-separated segment.
+ *
+ * @param relativePaths - Manifest paths under the fixtures root.
+ * @param fileName - File name to find, such as source.mov.
+ * @returns The matching relative path, or undefined when absent.
+ */
+function findManifestFile(relativePaths: readonly string[], fileName: string): string | undefined {
+  return relativePaths.find((relativePath) => relativePath.split('/').pop() === fileName);
+}
+
+/**
+ * Resolves the fixtures-root-relative media path of a manifest
+ * fixture that names its media by manifest file name (task P14.08):
+ * the named file is looked up among the footage paths the manifest
+ * records for its fixture.
+ *
+ * @param fixture - The manifest fixture entry.
+ * @param manifestFiles - Recorded files of its manifest fixture.
+ * @returns The relative media path, or the unavailable reason text
+ *   when the manifest entry or the named file is not recorded.
+ */
+function manifestFootagePath(
+  fixture: BenchFixture,
+  manifestFiles: ManifestFixtureFiles | undefined,
+): string | { unavailableReason: string } {
+  // The reason variant rides back through the same return so the
+  // caller records one unavailable fixture instead of throwing.
+  if (fixture.manifest_file === undefined) {
+    return { unavailableReason: 'manifest fixture needs path or manifest_file' };
+  }
+  if (manifestFiles === undefined) {
+    return {
+      unavailableReason: `manifest fixture ${fixture.manifest_fixture ?? ''} not found in fixtures.manifest.yaml`,
+    };
+  }
+  const relativePath = findManifestFile(manifestFiles.footage, fixture.manifest_file);
+  if (relativePath === undefined) {
+    return {
+      unavailableReason: `manifest fixture ${fixture.manifest_fixture ?? ''} has no footage file ${fixture.manifest_file}`,
+    };
+  }
+  return relativePath;
+}
+
+/**
  * Materializes one bench fixture; see {@link resolveBenchFixtures}.
  *
  * @param repoRoot - Repo root (for the synthetic media script).
@@ -227,14 +275,26 @@ async function resolveOneFixture(
   if (fixture.kind === 'synthetic') {
     return resolveSyntheticFixture(repoRoot, fixture, base, cacheDir, options);
   }
-  if (fixturesRoot === undefined || fixture.path === undefined) {
+  if (fixturesRoot === undefined) {
     return {
       ...base,
       unavailableReason:
         'fixtures root is not known (set CUTROOM_FIXTURES or fixtures_root_default)',
     };
   }
-  const sourcePath = join(fixturesRoot, fixture.path);
+  // A manifest fixture names its media by path, or by file name
+  // looked up in fixtures.manifest.yaml (task P14.08), so the shipped
+  // bench list carries no private fixture paths. The manifest entry
+  // loads once here and serves both the media and transcript lookups.
+  const manifestFiles =
+    fixture.manifest_fixture === undefined
+      ? undefined
+      : await loadManifestFixtureFiles(repoRoot, options.env, fixture.manifest_fixture);
+  const mediaPathOutcome = fixture.path ?? manifestFootagePath(fixture, manifestFiles);
+  if (typeof mediaPathOutcome !== 'string') {
+    return { ...base, unavailableReason: mediaPathOutcome.unavailableReason };
+  }
+  const sourcePath = join(fixturesRoot, mediaPathOutcome);
   if (!existsSync(sourcePath)) {
     return { ...base, unavailableReason: `source media missing at ${sourcePath}` };
   }
@@ -242,11 +302,28 @@ async function resolveOneFixture(
   if ('unavailableReason' in sliced) {
     return { ...base, unavailableReason: sliced.unavailableReason };
   }
+  // An explicitly named manifest transcript must resolve: silently
+  // dropping it to undefined would disable transcript/align scoring and
+  // let a typo look like a clean bench run.
+  const manifestTranscriptRelativePath =
+    fixture.manifest_transcript_file === undefined
+      ? undefined
+      : findManifestFile(manifestFiles?.transcripts ?? [], fixture.manifest_transcript_file);
+  if (
+    fixture.manifest_transcript_file !== undefined &&
+    manifestTranscriptRelativePath === undefined
+  ) {
+    return {
+      ...base,
+      unavailableReason: `manifest fixture ${fixture.manifest_fixture ?? ''} has no transcript file ${fixture.manifest_transcript_file}`,
+    };
+  }
+  const referenceRelativePath = fixture.reference_transcript ?? manifestTranscriptRelativePath;
   const referenceTranscriptPath =
-    fixture.reference_transcript === undefined
+    referenceRelativePath === undefined
       ? undefined
       : await sliceReferenceTranscript(
-          join(fixturesRoot, fixture.reference_transcript),
+          join(fixturesRoot, referenceRelativePath),
           fixture.start_s ?? 0,
           fixture.duration_s,
           cacheDir,

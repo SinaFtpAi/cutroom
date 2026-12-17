@@ -441,7 +441,7 @@ describe('sync push (P9.12)', () => {
         text: 'The caption reads backwards here.',
         edit: editPath,
         topic: 'colour-grade-again',
-        authorId: 'sina-laptop',
+        authorId: 'demo-laptop',
         range: { startFrame: 10, endFrame: 20 },
       },
       { id: '10000000-0000-4000-8000-000000000011', at: '2026-12-14T00:00:00.000Z' },

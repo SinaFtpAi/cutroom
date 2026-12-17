@@ -115,9 +115,9 @@ describe('bidiRuns', () => {
   });
 
   it('keeps a leading at sign or hash of a Latin handle inside its run', () => {
-    expect(runShape(bidiRuns('حساب @sina_codes را ببین'))).toEqual([
+    expect(runShape(bidiRuns('حساب @demo_codes را ببین'))).toEqual([
       { dir: 'rtl', text: 'حساب ' },
-      { dir: 'ltr', text: '@sina_codes' },
+      { dir: 'ltr', text: '@demo_codes' },
       { dir: 'rtl', text: ' را ببین' },
     ]);
     expect(runShape(bidiRuns('هشتگ #Superpowers عالی است'))).toEqual([
@@ -199,13 +199,13 @@ describe('bidiRuns', () => {
       { dir: 'ltr', text: 'Docker' },
       { dir: 'rtl', text: ' را دارم' },
     ]);
-    expect(runShape(bidiRuns('من plan@sina_codes را دارم'))).toEqual([
+    expect(runShape(bidiRuns('من plan@demo_codes را دارم'))).toEqual([
       { dir: 'rtl', text: 'من ' },
-      { dir: 'ltr', text: 'plan@sina_codes' },
+      { dir: 'ltr', text: 'plan@demo_codes' },
       { dir: 'rtl', text: ' را دارم' },
     ]);
-    expect(runShape(bidiRuns('1400@sina_codesسلام'))).toEqual([
-      { dir: 'ltr', text: '1400@sina_codes' },
+    expect(runShape(bidiRuns('1400@demo_codesسلام'))).toEqual([
+      { dir: 'ltr', text: '1400@demo_codes' },
       { dir: 'rtl', text: 'سلام' },
     ]);
     expect(runShape(bidiRuns('من Docker\u0301 Kubernetes را دارم'))).toEqual([

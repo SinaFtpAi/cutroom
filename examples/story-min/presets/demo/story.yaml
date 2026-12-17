@@ -2,7 +2,7 @@
 version: 1
 extends: base/story
 creator:
-  id: siavash
+  id: demo
 transcribe:
   engine: gemini
   model: google/gemini-3.8-flash

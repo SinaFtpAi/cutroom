@@ -227,7 +227,7 @@ function storyEditData(): Record<string, unknown> {
   return {
     version: 1,
     kind: 'story',
-    preset: 'siavash/story',
+    preset: 'demo2/story',
     title: 'Compiler test story',
     sources: [{ id: 'A', path: 'footage/story.mov' }],
     script: 'script.yaml',
@@ -326,10 +326,10 @@ describe('compile YouTube edits', () => {
     const preset = resolvePreset([
       { name: 'base/youtube', data: base },
       {
-        name: 'siavash/youtube',
+        name: 'demo2/youtube',
         data: {
           version: 1,
-          creator: { id: 'siavash' },
+          creator: { id: 'demo2' },
           youtube: { chapters_enabled: chaptersEnabled, thumbnail_at_s: 0.5 },
         },
       },
@@ -1787,7 +1787,7 @@ describe('compile declared shape choices', () => {
     const preset = {
       ...resolved,
       value: { ...resolved.value, camera: { ...cameraPreset, anchor: 'head' } },
-      origin: { ...resolved.origin, 'camera.anchor': 'sina/story' },
+      origin: { ...resolved.origin, 'camera.anchor': 'demo/story' },
     };
     const findingError = expectFindingCode(
       () => compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' }),
@@ -1814,7 +1814,7 @@ describe('compile declared shape choices', () => {
         ...resolved.value,
         camera: { ...cameraPreset, anchor: 'centre', layouts: { F: { zoom: 1.2 }, S: {} } },
       },
-      origin: { ...resolved.origin, 'camera.layouts.F.zoom': 'siavash/story' },
+      origin: { ...resolved.origin, 'camera.layouts.F.zoom': 'demo2/story' },
     };
     const findingError = expectFindingCode(
       () => compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' }),
@@ -1840,7 +1840,7 @@ describe('compile declared shape choices', () => {
     const preset = {
       ...resolved,
       value: { ...resolved.value, camera: { ...cameraPreset, anchor: 'centre' } },
-      origin: { ...resolved.origin, 'camera.anchor': 'siavash/story' },
+      origin: { ...resolved.origin, 'camera.anchor': 'demo2/story' },
     };
     const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
     expect(plan.nodes.map((node) => node.id)).toContain('punch');
@@ -2065,7 +2065,7 @@ describe('compile declared shape choices', () => {
             },
           },
         },
-        origin: { ...resolved.origin, 'look.finish.grain_strength': 'sina/story' },
+        origin: { ...resolved.origin, 'look.finish.grain_strength': 'demo/story' },
       },
       { editDir: '/tmp/cutroom-compile-test' },
     );

@@ -120,11 +120,11 @@ function writeStoryFixture(
     // A story preset (extends base/story, matte off): the reel preset
     // would enable the matte chain and count as a processing request.
     extraFiles: {
-      'presets/sina/story.yaml': [
+      'presets/demo/story.yaml': [
         'version: 1',
         'extends: base/story',
         'creator:',
-        '  id: sina',
+        '  id: demo',
         'language:',
         '  ui: fa',
         '  digits: persian',
@@ -136,7 +136,7 @@ function writeStoryFixture(
     editYaml: [
       'version: 1',
       'kind: story',
-      'preset: sina/story',
+      'preset: demo/story',
       'title: Fix round story',
       'sources:',
       '  - id: A',
@@ -1080,17 +1080,17 @@ describe('cutroom run (P3.09)', () => {
       editYaml: [
         'version: 1',
         'kind: youtube',
-        'preset: sina/youtube',
+        'preset: demo/youtube',
         'title: Short YouTube edit',
         'sources: [{ id: A, path: footage/fixture.mov }]',
         'segments: [{ id: L01, source: A, in: 0, out: 2 }]',
         'chapters: [{ title: Intro, at: 0 }, { title: Second, at: 1 }]',
       ].join('\n'),
       extraFiles: {
-        'presets/sina/youtube.yaml': [
+        'presets/demo/youtube.yaml': [
           'version: 1',
           'extends: base/youtube',
-          'creator: { id: sina }',
+          'creator: { id: demo }',
           'format: { width: 320, height: 180 }',
           'youtube: { thumbnail_width: 160, thumbnail_height: 90, thumbnail_at_s: 1 }',
         ].join('\n'),
@@ -2016,7 +2016,7 @@ describe('cutroom run (P3.09)', () => {
       return outcome;
     });
     await runCommand({ path: editDir, until: 'ingest:source-A' }, context);
-    expect(seenPresetFamily).toBe('sina/reel');
+    expect(seenPresetFamily).toBe('demo/reel');
     const events = await new IssueStore(workspaceDir).readAll();
     expect(events).toHaveLength(1);
     expect(events[0]?.kind).toBe('crash');

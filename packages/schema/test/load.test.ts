@@ -125,7 +125,7 @@ const validWorkspaceLines = [
   'version: 1',
   'name: studio',
   'creators:',
-  '  - sina',
+  '  - demo',
   'paths:',
   '  presets: presets',
   '  blocks: blocks',
@@ -229,7 +229,7 @@ describe('valid loading', () => {
     });
     const data = expectData(result);
     expect(data.name).toBe('studio');
-    expect(data.creators).toEqual(['sina']);
+    expect(data.creators).toEqual(['demo']);
     expect(data.paths.presets).toBe('presets');
   });
 
@@ -328,7 +328,7 @@ describe('environment expansion', () => {
         'name: studio',
         'fixtures: ${CUTROOM_FIXTURES}',
         'creators:',
-        '  - sina',
+        '  - demo',
         'paths:',
         '  presets: ${PRESETS_DIR}',
         '  blocks: blocks',
@@ -426,7 +426,7 @@ describe('environment expansion', () => {
         'name: studio',
         'fixtures: ${ROOT}/clips/${KIND}',
         'creators:',
-        '  - sina',
+        '  - demo',
         'paths:',
         '  presets: presets',
         '  blocks: blocks',
@@ -453,7 +453,7 @@ describe('environment expansion', () => {
         'version: 1',
         'name: ${STUDIO_NAME}',
         'creators:',
-        '  - sina',
+        '  - demo',
         'paths:',
         '  presets: presets',
         '  blocks: blocks',
@@ -478,7 +478,7 @@ describe('environment expansion', () => {
         '  blocks: blocks',
       ]),
       WorkspaceSchema,
-      { file: 'cutroom.workspace.yaml', env: { CREATOR: 'sina' } },
+      { file: 'cutroom.workspace.yaml', env: { CREATOR: 'demo' } },
     );
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1106');
@@ -493,7 +493,7 @@ describe('environment expansion', () => {
         'name: studio',
         'fixtures: ${CUTROOM_FIXTURES}',
         'creators:',
-        '  - sina',
+        '  - demo',
         'paths:',
         '  presets: presets',
         '  blocks: blocks',
@@ -517,7 +517,7 @@ describe('environment expansion', () => {
         'name: studio',
         'fixtures: ${CUTROOM_FIXTURES}',
         'creators:',
-        '  - sina',
+        '  - demo',
         'paths:',
         '  presets: presets',
         '  blocks: blocks',
@@ -559,7 +559,7 @@ describe('unknown keys', () => {
       yamlDocument([
         'version: 1',
         'kind: reel',
-        'preset: sina/reel',
+        'preset: demo/reel',
         'title: A test title',
         'sources:',
         '  - id: A',
@@ -581,7 +581,7 @@ describe('unknown keys', () => {
       yamlDocument([
         'version: 1',
         'kind: reel',
-        'preset: sina/reel',
+        'preset: demo/reel',
         'title: A test title',
         'sources:',
         '  - id: A',
@@ -797,7 +797,7 @@ describe('schema issue mapping', () => {
       yamlDocument([
         'version: 1',
         'kind: reel',
-        'preset: sina/reel',
+        'preset: demo/reel',
         'title: A test title',
         'sources:',
         '  - id: A',
@@ -927,7 +927,7 @@ describe('sorting', () => {
         'version: 2',
         'name: ${STUDIO_NAME}',
         'boguskey: 1',
-        'creators: sina',
+        'creators: demo',
         'paths:',
         '  presets: presets',
         '  blocks: blocks',
@@ -1024,7 +1024,7 @@ describe('syntax errors and degenerate documents', () => {
         'version: 1',
         'name: *missing',
         'creators:',
-        '  - sina',
+        '  - demo',
         'paths:',
         '  presets: presets',
         '  blocks: blocks',

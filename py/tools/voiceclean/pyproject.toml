@@ -1,7 +1,7 @@
 [project]
 name = "voiceclean"
 version = "0.1.0"
-description = "Noise removal (DeepFilterNet 3) and a voice EQ chain (FFmpeg) for the sina_codes takes"
+description = "Noise removal (DeepFilterNet 3) and a voice EQ chain (FFmpeg) for the demo_codes takes"
 requires-python = ">=3.12"
 dependencies = [
     "cutroom-py",
