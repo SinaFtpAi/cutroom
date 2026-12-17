@@ -48,7 +48,7 @@ The judge scores one visual station draft: `look`, `captions`, `graphics-sound` 
    - Done when the score is between 0 and 10 and matches the problems you reported.
 
 5. Reply with the JSON object only.
-   - Return one JSON object and no prose outside it: `{"score": 8.5, "problems": [{"message": "The counter covers the speaker's face.", "startFrame": 120, "endFrame": 150, "rule": "Never cover the speaker's face with a counter."}]}`.
+   - Return one JSON object and no prose outside it: `{"score": 8, "problems": [{"message": "The counter covers the speaker's face.", "startFrame": 120, "endFrame": 150, "rule": "Never cover the speaker's face with a counter."}]}`.
    - Use only the keys `score` and `problems`, and in each problem only `message`, `startFrame`, `endFrame` and `rule`. `problems` is always an array, empty for a clean draft. A bare JSON object is preferred; one fenced JSON block is also parsed.
    - The one exception: when a file-level error QA finding has no still range that shows its cause, fail the output with one short plain message naming its finding code instead of JSON, so the server records `CR-E9801` and no score.
    - Done when the reply parses and matches the output schema, with no unknown key and no blank message or rule, or the evidence-gap failure names the finding code.

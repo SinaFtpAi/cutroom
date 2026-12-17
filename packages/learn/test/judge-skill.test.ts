@@ -121,4 +121,14 @@ describe('judge skill (P11.19)', () => {
       expect(withSeverity.issues.map((issue) => issue.path)).toContain('problems[0].severity');
     }
   });
+
+  it('keeps the reply example score within the scale for a draft with problems', () => {
+    const skill = oneLine(repoText('skills/cutroom-judge/SKILL.md'));
+    const match = /Return one JSON object[^`]*`(\{[^`]+\})`/u.exec(skill);
+    expect(match).not.toBeNull();
+    const example = JSON.parse(match?.[1] ?? '{}') as { score: number; problems: unknown[] };
+    expect(example.problems.length).toBeGreaterThan(0);
+    expect(example.score).toBeLessThanOrEqual(8);
+    expect(validateJudgeOutput(example)).toEqual({ ok: true, value: example });
+  });
 });
