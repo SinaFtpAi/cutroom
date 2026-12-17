@@ -34,7 +34,9 @@ slice:
     memory_gb: 32
     from: '23:00'
     to: '07:00'
-machine: { gpu_lock: ~/.cache/cutroom/gpu.lock }
+# Shared GPU lock path: set CUTROOM_GPU_LOCK_PATH in the service
+# environment (/etc/cutroom/env) to point at a lock another tool shares;
+# unset uses the generic ~/.cache/cutroom/gpu.lock default (P14.08).
 extensions: []
 # PSI thresholds above which heavy and background claims stop.
 pressure: { cpu_some_avg10: 40, memory_some_avg10: 10, io_some_avg10: 30 }
