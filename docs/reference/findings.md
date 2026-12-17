@@ -190,6 +190,35 @@ Every code starts with `CR-`. The letter fixes severity (`E` error, `W` warning,
 - `CR-E7603` (error, [page](../findings/CR-E7603.md)): **Render loudness pre-check failed**. Re-master the final audio to the preset loudness and true-peak ceiling, then render it again.
 - `CR-E7604` (error, [page](../findings/CR-E7604.md)): **Check browser session failed**. Run bash setup.sh so HyperFrames has a Chrome browser, then run cutroom check again.
 - `CR-E7605` (error, [page](../findings/CR-E7605.md)): **Render media audit could not run**. Check the rendered final is a complete media file and ffmpeg is installed, then run check again.
+- `CR-E7701` (error, [page](../findings/CR-E7701.md)): **Reel line has no usable in and out frame**. Give the line an in frame before its out frame so layout, cues and sound can anchor to it.
+- `CR-E7702` (error, [page](../findings/CR-E7702.md)): **Reel line has no camera layout**. Set a layout such as F or S on a shot of the line.
+- `CR-E7703` (error, [page](../findings/CR-E7703.md)): **Reel line has no graphic block**. Place a graphic block cue on the line.
+- `CR-E7704` (error, [page](../findings/CR-E7704.md)): **Reel line has no motion**. Add a motion effect, such as a pop direction, to the cue on the line.
+- `CR-E7705` (error, [page](../findings/CR-E7705.md)): **Reel line has no sound cue**. Anchor a sound effect from sound.sfx to the line.
+- `CR-E7706` (error, [page](../findings/CR-E7706.md)): **Reel line has neither a caption nor a kinetic block**. Place a caption or kinetic cue on the line, or add caption overrides for it.
+- `CR-E7707` (error, [page](../findings/CR-E7707.md)): **Graphic block placed with no variables**. Give the block cue the variable values its manifest needs.
+- `CR-E7708` (error, [page](../findings/CR-E7708.md)): **Reel folder ships its own render.mjs renderer**. Delete render.mjs from the reel folder and render through the shared Cutroom pipeline with cutroom run.
+- `CR-E7709` (error, [page](../findings/CR-E7709.md)): **Rendered final has no review sign-off**. Approve the draft in review_notes.json before its render counts as final.
+- `CR-E7710` (error, [page](../findings/CR-E7710.md)): **Block covers the person matte**. Move the block clear of the person so its box covers at most 0.1 of the matte.
+- `CR-E7711` (error, [page](../findings/CR-E7711.md)): **Labels overlap each other**. Move one label so the labels no longer share pixels.
+- `CR-E7712` (error, [page](../findings/CR-E7712.md)): **Label overlaps a panel**. Move the label off the panel, or move the panel clear of the label.
+- `CR-E7713` (error, [page](../findings/CR-E7713.md)): **Label text is under 36px**. Raise the label font size to at least 36px, or shorten its text so the larger size fits.
+- `CR-E7714` (error, [page](../findings/CR-E7714.md)): **Panel text is under 32px**. Raise the panel font size to at least 32px, or shorten its text so the larger size fits.
+- `CR-E7715` (error, [page](../findings/CR-E7715.md)): **Graphic band fills under half its safe zone**. Widen or lengthen the graphic band so it fills at least half of its safe zone.
+- `CR-E7716` (error, [page](../findings/CR-E7716.md)): **Caption is too close under the lower lip**. Move the caption down so it starts at least 30px below the lower lip.
+- `CR-E7717` (error, [page](../findings/CR-E7717.md)): **Panel is too close above the head top**. Move the panel up so it ends at least 40px above the head top.
+- `CR-E7718` (error, [page](../findings/CR-E7718.md)): **One layout is measured at two matte scales**. Render every shot of the layout at the single matte scale first seen.
+- `CR-E7719` (error, [page](../findings/CR-E7719.md)): **Reel uses more than one background treatment**. Keep one background treatment for the whole reel.
+- `CR-E7720` (error, [page](../findings/CR-E7720.md)): **Consecutive takes splice at the same punch zoom**. Reframe one take wide or at a different zoom so the splice changes size.
+- `CR-E7721` (error, [page](../findings/CR-E7721.md)): **Frame 0 is not at full scale**. Start the reel at scale 1 on frame 0 so the opening matches the layout size.
+- `CR-E7722` (error, [page](../findings/CR-E7722.md)): **Static hold is longer than 3 seconds**. Move, cut, or animate the held element within 3 seconds of its start.
+- `CR-E7723` (error, [page](../findings/CR-E7723.md)): **Motion jerk spikes**. Ease the motion instead of teleporting or stopping in one frame.
+- `CR-E7724` (error, [page](../findings/CR-E7724.md)): **Caption number is never spoken**. Speak the number in the line, or remove it from the caption text.
+- `CR-E7725` (error, [page](../findings/CR-E7725.md)): **Cue starts inside the last 150ms before a cut**. Move the cue to start at least 150ms before the cut, or anchor it after the cut.
+- `CR-E7726` (error, [page](../findings/CR-E7726.md)): **No caption highlights a word**. Highlight the keyword of at least one caption line with the preset highlight swatches.
+- `CR-E7727` (error, [page](../findings/CR-E7727.md)): **Picture layer follows audio outside its picture window**. Clip the picture layer to the picture window; let only front captions follow the audio lead or tail.
+- `CR-E7728` (error, [page](../findings/CR-E7728.md)): **Still differs from its video frame**. Re-capture the still from the rendered final at this frame, or fix the render so the video shows what the still promised.
+- `CR-E7729` (error, [page](../findings/CR-E7729.md)): **Check browser crashed during still capture**. Run bash setup.sh so HyperFrames has a working Chrome browser, then run cutroom check again; missing stills are never skipped silently.
 
 ### `E8xxx`: CLI and usage
 
