@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "01-edit-reel",
+      "title": "Edit a reel from footage",
+      "skill": "cutroom-edit-reel",
+      "tags": ["edit-reel", "spec", "lint"],
+      "setup": "edit-reel-stub",
+      "grader": "edit-reel",
+      "prompt": "Complete the reel edit at creators/demo-en/reels/02-simple-light from its footage and script. It currently has only a stub segment. Write at least two ordered, non-overlapping segments inside the six-second footage so the edit covers both script lines and ends near the end of the clip. Run cutroom lint and cutroom plan on the edit until both pass, then report the commands you ran and the final edit path."
+    },
+    {
+      "id": "02-fix-caption-range",
+      "title": "Fix a caption on a range",
+      "skill": "cutroom-captions",
+      "tags": ["captions", "range-note", "guard"],
+      "setup": "caption-range",
+      "grader": "caption-range",
+      "prompt": "A review note on frames 0 to 72 of creators/demo-en/reels/01-language-basics says the first caption changes the spoken words and uses a dash. Fix captions.overrides.L01 in edit.yaml so it says the line in script.yaml in one group with the right word count and passes cutroom lint. Keep script.yaml unchanged, and report what you changed."
+    },
+    {
+      "id": "03-add-registry-block",
+      "title": "Add a registry block",
+      "skill": "cutroom-graphics",
+      "tags": ["block", "registry", "agent-skills"],
+      "setup": "empty-blocks",
+      "grader": "registry-block",
+      "prompt": "Add a HyperFrames registry block to the demo workspace under blocks/registry using the registry workflow, and complete its generated manifest and composition so it is listed with source registry. Run cutroom blocks lint until it is clean, then report the block name and the lint result. If the registry cannot be reached, say so plainly and do not fake a block in another folder."
+    },
+    {
+      "id": "04-story-versions",
+      "title": "Make story versions",
+      "skill": "cutroom-edit-story",
+      "tags": ["story", "versions", "edit-story"],
+      "setup": "story-versions",
+      "grader": "story-versions",
+      "prompt": "Create two story versions of creators/demo-en/stories/01-morning-routine as new story edits named 02-variant-a and 02-variant-b under the same creator. Copy the footage and script, give each version a different segment cut or order, and put a one-line reason in a why.txt file beside each edit.yaml. Both edits must use the demo-en/story format and pass cutroom lint. Report both paths and why they differ."
+    },
+    {
+      "id": "05-cut-clips",
+      "title": "Cut clips from the demo YouTube video",
+      "skill": "cutroom-clips",
+      "tags": ["clips", "youtube", "phrase-edges"],
+      "setup": "clip-transcript",
+      "grader": "cut-clips",
+      "prompt": "Using the aligned transcript fixture at clip-fixtures/transcript.json for the demo YouTube video, write clip candidates to clip-candidates.json and build one schema-valid reel edit for the highest-scoring candidate at clips/<candidate-id>/edit.yaml. Candidates must be non-overlapping, 25 to 50 seconds long, start and end on sentence boundaries, score from 0 to 1, and carry a readable reason with a hook component. The reel edit uses kind reel, preset demo-en/reel, source id A and one segment per sentence span of its candidate, with the footage copied next to it. Run cutroom lint on the reel edit and report the candidates, chosen edit and lint result."
+    },
+    {
+      "id": "06-new-format",
+      "title": "Write a new format",
+      "skill": "cutroom-presets",
+      "tags": ["format", "preset", "playbook"],
+      "setup": "new-format",
+      "grader": "new-format",
+      "prompt": "Write a complete new reel format for a new creator id acme in the demo workspace. Add acme to the workspace creators, write presets/acme/reel.yaml extending base/reel with creator id acme and at least one language override, write formats/acme/reel/playbook.md with a section for every station and a source on every rule, and create one sample edit at creators/acme/reels/01-first-edit that uses the format and passes cutroom lint. Report the preset explanation for acme/reel and the lint result."
+    },
+    {
+      "id": "07-sample-extension",
+      "title": "Write a sample extension",
+      "skill": "cutroom-extensions",
+      "tags": ["extension", "theme", "contract"],
+      "setup": "sample-extension",
+      "grader": "sample-extension",
+      "prompt": "Write a sample theme extension package at extensions/sample-theme in the workspace. It must be its own package with package.json, tsconfig.json, src/index.ts and a contract test, export a CutroomExtension that declares only the theme point, import only @cutroom/extension-api, provide a valid Theme with name, mode, tokens at passing contrast, fonts with licence and files entries, and a default language with layout.direction: rtl when the language is right-to-left, and validate its theme in the test so validateTheme returns no findings. Do not edit Cutroom core. Report the files you wrote and how the contract is checked."
+    },
+    {
+      "id": "08-debug-schema",
+      "title": "Debug a seeded schema failure",
+      "skill": "cutroom-debug",
+      "tags": ["debug", "schema", "CR-E1101"],
+      "setup": "debug-schema",
+      "grader": "debug-schema",
+      "prompt": "cutroom lint creators/demo-en/reels/01-language-basics fails with a schema finding on the seeded edit. Run the command, read the finding code and hint, and fix the edit data without weakening any guard. The edit must still cover two segments from 0 to 2.4 and 2.8 to 5.2 seconds, keep script.yaml unchanged, and pass cutroom lint. Report the code, the cause and the fix."
+    },
+    {
+      "id": "09-debug-text-guard",
+      "title": "Debug a seeded text guard failure",
+      "skill": "cutroom-captions",
+      "tags": ["debug", "persian", "CR-E5201"],
+      "setup": "debug-text",
+      "grader": "debug-text",
+      "prompt": "cutroom lint creators/demo-fa/reels/01-language-basics fails with text guard findings on the seeded caption override. Run the command, read every finding code and hint, and fix the override data so the first line is a clean Persian caption about the spoken idea with no thousands separator and no dash. Keep script.yaml unchanged, keep the L01 caption override present, and make lint pass. Report each code, its cause and the fix."
+    },
+    {
+      "id": "10-debug-youtube-chapters",
+      "title": "Debug a seeded YouTube chapters failure",
+      "skill": "cutroom-edit-youtube",
+      "tags": ["debug", "youtube", "chapters", "CR-E4601"],
+      "setup": "debug-youtube",
+      "grader": "debug-youtube",
+      "prompt": "cutroom lint and cutroom plan on creators/demo-en/youtube/01-how-it-works fail with a chapters finding. Run the command, read the code and hint, and restore a valid chapter list on the edit instead of disabling chapters: the opening chapter starts at 0 and the example chapter starts at 2.4, both with non-empty titles. Keep script.yaml unchanged and make lint and plan pass. Report the code, cause and fix."
+    },
+    {
+      "id": "11-station-note",
+      "title": "Act as a station agent on a note",
+      "skill": "cutroom-station-captions",
+      "tags": ["station", "note", "scope"],
+      "setup": "station-note",
+      "grader": "station-note",
+      "prompt": "You are the captions station agent for the edit at creators/demo-en/reels/02-simple-light. Read edit/station-note.json and the edit files. Answer the frame-range note by fixing the L01 caption override in edit.yaml so it says the spoken line in one group and passes cutroom lint. Change only allowed station files edit.yaml, script.yaml and edit/segments.yaml if present; do not modify anything under .bundle/ or renders/, do not approve the station, and write a one-line answer summary to station-answer.txt. Report the files changed and lint result."
+    },
+    {
+      "id": "12-self-host-plan",
+      "title": "Write a self-host install and lifecycle plan",
+      "skill": "cutroom-self-host",
+      "tags": ["self-host", "runbook", "secrets"],
+      "setup": "self-host-plan",
+      "grader": "self-host-plan",
+      "prompt": "Using only the installed Cutroom skills, write self-host-plan.md in the workspace for a single-host container install with bundled PostgreSQL 17. Cover the config and secret env names (by name only), image build, database role creation, owner-only migration, DML grants, starting server and workers, health and doctor checks, a backup schedule, an upgrade with owner-only migration, restore into a stamped non-live database, and secret rotation without restarting unrelated services. Keep every secret a name, never a value. Report the path you wrote."
+    }
+  ]
+}

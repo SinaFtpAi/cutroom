@@ -88,6 +88,8 @@ cutroom schema cues
 | --------------------------------------------------------------------- | -------------------------------------------------------- |
 | Edit a reel from footage to final                                     | `cutroom-edit-reel`                                      |
 | Edit a story from footage to final                                    | `cutroom-edit-story`                                     |
+| Edit a long 16:9 YouTube video with chapters and a thumbnail          | `cutroom-edit-youtube`                                   |
+| Cut short vertical clips from a long edit                             | `cutroom-clips`                                          |
 | Write or fix `edit.yaml`                                              | `cutroom-spec`                                           |
 | Work on presets, formats, playbooks, rubrics or golden sets           | `cutroom-presets`                                        |
 | Write captions or any on-screen text, including Persian and RTL       | `cutroom-captions`                                       |

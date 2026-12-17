@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "status": "pending-fresh-agent-runs",
+  "ruling": "P14.11 inherits the dispatch hard limit against launching fresh agents on three CLIs; the harness, twelve demo tasks, result-only graders and reference self-test are landed, while the measured success/commands/findings/minutes baseline needs an authorized fresh-agent run on OpenCode, Codex and Claude Code or Antigravity.",
+  "generatedAt": null,
+  "clis": {}
+}
