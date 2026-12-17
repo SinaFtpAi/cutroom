@@ -1,0 +1,10 @@
+version: 1
+name: registry/pop
+description: 'Small scale pop motion component used by the minimal reel example.'
+layer: [back, front, wall, full]
+duration:
+  min_s: 0.2
+  default: 1
+variables: []
+safe_zone: false
+composition: compositions/components/pop.html

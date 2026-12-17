@@ -1,36 +1,106 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  createReadStream,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 
 import {
   CutroomError,
   finding,
+  flatten,
   frameToSeconds,
   loadRunState,
+  rangeOf,
   rateFromFps,
   secondsToFrame,
   toFrame,
 } from '@cutroom/core';
-import type { Finding, Rate } from '@cutroom/core';
-import { generateLayerPage, resolveCues } from '@cutroom/graphics';
-import type { CueTimelineWord, LayerBlockSource } from '@cutroom/graphics';
+import type { Finding, Rate, Stack, Timeline, Track } from '@cutroom/core';
+import { generateLayerPage, resolveCueAnchor, resolveCues } from '@cutroom/graphics';
+import type {
+  CueResolutionContext,
+  CueTimelineWord,
+  LayerBlockSource,
+  ResolvedCueAnchor,
+} from '@cutroom/graphics';
 import { loudnormMeasure, parseLoudnormMeasurement, probeMedia, run } from '@cutroom/media';
 import type { MediaProbe } from '@cutroom/media';
-import { discoverBlockSources } from '@cutroom/nodes';
+import {
+  CameraDocumentSchema,
+  buildCompositeArgs,
+  discoverBlockSources,
+  readMeasuredTimeline,
+} from '@cutroom/nodes';
+import type { CameraDocument } from '@cutroom/nodes';
 import {
   CHECK_BROWSER_FAILED_CODE,
   CHECK_LOUDNESS_CODE,
   CHECK_MEDIA_FAILED_CODE,
+  REVIEW_NOTES_FILENAME,
+  assertStillsCaptured,
+  auditCaptionHighlights,
+  auditCuesBeforeCuts,
+  auditFirstFrameFullScale,
+  auditHeadTrackGaps,
+  auditLabelOverlaps,
+  auditLabelSizes,
+  auditLayersFollowPicture,
   auditLoudness,
+  auditMatteAlphaOverlap,
   auditMediaEdges,
+  auditMotionJerk,
+  auditReelLineCompleteness,
+  auditReelLocalRenderers,
+  auditReviewSignoff,
+  auditSafeZoneFill,
+  auditSameZoomSplice,
+  auditSingleBackgroundTreatment,
+  auditSingleMatteScalePerLayout,
+  auditStaticHolds,
+  auditUnspokenNumbers,
+  browserCrashToFinding,
+  captureStills,
+  checkStillParity,
   meanAbsoluteDifference,
   meanLuma,
+  readReviewNotesDocument,
   resolveChromeExecutable,
   resolveExportSafeZones,
   runPageAudits,
+  safeZoneInSnapshotSpace,
 } from '@cutroom/qa';
-import type { ExportEntryLike, MediaEdgeSample } from '@cutroom/qa';
+import type {
+  CheckRect,
+  ExportEntryLike,
+  ExportSafeZone,
+  FrameScaleSample,
+  HeadTrackRow,
+  LabelBox,
+  LabelSizeInput,
+  MatteScaleSample,
+  MediaEdgeSample,
+  MotionSample,
+  PageFramingFacts,
+  PageHeadTrack,
+  PageSnapshot,
+  ReelLineRecord,
+  RunPageAuditsResult,
+  ScopedTranscriptWord,
+  StaticHoldSpan,
+  UnspokenNumberLine,
+  ZoomSpliceLine,
+} from '@cutroom/qa';
 import type { Edit, Layer, Preset } from '@cutroom/schema';
 import { captionLinesToHtml } from '@cutroom/text';
 import type { CaptionLine } from '@cutroom/text';
@@ -59,6 +129,8 @@ import type { DeclaredSegmentSpan } from './stills.js';
 
 /** Finding code for a path that does not exist (the CLI path code). */
 const PATH_NOT_FOUND_CODE = 'CR-E8002';
+/** Finding code for a file or folder check cannot read or write. */
+const FILE_IO_CODE = 'CR-E8004';
 /** Finding code for a malformed command line. */
 const USAGE_FINDING_CODE = 'CR-E8001';
 /** Memory cap for one ffmpeg measurement pass, in megabytes. */
@@ -185,6 +257,8 @@ interface PersistedCaptionGroup {
   startFrame: number;
   /** First timeline frame after the group, exclusive. */
   endFrame: number;
+  /** Segment id recorded on the persisted caption group, when present. */
+  segmentId?: string;
 }
 
 /**
@@ -200,6 +274,14 @@ interface PersistedTimelineArtifacts {
   wordsAvailable: boolean;
   /** Timed caption groups in timeline frames, empty when none were found. */
   captionGroups: PersistedCaptionGroup[];
+  /** Persisted camera document path, when the run wrote one. */
+  cameraPath?: string;
+  /** Persisted matte alpha path, when the run wrote one. */
+  mattePath?: string;
+  /** Persisted base picture path, when the run wrote one. */
+  basePath?: string;
+  /** Persisted head-track JSON path, when the run wrote one. */
+  headPath?: string;
 }
 
 /** Run folder id `run.ts` writes the current run under, beside the edit. */
@@ -301,7 +383,15 @@ function parsePersistedCaptionGroups(document: unknown): PersistedCaptionGroup[]
         );
       }
     }
-    parsed.push({ text: record.text, highlights, startFrame, endFrame });
+    parsed.push({
+      text: record.text,
+      highlights,
+      startFrame,
+      endFrame,
+      ...(typeof record.segmentId === 'string' && record.segmentId !== ''
+        ? { segmentId: record.segmentId }
+        : {}),
+    });
   }
   return parsed;
 }
@@ -333,6 +423,10 @@ function readJsonArtifact(filePath: string): unknown {
 async function persistedArtifactPaths(editDir: string): Promise<{
   wordsPath?: string;
   captionsPath?: string;
+  cameraPath?: string;
+  mattePath?: string;
+  basePath?: string;
+  headPath?: string;
 }> {
   let state;
   try {
@@ -347,6 +441,10 @@ async function persistedArtifactPaths(editDir: string): Promise<{
   }
   let wordsPath: string | undefined;
   let captionsPath: string | undefined;
+  let cameraPath: string | undefined;
+  let mattePath: string | undefined;
+  let basePath: string | undefined;
+  let headPath: string | undefined;
   for (const nodeId of Object.keys(state.nodes).sort()) {
     const record = state.nodes[nodeId];
     const paths = record?.outputPaths;
@@ -359,10 +457,26 @@ async function persistedArtifactPaths(editDir: string): Promise<{
     if (typeof paths.captionsAss === 'string' && existsSync(paths.captionsAss)) {
       captionsPath = paths.captionsAss;
     }
+    if (typeof paths.camera === 'string' && existsSync(paths.camera)) {
+      cameraPath = paths.camera;
+    }
+    if (typeof paths.matte === 'string' && existsSync(paths.matte)) {
+      mattePath = paths.matte;
+    }
+    if (typeof paths.base === 'string' && existsSync(paths.base)) {
+      basePath = paths.base;
+    }
+    if (typeof paths.head === 'string' && existsSync(paths.head)) {
+      headPath = paths.head;
+    }
   }
   return {
     ...(wordsPath === undefined ? {} : { wordsPath }),
     ...(captionsPath === undefined ? {} : { captionsPath }),
+    ...(cameraPath === undefined ? {} : { cameraPath }),
+    ...(mattePath === undefined ? {} : { mattePath }),
+    ...(basePath === undefined ? {} : { basePath }),
+    ...(headPath === undefined ? {} : { headPath }),
   };
 }
 
@@ -443,7 +557,374 @@ async function loadPersistedTimelineArtifacts(
     const document = readJsonArtifact(paths.captionsPath);
     captionGroups = parsePersistedCaptionGroups(document) ?? [];
   }
-  return { words, wordsAvailable, captionGroups };
+  return {
+    words,
+    wordsAvailable,
+    captionGroups,
+    ...(paths.cameraPath === undefined ? {} : { cameraPath: paths.cameraPath }),
+    ...(paths.mattePath === undefined ? {} : { mattePath: paths.mattePath }),
+    ...(paths.basePath === undefined ? {} : { basePath: paths.basePath }),
+    ...(paths.headPath === undefined ? {} : { headPath: paths.headPath }),
+  };
+}
+
+/**
+ * Share of the composition height assumed between the top of the head
+ * and the lower lip when reading camera rows: the head track stores the
+ * head top only, while the lip gap guard needs the lower face edge.
+ */
+const HEAD_TOP_TO_LOWER_LIP_SHARE = 0.25;
+
+/**
+ * Production framing facts for the generated layer pages and per-frame
+ * head tracks, derived from the real camera, edit and cue data so the
+ * page guards run on real reels instead of only fixture markup.
+ */
+interface ProductionFramingData {
+  /** Global framing facts published on every generated page. */
+  pageFacts: PageFramingFacts;
+  /** Head-track values keyed by timeline frame. */
+  headTracks: Map<number, PageHeadTrack>;
+}
+
+/**
+ * Parses one persisted `camera.json` document at the file boundary.
+ *
+ * @param cameraPath - Persisted camera document path, when run state names one.
+ * @returns The validated camera document, or undefined when absent or invalid.
+ */
+function readPersistedCamera(cameraPath: string | undefined): CameraDocument | undefined {
+  if (cameraPath === undefined) {
+    return undefined;
+  }
+  const parsed = CameraDocumentSchema.safeParse(readJsonArtifact(cameraPath));
+  return parsed.success ? parsed.data : undefined;
+}
+
+/**
+ * Reads optional head rows from a persisted head-track JSON document
+ * (the camera row path is preferred when both exist).
+ *
+ * @param headPath - Persisted head JSON path, when run state names one.
+ * @param pageHeight - Composition height in pixels.
+ * @returns Head top and lower lip values keyed by timeline frame.
+ */
+function readPersistedHeadTracks(
+  headPath: string | undefined,
+  pageHeight: number,
+): Map<number, PageHeadTrack> {
+  const tracks = new Map<number, PageHeadTrack>();
+  if (headPath === undefined) {
+    return tracks;
+  }
+  const document = readJsonArtifact(headPath);
+  if (typeof document !== 'object' || document === null) {
+    return tracks;
+  }
+  const record = document as Record<string, unknown>;
+  const frames = record.frames;
+  if (!Array.isArray(frames)) {
+    return tracks;
+  }
+  const sourceHeight =
+    typeof record.height === 'number' && record.height > 0 ? record.height : pageHeight;
+  frames.forEach((entry, index) => {
+    let frame = index;
+    let headTopY: number | undefined;
+    if (Array.isArray(entry)) {
+      const top: unknown = (entry as unknown[])[0];
+      if (typeof top === 'number' && Number.isFinite(top)) {
+        headTopY = (top / sourceHeight) * pageHeight;
+      }
+    } else if (typeof entry === 'object' && entry !== null) {
+      const row = entry as Record<string, unknown>;
+      if (typeof row.frame === 'number' && Number.isInteger(row.frame)) {
+        frame = row.frame;
+      }
+      if (typeof row.y_share === 'number' && Number.isFinite(row.y_share)) {
+        headTopY = row.y_share * pageHeight;
+      }
+    }
+    if (headTopY !== undefined) {
+      tracks.set(frame, {
+        headTopY,
+        lowerLipY: headTopY + pageHeight * HEAD_TOP_TO_LOWER_LIP_SHARE,
+      });
+    }
+  });
+  return tracks;
+}
+
+/**
+ * Maps one camera layout id to its explicit background treatment: P is
+ * the full-frame paper sheet, S the split wall layout, and F the
+ * full-frame room layout. Every shot of a reel must share one treatment.
+ *
+ * @param layout - Camera layout id from a shot or camera row.
+ * @returns The background treatment name.
+ */
+function backgroundTreatmentForLayout(layout: string): string {
+  if (layout === 'P') {
+    return 'paper';
+  }
+  if (layout === 'S') {
+    return 'wall';
+  }
+  if (layout === 'F') {
+    return 'room';
+  }
+  return layout;
+}
+
+/**
+ * Builds the framing facts a real `cutroom check` run publishes on its
+ * generated layer pages. Camera rows supply per-layout shot scales,
+ * frame-0 scale, motion samples and head tracks; edit shots are the
+ * fallback when no camera artifact was persisted yet. Background
+ * treatment comes from the declared layout per shot, never from cue
+ * block names, so captions and graphic cues do not invent a second
+ * treatment. Reel-only scale and treatment guards publish only for
+ * reel edits, so stories with intentional zoom steps stay clean.
+ *
+ * @param options - Edit, camera document, head path and page height.
+ * @returns Page framing facts and per-frame head tracks.
+ */
+function buildProductionFramingData(options: {
+  edit: Edit;
+  camera: CameraDocument | undefined;
+  headPath: string | undefined;
+  pageHeight: number;
+}): ProductionFramingData {
+  const { edit, camera, headPath, pageHeight } = options;
+  const matteScales: MatteScaleSample[] = [];
+  const frameScales: FrameScaleSample[] = [];
+  const motionSamples: MotionSample[] = [];
+  const headTracks = new Map<number, PageHeadTrack>();
+  const treatments = new Set<string>();
+  const segmentList = Array.isArray(edit.segments) ? edit.segments : [];
+  const isReel = edit.kind === 'reel';
+  if (camera !== undefined && camera.rows.length > 0) {
+    for (const row of camera.rows) {
+      if (row.f === row.shot_f0 && isReel) {
+        matteScales.push({ layoutId: row.layout, matteScale: row.zoom });
+      }
+      if (isReel) {
+        treatments.add(backgroundTreatmentForLayout(row.layout));
+      }
+      if (row.head_top !== null) {
+        headTracks.set(row.f, {
+          headTopY: row.head_top,
+          lowerLipY: row.head_top + pageHeight * HEAD_TOP_TO_LOWER_LIP_SHARE,
+        });
+      }
+      motionSamples.push({
+        frame: row.f,
+        x: row.x0,
+        y: row.y0,
+        run: `${row.seg}\u0000${String(row.shot)}`,
+      });
+    }
+    const firstRow = camera.rows[0];
+    if (firstRow !== undefined) {
+      frameScales.push({ frame: 0, scale: firstRow.zoom });
+    }
+  } else {
+    let layout = 'F';
+    let firstShotZoom: number | undefined;
+    for (const segment of segmentList) {
+      const shots = segment.shots ?? [];
+      for (const shot of shots) {
+        if (shot.layout !== undefined) {
+          layout = shot.layout;
+        }
+        const zoom = shot.zoom ?? 1;
+        firstShotZoom ??= zoom;
+        if (isReel) {
+          matteScales.push({ layoutId: layout, matteScale: zoom });
+          treatments.add(backgroundTreatmentForLayout(layout));
+        }
+      }
+    }
+    if (firstShotZoom !== undefined) {
+      frameScales.push({ frame: 0, scale: firstShotZoom });
+    }
+    if (headTracks.size === 0) {
+      for (const [frame, track] of readPersistedHeadTracks(headPath, pageHeight)) {
+        headTracks.set(frame, track);
+      }
+    }
+  }
+  const dedupeMatteScales = new Map<string, MatteScaleSample>();
+  for (const sample of matteScales) {
+    dedupeMatteScales.set(`${sample.layoutId}\u0000${String(sample.matteScale)}`, sample);
+  }
+  const pageFacts: PageFramingFacts = {
+    ...(dedupeMatteScales.size === 0 ? {} : { matteScales: [...dedupeMatteScales.values()] }),
+    ...(treatments.size === 0 ? {} : { backgroundTreatments: [...treatments] }),
+    ...(frameScales.length === 0 ? {} : { frameScales }),
+    ...(motionSamples.length === 0 ? {} : { motionSamples }),
+  };
+  return { pageFacts, headTracks };
+}
+
+/**
+ * Appends the production framing publication to one generated layer
+ * page, so the browser extractor reads the same facts shape the seeds
+ * use, with the head track switched per sampled frame.
+ *
+ * @param pageFile - Generated layer page path.
+ * @param data - Production framing facts and head tracks.
+ */
+function publishFramingFactsOnPage(pageFile: string, data: ProductionFramingData): void {
+  const headMap: Record<string, PageHeadTrack> = {};
+  for (const [frame, track] of [...data.headTracks.entries()].sort(
+    (left, right) => left[0] - right[0],
+  )) {
+    headMap[String(frame)] = track;
+  }
+  const safeJson = (value: unknown): string =>
+    JSON.stringify(value).replaceAll('</script', '<\\/script');
+  const script =
+    `<script>(function(){var facts=${safeJson(data.pageFacts)};` +
+    `var tracks=${safeJson(headMap)};` +
+    `window.__CUTROOM_FRAMING__=facts;` +
+    `window.__CUTROOM_APPLY_FRAMING__=function(frame){` +
+    `var track=tracks[String(Math.round(frame))];` +
+    `if(track){facts.headTrack=track;}else{delete facts.headTrack;}` +
+    `};})();</script>`;
+  const html = readFileSync(pageFile, 'utf8');
+  const withFacts = html.includes('</body>')
+    ? html.replace('</body>', `${script}</body>`)
+    : `${html}${script}`;
+  writeFileSync(pageFile, withFacts, 'utf8');
+}
+
+/**
+ * Computes the mean person-matte alpha fraction inside one rectangle of
+ * a composition-sized grayscale frame.
+ *
+ * @param pixels - Gray alpha bytes, width times height.
+ * @param width - Frame width in pixels.
+ * @param height - Frame height in pixels.
+ * @param rect - Element bounding box in composition pixels.
+ * @returns Mean alpha share from 0 to 1.
+ */
+function meanMatteAlphaInRect(
+  pixels: Uint8Array,
+  width: number,
+  height: number,
+  rect: CheckRect,
+): number {
+  const left = Math.max(0, Math.min(width, Math.floor(rect.x)));
+  const top = Math.max(0, Math.min(height, Math.floor(rect.y)));
+  const right = Math.max(left, Math.min(width, Math.ceil(rect.x + rect.width)));
+  const bottom = Math.max(top, Math.min(height, Math.ceil(rect.y + rect.height)));
+  const count = (right - left) * (bottom - top);
+  if (count <= 0) {
+    return 0;
+  }
+  let total = 0;
+  for (let y = top; y < bottom; y += 1) {
+    for (let x = left; x < right; x += 1) {
+      total += pixels[y * width + x] ?? 0;
+    }
+  }
+  return total / (count * 255);
+}
+
+/**
+ * Attaches measured person-matte coverage to every framed element in
+ * the page snapshots from the persisted matte alpha video. A missing
+ * or unreadable matte skips measurement instead of guessing a value.
+ *
+ * @param snapshots - Page snapshots captured for framing audits.
+ * @param mattePath - Persisted matte alpha video path, when present.
+ * @param scratchDir - Scratch folder for extracted gray frames.
+ * @param context - Run context for ffmpeg and cancellation.
+ * @returns Snapshots with measured matte coverage where available.
+ */
+async function attachMatteAlpha(
+  snapshots: readonly PageSnapshot[],
+  mattePath: string | undefined,
+  scratchDir: string,
+  context: CommandContext,
+): Promise<PageSnapshot[]> {
+  if (mattePath === undefined) {
+    return [...snapshots];
+  }
+  const frameCache = new Map<string, Uint8Array | undefined>();
+  const framePixels = async (snapshot: PageSnapshot): Promise<Uint8Array | undefined> => {
+    const key = `${String(snapshot.frame)}:${String(snapshot.width)}x${String(snapshot.height)}`;
+    if (frameCache.has(key)) {
+      return frameCache.get(key);
+    }
+    const rawPath = join(
+      scratchDir,
+      `matte-${String(snapshot.frame)}-${String(snapshot.width)}x${String(snapshot.height)}.gray`,
+    );
+    try {
+      await run(
+        'ffmpeg',
+        [
+          '-nostdin',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-y',
+          '-i',
+          mattePath,
+          '-vf',
+          `select='eq(n\\,${String(snapshot.frame)})',scale=${String(snapshot.width)}:${String(snapshot.height)},format=gray`,
+          '-frames:v',
+          '1',
+          '-f',
+          'rawvideo',
+          rawPath,
+        ],
+        {
+          memoryMb: CHECK_FFMPEG_MEMORY_MB,
+          ...(context.signal === undefined ? {} : { signal: context.signal }),
+        },
+      );
+      const bytes = new Uint8Array(readFileSync(rawPath));
+      const pixels = bytes.length >= snapshot.width * snapshot.height ? bytes : undefined;
+      frameCache.set(key, pixels);
+      return pixels;
+    } catch {
+      // A matte frame outside the artifact range leaves the guard skipped.
+      frameCache.set(key, undefined);
+      return undefined;
+    }
+  };
+  const enriched: PageSnapshot[] = [];
+  for (const snapshot of snapshots) {
+    if (!snapshot.elements.some((element) => element.framingRole !== undefined)) {
+      enriched.push(snapshot);
+      continue;
+    }
+    const pixels = await framePixels(snapshot);
+    if (pixels === undefined) {
+      enriched.push(snapshot);
+      continue;
+    }
+    enriched.push({
+      ...snapshot,
+      elements: snapshot.elements.map((element) =>
+        element.framingRole === undefined
+          ? element
+          : {
+              ...element,
+              matteAlphaFraction: meanMatteAlphaInRect(
+                pixels,
+                snapshot.width,
+                snapshot.height,
+                element.rect,
+              ),
+            },
+      ),
+    });
+  }
+  return enriched;
 }
 
 /**
@@ -478,6 +959,560 @@ function captionLinesHtmlFor(
     }
     return captionLinesToHtml(lines.map((line) => ({ text: line.text })));
   }
+}
+
+/**
+ * Lists every file under the edit folder for the reel-local
+ * renderer scan, skipping version control, installed packages and
+ * Cutroom run state where a stray `render.mjs` is not reel code the
+ * author shipped. The list is sorted so findings are deterministic.
+ *
+ * @param editDir - Edit folder to walk.
+ * @returns Absolute file paths under the edit folder.
+ */
+function collectEditFiles(editDir: string): { files: string[]; findings: Finding[] } {
+  const files: string[] = [];
+  const findings: Finding[] = [];
+  const pendingDirs = [editDir];
+  while (pendingDirs.length > 0) {
+    const currentDir = pendingDirs.pop();
+    if (currentDir === undefined) {
+      continue;
+    }
+    let entries;
+    try {
+      entries = readdirSync(currentDir, { withFileTypes: true });
+    } catch (error) {
+      // An unreadable folder can hide a reel-local render.mjs, so the
+      // scan reports the failed directory instead of skipping it.
+      const detail = error instanceof Error ? error.message : String(error);
+      findings.push(
+        finding(FILE_IO_CODE, {
+          message: `Check could not read the edit folder ${currentDir}: ${detail}`,
+          hint: 'Check the folder and file permissions, then run cutroom check again.',
+          location: { file: currentDir },
+          data: { path: currentDir, reason: 'edit-scan-unreadable' },
+        }),
+      );
+      continue;
+    }
+    for (const entry of entries) {
+      const entryPath = join(currentDir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name !== '.git' && entry.name !== 'node_modules' && entry.name !== '.cutroom') {
+          pendingDirs.push(entryPath);
+        }
+      } else if (entry.isFile()) {
+        files.push(entryPath);
+      }
+    }
+  }
+  return { files: files.sort(), findings };
+}
+
+/** One line's audio window on the timeline, in whole frames. */
+interface LineAudioWindow {
+  /** First audio frame of the line, inclusive. */
+  startFrame: number;
+  /** First frame after the line's audio, exclusive. */
+  endFrame: number;
+}
+
+/**
+ * Collects each line's audio clip windows from a measured timeline's
+ * enabled Audio tracks, keyed by clip name (the line id). Audio clips
+ * in a J-cut or L-cut sit at different frames from the line's video
+ * clip, so the framing guard needs these real windows instead of the
+ * picture span.
+ *
+ * @param timeline - Validated measured timeline document.
+ * @returns Audio windows keyed by line id.
+ */
+function collectAudioClipWindows(timeline: Timeline): Map<string, LineAudioWindow> {
+  const windows = new Map<string, LineAudioWindow>();
+  const addWindow = (lineId: string, startFrame: number, endFrame: number): void => {
+    const existing = windows.get(lineId);
+    windows.set(lineId, {
+      startFrame: existing === undefined ? startFrame : Math.min(existing.startFrame, startFrame),
+      endFrame: existing === undefined ? endFrame : Math.max(existing.endFrame, endFrame),
+    });
+  };
+  const visitTrack = (track: Track, baseOffset: number): void => {
+    if (!track.enabled || track.kind !== 'Audio') {
+      return;
+    }
+    const flattened = flatten(track);
+    for (const child of flattened.children) {
+      if (child.type === 'Clip' && child.kind === 'media' && child.name !== '') {
+        const placed = rangeOf(flattened, child);
+        addWindow(child.name, baseOffset + Number(placed.start), baseOffset + Number(placed.end));
+      } else if (child.type === 'Stack') {
+        const placed = rangeOf(flattened, child);
+        visitStack(child, baseOffset + Number(placed.start));
+      }
+    }
+  };
+  const visitStack = (stack: Stack, baseOffset: number): void => {
+    for (const child of stack.children) {
+      if (child.type === 'Track') {
+        visitTrack(child, baseOffset);
+      } else {
+        visitStack(child, baseOffset);
+      }
+    }
+  };
+  visitStack(timeline.tracks, 0);
+  return windows;
+}
+
+/**
+ * Reads the edit's measured timeline when it exists and returns each
+ * line's audio window. A missing timeline falls back to picture spans;
+ * an unreadable or corrupt timeline reports its registered error so a
+ * bad artifact is never silently ignored.
+ *
+ * @param timelinePath - Measured timeline path, from the generation or `edit/timeline.json`.
+ * @returns Audio windows by line id and any read finding.
+ */
+async function loadLineAudioWindows(timelinePath: string): Promise<{
+  windows: Map<string, LineAudioWindow>;
+  findings: Finding[];
+}> {
+  if (!existsSync(timelinePath)) {
+    return { windows: new Map(), findings: [] };
+  }
+  try {
+    const timeline = await readMeasuredTimeline(timelinePath);
+    return { windows: collectAudioClipWindows(timeline), findings: [] };
+  } catch (error) {
+    if (error instanceof CutroomError) {
+      return { windows: new Map(), findings: [error.finding] };
+    }
+    throw error;
+  }
+}
+
+/**
+ * Runs the P7.13 framing guards over the collected page snapshots:
+ * matte overlap, label overlaps and sizes, safe-zone band fill, lip
+ * and head gaps, matte scale and background treatment consistency,
+ * first-frame scale, static holds and motion jerk. Guards skip facts
+ * the page did not publish, so an unmeasured reel reports nothing
+ * instead of guessing.
+ *
+ * @param snapshots - Page snapshots in page and frame order.
+ * @param safeZones - Export safe zones the page must respect.
+ * @param fps - Timeline frame rate.
+ * @returns Every framing finding for the audited snapshots.
+ */
+function framingAuditFindings(
+  snapshots: readonly PageSnapshot[],
+  safeZones: readonly ExportSafeZone[],
+  fps: number,
+): Finding[] {
+  const findings: Finding[] = [];
+  const matteScales = new Map<string, MatteScaleSample>();
+  const backgroundTreatments = new Set<string>();
+  const frameScales = new Map<string, FrameScaleSample>();
+  const staticHolds = new Map<string, StaticHoldSpan>();
+  const motionSamples = new Map<number, MotionSample>();
+  const headRows: HeadTrackRow[] = [];
+  for (const snapshot of snapshots) {
+    const labels: LabelBox[] = [];
+    const shapes: LabelBox[] = [];
+    const sizes: LabelSizeInput[] = [];
+    const bandRects: CheckRect[] = [];
+    let captionTopY: number | undefined;
+    let panelBottomY: number | undefined;
+    const headTopY = snapshot.framing?.headTrack?.headTopY;
+    for (const element of snapshot.elements) {
+      if (element.matteAlphaFraction !== undefined) {
+        findings.push(
+          ...auditMatteAlphaOverlap({
+            frame: snapshot.frame,
+            selector: element.selector,
+            rect: element.rect,
+            matteAlphaFraction: element.matteAlphaFraction,
+          }),
+        );
+      }
+      if (element.framingRole === 'label') {
+        labels.push({
+          selector: element.selector,
+          rect: element.rect,
+          ...(element.parentPanelSelector === undefined
+            ? {}
+            : { parentPanelSelector: element.parentPanelSelector }),
+        });
+        sizes.push({
+          selector: element.selector,
+          kind: 'label',
+          fontSizePx: element.style.fontSizePx,
+        });
+      } else if (element.framingRole === 'panel') {
+        shapes.push({ selector: element.selector, rect: element.rect });
+        // A panel container whose text lives in child labels has no direct
+        // text of its own, so its inherited font size is not panel text size.
+        if (element.text !== '') {
+          sizes.push({
+            selector: element.selector,
+            kind: 'panel',
+            fontSizePx: element.style.fontSizePx,
+          });
+        }
+        const bottom = element.rect.y + element.rect.height;
+        // Only a panel above the head is measured for the head gap: an
+        // ordinary lower-third card below the face must not read as a
+        // negative gap against the head track.
+        if (headTopY === undefined || bottom <= headTopY) {
+          panelBottomY = panelBottomY === undefined ? bottom : Math.max(panelBottomY, bottom);
+        }
+      } else if (element.framingRole === 'shape') {
+        shapes.push({ selector: element.selector, rect: element.rect });
+      } else if (element.framingRole === 'band') {
+        bandRects.push(element.rect);
+      }
+      if (
+        element.isCaption &&
+        (element.captionBoxId === undefined || element.captionBoxId === element.selector)
+      ) {
+        captionTopY =
+          captionTopY === undefined ? element.rect.y : Math.min(captionTopY, element.rect.y);
+      }
+    }
+    if (labels.length > 0 || shapes.length > 0) {
+      findings.push(...auditLabelOverlaps({ frame: snapshot.frame, labels, shapes }));
+    }
+    if (sizes.length > 0) {
+      findings.push(...auditLabelSizes({ frame: snapshot.frame, labels: sizes }));
+    }
+    if (bandRects.length > 0) {
+      for (const zone of safeZones) {
+        findings.push(
+          ...auditSafeZoneFill({
+            frame: snapshot.frame,
+            safeZone: safeZoneInSnapshotSpace(zone, snapshot.width, snapshot.height),
+            bandRects,
+          }),
+        );
+      }
+    }
+    const framing = snapshot.framing;
+    if (framing?.headTrack !== undefined) {
+      headRows.push({
+        frame: snapshot.frame,
+        lowerLipY: framing.headTrack.lowerLipY,
+        headTopY: framing.headTrack.headTopY,
+        ...(captionTopY === undefined ? {} : { captionTopY }),
+        ...(panelBottomY === undefined ? {} : { panelBottomY }),
+      });
+    }
+    for (const sample of framing?.matteScales ?? []) {
+      matteScales.set(`${sample.layoutId}\u0000${String(sample.matteScale)}`, sample);
+    }
+    for (const treatment of framing?.backgroundTreatments ?? []) {
+      backgroundTreatments.add(treatment);
+    }
+    for (const sample of framing?.frameScales ?? []) {
+      frameScales.set(`${String(sample.frame)}\u0000${String(sample.scale)}`, sample);
+    }
+    for (const hold of framing?.staticHolds ?? []) {
+      staticHolds.set(
+        `${hold.label}\u0000${String(hold.startFrame)}\u0000${String(hold.endFrame)}`,
+        hold,
+      );
+    }
+    for (const sample of framing?.motionSamples ?? []) {
+      motionSamples.set(sample.frame, sample);
+    }
+  }
+  // Measure static holds from rendered band/panel geometry across the
+  // sampled frames. A frozen band under a drifting camera still holds,
+  // while a locked camera over animated graphics is not a picture hold;
+  // elements hidden at opacity 0 are absent from snapshots, so presence
+  // across samples also proves opacity stayed visible.
+  const snapshotsByPage = new Map<string, PageSnapshot[]>();
+  for (const snapshot of snapshots) {
+    const pageSnapshots = snapshotsByPage.get(snapshot.page) ?? [];
+    pageSnapshots.push(snapshot);
+    snapshotsByPage.set(snapshot.page, pageSnapshots);
+  }
+  const sameRect = (left: CheckRect, right: CheckRect): boolean =>
+    left.x === right.x &&
+    left.y === right.y &&
+    left.width === right.width &&
+    left.height === right.height;
+  const recordHold = (selector: string, state: { startFrame: number; lastFrame: number }): void => {
+    const hold: StaticHoldSpan = {
+      label: selector,
+      startFrame: state.startFrame,
+      endFrame: state.lastFrame + 1,
+    };
+    staticHolds.set(
+      `${hold.label}\u0000${String(hold.startFrame)}\u0000${String(hold.endFrame)}`,
+      hold,
+    );
+  };
+  for (const pageSnapshots of snapshotsByPage.values()) {
+    pageSnapshots.sort((left, right) => left.frame - right.frame);
+    const active = new Map<string, { rect: CheckRect; startFrame: number; lastFrame: number }>();
+    for (const snapshot of pageSnapshots) {
+      const current = new Map<string, CheckRect>();
+      for (const element of snapshot.elements) {
+        if (element.framingRole !== 'band' && element.framingRole !== 'panel') {
+          continue;
+        }
+        current.set(element.selector, element.rect);
+      }
+      for (const [selector, state] of [...active.entries()]) {
+        const rect = current.get(selector);
+        if (rect !== undefined && sameRect(rect, state.rect) && snapshot.frame > state.lastFrame) {
+          state.lastFrame = snapshot.frame;
+          continue;
+        }
+        recordHold(selector, state);
+        active.delete(selector);
+      }
+      for (const [selector, rect] of current) {
+        if (!active.has(selector)) {
+          active.set(selector, { rect, startFrame: snapshot.frame, lastFrame: snapshot.frame });
+        }
+      }
+    }
+    for (const [selector, state] of active) {
+      recordHold(selector, state);
+    }
+  }
+  findings.push(...auditHeadTrackGaps(headRows));
+  findings.push(...auditSingleMatteScalePerLayout([...matteScales.values()]));
+  findings.push(...auditSingleBackgroundTreatment([...backgroundTreatments]));
+  findings.push(
+    ...auditFirstFrameFullScale(
+      [...frameScales.values()].sort((left, right) => left.frame - right.frame),
+    ),
+  );
+  findings.push(
+    ...auditStaticHolds(
+      [...staticHolds.values()].sort(
+        (left, right) =>
+          left.startFrame - right.startFrame || left.label.localeCompare(right.label),
+      ),
+      fps,
+    ),
+  );
+  findings.push(
+    ...auditMotionJerk([...motionSamples.values()].sort((left, right) => left.frame - right.frame)),
+  );
+  return findings;
+}
+
+/**
+ * Hashes one file through SHA-256 without reading it whole into memory,
+ * matching the review notes store's render fingerprint.
+ *
+ * @param filePath - File to hash.
+ * @returns Lowercase hex SHA-256 digest.
+ */
+async function hashFileSha256(filePath: string): Promise<string> {
+  const hash = createHash('sha256');
+  await pipeline(createReadStream(filePath), hash);
+  return hash.digest('hex');
+}
+
+/** One resolved cue as `checkCommand` maps it, with its edit cue index. */
+interface CheckResolvedCue {
+  /** Block manifest name of the cue. */
+  block: string;
+  /** Graphics layer of the cue. */
+  layer: string;
+  /** First timeline frame the cue shows on. */
+  startFrame: number;
+  /** First timeline frame after the cue, exclusive. */
+  endFrame: number;
+  /** Resolved block variables of the cue. */
+  vars: Readonly<Record<string, unknown>>;
+  /** Index of the cue in the edit `cues:` list. */
+  cueIndex: number;
+}
+
+/**
+ * Tells whether one cue block is a caption/kinetic cue rather than a
+ * graphic block: caption blocks carry `caption` in the name or render
+ * the shared `lines_html` variable.
+ *
+ * @param cue - Cue carrying its block manifest name.
+ * @param manifests - Block manifests by name.
+ * @returns True when the cue is a caption or kinetic captions block.
+ */
+function cueIsCaption(
+  cue: { block: string },
+  manifests: ReadonlyMap<string, NonNullable<LayerBlockSource['manifest']>>,
+): boolean {
+  return (
+    cue.block.includes('caption') ||
+    manifests.get(cue.block)?.variables.some((variable) => variable.id === 'lines_html') === true
+  );
+}
+
+/**
+ * Finds the edit-list line whose audio window, falling back to its
+ * picture span, contains one timeline frame.
+ *
+ * @param frame - Timeline frame to place on a line.
+ * @param spans - Declared segment spans in timeline frames.
+ * @param audioWindows - Measured audio window per line, when a timeline exists.
+ * @returns The line id, or undefined when no line owns the frame.
+ */
+function lineIdAtFrame(
+  frame: number,
+  spans: readonly DeclaredSegmentSpan[],
+  audioWindows: ReadonlyMap<string, LineAudioWindow>,
+): string | undefined {
+  for (const span of spans) {
+    const measured = audioWindows.get(span.id);
+    const window =
+      measured === undefined || measured.endFrame <= measured.startFrame
+        ? { startFrame: span.timelineStartFrame, endFrame: span.timelineEndFrame }
+        : measured;
+    if (frame >= window.startFrame && frame < window.endFrame) {
+      return span.id;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Builds the edit-list line records and zoom lines for the reel
+ * guards from every declared segment. Each reel segment is an
+ * edit-list line and must be complete (layout, graphic block with
+ * vars, motion, sound cue, caption); a segment without shots still
+ * reports its missing layout. Cues join a line by their resolved
+ * start frame, motion comes from cue effects, the sound cue from
+ * `sound.sfx` anchored to the segment, and the caption treatment from
+ * a caption block cue or caption overrides. Caption cues never satisfy
+ * the graphic block field, and while no align artifact exists a
+ * word-anchored cue or sound effect counts as present and deferred.
+ *
+ * @param edit - Loaded edit with segments merged in.
+ * @param spans - Declared segment spans in timeline frames.
+ * @param cues - Resolved cues with edit cue indices.
+ * @param manifests - Block manifests by name.
+ * @param audioWindows - Real audio window per line, when a timeline was measured.
+ * @param resolutionContext - Timeline context the shared cue resolver uses for sound anchors.
+ * @param wordsAvailable - True when a persisted align artifact was found.
+ * @returns Line records for completeness and lines for the zoom splice guard.
+ */
+function reelLinesForEdit(
+  edit: Edit,
+  spans: readonly DeclaredSegmentSpan[],
+  cues: readonly CheckResolvedCue[],
+  manifests: ReadonlyMap<string, NonNullable<LayerBlockSource['manifest']>>,
+  audioWindows: ReadonlyMap<string, LineAudioWindow>,
+  resolutionContext: CueResolutionContext,
+  wordsAvailable: boolean,
+): { lines: ReelLineRecord[]; zoomLines: ZoomSpliceLine[] } {
+  const declared = Array.isArray(edit.segments) ? edit.segments : [];
+  const editCues = edit.cues ?? [];
+  const effects = edit.sound?.sfx ?? [];
+  const lines: ReelLineRecord[] = [];
+  const zoomLines: ZoomSpliceLine[] = [];
+  for (const segment of declared) {
+    const span = spans.find((candidate) => candidate.id === segment.id);
+    if (span === undefined) {
+      continue;
+    }
+    const measuredAudio = audioWindows.get(segment.id);
+    const audioWindow =
+      measuredAudio === undefined || measuredAudio.endFrame <= measuredAudio.startFrame
+        ? {
+            startFrame: span.timelineStartFrame,
+            endFrame: span.timelineEndFrame,
+          }
+        : measuredAudio;
+    const segmentCues = cues.filter(
+      (cue) => cue.startFrame >= audioWindow.startFrame && cue.startFrame < audioWindow.endFrame,
+    );
+    // Word-anchored cues stay unresolved while no align artifact exists;
+    // count them on their anchored line so a valid pre-run reel reports
+    // only the deferred anchor, not missing block, motion or caption.
+    const deferredCues: CheckResolvedCue[] = [];
+    if (!wordsAvailable) {
+      editCues.forEach((cue, cueIndex) => {
+        if (cue.at.word !== undefined && cue.at.segment === segment.id) {
+          deferredCues.push({
+            block: cue.block,
+            layer: cue.layer,
+            startFrame: span.timelineStartFrame,
+            endFrame: span.timelineStartFrame,
+            vars: cue.vars ?? {},
+            cueIndex,
+          });
+        }
+      });
+    }
+    const lineCues = [...segmentCues, ...deferredCues].sort(
+      (left, right) => left.cueIndex - right.cueIndex,
+    );
+    const graphicCues = lineCues.filter((cue) => !cueIsCaption(cue, manifests));
+    const firstGraphicCue = graphicCues[0];
+    const motionComponent = lineCues
+      .map((cue) => editCues[cue.cueIndex]?.effects?.[0]?.component)
+      .find((component) => component !== undefined);
+    // Resolve every sound anchor through the shared cue resolver so
+    // segment, frame, seconds and marker anchors all land on a frame.
+    const soundCue = effects.find((effect, effectIndex) => {
+      if (!wordsAvailable && effect.at.word !== undefined && effect.at.segment === segment.id) {
+        return true;
+      }
+      let anchor: ResolvedCueAnchor;
+      try {
+        anchor = resolveCueAnchor(effect.at, resolutionContext, effectIndex);
+      } catch (error) {
+        if (error instanceof CutroomError) {
+          return false;
+        }
+        throw error;
+      }
+      if (anchor.segmentId === segment.id) {
+        return true;
+      }
+      return anchor.frame >= audioWindow.startFrame && anchor.frame < audioWindow.endFrame;
+    })?.sound;
+    const hasCaptionBlock = lineCues.some((cue) => cueIsCaption(cue, manifests));
+    const hasCaptionOverrides = (edit.captions?.overrides[segment.id]?.length ?? 0) > 0;
+    const layout = segment.shots?.find((shot) => shot.layout !== undefined)?.layout;
+    lines.push({
+      lineId: segment.id,
+      inFrame: span.timelineStartFrame,
+      outFrame: span.timelineEndFrame,
+      ...(layout === undefined ? {} : { layout }),
+      ...(firstGraphicCue === undefined ? {} : { block: firstGraphicCue.block }),
+      ...(firstGraphicCue !== undefined &&
+      cueVarsOf(editCues[firstGraphicCue.cueIndex]?.vars) !== undefined
+        ? { hasBlockVars: true }
+        : {}),
+      ...(motionComponent === undefined ? {} : { motion: motionComponent }),
+      ...(soundCue === undefined ? {} : { soundCue }),
+      ...(hasCaptionBlock || hasCaptionOverrides ? { captionOrKinetic: 'caption' } : {}),
+    });
+    const zoom = segment.shots?.find((shot) => shot.zoom !== undefined)?.zoom;
+    zoomLines.push({ lineId: segment.id, ...(zoom === undefined ? {} : { zoom }) });
+  }
+  return { lines, zoomLines };
+}
+
+/**
+ * Returns the authored vars record of one cue when it carries at
+ * least one key, so a cue that relies only on manifest defaults
+ * still reports its missing variable values to the reel guard.
+ *
+ * @param vars - Authored cue variables, when present.
+ * @returns The vars record, or undefined when absent or empty.
+ */
+function cueVarsOf(
+  vars: Readonly<Record<string, unknown>> | undefined,
+): Readonly<Record<string, unknown>> | undefined {
+  return vars === undefined || Object.keys(vars).length === 0 ? undefined : vars;
 }
 
 /**
@@ -572,30 +1607,30 @@ async function edgeSamplesOf(
  * master. A missing render skips these audits silently; media or
  * probe failures become `CR-E7605`.
  *
- * @param editDir - Edit folder holding `renders/`.
+ * @param finalPath - Resolved published final path.
  * @param preset - Resolved preset with the loudness master.
  * @param scratchDir - Scratch folder for frame dumps.
  * @param context - Run context.
- * @returns Media findings and the audited final path when present.
+ * @returns Media findings, audited final path and probed frame count when present.
  */
 async function mediaAuditFindings(
-  editDir: string,
+  finalPath: string,
   preset: Preset,
   scratchDir: string,
   context: CommandContext,
-): Promise<{ findings: Finding[]; auditedFinal?: string }> {
-  const generation = await resolveFinalGeneration(editDir);
-  const finalPath = generation.finalPath;
+): Promise<{ findings: Finding[]; auditedFinal?: string; durationFrames?: number }> {
   if (!existsSync(finalPath)) {
     return { findings: [] };
   }
   // Findings accumulate as each measurement completes so a later
   // loudnorm failure keeps the edge findings already computed.
   const findings: Finding[] = [];
+  let durationFrames: number | undefined;
   try {
     const probe = await probeMedia(finalPath, {
       ...(context.signal === undefined ? {} : { signal: context.signal }),
     });
+    durationFrames = Number(probe.durationFrames);
     const samples = await edgeSamplesOf(finalPath, probe, scratchDir, context);
     findings.push(...auditMediaEdges(samples));
     if (probe.audio === null) {
@@ -641,9 +1676,10 @@ async function mediaAuditFindings(
         ),
       );
     }
-    return { findings, auditedFinal: finalPath };
+    return { findings, auditedFinal: finalPath, durationFrames };
   } catch (error) {
     if (error instanceof CutroomError) {
+      const duration = durationFrames === undefined ? {} : { durationFrames };
       // Silent audio fails the loudnorm report parser; keep the
       // loudness pre-check code rather than the process failure code.
       if (error.finding.code === 'CR-E3003') {
@@ -657,6 +1693,7 @@ async function mediaAuditFindings(
             }),
           ],
           auditedFinal: finalPath,
+          ...duration,
         };
       }
       return {
@@ -669,10 +1706,203 @@ async function mediaAuditFindings(
           }),
         ],
         auditedFinal: finalPath,
+        ...duration,
       };
     }
     throw error;
   }
+}
+
+/** Bottom-to-top order of the graphic layer stills in the compositor. */
+const PARITY_LAYER_ORDER: readonly string[] = ['wall', 'back', 'full', 'front'];
+
+/**
+ * Composites every captured layer still of one frame over a base still
+ * through the shared compositor builder (`buildCompositeArgs`), using
+ * the persisted matte, so the parity still is the full picture the
+ * render path promises instead of one narrow layer page.
+ *
+ * @param options - Frame stills, base and matte stills, output path, rate and size.
+ * @returns Candidate still path, or undefined when a behind layer has no matte still.
+ */
+async function compositeParityWithBase(options: {
+  layerStills: ReadonlyMap<string, string>;
+  baseStillPath: string;
+  matteStillPath?: string;
+  outputPath: string;
+  rate: Rate;
+  width: number;
+  height: number;
+  signal?: AbortSignal;
+}): Promise<string | undefined> {
+  const behindLayer = options.layerStills.has('back') || options.layerStills.has('wall');
+  if (behindLayer && options.matteStillPath === undefined) {
+    return undefined;
+  }
+  const wallPath = options.layerStills.get('wall');
+  const backPath = options.layerStills.get('back');
+  const fullPath = options.layerStills.get('full');
+  const frontPath = options.layerStills.get('front');
+  const args = buildCompositeArgs({
+    basePath: options.baseStillPath,
+    ...(options.matteStillPath === undefined ? {} : { mattePath: options.matteStillPath }),
+    ...(wallPath === undefined ? {} : { wallPath }),
+    ...(backPath === undefined ? {} : { backPath }),
+    ...(fullPath === undefined ? {} : { fullPath }),
+    ...(frontPath === undefined ? {} : { frontPath }),
+    outputPath: options.outputPath,
+    matteRanges: options.matteStillPath === undefined ? [] : [{ startFrame: 0, endFrame: 1 }],
+    ...(fullPath === undefined ? {} : { fullRanges: [{ startFrame: 0, endFrame: 1 }] }),
+    frameCount: 1,
+    frameRate: options.rate,
+    inputWidth: options.width,
+    inputHeight: options.height,
+  });
+  await run('ffmpeg', args, {
+    memoryMb: CHECK_FFMPEG_MEMORY_MB,
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+  });
+  return options.outputPath;
+}
+
+/**
+ * Composites every captured layer still of one frame over the extracted
+ * final frame when no persisted base still exists. Transparent layer
+ * areas keep the final frame, so unlisted footage never reads as a
+ * parity mismatch.
+ *
+ * @param options - Final frame still, layer stills and output path.
+ * @returns The composited candidate still path.
+ */
+async function compositeParityOverFinal(options: {
+  finalFramePath: string;
+  layerStills: ReadonlyMap<string, string>;
+  outputPath: string;
+  signal?: AbortSignal;
+}): Promise<string> {
+  if (options.layerStills.size === 0) {
+    return options.finalFramePath;
+  }
+  const ordered = PARITY_LAYER_ORDER.map((label) => ({
+    label,
+    path: options.layerStills.get(label),
+  })).filter((entry): entry is { label: string; path: string } => entry.path !== undefined);
+  if (ordered.length === 0) {
+    return options.finalFramePath;
+  }
+  const args: string[] = [
+    '-nostdin',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-y',
+    '-i',
+    options.finalFramePath,
+  ];
+  for (const entry of ordered) {
+    args.push('-i', entry.path);
+  }
+  const chain = ['[0:v]format=rgba[base]'];
+  let current = 'base';
+  ordered.forEach((entry, index) => {
+    const next = `overlay${String(index)}`;
+    chain.push(`[${current}][${String(index + 1)}:v]overlay=format=auto:shortest=1[${next}]`);
+    current = next;
+  });
+  args.push(
+    '-filter_complex',
+    chain.join(';'),
+    '-map',
+    `[${current}]`,
+    '-frames:v',
+    '1',
+    options.outputPath,
+  );
+  await run('ffmpeg', args, {
+    memoryMb: CHECK_FFMPEG_MEMORY_MB,
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+  });
+  return options.outputPath;
+}
+
+/** Modification stamp of one existing snapshot PNG, for partial-capture detection. */
+interface SnapshotStillStamp {
+  /** Last modification time in milliseconds. */
+  mtimeMs: number;
+  /** File size in bytes. */
+  size: number;
+}
+
+/**
+ * Records the snapshot PNG files already in a folder before a browser
+ * audit starts, so a crash can tell stills written by this run from
+ * older files left by a previous run.
+ *
+ * @param dir - Snapshot folder, when `--snapshots` was passed.
+ * @returns File names mapped to their current modification stamp.
+ */
+function snapshotStillStamps(dir: string | undefined): Map<string, SnapshotStillStamp> {
+  const stamps = new Map<string, SnapshotStillStamp>();
+  if (dir === undefined) {
+    return stamps;
+  }
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return stamps;
+  }
+  for (const name of names) {
+    if (!name.endsWith('.png')) {
+      continue;
+    }
+    try {
+      const stat = statSync(join(dir, name));
+      stamps.set(name, { mtimeMs: stat.mtimeMs, size: stat.size });
+    } catch {
+      // A file removed between listing and stat is simply absent.
+    }
+  }
+  return stamps;
+}
+
+/**
+ * Lists the timeline frames whose snapshot PNG this run wrote before a
+ * browser failure, ignoring older same-named files from a previous run.
+ *
+ * @param dir - Snapshot folder holding captured stills.
+ * @param before - Stamps recorded before the browser audit started.
+ * @returns Captured frame numbers in ascending order.
+ */
+function stillFramesWrittenSince(
+  dir: string,
+  before: ReadonlyMap<string, SnapshotStillStamp>,
+): number[] {
+  const frames = new Set<number>();
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  for (const name of names) {
+    const match = /-f(\d+)\.png$/.exec(name);
+    if (match?.[1] === undefined) {
+      continue;
+    }
+    let stat;
+    try {
+      stat = statSync(join(dir, name));
+    } catch {
+      continue;
+    }
+    const previous = before.get(name);
+    if (previous?.size === stat.size && previous.mtimeMs === stat.mtimeMs) {
+      continue;
+    }
+    frames.add(Number(match[1]));
+  }
+  return [...frames].sort((left, right) => left - right);
 }
 
 /**
@@ -756,7 +1986,7 @@ export async function checkCommand(
   }));
   const artifacts = await loadPersistedTimelineArtifacts(editDir, spans, rate);
   const editCues = edit.cues ?? [];
-  const resolutionCues = resolveCues(editCues, manifests, {
+  const resolutionContext: CueResolutionContext = {
     segments: segments.map((segment) => ({
       id: segment.id,
       startFrame: toFrame(segment.startFrame),
@@ -765,7 +1995,14 @@ export async function checkCommand(
     words: artifacts.words,
     markers,
     rate,
-  });
+  };
+  const resolutionCues = resolveCues(editCues, manifests, resolutionContext);
+  const generation = await resolveFinalGeneration(editDir);
+  const finalPath = generation.finalPath;
+  const finalAvailable = existsSync(finalPath);
+  const timelinePath = generation.timelinePath ?? join(editDir, 'edit', 'timeline.json');
+  const audioLoad = await loadLineAudioWindows(timelinePath);
+  findings.push(...audioLoad.findings);
   // Render resolves word anchors from the align output; when no
   // persisted align artifact exists, a word match failure would be a
   // false error, so those anchors are deferred rather than reported.
@@ -816,6 +2053,109 @@ export async function checkCommand(
       cueIndex: cue.cueIndex,
     };
   });
+  // Reel guards (P7.13): a reel-local renderer, incomplete
+  // edit-list lines and same-zoom splices fail before the browser
+  // session, on data the edit file already declares.
+  const editFiles = collectEditFiles(editDir);
+  findings.push(...editFiles.findings);
+  findings.push(...auditReelLocalRenderers(editFiles.files));
+  // Reel-only edit-list and same-zoom guards apply to reels; a story
+  // legitimately holds shots without cues and steps its zoom.
+  if (edit.kind === 'reel') {
+    const reelLines = reelLinesForEdit(
+      edit,
+      spans,
+      cues,
+      manifests,
+      audioLoad.windows,
+      resolutionContext,
+      artifacts.wordsAvailable,
+    );
+    findings.push(...auditReelLineCompleteness(reelLines.lines));
+    findings.push(...auditSameZoomSplice(reelLines.zoomLines));
+  }
+  const fps = rate.num / rate.den;
+  findings.push(
+    ...auditCuesBeforeCuts(
+      cues.map((cue) => ({ block: cue.block, startFrame: cue.startFrame })),
+      spans.slice(1).map((span) => span.timelineStartFrame),
+      fps,
+    ),
+  );
+  // Picture layers must stay clipped to their segment picture; the
+  // front layer follows speech and is exempt inside the guard. Audio
+  // windows come from the measured timeline when it exists, so a
+  // J-cut audio lead or L-cut audio tail joins the line's layers.
+  findings.push(
+    ...auditLayersFollowPicture(
+      spans.map((span) => {
+        const measured = audioLoad.windows.get(span.id);
+        const audio =
+          measured === undefined || measured.endFrame <= measured.startFrame
+            ? { startFrame: span.timelineStartFrame, endFrame: span.timelineEndFrame }
+            : measured;
+        return {
+          lineId: span.id,
+          pictureStartFrame: span.timelineStartFrame,
+          pictureEndFrame: span.timelineEndFrame,
+          audioStartFrame: audio.startFrame,
+          audioEndFrame: audio.endFrame,
+          layers: cues
+            .filter((cue) => cue.startFrame >= audio.startFrame && cue.startFrame < audio.endFrame)
+            .map((cue) => ({
+              layer: cue.layer,
+              startFrame: cue.startFrame,
+              endFrame: cue.endFrame,
+            })),
+        };
+      }),
+    ),
+  );
+  if (artifacts.captionGroups.length > 0) {
+    findings.push(
+      ...auditCaptionHighlights(
+        artifacts.captionGroups.map((group) => ({
+          text: group.text,
+          highlightCount: group.highlights.length,
+        })),
+      ),
+    );
+  }
+  // Unspoken numbers walk line-scoped caption text and each graphic
+  // block's rendered string variables, checked only against words
+  // spoken on the same line (F-60 / B5 per-line graphic-or-caption rule).
+  if (artifacts.wordsAvailable) {
+    const numberLines: UnspokenNumberLine[] = artifacts.captionGroups.map((group) => ({
+      lineId:
+        group.segmentId ?? lineIdAtFrame(group.startFrame, spans, audioLoad.windows) ?? 'reel',
+      text: group.text,
+      source: 'caption',
+    }));
+    for (const cue of cues) {
+      if (cueIsCaption(cue, manifests)) {
+        continue;
+      }
+      const manifest = manifests.get(cue.block);
+      const lineId = lineIdAtFrame(cue.startFrame, spans, audioLoad.windows);
+      if (manifest === undefined || lineId === undefined) {
+        continue;
+      }
+      for (const variable of manifest.variables) {
+        if (variable.type !== 'string') {
+          continue;
+        }
+        const value = cue.vars[variable.id];
+        if (typeof value === 'string' && value.trim() !== '') {
+          numberLines.push({ lineId, text: value, source: 'graphic' });
+        }
+      }
+    }
+    const spokenWords: ScopedTranscriptWord[] = artifacts.words.map((word) => ({
+      lineId: word.segmentId,
+      text: word.text,
+    }));
+    findings.push(...auditUnspokenNumbers(numberLines, spokenWords));
+  }
   const requestedFrames: number[] = [];
   const requestedFindings: Finding[] = [];
   for (const value of args.at ?? []) {
@@ -837,14 +2177,36 @@ export async function checkCommand(
   }
 
   const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-check-'));
-  let pageAuditResult = {
-    findings: [] as Finding[],
-    stills: [] as { label: string; frame: number; path: string }[],
+  const safeZones = resolveExportSafeZones(exportEntriesForCheck(edit, preset));
+  let pageAuditResult: RunPageAuditsResult = {
+    findings: [],
+    stills: [],
+    capturedStills: [],
+    snapshots: [],
     framesAudited: 0,
   };
   try {
     if (cues.length > 0) {
       const stageRoot = join(scratchDir, 'stage');
+      const productionFraming = buildProductionFramingData({
+        edit,
+        camera: readPersistedCamera(artifacts.cameraPath),
+        headPath: artifacts.headPath,
+        pageHeight: preset.format?.height ?? 1920,
+      });
+      // Every layer page samples the shared union of page frames. A
+      // cue boundary on one layer then still has stills for every other
+      // active layer, so parity compares the full composite instead of
+      // treating a missing sibling still as a pixel mismatch.
+      const sharedFrames = new Set<number>(requestedFrames);
+      for (const cue of cues) {
+        sharedFrames.add(cue.startFrame);
+        sharedFrames.add(Math.max(cue.startFrame, cue.endFrame - 1));
+      }
+      if (sharedFrames.size === 0) {
+        sharedFrames.add(0);
+      }
+      const pageFrames = [...sharedFrames].sort((left, right) => left - right);
       const pages: {
         relativePath: string;
         label: string;
@@ -858,7 +2220,7 @@ export async function checkCommand(
           continue;
         }
         const stageDir = join(stageRoot, layer);
-        generateLayerPage({
+        const generated = generateLayerPage({
           layer,
           width: preset.format?.width ?? 1080,
           height: preset.format?.height ?? 1920,
@@ -883,20 +2245,13 @@ export async function checkCommand(
           fontsDir: join(context.repoRoot, 'assets', 'fonts'),
           stageDir,
         });
-        const frames = new Set<number>(requestedFrames);
-        for (const cue of layerCues) {
-          frames.add(cue.startFrame);
-          frames.add(Math.max(cue.startFrame, cue.endFrame - 1));
-        }
-        if (frames.size === 0) {
-          frames.add(0);
-        }
+        publishFramingFactsOnPage(generated.pageFile, productionFraming);
         pages.push({
           relativePath: `${layer}/index.html`,
           label: layer,
           width: preset.format?.width ?? 1080,
           height: preset.format?.height ?? 1920,
-          frames: [...frames],
+          frames: pageFrames,
         });
       }
       const executablePath = resolveChromeExecutable(context.env);
@@ -923,28 +2278,218 @@ export async function checkCommand(
         if (snapshotDir !== undefined) {
           mkdirSync(snapshotDir, { recursive: true });
         }
+        const captureStillDir =
+          snapshotDir ?? (finalAvailable ? join(scratchDir, 'parity-stills') : undefined);
+        const snapshotStampsBefore = snapshotStillStamps(snapshotDir);
         try {
           pageAuditResult = await runPageAudits({
             executablePath,
             staticRoot: stageRoot,
             pages,
-            safeZones: resolveExportSafeZones(exportEntriesForCheck(edit, preset)),
+            safeZones,
             runtimeScriptPath,
             ...(snapshotDir === undefined ? {} : { snapshotDir }),
+            ...(captureStillDir === undefined ? {} : { captureStillDir }),
             ...(context.signal === undefined ? {} : { signal: context.signal }),
           });
           findings.push(...pageAuditResult.findings);
         } catch (error) {
           if (error instanceof CutroomError) {
             findings.push(error.finding);
-          } else {
+          } else if (snapshotDir === undefined || context.signal?.aborted === true) {
             throw error;
+          }
+          // Build integrity (P7.13): a browser crash while capturing
+          // requested stills is a hard stop. The crash finding names
+          // the error, and every planned frame reports as missing
+          // instead of the check silently shipping fewer stills.
+          if (snapshotDir !== undefined && context.signal?.aborted !== true) {
+            findings.push(browserCrashToFinding(error));
+            findings.push(
+              ...assertStillsCaptured({
+                expectedFrames: [...new Set(pages.flatMap((page) => page.frames))].sort(
+                  (left, right) => left - right,
+                ),
+                // runPageAudits throws before returning its partial
+                // list, so read the stills this run already wrote; a
+                // frame captured before the crash is not reported missing.
+                capturedFrames: stillFramesWrittenSince(snapshotDir, snapshotStampsBefore),
+              }),
+            );
           }
         }
       }
+      const framingSnapshots = await attachMatteAlpha(
+        pageAuditResult.snapshots,
+        artifacts.mattePath,
+        scratchDir,
+        context,
+      );
+      findings.push(...framingAuditFindings(framingSnapshots, safeZones, fps));
     }
-    const mediaResult = await mediaAuditFindings(editDir, preset, scratchDir, context);
+    const mediaResult = await mediaAuditFindings(finalPath, preset, scratchDir, context);
     findings.push(...mediaResult.findings);
+    // Still parity (P7.13): compare captured page stills against the
+    // rendered final's frames at the same timeline frame. The still
+    // capture runs on disk under the scratch folder, removed in finally.
+    if (
+      mediaResult.auditedFinal !== undefined &&
+      mediaResult.durationFrames !== undefined &&
+      pageAuditResult.capturedStills.length > 0
+    ) {
+      try {
+        const stillsByFrame = new Map<number, Map<string, string>>();
+        for (const still of pageAuditResult.capturedStills) {
+          if (still.frame >= mediaResult.durationFrames) {
+            continue;
+          }
+          const layerStillMap = stillsByFrame.get(still.frame) ?? new Map<string, string>();
+          if (!layerStillMap.has(still.label)) {
+            layerStillMap.set(still.label, still.path);
+          }
+          stillsByFrame.set(still.frame, layerStillMap);
+        }
+        const parityFrames = [...stillsByFrame.keys()].sort((left, right) => left - right);
+        if (parityFrames.length > 0) {
+          const videoFrames = await captureStills({
+            inputPath: mediaResult.auditedFinal,
+            outputDir: join(scratchDir, 'video-frames'),
+            frames: parityFrames,
+            ...(context.signal === undefined ? {} : { signal: context.signal }),
+          });
+          const videoByFrame = new Map(videoFrames.map((still) => [still.frame, still.path]));
+          const baseByFrame = new Map<number, string>();
+          if (artifacts.basePath !== undefined) {
+            try {
+              const baseFrames = await captureStills({
+                inputPath: artifacts.basePath,
+                outputDir: join(scratchDir, 'parity-base'),
+                frames: parityFrames,
+                ...(context.signal === undefined ? {} : { signal: context.signal }),
+              });
+              for (const still of baseFrames) {
+                baseByFrame.set(still.frame, still.path);
+              }
+            } catch {
+              // A missing base frame falls back to overlaying on the final.
+            }
+          }
+          const matteByFrame = new Map<number, string>();
+          if (artifacts.mattePath !== undefined) {
+            try {
+              const matteFrames = await captureStills({
+                inputPath: artifacts.mattePath,
+                outputDir: join(scratchDir, 'parity-matte'),
+                frames: parityFrames,
+                ...(context.signal === undefined ? {} : { signal: context.signal }),
+              });
+              for (const still of matteFrames) {
+                matteByFrame.set(still.frame, still.path);
+              }
+            } catch {
+              // A matte frame outside the artifact range leaves behind layers unchecked.
+            }
+          }
+          const width = preset.format?.width ?? 1080;
+          const height = preset.format?.height ?? 1920;
+          for (const frame of parityFrames) {
+            const layerStills = stillsByFrame.get(frame);
+            const videoFramePath = videoByFrame.get(frame);
+            if (layerStills === undefined || videoFramePath === undefined) {
+              continue;
+            }
+            let candidateStillPath: string | undefined;
+            const baseStillPath = baseByFrame.get(frame);
+            if (baseStillPath !== undefined) {
+              const candidateVideo = join(scratchDir, `parity-candidate-f${String(frame)}.mp4`);
+              const matteStillPath = matteByFrame.get(frame);
+              const composited = await compositeParityWithBase({
+                layerStills,
+                baseStillPath,
+                ...(matteStillPath === undefined ? {} : { matteStillPath }),
+                outputPath: candidateVideo,
+                rate,
+                width,
+                height,
+                ...(context.signal === undefined ? {} : { signal: context.signal }),
+              });
+              if (composited !== undefined) {
+                const extracted = await captureStills({
+                  inputPath: composited,
+                  outputDir: join(scratchDir, `parity-candidate-frames-${String(frame)}`),
+                  frames: [0],
+                  ...(context.signal === undefined ? {} : { signal: context.signal }),
+                });
+                candidateStillPath = extracted[0]?.path;
+              }
+            } else {
+              candidateStillPath = await compositeParityOverFinal({
+                finalFramePath: videoFramePath,
+                layerStills,
+                outputPath: join(scratchDir, `parity-fallback-f${String(frame)}.png`),
+                ...(context.signal === undefined ? {} : { signal: context.signal }),
+              });
+            }
+            if (candidateStillPath === undefined) {
+              continue;
+            }
+            findings.push(
+              ...(await checkStillParity({
+                frame,
+                stillPath: candidateStillPath,
+                videoFramePath,
+                ...(context.signal === undefined ? {} : { signal: context.signal }),
+              })),
+            );
+          }
+        }
+      } catch (error) {
+        if (error instanceof CutroomError) {
+          findings.push(error.finding);
+        } else {
+          throw error;
+        }
+      }
+    }
+    // A rendered final counts as final only with a review sign-off
+    // (P7.13): read the approvals the store recorded, treating a
+    // missing or unreadable file as no approval rather than a pass.
+    // An approval passes only when it names the final's variant and
+    // its render fingerprint still matches the file on disk.
+    let approvals: string[] = [];
+    let finalVariantId: string | undefined;
+    if (mediaResult.auditedFinal !== undefined) {
+      try {
+        const document = await readReviewNotesDocument(join(editDir, REVIEW_NOTES_FILENAME));
+        const finalSha = await hashFileSha256(mediaResult.auditedFinal);
+        const finalResolved = resolve(mediaResult.auditedFinal);
+        const draftMatchesFinal = (draft: (typeof document.drafts)[string]): boolean =>
+          draft.fileSha256 === finalSha || resolve(editDir, draft.videoPath) === finalResolved;
+        for (const [variantId, draftId] of Object.entries(document.latestDraftByVariant)) {
+          const draft = document.drafts[draftId];
+          if (draft !== undefined && draftMatchesFinal(draft)) {
+            finalVariantId = variantId;
+            break;
+          }
+        }
+        finalVariantId ??= Object.values(document.drafts).find(draftMatchesFinal)?.variantId;
+        approvals = Object.entries(document.approvals)
+          .filter(
+            ([variantId, approval]) =>
+              approval.variantId === variantId && approval.renderFingerprint === finalSha,
+          )
+          .map(([variantId]) => variantId);
+      } catch {
+        approvals = [];
+      }
+    }
+    findings.push(
+      ...auditReviewSignoff({
+        claimsFinal: mediaResult.auditedFinal !== undefined,
+        ...(finalVariantId === undefined ? {} : { variantId: finalVariantId }),
+        approvals,
+      }),
+    );
     return {
       command,
       result: {

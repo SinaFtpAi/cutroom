@@ -206,6 +206,49 @@ export function pageExtractorSource(): string {
       }
       return getComputedStyle(element).direction === 'rtl' ? 'rtl' : 'ltr';
     }
+    function hasClassToken(element, tokens) {
+      for (var index = 0; index < tokens.length; index += 1) {
+        if (element.classList.contains(tokens[index])) {
+          return true;
+        }
+      }
+      return false;
+    }
+    function classFramingRole(element) {
+      if (hasClassToken(element, ['panel', 'card'])) {
+        return 'panel';
+      }
+      if (hasClassToken(element, ['band', 'shade', 'scrim'])) {
+        return 'band';
+      }
+      if (hasClassToken(element, ['shape'])) {
+        return 'shape';
+      }
+      return null;
+    }
+    function isLabelChip(element) {
+      var classes = element.classList;
+      for (var index = 0; index < classes.length; index += 1) {
+        var token = classes[index];
+        if (token === 'label' || /-label$/.test(token)) {
+          return true;
+        }
+      }
+      return false;
+    }
+    function panelAncestorSelector(element) {
+      var current = element.parentElement;
+      while (current && current !== document.body) {
+        if (hasClassToken(current, ['panel', 'card'])) {
+          return selectorFor(current);
+        }
+        current = current.parentElement;
+      }
+      return null;
+    }
+    function insidePanel(element) {
+      return panelAncestorSelector(element) !== null;
+    }
     function collectRuns(line) {
       var runs = [];
       function walk(node, inheritedDir) {
@@ -333,7 +376,8 @@ export function pageExtractorSource(): string {
       var text = isCaptionLine
         ? (element.textContent || '').replace(/\\s+/g, ' ').trim()
         : directText(element);
-      if (text === '' && !isCaptionRoot) {
+      var classRole = classFramingRole(element);
+      if (text === '' && !isCaptionRoot && classRole === null) {
         continue;
       }
       var background = effectiveBackground(element);
@@ -361,10 +405,60 @@ export function pageExtractorSource(): string {
       if (isCaptionLine) {
         entry.runs = collectRuns(element);
       }
+      var framingRole = element.getAttribute('data-framing-role');
+      if (
+        framingRole !== 'label' &&
+        framingRole !== 'panel' &&
+        framingRole !== 'shape' &&
+        framingRole !== 'band'
+      ) {
+        // Existing production blocks carry semantic classes rather than
+        // audit attributes. Derive the role from them so a real layer
+        // page is audited without adding fixtures-only markup.
+        if (classRole === 'panel') {
+          // A card is always a panel even when its text lives in child
+          // spans, so directText is empty. A bare empty panel keeps its
+          // shape role so decorative panel boxes are not size-audited.
+          framingRole =
+            hasClassToken(element, ['card']) || text !== '' ? 'panel' : 'shape';
+        } else if (classRole === 'band' || classRole === 'shape') {
+          framingRole = classRole;
+        } else if (isLabelChip(element)) {
+          framingRole = 'label';
+        } else if (
+          text !== '' &&
+          !isCaption &&
+          !hasClassToken(element, ['caption', 'track', 'fill'])
+        ) {
+          framingRole = insidePanel(element) ? 'panel' : 'label';
+        } else {
+          framingRole = null;
+        }
+      }
+      if (framingRole !== null) {
+        entry.framingRole = framingRole;
+        if (framingRole === 'label') {
+          var panelAncestor = panelAncestorSelector(element);
+          if (panelAncestor !== null) {
+            entry.parentPanelSelector = panelAncestor;
+          }
+        }
+      }
+      var matteAlphaAttr = element.getAttribute('data-matte-alpha');
+      if (matteAlphaAttr !== null) {
+        var matteAlpha = Number(matteAlphaAttr);
+        if (Number.isFinite(matteAlpha)) {
+          entry.matteAlphaFraction = matteAlpha;
+        }
+      }
       elements.push(entry);
     }
     var bodyStyle = document.body ? getComputedStyle(document.body) : null;
     var root = document.querySelector('[data-width][data-height]');
+    var framing = window.__CUTROOM_FRAMING__;
+    if (framing === null || typeof framing !== 'object' || Array.isArray(framing)) {
+      framing = undefined;
+    }
     return {
       page: pageLabel,
       frame: frame,
@@ -372,6 +466,7 @@ export function pageExtractorSource(): string {
       height: root ? Number(root.getAttribute('data-height')) : window.innerHeight,
       elements: elements,
       fonts: declaredFonts(),
+      ...(framing === undefined ? {} : { framing: framing }),
     };
   })`;
 }
@@ -401,6 +496,9 @@ export function snapshotExpression(frame: number, pageLabel: string): string {
     }
     if (typeof window.__hfWaitForSeekCompletion === 'function') {
       await window.__hfWaitForSeekCompletion();
+    }
+    if (typeof window.__CUTROOM_APPLY_FRAMING__ === 'function') {
+      window.__CUTROOM_APPLY_FRAMING__(${String(frame)});
     }
     await new Promise(function (resolve) {
       requestAnimationFrame(function () { requestAnimationFrame(resolve); });

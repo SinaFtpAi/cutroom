@@ -968,6 +968,152 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Render media audit could not run',
     hint: 'Check the rendered final is a complete media file and ffmpeg is installed, then run check again.',
   },
+  // Reel guards, framing QA and still parity (E77xx, registered by P7.13).
+  'CR-E7701': {
+    severity: 'error',
+    title: 'Reel line has no usable in and out frame',
+    hint: 'Give the line an in frame before its out frame so layout, cues and sound can anchor to it.',
+  },
+  'CR-E7702': {
+    severity: 'error',
+    title: 'Reel line has no camera layout',
+    hint: 'Set a layout such as F or S on a shot of the line.',
+  },
+  'CR-E7703': {
+    severity: 'error',
+    title: 'Reel line has no graphic block',
+    hint: 'Place a graphic block cue on the line.',
+  },
+  'CR-E7704': {
+    severity: 'error',
+    title: 'Reel line has no motion',
+    hint: 'Add a motion effect, such as a pop direction, to the cue on the line.',
+  },
+  'CR-E7705': {
+    severity: 'error',
+    title: 'Reel line has no sound cue',
+    hint: 'Anchor a sound effect from sound.sfx to the line.',
+  },
+  'CR-E7706': {
+    severity: 'error',
+    title: 'Reel line has neither a caption nor a kinetic block',
+    hint: 'Place a caption or kinetic cue on the line, or add caption overrides for it.',
+  },
+  'CR-E7707': {
+    severity: 'error',
+    title: 'Graphic block placed with no variables',
+    hint: 'Give the block cue the variable values its manifest needs.',
+  },
+  'CR-E7708': {
+    severity: 'error',
+    title: 'Reel folder ships its own render.mjs renderer',
+    hint: 'Delete render.mjs from the reel folder and render through the shared Cutroom pipeline with cutroom run.',
+  },
+  'CR-E7709': {
+    severity: 'error',
+    title: 'Rendered final has no review sign-off',
+    hint: 'Approve the draft in review_notes.json before its render counts as final.',
+  },
+  'CR-E7710': {
+    severity: 'error',
+    title: 'Block covers the person matte',
+    hint: 'Move the block clear of the person so its box covers at most 0.1 of the matte.',
+  },
+  'CR-E7711': {
+    severity: 'error',
+    title: 'Labels overlap each other',
+    hint: 'Move one label so the labels no longer share pixels.',
+  },
+  'CR-E7712': {
+    severity: 'error',
+    title: 'Label overlaps a panel',
+    hint: 'Move the label off the panel, or move the panel clear of the label.',
+  },
+  'CR-E7713': {
+    severity: 'error',
+    title: 'Label text is under 36px',
+    hint: 'Raise the label font size to at least 36px, or shorten its text so the larger size fits.',
+  },
+  'CR-E7714': {
+    severity: 'error',
+    title: 'Panel text is under 32px',
+    hint: 'Raise the panel font size to at least 32px, or shorten its text so the larger size fits.',
+  },
+  'CR-E7715': {
+    severity: 'error',
+    title: 'Graphic band fills under half its safe zone',
+    hint: 'Widen or lengthen the graphic band so it fills at least half of its safe zone.',
+  },
+  'CR-E7716': {
+    severity: 'error',
+    title: 'Caption is too close under the lower lip',
+    hint: 'Move the caption down so it starts at least 30px below the lower lip.',
+  },
+  'CR-E7717': {
+    severity: 'error',
+    title: 'Panel is too close above the head top',
+    hint: 'Move the panel up so it ends at least 40px above the head top.',
+  },
+  'CR-E7718': {
+    severity: 'error',
+    title: 'One layout is measured at two matte scales',
+    hint: 'Render every shot of the layout at the single matte scale first seen.',
+  },
+  'CR-E7719': {
+    severity: 'error',
+    title: 'Reel uses more than one background treatment',
+    hint: 'Keep one background treatment for the whole reel.',
+  },
+  'CR-E7720': {
+    severity: 'error',
+    title: 'Consecutive takes splice at the same punch zoom',
+    hint: 'Reframe one take wide or at a different zoom so the splice changes size.',
+  },
+  'CR-E7721': {
+    severity: 'error',
+    title: 'Frame 0 is not at full scale',
+    hint: 'Start the reel at scale 1 on frame 0 so the opening matches the layout size.',
+  },
+  'CR-E7722': {
+    severity: 'error',
+    title: 'Static hold is longer than 3 seconds',
+    hint: 'Move, cut, or animate the held element within 3 seconds of its start.',
+  },
+  'CR-E7723': {
+    severity: 'error',
+    title: 'Motion jerk spikes',
+    hint: 'Ease the motion instead of teleporting or stopping in one frame.',
+  },
+  'CR-E7724': {
+    severity: 'error',
+    title: 'Caption number is never spoken',
+    hint: 'Speak the number in the line, or remove it from the caption text.',
+  },
+  'CR-E7725': {
+    severity: 'error',
+    title: 'Cue starts inside the last 150ms before a cut',
+    hint: 'Move the cue to start at least 150ms before the cut, or anchor it after the cut.',
+  },
+  'CR-E7726': {
+    severity: 'error',
+    title: 'No caption highlights a word',
+    hint: 'Highlight the keyword of at least one caption line with the preset highlight swatches.',
+  },
+  'CR-E7727': {
+    severity: 'error',
+    title: 'Picture layer follows audio outside its picture window',
+    hint: 'Clip the picture layer to the picture window; let only front captions follow the audio lead or tail.',
+  },
+  'CR-E7728': {
+    severity: 'error',
+    title: 'Still differs from its video frame',
+    hint: 'Re-capture the still from the rendered final at this frame, or fix the render so the video shows what the still promised.',
+  },
+  'CR-E7729': {
+    severity: 'error',
+    title: 'Check browser crashed during still capture',
+    hint: 'Run bash setup.sh so HyperFrames has a working Chrome browser, then run cutroom check again; missing stills are never skipped silently.',
+  },
   // Issue store errors (E47xx, registered by P7.09).
   'CR-E4701': {
     severity: 'error',

@@ -9,3 +9,7 @@ language:
   ui: fa
   digits: persian
   latin_terms: latin
+graphics:
+  blocks:
+    - starter/logo-reveal
+    - registry/*

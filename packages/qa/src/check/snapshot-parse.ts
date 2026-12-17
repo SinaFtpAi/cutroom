@@ -1,4 +1,11 @@
-import type { CheckRect, PageElement, PageFont, PageRun, PageSnapshot } from './types.js';
+import type {
+  CheckRect,
+  PageElement,
+  PageFont,
+  PageFramingFacts,
+  PageRun,
+  PageSnapshot,
+} from './types.js';
 
 /**
  * Boundary parser for the snapshot JSON the browser extractor returns
@@ -81,6 +88,54 @@ function optionalString(
 }
 
 /**
+ * Reads one optional finite number field from a record.
+ *
+ * @param record - Source record.
+ * @param key - Field name.
+ * @param label - Field path for the error message.
+ * @returns The number value, or undefined when absent.
+ */
+function optionalNumber(
+  record: Record<string, unknown>,
+  key: string,
+  label: string,
+): number | undefined {
+  const value = record[key];
+  if (value === undefined) {
+    return undefined;
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new Error(`${label}.${key} must be a finite number when present`);
+  }
+  return value;
+}
+
+/**
+ * Parses one optional array field from a record, throwing when it is
+ * present with a non-array value.
+ *
+ * @param record - Source record.
+ * @param key - Field name.
+ * @param label - Field path for the error message.
+ * @returns The raw array, or undefined when absent.
+ */
+function optionalArray(
+  record: Record<string, unknown>,
+  key: string,
+  label: string,
+): unknown[] | undefined {
+  const value = record[key];
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(value)) {
+    throw new Error(`${label}.${key} must be an array when present`);
+  }
+  const array: unknown[] = value as unknown[];
+  return array;
+}
+
+/**
  * Parses one rectangle value.
  *
  * @param value - Raw rectangle.
@@ -146,6 +201,18 @@ function parseElement(value: unknown, label: string): PageElement {
     runs = runsValue.map((run, index) => parseRun(run, `${label}.runs[${String(index)}]`));
   }
   const captionBoxId = optionalString(record, 'captionBoxId', label);
+  const framingRole = optionalString(record, 'framingRole', label);
+  if (
+    framingRole !== undefined &&
+    framingRole !== 'label' &&
+    framingRole !== 'panel' &&
+    framingRole !== 'shape' &&
+    framingRole !== 'band'
+  ) {
+    throw new Error(`${label}.framingRole must be label, panel, shape or band when present`);
+  }
+  const matteAlphaFraction = optionalNumber(record, 'matteAlphaFraction', label);
+  const parentPanelSelector = optionalString(record, 'parentPanelSelector', label);
   return {
     selector: stringField(record, 'selector', label),
     text: stringField(record, 'text', label),
@@ -164,6 +231,83 @@ function parseElement(value: unknown, label: string): PageElement {
     isCaption,
     ...(captionBoxId === undefined ? {} : { captionBoxId }),
     ...(runs === undefined ? {} : { runs }),
+    ...(framingRole === undefined ? {} : { framingRole }),
+    ...(parentPanelSelector === undefined ? {} : { parentPanelSelector }),
+    ...(matteAlphaFraction === undefined ? {} : { matteAlphaFraction }),
+  };
+}
+
+/**
+ * Parses one optional framing measurement object at the browser
+ * boundary, so a malformed page publication is rejected instead of
+ * reaching the pure guards with the wrong shape.
+ *
+ * @param value - Raw framing field.
+ * @param label - Field path for error messages.
+ * @returns The validated framing facts.
+ */
+function parseFraming(value: unknown, label: string): PageFramingFacts {
+  const record = recordOf(value, label);
+  const matteScales = optionalArray(record, 'matteScales', label)?.map((item, index) => {
+    const itemLabel = `${label}.matteScales[${String(index)}]`;
+    const entry = recordOf(item, itemLabel);
+    return {
+      layoutId: stringField(entry, 'layoutId', itemLabel),
+      matteScale: numberField(entry, 'matteScale', itemLabel),
+    };
+  });
+  const backgroundTreatments = optionalArray(record, 'backgroundTreatments', label)?.map(
+    (item, index) => {
+      if (typeof item !== 'string') {
+        throw new Error(`${label}.backgroundTreatments[${String(index)}] must be a string`);
+      }
+      return item;
+    },
+  );
+  const frameScales = optionalArray(record, 'frameScales', label)?.map((item, index) => {
+    const itemLabel = `${label}.frameScales[${String(index)}]`;
+    const entry = recordOf(item, itemLabel);
+    return {
+      frame: numberField(entry, 'frame', itemLabel),
+      scale: numberField(entry, 'scale', itemLabel),
+    };
+  });
+  const staticHolds = optionalArray(record, 'staticHolds', label)?.map((item, index) => {
+    const itemLabel = `${label}.staticHolds[${String(index)}]`;
+    const entry = recordOf(item, itemLabel);
+    return {
+      label: stringField(entry, 'label', itemLabel),
+      startFrame: numberField(entry, 'startFrame', itemLabel),
+      endFrame: numberField(entry, 'endFrame', itemLabel),
+    };
+  });
+  const motionSamples = optionalArray(record, 'motionSamples', label)?.map((item, index) => {
+    const itemLabel = `${label}.motionSamples[${String(index)}]`;
+    const entry = recordOf(item, itemLabel);
+    const run = optionalString(entry, 'run', itemLabel);
+    return {
+      frame: numberField(entry, 'frame', itemLabel),
+      x: numberField(entry, 'x', itemLabel),
+      y: numberField(entry, 'y', itemLabel),
+      ...(run === undefined ? {} : { run }),
+    };
+  });
+  let headTrack: PageFramingFacts['headTrack'];
+  if (record.headTrack !== undefined) {
+    const headLabel = `${label}.headTrack`;
+    const head = recordOf(record.headTrack, headLabel);
+    headTrack = {
+      lowerLipY: numberField(head, 'lowerLipY', headLabel),
+      headTopY: numberField(head, 'headTopY', headLabel),
+    };
+  }
+  return {
+    ...(matteScales === undefined ? {} : { matteScales }),
+    ...(backgroundTreatments === undefined ? {} : { backgroundTreatments }),
+    ...(frameScales === undefined ? {} : { frameScales }),
+    ...(staticHolds === undefined ? {} : { staticHolds }),
+    ...(motionSamples === undefined ? {} : { motionSamples }),
+    ...(headTrack === undefined ? {} : { headTrack }),
   };
 }
 
@@ -203,6 +347,8 @@ export function parsePageSnapshot(value: unknown): PageSnapshot {
   if (!Array.isArray(fontsValue)) {
     throw new Error('snapshot.fonts must be an array');
   }
+  const framing =
+    record.framing === undefined ? undefined : parseFraming(record.framing, 'snapshot.framing');
   return {
     page: stringField(record, 'page', 'snapshot'),
     frame: numberField(record, 'frame', 'snapshot'),
@@ -212,5 +358,6 @@ export function parsePageSnapshot(value: unknown): PageSnapshot {
       parseElement(element, `snapshot.elements[${String(index)}]`),
     ),
     fonts: fontsValue.map((font, index) => parseFont(font, `snapshot.fonts[${String(index)}]`)),
+    ...(framing === undefined ? {} : { framing }),
   };
 }

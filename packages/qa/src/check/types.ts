@@ -69,6 +69,78 @@ export interface PageRun {
   lineY: number;
 }
 
+/** Semantic framing role a page element declares for the P7.13 guards. */
+export type PageFramingRole = 'label' | 'panel' | 'shape' | 'band';
+
+/** One layout's measured matte scale as the framing guard reads it. */
+export interface PageMatteScaleSample {
+  /** Layout id the sample belongs to, such as `F`. */
+  layoutId: string;
+  /** Matte scale measured for that layout. */
+  matteScale: number;
+}
+
+/** One frame's rendered scale as the framing guard reads it. */
+export interface PageFrameScaleSample {
+  /** Timeline frame of the sample. */
+  frame: number;
+  /** Rendered scale at that frame; 1 is full scale. */
+  scale: number;
+}
+
+/** One static span the framing guard checks against the 3 second limit. */
+export interface PageStaticHold {
+  /** Span label recorded in findings, such as `band`. */
+  label: string;
+  /** First frame of the hold, inclusive. */
+  startFrame: number;
+  /** First frame after the hold, exclusive. */
+  endFrame: number;
+}
+
+/** One motion position sample the framing guard checks for jerk. */
+export interface PageMotionSample {
+  /** Timeline frame of the sample. */
+  frame: number;
+  /** Horizontal position in composition pixels. */
+  x: number;
+  /** Vertical position in composition pixels. */
+  y: number;
+  /** Contiguous shot key; acceleration restarts when the key changes at a cut. */
+  run?: string;
+}
+
+/** Per-frame head track values the lip and head gap guards read. */
+export interface PageHeadTrack {
+  /** Lower lip y in composition pixels. */
+  lowerLipY: number;
+  /** Head top y in composition pixels. */
+  headTopY: number;
+}
+
+/**
+ * Optional render-pipeline framing measurements a checked page
+ * publishes on `window.__CUTROOM_FRAMING__`. DOM elements carry boxes
+ * and font sizes; matte alpha, the head track, matte scale, background
+ * treatment, first-frame scale, static holds and motion samples come
+ * from the render side and are absent when no measurement exists, so
+ * the guards skip what was never measured instead of guessing.
+ */
+export interface PageFramingFacts {
+  /** Matte scale measured per layout across the reel. */
+  matteScales?: readonly PageMatteScaleSample[];
+  /** Background treatment names used by the reel's shots. */
+  backgroundTreatments?: readonly string[];
+  /** Rendered scale samples across sampled frames. */
+  frameScales?: readonly PageFrameScaleSample[];
+  /** Static picture holds across the reel. */
+  staticHolds?: readonly PageStaticHold[];
+  /** Motion position samples in frame order. */
+  motionSamples?: readonly PageMotionSample[];
+  /** Head track values at this frame. */
+  headTrack?: PageHeadTrack;
+}
+
 /** Computed style facts the page audits read for one visible element. */
 export interface PageElementStyle {
   /** Computed text colour as `rgb(...)` or `rgba(...)`. */
@@ -107,6 +179,12 @@ export interface PageElement {
   captionBoxId?: string;
   /** Direction runs of a caption line, in DOM order. */
   runs?: readonly PageRun[];
+  /** Framing role declared with `data-framing-role`, when present. */
+  framingRole?: PageFramingRole;
+  /** Selector of the panel or card ancestor a nested label sits on. */
+  parentPanelSelector?: string;
+  /** Matte alpha fraction declared with `data-matte-alpha`, 0 to 1. */
+  matteAlphaFraction?: number;
 }
 
 /** One declared `@font-face` font as the browser loaded it. */
@@ -135,6 +213,8 @@ export interface PageSnapshot {
   elements: readonly PageElement[];
   /** Declared fonts and their load status. */
   fonts: readonly PageFont[];
+  /** Render-side framing measurements the page published, when any. */
+  framing?: PageFramingFacts;
 }
 
 /** Options shared by the page audit functions. */

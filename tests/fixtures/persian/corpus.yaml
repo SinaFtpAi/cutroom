@@ -265,6 +265,42 @@ cases:
       - { dir: rtl, text: "بازه ۱۴۰۰\u2013۱۴۰۱ است" }
     findings: ['CR-E5202']
 
+  - id: persian-suffix-production-ready
+    text: "من Production Ready\u200Cه را دارم"
+    normalized: "من Production Ready\u200Cه را دارم"
+    digits:
+      persian: "من Production Ready\u200Cه را دارم"
+      latin: "من Production Ready\u200Cه را دارم"
+    runs:
+      - { dir: rtl, text: 'من ' }
+      - { dir: ltr, text: 'Production' }
+      - { dir: rtl, text: ' ' }
+      - { dir: ltr, text: 'Ready' }
+      - { dir: rtl, text: "\u200Cه را دارم" }
+    findings: []
+
+  - id: persian-suffix-staging
+    text: "من داخل staging\u200Cت هستم"
+    normalized: "من داخل staging\u200Cت هستم"
+    digits:
+      persian: "من داخل staging\u200Cت هستم"
+      latin: "من داخل staging\u200Cت هستم"
+    runs:
+      - { dir: rtl, text: 'من داخل ' }
+      - { dir: ltr, text: 'staging' }
+      - { dir: rtl, text: "\u200Cت هستم" }
+    findings: []
+
+  - id: latin-only-wrapped-rtl-base
+    text: 'the quick brown fox jumps over the lazy dog and keeps going'
+    normalized: 'the quick brown fox jumps over the lazy dog and keeps going'
+    digits:
+      persian: 'the quick brown fox jumps over the lazy dog and keeps going'
+      latin: 'the quick brown fox jumps over the lazy dog and keeps going'
+    runs:
+      - { dir: ltr, text: 'the quick brown fox jumps over the lazy dog and keeps going' }
+    findings: []
+
   - id: two-line-wrap-long-line
     text: "من امروز در مورد hard code و ساختن یک نسخه خیلی سریع و امن برای همه صحبت می\u200Cکنم و همه چیز را قدم به قدم توضیح می\u200Cدهم"
     normalized: "من امروز در مورد hard code و ساختن یک نسخه خیلی سریع و امن برای همه صحبت می\u200Cکنم و همه چیز را قدم به قدم توضیح می\u200Cدهم"

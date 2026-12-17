@@ -3,7 +3,7 @@ import type { Finding } from '@cutroom/core';
 import { bidiRuns } from '@cutroom/text';
 
 import { compositeOver, contrastRatio, minimumContrastRatio, parseCssColor } from './color.js';
-import { rectInsideSafeZone } from './safe-zones.js';
+import { rectInsideSafeZone, safeZoneInSnapshotSpace } from './safe-zones.js';
 import {
   CHECK_CAPTION_OVERLAP_CODE,
   CHECK_CONTRAST_CODE,
@@ -290,15 +290,8 @@ function overflowFindings(snapshot: PageSnapshot, options: PageAuditOptions): Fi
  * @param snapshot - Page snapshot whose width and height define the target space.
  * @returns The safe rectangle in snapshot pixels.
  */
-function safeZoneInSnapshotSpace(zone: ExportSafeZone, snapshot: PageSnapshot): CheckRect {
-  const scaleX = zone.width > 0 ? snapshot.width / zone.width : 1;
-  const scaleY = zone.height > 0 ? snapshot.height / zone.height : 1;
-  return {
-    x: zone.safe.x * scaleX,
-    y: zone.safe.y * scaleY,
-    width: zone.safe.width * scaleX,
-    height: zone.safe.height * scaleY,
-  };
+function safeZoneForSnapshot(zone: ExportSafeZone, snapshot: PageSnapshot): CheckRect {
+  return safeZoneInSnapshotSpace(zone, snapshot.width, snapshot.height);
 }
 
 /**
@@ -316,7 +309,7 @@ function safeZoneFindings(snapshot: PageSnapshot, options: PageAuditOptions): Fi
       continue;
     }
     for (const zone of options.safeZones) {
-      const safe = safeZoneInSnapshotSpace(zone, snapshot);
+      const safe = safeZoneForSnapshot(zone, snapshot);
       if (rectInsideSafeZone(element.rect, safe)) {
         continue;
       }
