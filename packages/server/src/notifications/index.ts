@@ -4,5 +4,6 @@
  */
 export { NotificationService } from './service.js';
 export type { NotificationServiceOptions, NotifyInput } from './service.js';
+export { FileNotificationStore } from './file-store.js';
 export { InMemoryNotificationStore } from './store.js';
 export type { NewNotification, NotificationStore } from './store.js';

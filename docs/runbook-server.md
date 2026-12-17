@@ -20,6 +20,22 @@ running anything.
 > checklist or call either install green until the base carries the
 > P9 series. The compose files still validate standalone.
 
+## Local mode and server mode
+
+Cutroom runs in two modes from the same engine:
+
+- **Local mode** (`cutroom serve --local`, and the default for a fresh install with no
+  `factory.yaml` or PostgreSQL URL configured) serves one operator with no login and no
+  PostgreSQL. State is stored as files under `<workspace>/.cutroom/local/` (accounts,
+  projects, stations, versions, events, notifications and media). It serves the same web
+  app and stations, and the CLI keeps the local GPU path and machine locks
+  (`~/.cache/cutroom/heavy.lock`, `~/.cache/cutroom/gpu.lock`). Run it from the workspace
+  folder, or pass `--workspace <dir>`.
+- **Server mode** (`cutroom serve --config /etc/cutroom/factory.yaml`,
+  `cutroom serve --server`, or a deployment with `factory.yaml`/PostgreSQL configured)
+  is the 24/7 multi-operator factory described on this page: PostgreSQL, scheduler pools,
+  multiple accounts and roles, and sign-in. The rest of this runbook covers server mode only.
+
 Two rules govern every procedure below:
 
 1. The server is a live system (C16). Deploying a version, running a

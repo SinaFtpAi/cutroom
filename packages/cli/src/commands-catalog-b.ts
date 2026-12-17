@@ -147,6 +147,16 @@ export const COMMANDS_LATE: readonly CliCommand[] = [
         valueName: '<file>',
       },
       { name: '--dev', description: 'Serve with the dev file account store', takesValue: false },
+      {
+        name: '--local',
+        description: 'Serve locally: no login, no database, state under .cutroom/local',
+        takesValue: false,
+      },
+      {
+        name: '--server',
+        description: 'Force server mode with PostgreSQL and login',
+        takesValue: false,
+      },
     ],
   },
   {

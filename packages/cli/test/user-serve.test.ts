@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -206,15 +206,137 @@ function writeProdFactoryConfig(directory: string): {
 }
 
 describe('cutroom serve (P9.03)', () => {
-  it('refuses to start without --dev or --config', async () => {
+  it('refuses conflicting serve mode flags', async () => {
     const directory = tempDir();
     const { capture } = accountsCapture(directory);
-    const exit = await runCli(['serve', '--json'], capture.io);
+    const exit = await runCli(
+      ['serve', '--local', '--config', join(directory, 'factory.yaml'), '--json'],
+      capture.io,
+    );
     expect(exit).toBe(1);
     const envelope = parseEnvelopeJson(capture.stdoutText());
     expect(envelope.findings[0]?.code).toBe('CR-E9505');
-    expect(envelope.findings[0]?.hint).toContain('--dev');
+    expect(envelope.findings[0]?.message).toContain('--local');
   });
+
+  it('serves local mode by default, answers API requests without login and persists under .cutroom/local across a restart', async () => {
+    const directory = tempDir();
+    const port = 43993;
+    const baseUrl = `http://127.0.0.1:${String(port)}`;
+
+    /**
+     * Starts one local server run against this test folder and port.
+     *
+     * @param args - CLI arguments after the binary.
+     * @returns Its abort controller, run promise and captured stdout getter.
+     */
+    const startServe = (args: readonly string[]) => {
+      const controller = new AbortController();
+      let stdout = '';
+      const io: CliIO = {
+        writeOut: (text: string): void => {
+          stdout += text;
+        },
+        writeErr: (): void => {
+          // The server itself is the system under test.
+        },
+        cwd: directory,
+        env: {
+          CUTROOM_SERVE_PORT: String(port),
+          CUTROOM_SERVE_HOST: '127.0.0.1',
+        },
+        signal: controller.signal,
+      };
+      return {
+        controller,
+        running: runCli([...args], io),
+        stdout: (): string => stdout,
+      };
+    };
+
+    /**
+     * Waits until the local server health route answers 200.
+     *
+     * @param stdout - Reads captured stdout for diagnostics.
+     */
+    const waitForHealth = async (stdout: () => string): Promise<void> => {
+      const deadline = Date.now() + 15_000;
+      let lastError = 'never requested';
+      while (Date.now() < deadline) {
+        try {
+          const response = await fetch(`${baseUrl}/api/health`);
+          if (response.status === 200) {
+            return;
+          }
+          lastError = `status ${String(response.status)}`;
+        } catch (error) {
+          lastError = error instanceof Error ? error.message : String(error);
+        }
+        await new Promise((resolvePromise) => setTimeout(resolvePromise, 100));
+      }
+      throw new Error(`health never answered (${lastError}); stdout so far: ${stdout()}`);
+    };
+
+    // No flags, no factory.yaml and no database URL: fresh install local default.
+    let projectId = '';
+    let editId = '';
+    const first = startServe(['serve', '--json']);
+    try {
+      await waitForHealth(first.stdout);
+      const projectResponse = await fetch(`${baseUrl}/api/projects`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'CLI local series' }),
+      });
+      expect(projectResponse.status).toBe(200);
+      const projectBody = (await projectResponse.json()) as {
+        result: { id: string };
+      };
+      projectId = projectBody.result.id;
+      expect(projectId).not.toBe('');
+
+      const editResponse = await fetch(`${baseUrl}/api/edits`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ projectId, title: 'CLI local reel' }),
+      });
+      expect(editResponse.status).toBe(200);
+      const editBody = (await editResponse.json()) as { result: { id: string } };
+      editId = editBody.result.id;
+
+      const projectsFile = join(directory, '.cutroom', 'local', 'projects.json');
+      expect(readFileSync(projectsFile, 'utf8')).toContain('CLI local series');
+      expect(readFileSync(projectsFile, 'utf8')).toContain(editId);
+    } finally {
+      first.controller.abort();
+      await expect(first.running).resolves.toBe(130);
+    }
+
+    const second = startServe(['serve', '--local', '--json']);
+    try {
+      await waitForHealth(second.stdout);
+      const projectsResponse = await fetch(`${baseUrl}/api/projects`);
+      expect(projectsResponse.status).toBe(200);
+      const projectsBody = (await projectsResponse.json()) as {
+        result: { projects: { id: string; name: string }[] };
+      };
+      expect(projectsBody.result.projects).toContainEqual(
+        expect.objectContaining({ id: projectId, name: 'CLI local series' }),
+      );
+
+      const editsResponse = await fetch(`${baseUrl}/api/edits`);
+      expect(editsResponse.status).toBe(200);
+      const editsBody = (await editsResponse.json()) as {
+        result: { edits: { id: string; title: string }[] };
+      };
+      expect(editsBody.result.edits).toContainEqual(
+        expect.objectContaining({ id: editId, title: 'CLI local reel' }),
+      );
+    } finally {
+      second.controller.abort();
+      await expect(second.running).resolves.toBe(130);
+    }
+  }, 45_000);
 
   it('answers /api/health under --dev and stops on abort with code 130', async () => {
     const directory = tempDir();
@@ -262,6 +384,9 @@ describe('cutroom serve (P9.03)', () => {
       '"status":"degraded"',
     );
     expect(healthBody).toContain('"database":{"status":"not-configured"}');
+    // Server auth pipeline still rejects an unauthenticated API request.
+    const devProjects = await fetch(`http://127.0.0.1:${String(port)}/api/projects`);
+    expect(devProjects.status).toBe(401);
 
     controller.abort();
     await expect(running).resolves.toBe(130);
@@ -278,6 +403,16 @@ describe('cutroom serve (P9.03)', () => {
     const envelope = parseEnvelopeJson(capture.stdoutText());
     expect(envelope.findings[0]?.code).toBe('CR-E9505');
     expect(envelope.findings[0]?.hint).toContain('--config');
+  });
+
+  it('refuses server mode when --server has no factory.yaml to read', async () => {
+    const directory = tempDir();
+    const { capture } = accountsCapture(directory);
+    const exit = await runCli(['serve', '--server', '--json'], capture.io);
+    expect(exit).toBe(1);
+    const envelope = parseEnvelopeJson(capture.stdoutText());
+    expect(envelope.findings[0]?.code).toBe('CR-E9505');
+    expect(envelope.findings[0]?.message).toContain('factory.yaml');
   });
 
   it('refuses production serving when factory.yaml has no media_root', async () => {
@@ -461,6 +596,8 @@ describe('cutroom serve (P9.03)', () => {
     expect(envelope.result.lastBackup.status).toBe('ok');
     expect(envelope.result.lastBackup.lastBackupAt).not.toBeNull();
     expect(healthBody).not.toContain('test-password');
+    const projectsResponse = await fetch(`http://127.0.0.1:${String(port)}/api/projects`);
+    expect(projectsResponse.status).toBe(401);
 
     controller.abort();
     await expect(running).resolves.toBe(130);

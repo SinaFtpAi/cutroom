@@ -24,6 +24,22 @@ a separate repo built **after** Cutroom is finished (phases S1 to S4, `studio.md
 | Self-hosting: a container image and a compose file with a bundled database, systemd units with a configurable resource slice, a runbook | The company's server setup: the central PostgreSQL instance, `cutroom.slice` sizes on the shared 80-vCPU machine, HTTPS, people's accounts |
 | Acceptance on demo data and the maintainer's real-footage suite | Acceptance on real shoots by Sina, then by the operators |
 
+## 0.1 Two ways to run Cutroom: local mode and server mode (D-53)
+
+Cutroom runs one engine in two modes. Only the storage and auth layers differ, behind the same
+interfaces in `packages/server`; server mode adds PostgreSQL, the scheduler and multiple operators.
+
+| | Local mode (`cutroom serve --local`; default on a fresh install) | Server mode (`cutroom serve --config factory.yaml` or `--server`) |
+|---|---|---|
+| Operators | one operator, no login (fixed local owner session behind the same auth interface) | many operators, accounts, roles and sign-in |
+| State | files under `<workspace>/.cutroom/local/` for accounts, projects, stations, versions, events, notifications and media; no PostgreSQL | PostgreSQL database and media store from `factory.yaml` |
+| Work | same engine, nodes, stations and web app; local GPU when present, under the same local machine locks (`~/.cache/cutroom/heavy.lock`, `~/.cache/cutroom/gpu.lock`) | scheduler pools, workers and agent runner from `factory.md` |
+| When | laptop or single creator; fresh install with no `factory.yaml` or PostgreSQL URL configured | shared team server or any deployment with PostgreSQL |
+
+`cutroom serve` with no flags chooses local mode when no `factory.yaml` or PostgreSQL URL is
+configured. `--config <factory.yaml>`, `--server` or a configured server deployment selects server
+mode unchanged. `--dev` keeps the development file-account server.
+
 ## 1. The idea in one picture
 
 ```
@@ -237,7 +253,9 @@ app's built-in browser pane, where Sina works all day (D-32): open the app's URL
 web app beside the chat, with the sign-in kept: inbox, stations, approvals, the Queue page and every live progress
 bar (§3.3). Nothing needs installing in Claude Code.
 - Every page works at the browser pane's narrow width as well as full screen and on a phone (P10.10).
-- `cutroom serve --dev` runs the same app on `localhost` against a development database.
+- `cutroom serve --local` (the default on a fresh install) runs the same app on `localhost` against
+  files under `<workspace>/.cutroom/local/` with no login; `cutroom serve --config factory.yaml` runs
+  it in server mode.
 - Any MCP-capable agent can help through `cutroom mcp --server <url>` (read the inbox, queue, progress, issues and
   metrics; write notes); it has no approve tool: approving stays a person's click in the app (C13).
 

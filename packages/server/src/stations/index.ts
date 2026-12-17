@@ -11,6 +11,7 @@ export type {
   StationDraftOptions,
   StationServiceOptions,
 } from './service.js';
+export { FileStationStore } from './file-store.js';
 export { InMemoryStationStore } from './store.js';
 export type {
   DirectChangeRecord,

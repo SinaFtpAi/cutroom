@@ -10,6 +10,8 @@ export const packageName = '@cutroom/server' as const;
 
 export { createServerApp } from './app/index.js';
 export type { ServerApp, ServerAppOptions } from './app/index.js';
+export { LOCAL_STATE_DIR, createLocalServerApp, localStateDirFor } from './local/index.js';
+export type { LocalServerOptions } from './local/index.js';
 export {
   ACCOUNT_STORE_CORRUPT_CODE,
   ACCOUNT_STORE_LOCK_TIMEOUT_CODE,
@@ -17,6 +19,9 @@ export {
   CSRF_HEADER_NAME,
   FORBIDDEN_CODE,
   INVALID_REQUEST_CODE,
+  LOCAL_OWNER_ID,
+  LOCAL_OWNER_USER,
+  LOCAL_SESSION_TOKEN,
   LOGIN_FAILED_CODE,
   LOGIN_RATE_LIMITED_CODE,
   ROUTE_NOT_FOUND_CODE,
@@ -29,6 +34,7 @@ export {
   FileAccountStore,
   InMemoryAccountStore,
   hashPassword,
+  localOwnerSession,
   sha256Hex,
   toPublicUser,
   verifyPassword,
@@ -79,7 +85,11 @@ export type {
   SubscribeOptions,
   Subscription,
 } from './events/index.js';
-export { InMemoryNotificationStore, NotificationService } from './notifications/index.js';
+export {
+  FileNotificationStore,
+  InMemoryNotificationStore,
+  NotificationService,
+} from './notifications/index.js';
 export type {
   NewNotification,
   NotificationServiceOptions,
@@ -142,7 +152,7 @@ export type {
 } from './uploads/index.js';
 export { accountMeetsMinimum, roleAtLeast } from './roles/index.js';
 export type { RouteMinimumRole } from './roles/index.js';
-export { InMemorySyncEventStore } from './sync/index.js';
+export { FileSyncEventStore, InMemorySyncEventStore } from './sync/index.js';
 export type {
   InsertFeedbackEventInput,
   InsertIssueEventInput,
@@ -258,6 +268,7 @@ export {
   STATION_HOLD_CONFLICT_CODE,
   STATION_NOT_FOUND_CODE,
   STATION_TRANSITION_CODE,
+  FileStationStore,
   InMemoryStationStore,
   StationService,
   applyDirectChangeToSpec,
@@ -428,6 +439,7 @@ export type {
 } from './demo/index.js';
 export {
   DEV_WORKSPACE_ID,
+  FileProjectStore,
   InMemoryProjectStore,
   PROJECT_EDIT_NOT_FOUND_CODE,
   PROJECT_INVALID_CODE,

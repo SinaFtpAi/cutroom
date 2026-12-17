@@ -4,6 +4,12 @@
  */
 export { hashPassword, verifyPassword } from './password.js';
 export {
+  LOCAL_OWNER_ID,
+  LOCAL_OWNER_USER,
+  LOCAL_SESSION_TOKEN,
+  localOwnerSession,
+} from './local.js';
+export {
   CSRF_FAILED_CODE,
   CSRF_HEADER_NAME,
   FORBIDDEN_CODE,

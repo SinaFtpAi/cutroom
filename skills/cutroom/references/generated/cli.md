@@ -313,6 +313,8 @@ Run the factory HTTP API server
 
 - `--config <file>`: Factory config file.
 - `--dev`: Serve with the dev file account store.
+- `--local`: Serve locally: no login, no database, state under .cutroom/local.
+- `--server`: Force server mode with PostgreSQL and login.
 
 ### `user add` `<name>`
 

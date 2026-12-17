@@ -293,7 +293,7 @@ cutroom issues list|show <id>|audit|close <id> --verdict fix|wontfix|duplicate|n
 cutroom sync push|pull --server <url>    send local issue and feedback events to a server; pull formats
 cutroom bench [--node <kind>] [--engine <name>] [--fixture <id>]
 --- server mode (P9 to P13) ---
-cutroom serve [--config factory.yaml] [--dev]          HTTP API and the app
+cutroom serve [--local|--server] [--config factory.yaml] [--dev]   HTTP API and the app
 cutroom worker --pool heavy|render|light [--slots N]   take jobs from a pool
 cutroom agents [--slots N]                             run agent jobs
 cutroom db migrate|status [--dry-run]
@@ -304,6 +304,15 @@ cutroom pull <edit-id> [dir] | push [dir]              move an edit between the 
 cutroom export [--dir <path>] | import --formats <dir> | import <source> --with <importer> [--dry-run]
 Global: --json  --quiet  --debug  --no-color  --workspace <dir>  --server <url> (talk to a server instead of files)
 ```
+Local mode (D-53): `cutroom serve --local` (the default for a fresh install with no `factory.yaml` or
+PostgreSQL URL configured) runs the same routes and stations with one operator, no login and no
+PostgreSQL. The same server storage and auth interfaces are backed by files under
+`<workspace>/.cutroom/local/` (`accounts.json`, `projects.json`, `stations.json`, `versions.json`,
+`events.json`, `notifications.json` and `media/`), and every request runs as the fixed local owner
+`AuthenticatedSession` behind the normal role gates. Local mode serves the same web app and uses the
+local GPU when present under the same machine locks as the CLI. Server mode stays selected by
+`--config <factory.yaml>`, `--server`, or a configured `factory.yaml`/PostgreSQL deployment.
+
 Exit codes (frozen): 0 success; 1 findings with an error, or a failed run; 2 usage error; 3 a human gate is waiting;
 130 interrupted.
 

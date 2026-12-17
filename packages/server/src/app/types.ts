@@ -11,7 +11,7 @@ import type { DiskSpaceProvider, MediaStore } from '../media/index.js';
 import type { NotificationService, NotificationStore } from '../notifications/index.js';
 import type { SyncEventStore } from '../sync/index.js';
 import type { StationService, StationStore } from '../stations/index.js';
-import type { ProjectService } from '../projects/index.js';
+import type { ProjectService, ProjectStore } from '../projects/index.js';
 import type { InboxService } from '../inbox/index.js';
 import type { IntakeService, IntakeStore } from '../intake/index.js';
 import type { UploadService } from '../uploads/index.js';
@@ -25,6 +25,12 @@ import type { MetricsService } from '@cutroom/learn';
  * so tests and `cutroom serve --dev` pass only what they pin.
  */
 export interface ServerAppOptions {
+  /**
+   * Local mode (D-53): one trusted operator, no login or CSRF gate; each
+   * request runs as the fixed local owner session behind the same route
+   * gates, and callers supply file-backed stores.
+   */
+  localMode?: boolean;
   /** Account and session persistence; in-memory when unset. */
   store?: AccountStore;
   /** Always mark the session cookie Secure, even behind plain HTTP. */
@@ -72,6 +78,8 @@ export interface ServerAppOptions {
   stationService?: StationService;
   /** Station persistence shared by the station, project, version and inbox services. */
   stationStore?: StationStore;
+  /** Project persistence; in-memory when unset. */
+  projectStore?: ProjectStore;
   /** Pre-built project service (P9.11); in-memory when unset. */
   projectService?: ProjectService;
   /** Pre-built inbox service (P9.11); wired over the other services when unset. */

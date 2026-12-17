@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import { CutroomError, finding } from '@cutroom/core';
@@ -9,6 +9,7 @@ import {
   FileAccountStore,
   HEALTH_PROBE_TIMEOUT_MS,
   backupDirectoryProbe,
+  createLocalServerApp,
   createServerApp,
   parsePressureThresholds,
 } from '@cutroom/server';
@@ -28,6 +29,10 @@ export const SERVE_HOST_ENV = 'CUTROOM_SERVE_HOST';
 export interface ServeArgs {
   /** `--dev`: file account store, no factory config needed. */
   dev?: boolean;
+  /** `--local`: single operator, no login, files under `.cutroom/local/`. */
+  local?: boolean;
+  /** `--server`: force server mode with PostgreSQL and login. */
+  server?: boolean;
   /** `--config <file>`: factory.yaml for production serving. */
   config?: string;
 }
@@ -48,6 +53,12 @@ const DEFAULT_BACKUP_DIR = '/srv/cutroom/backups';
 
 /** The pool names `factory.yaml` may size, in health-report order. */
 const POOL_KINDS: readonly JobPoolKind[] = ['heavy', 'render', 'light', 'agent'];
+
+/** Default factory config file looked up in the working folder by serve. */
+const DEFAULT_FACTORY_CONFIG = 'factory.yaml';
+
+/** Environment names that mark a PostgreSQL server deployment. */
+const POSTGRES_ENV_NAMES = ['CUTROOM_DATABASE_URL', 'DATABASE_URL'] as const;
 
 /** The production settings `serve --config` reads from factory.yaml. */
 interface FactoryServeConfig {
@@ -409,19 +420,124 @@ async function buildProductionApp(
 }
 
 /**
- * `cutroom serve [--config <file>] [--dev]`: runs the factory HTTP
- * API (`@cutroom/server`) until interrupted.
+ * Resolves the workspace root local mode keeps its `.cutroom/local/`
+ * state folder inside: `--workspace` when given, else the working folder.
  *
- * `--dev` serves with the file account store shared with
- * `cutroom user`, so `GET /api/health` answers with no database.
- * Without `--dev`, `--config <file>` builds the production app from
- * factory.yaml: the database pool, pool slots, media disk reserve and
- * backup directory all feed `GET /api/health`, so the shipped
+ * @param context - Run context (cwd and optional workspace).
+ * @returns The absolute workspace root.
+ */
+function localWorkspaceRoot(context: CommandContext): string {
+  const root =
+    context.workspaceDir === undefined ? context.cwd : resolve(context.cwd, context.workspaceDir);
+  return resolve(root);
+}
+
+/**
+ * Whether a filesystem path exists (primary factory config discovery).
+ *
+ * @param path - Absolute path to test.
+ * @returns True when the path can be stat'ed.
+ */
+async function pathExists(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether the environment names a PostgreSQL server deployment, by env
+ * var presence only (never reads or prints a value).
+ *
+ * @param env - Process environment.
+ * @returns True when a database URL variable has a non-empty value.
+ */
+function postgresConfigured(env: Readonly<Record<string, string | undefined>>): boolean {
+  return POSTGRES_ENV_NAMES.some((name) => {
+    const value = env[name];
+    return typeof value === 'string' && value.trim() !== '';
+  });
+}
+
+/** One resolved serve mode and its factory config path. */
+interface ResolvedServeMode {
+  /** Chosen mode. */
+  mode: 'dev' | 'local' | 'server';
+  /** Factory config path for server mode. */
+  configPath?: string;
+}
+
+/**
+ * Chooses the serve mode from explicit flags and fresh-install defaults:
+ * `--dev` keeps the dev file account store; `--local` and the fresh
+ * default run local mode (no PostgreSQL, no login, files under
+ * `.cutroom/local/`); `--config <factory.yaml>`, `--server`, a local
+ * `factory.yaml`, or a configured PostgreSQL URL select server mode.
+ *
+ * @param args - Serve switches.
+ * @param context - Run context (cwd and environment).
+ * @returns The chosen mode, or a refusal outcome for conflicting flags.
+ */
+async function resolveServeMode(
+  args: ServeArgs,
+  context: CommandContext,
+): Promise<ResolvedServeMode | CommandOutcome> {
+  const wantsDev = args.dev === true;
+  const wantsLocal = args.local === true;
+  const wantsServer = args.server === true;
+  const hasConfig = args.config !== undefined;
+  const chosen = [wantsDev, wantsLocal, wantsServer || hasConfig].filter(Boolean).length;
+  if (chosen > 1) {
+    return {
+      command: 'serve',
+      findings: [
+        finding('CR-E9505', {
+          message: 'Choose one serve mode: --dev, --local, --server or --config <factory.yaml>.',
+          hint: 'Pass exactly one of those flags; --config selects server mode with factory.yaml.',
+        }),
+      ],
+    };
+  }
+  if (wantsDev) {
+    return { mode: 'dev' };
+  }
+  if (wantsLocal) {
+    return { mode: 'local' };
+  }
+  if (hasConfig) {
+    return { mode: 'server', configPath: args.config ?? DEFAULT_FACTORY_CONFIG };
+  }
+  const defaultConfig = resolve(context.cwd, DEFAULT_FACTORY_CONFIG);
+  if (wantsServer) {
+    return { mode: 'server', configPath: DEFAULT_FACTORY_CONFIG };
+  }
+  if ((await pathExists(defaultConfig)) || postgresConfigured(context.env)) {
+    return { mode: 'server', configPath: DEFAULT_FACTORY_CONFIG };
+  }
+  return { mode: 'local' };
+}
+
+/**
+ * `cutroom serve [--local|--server] [--config <file>] [--dev]`: runs the
+ * factory HTTP API (`@cutroom/server`) until interrupted.
+ *
+ * Fresh installs default to local mode (D-53): `--local` or no server
+ * configuration serves one operator with no login and no PostgreSQL,
+ * storing state under `<workspace>/.cutroom/local/`, while serving the
+ * same routes and stations (the CLI keeps the local GPU and machine
+ * lock path). `--dev` keeps the dev file account store shared with
+ * `cutroom user`. Server mode runs when `--config <factory.yaml>` is
+ * passed, when a factory.yaml or PostgreSQL URL is configured, or when
+ * `--server` is passed; it builds the production app from factory.yaml:
+ * the database pool, pool slots, media disk reserve and backup
+ * directory all feed `GET /api/health`, so the shipped
  * `cutroom-serve.service` can report a real `ok`. Interrupt (SIGINT or
  * SIGTERM through the run signal) closes the server and reports the
  * frozen interrupted exit code 130.
  *
- * @param args - `--dev` and `--config` switches.
+ * @param args - `--dev`, `--local`, `--server` and `--config` switches.
  * @param context - Run context (environment, workspace, signal).
  * @returns The outcome after shutdown, or the refusal finding.
  */
@@ -429,23 +545,20 @@ export async function serveCommand(
   args: ServeArgs,
   context: CommandContext,
 ): Promise<CommandOutcome> {
-  const isDev = args.dev === true;
+  const resolved = await resolveServeMode(args, context);
+  if (!('mode' in resolved)) {
+    return resolved;
+  }
+  const isDev = resolved.mode === 'dev';
+  const isLocal = resolved.mode === 'local';
   let app: ServerApp;
   let database: DatabaseConnection | undefined;
   if (isDev) {
     app = createServerApp({ store: new FileAccountStore(accountsFileFor(context)) });
-  } else if (args.config === undefined) {
-    return {
-      command: 'serve',
-      findings: [
-        finding('CR-E9505', {
-          message: 'Serving without a database is not wired yet.',
-          hint: 'Run cutroom serve --dev for the file-store dev server, or serve --config <factory.yaml> for production.',
-        }),
-      ],
-    };
+  } else if (isLocal) {
+    app = createLocalServerApp({ workspaceDir: localWorkspaceRoot(context) });
   } else {
-    const built = await buildProductionApp(args.config, context);
+    const built = await buildProductionApp(resolved.configPath ?? DEFAULT_FACTORY_CONFIG, context);
     if (!('app' in built)) {
       return built;
     }
@@ -470,9 +583,8 @@ export async function serveCommand(
       ],
     };
   }
-  context.writeErr?.(
-    `cutroom serve: listening on http://${host}:${String(port)}${isDev ? ' (dev)' : ''}\n`,
-  );
+  const modeLabel = isLocal ? ' (local)' : isDev ? ' (dev)' : '';
+  context.writeErr?.(`cutroom serve: listening on http://${host}:${String(port)}${modeLabel}\n`);
   const signal = context.signal;
   if (signal !== undefined) {
     // Park until the host interrupts (Ctrl-C aborts this signal in
@@ -497,7 +609,7 @@ export async function serveCommand(
   }
   return {
     command: 'serve',
-    result: { host, port, dev: isDev, stopped: true },
+    result: { host, port, dev: isDev, local: isLocal, stopped: true },
     findings: [],
     humanLines: [`cutroom serve: stopped (http://${host}:${String(port)})`],
     exitCode: EXIT_CODES.interrupted,

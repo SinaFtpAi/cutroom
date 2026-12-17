@@ -166,6 +166,8 @@ export function registerMediaCommands(
 
   const serveCmd = new Command('serve')
     .description('Run the factory HTTP API server')
+    .option('--local', 'Serve locally: no login, no database, state under .cutroom/local')
+    .option('--server', 'Force server mode with PostgreSQL and login')
     .option('--config <file>', 'Factory config file')
     .option('--dev', 'Serve with the dev file account store');
   addGlobalOptions(serveCmd);
@@ -178,6 +180,8 @@ export function registerMediaCommands(
       await serveCommand(
         {
           dev: globals.values.dev === true,
+          local: globals.values.local === true,
+          server: globals.values.server === true,
           ...(typeof configValue === 'string' ? { config: configValue } : {}),
         },
         buildContext(io, globals),

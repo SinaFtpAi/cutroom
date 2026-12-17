@@ -14,6 +14,7 @@ export type {
   StationAssignmentStore,
 } from './service.js';
 export { DEV_WORKSPACE_ID } from './service.js';
+export { FileProjectStore } from './file-store.js';
 export { InMemoryProjectStore } from './store.js';
 export type {
   ProjectEditRecord,

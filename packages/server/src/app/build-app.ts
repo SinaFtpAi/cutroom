@@ -19,6 +19,7 @@ import {
   UNAUTHENTICATED_CODE,
   AuthService,
 } from '../auth/service.js';
+import { LOCAL_SESSION_TOKEN, localOwnerSession } from '../auth/local.js';
 import { InMemoryAccountStore } from '../auth/store.js';
 import {
   BoundedEventLog,
@@ -89,6 +90,7 @@ export type { ServerApp, ServerAppOptions } from './types.js';
  * @returns The app, carrying its auth service for tests and the CLI.
  */
 export function createServerApp(options: ServerAppOptions = {}): ServerApp {
+  const localMode = options.localMode === true;
   const service = new AuthService(options.store ?? new InMemoryAccountStore(), {
     ...(options.sessionTtlSeconds !== undefined
       ? { sessionTtlSeconds: options.sessionTtlSeconds }
@@ -115,6 +117,7 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
     options.projectService ??
     new ProjectService({
       stationStore: sharedStationStore,
+      ...(options.projectStore !== undefined ? { store: options.projectStore } : {}),
       ...(options.now !== undefined ? { now: options.now } : {}),
     });
   app.projectService = projectService;
@@ -394,6 +397,21 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
     reply: FastifyReply,
     startedAtMs: number,
   ): Promise<FastifyReply> {
+    if (localMode) {
+      const owner = localOwnerSession();
+      return sendEnvelope(
+        reply,
+        200,
+        route.id,
+        {
+          user: owner.user,
+          csrfToken: LOCAL_SESSION_TOKEN,
+          expiresAt: owner.expiresAt.toISOString(),
+        },
+        [],
+        startedAtMs,
+      );
+    }
     const parsed = route.bodySchema?.safeParse(request.body);
     if (parsed?.success !== true) {
       const issues = parsed?.success === false ? parsed.error.issues : [];
@@ -475,14 +493,19 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
     if (route.id === 'auth.login') {
       return await handleLogin(route, request, reply, startedAtMs);
     }
-    const cookieSessionToken = cookieValue(request, SESSION_COOKIE_NAME);
+    // Local mode auto-authenticates every request as the fixed single
+    // operator; the cookie stays unused so no CSRF gate applies there.
+    const cookieSessionToken = localMode ? undefined : cookieValue(request, SESSION_COOKIE_NAME);
     // A Bearer token is the explicit credential `cutroom sync` sends from
     // CUTROOM_TOKEN; the cookie stays the ambient browser credential.
     // When both arrive the cookie decides, so a stray header can never
     // drop the CSRF gate the browser session needs.
     const bearerSessionToken = cookieSessionToken === undefined ? bearerToken(request) : undefined;
-    const token = cookieSessionToken ?? bearerSessionToken;
-    const session = token === undefined ? undefined : await service.authenticate(token);
+    const token = localMode ? LOCAL_SESSION_TOKEN : (cookieSessionToken ?? bearerSessionToken);
+    let session = localMode ? localOwnerSession() : undefined;
+    if (!localMode) {
+      session = token === undefined ? undefined : await service.authenticate(token);
+    }
     if (session === undefined || token === undefined) {
       return sendEnvelope(
         reply,
@@ -602,7 +625,9 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
       return reply;
     }
     if (route.id === 'auth.logout') {
-      await service.logout(token);
+      if (!localMode) {
+        await service.logout(token);
+      }
       reply.header(
         'set-cookie',
         sessionCookieHeader(
@@ -814,8 +839,12 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
 
   app.get('/api/openapi.json', async (request, reply) => {
     const startedAtMs = performance.now();
-    const token = cookieValue(request, SESSION_COOKIE_NAME);
-    const session = token === undefined ? undefined : await service.authenticate(token);
+    const token = localMode ? undefined : cookieValue(request, SESSION_COOKIE_NAME);
+    const session = localMode
+      ? localOwnerSession()
+      : token === undefined
+        ? undefined
+        : await service.authenticate(token);
     if (session === undefined) {
       return sendEnvelope(
         reply,
