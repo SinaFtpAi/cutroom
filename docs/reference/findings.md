@@ -170,6 +170,11 @@ Every code starts with `CR-`. The letter fixes severity (`E` error, `W` warning,
 - `CR-E7005` (error, [page](../findings/CR-E7005.md)): **Export QA loudness check failed**. Re-master the audio to the preset loudness and true-peak ceiling, then re-encode.
 - `CR-E7006` (error, [page](../findings/CR-E7006.md)): **Asset has no source record**. Add an asset_sources entry in edit.yaml with url, author, licence and credit, or fetch the asset with cutroom sound fetch.
 - `CR-E7007` (error, [page](../findings/CR-E7007.md)): **Asset licence is not allowed by the preset**. Replace the asset with a CC0, CC BY or own-work asset, or add its licence to the allowedLicences list passed to the credits check.
+- `CR-E7008` (error, [page](../findings/CR-E7008.md)): **Voice chain was swapped silently**. Run the preset-declared voice chain unchanged, or update sound.voice.clean and nodes.voice-enhance in the preset to the chain that should run.
+- `CR-E7009` (error, [page](../findings/CR-E7009.md)): **Voice enhancer is enabled while the preset mandates the raw mic**. Remove the voice-enhance engine from nodes.voice-enhance and run the raw mic chain, or change the preset if enhancement is intended.
+- `CR-E7010` (error, [page](../findings/CR-E7010.md)): **Speech-gap tail energy is too high**. Remove reverb or room effect from the voice chain and recut the voice dry, then run again.
+- `CR-E7011` (error, [page](../findings/CR-E7011.md)): **Stereo voice channels are uncorrelated**. Fix inverted or widened voice channels so the voice keeps a correlated stereo image, then run again.
+- `CR-E7012` (error, [page](../findings/CR-E7012.md)): **Voice spectrogram differs from the raw microphone**. Run the preset-declared voice chain unchanged, or update the preset voice choice if the processing is intended.
 - `CR-E7401` (error, [page](../findings/CR-E7401.md)): **Review notes file or frame map is corrupt**. Fix or delete the unreadable review notes or frame map file, then register the draft again.
 - `CR-E7402` (error, [page](../findings/CR-E7402.md)): **Review note or draft input is invalid**. Use a registered draft, a frame inside its frame map, and a timestamp format such as 12.5 or 00:12.15.
 - `CR-E7403` (error, [page](../findings/CR-E7403.md)): **Review pack could not be written**. Check the output folder path is writable and has enough free space, and that the final video, stills folder, findings and notes inputs exist.
@@ -221,8 +226,12 @@ Every code starts with `CR-`. The letter fixes severity (`E` error, `W` warning,
 - `CR-E9122` (error, [page](../findings/CR-E9122.md)): **No memory cap mechanism works on this machine**. Install systemd and util-linux on Ubuntu, then run cutroom doctor again.
 - `CR-E9123` (error, [page](../findings/CR-E9123.md)): **Free disk space is below the doctor minimum**. Free disk space, for example by pruning the Cutroom cache, then run cutroom doctor again.
 - `CR-E9125` (error, [page](../findings/CR-E9125.md)): **A lock directory cannot be created or written**. Create the lock directories named in the finding and make them writable, then run cutroom doctor again.
+- `CR-E9127` (error, [page](../findings/CR-E9127.md)): **HyperFrames telemetry is not switched off**. Check that Cutroom passes HYPERFRAMES_NO_TELEMETRY=1 and DO_NOT_TRACK=1 in every HyperFrames child environment, then run cutroom doctor again.
 - `CR-E9220` (error, [page](../findings/CR-E9220.md)): **Bench fixture or report data is invalid**. Fix bench/fixtures.yaml or delete the invalid bench report, then run cutroom bench again.
 - `CR-E9221` (error, [page](../findings/CR-E9221.md)): **Bench report could not be written**. Check the bench folder path and its permissions, then run cutroom bench again.
+- `CR-E9230` (error, [page](../findings/CR-E9230.md)): **GPU queue job is invalid or unsafe**. Submit only an allowlisted GPU job kind (matte, transcribe, depth or segment) with typed params and workspace-relative paths; never put a shell command in a GPU job.
+- `CR-E9231` (error, [page](../findings/CR-E9231.md)): **GPU queue file could not be read or written**. Check the queue file path at .cutroom/gpu-queue.jsonl and its permissions, then run the command again.
+- `CR-E9232` (error, [page](../findings/CR-E9232.md)): **GPU queue job failed to run**. Read the job failure finding in cutroom gpu status, fix the tool or its inputs, then submit the job again.
 - `CR-E9301` (error, [page](../findings/CR-E9301.md)): **Agent changed a file outside its station**. Change only the station's allowed files (edit.yaml, script.yaml, edit/choices.json, edit/segments.yaml, caption overrides).
 - `CR-E9350` (error, [page](../findings/CR-E9350.md)): **Unknown action**. Run cutroom action with no name to list the registry action names.
 - `CR-E9351` (error, [page](../findings/CR-E9351.md)): **Invalid action input**. Fix the input named in the finding to match the action schema from GET /api/actions.
@@ -273,6 +282,8 @@ Every code starts with `CR-`. The letter fixes severity (`E` error, `W` warning,
 - `CR-E9634` (error, [page](../findings/CR-E9634.md)): **Export or import folder could not be read or written**. Check the folder path and its permissions, fix any invalid exported file, then run the command again.
 - `CR-E9635` (error, [page](../findings/CR-E9635.md)): **Git mirror export failed**. Point export.git_mirror at a writable git working tree and check its origin remote, or leave it null to skip the mirror.
 - `CR-E9636` (error, [page](../findings/CR-E9636.md)): **Pulled edit folder not found or ambiguous**. Pull one edit with cutroom pull <edit-id> <dir>, then push that edit folder or workspace folder.
+- `CR-E9637` (error, [page](../findings/CR-E9637.md)): **Format import file is invalid**. Fix the named format file (preset, golden set or folder name) so it matches the layout in spec section 1.1, then run the import again.
+- `CR-E9638` (error, [page](../findings/CR-E9638.md)): **Playbook shape is invalid**. Group the playbook rules under one heading per station on the format station line, cite (source: ...) on every rule, and give every station a rubric section, then run the import again.
 - `CR-E9640` (error, [page](../findings/CR-E9640.md)): **Project not found**. Run cutroom project list --server <url> to see the project ids you belong to, then retry.
 - `CR-E9641` (error, [page](../findings/CR-E9641.md)): **Invalid project request**. Fix the field named in the message (project name, daily slot limit, member or assignee) and send the request again.
 - `CR-E9642` (error, [page](../findings/CR-E9642.md)): **Project role too low**. Ask a project owner to add or raise the membership named in the message, then retry.
@@ -284,6 +295,10 @@ Every code starts with `CR-`. The letter fixes severity (`E` error, `W` warning,
 - `CR-E9804` (error, [page](../findings/CR-E9804.md)): **The proposal has no replay evaluations**. Run the replay test for this proposal and review its numbers before approving it.
 - `CR-E9805` (error, [page](../findings/CR-E9805.md)): **Triage agent output is invalid**. Reply with one JSON object matching the triage bundle contract: group every issue once, give canonical merge suggestions, and draft one task with a failing edit for each fix candidate.
 - `CR-E9806` (error, [page](../findings/CR-E9806.md)): **The replay test failed**. Check the station runner, judge port and approved edit inputs, then run the replay test again.
+- `CR-E9807` (error, [page](../findings/CR-E9807.md)): **Issue not found**. Run cutroom issues audit or cutroom issues list to see the existing issue ids, then pass a matching id.
+- `CR-E9808` (error, [page](../findings/CR-E9808.md)): **Issue request is invalid**. Fix the named field: a wontfix verdict needs a reason, a duplicate needs a different primary issue, and fixed needs a commit and a regression test path.
+- `CR-E9809` (error, [page](../findings/CR-E9809.md)): **Idea issue needs the owner verdict**. Ask a project owner to decide this idea; agents never apply ideas alone.
+- `CR-E9810` (error, [page](../findings/CR-E9810.md)): **Issue audit request failed**. Pass --server with the factory server URL, set CUTROOM_TOKEN for a signed-in account with viewer access, and check the server is reachable.
 - `CR-E9901` (error, [page](../findings/CR-E9901.md)): **Extension configuration or module is invalid**. Fix the extensions entry in factory.yaml to name a package that exports an extension with a name, declared points and a register function.
 - `CR-E9902` (error, [page](../findings/CR-E9902.md)): **Extension registration was refused**. Register only the extension points the extension declared, once per point, at an API version this Cutroom supports.
 - `CR-E9903` (error, [page](../findings/CR-E9903.md)): **Storage backend operation failed**. Check the storage endpoint, bucket and credentials named in the finding, then retry.

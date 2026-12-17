@@ -78,6 +78,14 @@ Edit spec (edit.yaml); times are source seconds at the edge and the compiler con
 - `sound.sfx[].at.marker` (string, optional): Name of a marker from the edit markers list.
 - `sound.sfx[].sound` (string, required): Sound effect name or path, such as click-soft.
 - `sound.sfx[].gain_db` (number, required): Gain of this effect in decibels (dB) relative to the mix.
+- `overlay` (object, optional): Still-image card composited over the picture for part of the timeline.
+- `overlay.card` (string, required): Card image file path, relative to the edit file, composited over the picture.
+- `overlay.start_s` (number, optional): First output-timeline second the card shows; defaults to 0.
+- `overlay.end_s` (number, optional): First output-timeline second after the card stops showing; defaults to the timeline end.
+- `overlay.x` (integer, optional): Card left edge in output pixels.
+- `overlay.y` (integer, optional): Card top edge in output pixels.
+- `overlay.width` (integer, optional): Card width in output pixels.
+- `overlay.height` (integer, optional): Card height in output pixels.
 - `chapters` (object[], optional): Chapters are only allowed on YouTube edits. Starts are output-timeline seconds, beginning at 0 and strictly increasing.
 - `chapters[].title` (string, required): Chapter title shown on the rough cut and in the export metadata.
 - `chapters[].at` (number, required): Chapter start in seconds on the output timeline; the first chapter starts at 0.
