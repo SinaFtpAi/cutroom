@@ -51,6 +51,13 @@ export interface SkillTarget {
   skillsDir: string;
   /** Cursor rules pointer file, when this agent uses one. */
   pointerFile?: string;
+  /**
+   * Instruction file the agent loads at this scope, when it has one. User
+   * scope uses each CLI's documented global file so the block is not written
+   * to an ignored `~/AGENTS.md`; Cursor has no global file and uses its user
+   * rule pointer instead.
+   */
+  instructionFile?: string;
 }
 
 /** Parsed arguments shared by the `skills` subcommands. */
@@ -155,8 +162,8 @@ function homeDirectory(context: CommandContext): string {
 }
 
 /**
- * Resolves the skill folder, optional Cursor pointer and AGENTS.md path for
- * one agent and scope.
+ * Resolves the skill folder, optional Cursor pointer and instruction file
+ * path for one agent and scope.
  *
  * @param agent - Supported agent name.
  * @param scope - `user` or `project`.
@@ -169,11 +176,20 @@ export function resolveSkillTarget(
   context: CommandContext,
 ): SkillTarget {
   const root = scope === 'user' ? homeDirectory(context) : context.cwd;
+  const projectAgentsFile = join(context.cwd, 'AGENTS.md');
   switch (agent) {
     case 'claude':
-      return { agent, skillsDir: join(root, '.claude', 'skills') };
+      return {
+        agent,
+        skillsDir: join(root, '.claude', 'skills'),
+        instructionFile: scope === 'user' ? join(root, '.claude', 'CLAUDE.md') : projectAgentsFile,
+      };
     case 'codex':
-      return { agent, skillsDir: join(root, '.codex', 'skills') };
+      return {
+        agent,
+        skillsDir: join(root, '.codex', 'skills'),
+        instructionFile: scope === 'user' ? join(root, '.codex', 'AGENTS.md') : projectAgentsFile,
+      };
     case 'opencode':
       return {
         agent,
@@ -181,14 +197,23 @@ export function resolveSkillTarget(
           scope === 'user'
             ? join(root, '.config', 'opencode', 'skills')
             : join(root, '.opencode', 'skills'),
+        instructionFile:
+          scope === 'user' ? join(root, '.config', 'opencode', 'AGENTS.md') : projectAgentsFile,
       };
     case 'agy':
-      return { agent, skillsDir: join(root, '.agents', 'skills') };
+      return {
+        agent,
+        skillsDir: join(root, '.agents', 'skills'),
+        instructionFile: scope === 'user' ? join(root, '.gemini', 'AGENTS.md') : projectAgentsFile,
+      };
     case 'cursor':
       return {
         agent,
         skillsDir: join(root, '.cursor', 'skills'),
         pointerFile: join(root, '.cursor', 'rules', 'cutroom-skills.mdc'),
+        // Cursor has no global AGENTS.md file; its user rules live under
+        // ~/.cursor/rules, where pointerFile already places the pointer.
+        ...(scope === 'project' ? { instructionFile: projectAgentsFile } : {}),
       };
   }
 }
@@ -269,7 +294,7 @@ function fileIoFailure(action: () => void, description: string): Finding | undef
 }
 
 /**
- * Inserts or replaces the managed Cutroom block in an AGENTS.md file.
+ * Inserts or replaces the managed Cutroom block in an agent instruction file.
  *
  * @param existing - Current file text, empty when absent.
  * @param block - Full marked block text.
@@ -290,7 +315,7 @@ function upsertAgentsBlock(existing: string, block: string): string {
 }
 
 /**
- * Builds the short AGENTS.md block that points an agent at the installed
+ * Builds the short instruction block that points an agent at the installed
  * Cutroom skill pack.
  *
  * @returns Marked Markdown block without a trailing newline.
@@ -461,13 +486,14 @@ export function skillsListCommand(context: CommandContext): CommandOutcome {
 
 /**
  * Runs `cutroom skills install`: copies the pack into every selected agent's
- * user or project skills folder, writes the AGENTS.md block and optional
- * Cursor pointer, and adds pinned HyperFrames skills when asked.
+ * user or project skills folder, writes the managed instruction block to each
+ * agent's real instruction file and optional Cursor pointer, and adds pinned
+ * HyperFrames skills when asked.
  *
  * Size reason (quality section 1): this command performs one asset install
- * whose target resolution, pinned-source read, copy loop and AGENTS.md update
- * all report through the same finding path, so keeping them together avoids
- * threading the same cleanup and finding shapes through helpers.
+ * whose target resolution, pinned-source read, copy loop and instruction-file
+ * update all report through the same finding path, so keeping them together
+ * avoids threading the same cleanup and finding shapes through helpers.
  *
  * @param args - Agent, scope and `--with-hyperframes` flags.
  * @param context - Run context (cwd, home, checkout root).
@@ -491,8 +517,6 @@ export function skillsInstallCommand(
   const sourceRoot = join(context.repoRoot, 'skills');
   const indexPath = join(sourceRoot, 'INDEX.md');
   const agentsBlockText = agentsBlock();
-  const agentsFile =
-    scope === 'user' ? join(homeDirectory(context), 'AGENTS.md') : join(context.cwd, 'AGENTS.md');
   let hyperframesVersion: string | undefined;
   let hyperframesSkills: { name: string; directory: string }[] = [];
   if (args.withHyperframes === true) {
@@ -520,6 +544,7 @@ export function skillsInstallCommand(
     skills: string[];
     hyperframes: string[];
   }[] = [];
+  const instructionFiles: string[] = [];
   for (const agent of resolvedAgents.agents) {
     const target = resolveSkillTarget(agent, scope, context);
     const failure = fileIoFailure(() => {
@@ -541,6 +566,12 @@ export function skillsInstallCommand(
     if (failure !== undefined) {
       return { command, findings: [failure] };
     }
+    if (
+      target.instructionFile !== undefined &&
+      !instructionFiles.includes(target.instructionFile)
+    ) {
+      instructionFiles.push(target.instructionFile);
+    }
     installedTargets.push({
       agent,
       directory: target.skillsDir,
@@ -549,13 +580,15 @@ export function skillsInstallCommand(
     });
   }
 
-  const agentsFailure = fileIoFailure(() => {
-    const existing = existsSync(agentsFile) ? readFileSync(agentsFile, 'utf8') : '';
-    mkdirSync(dirname(agentsFile), { recursive: true });
-    writeFileSync(agentsFile, upsertAgentsBlock(existing, agentsBlockText), 'utf8');
-  }, `Could not update ${agentsFile}`);
-  if (agentsFailure !== undefined) {
-    return { command, findings: [agentsFailure] };
+  for (const instructionFile of instructionFiles) {
+    const instructionFailure = fileIoFailure(() => {
+      const existing = existsSync(instructionFile) ? readFileSync(instructionFile, 'utf8') : '';
+      mkdirSync(dirname(instructionFile), { recursive: true });
+      writeFileSync(instructionFile, upsertAgentsBlock(existing, agentsBlockText), 'utf8');
+    }, `Could not update ${instructionFile}`);
+    if (instructionFailure !== undefined) {
+      return { command, findings: [instructionFailure] };
+    }
   }
 
   return {
@@ -566,7 +599,7 @@ export function skillsInstallCommand(
       withHyperframes: args.withHyperframes === true,
       ...(hyperframesVersion === undefined ? {} : { hyperframesVersion }),
       agents: installedTargets,
-      agentsFile,
+      instructionFiles,
     },
     findings: [],
     humanLines: [
@@ -574,7 +607,7 @@ export function skillsInstallCommand(
       ...(hyperframesVersion === undefined
         ? []
         : [`Added pinned HyperFrames ${hyperframesVersion} skills.`]),
-      `Updated ${agentsFile}.`,
+      ...(instructionFiles.length === 0 ? [] : [`Updated ${instructionFiles.join(', ')}.`]),
     ],
   };
 }
@@ -615,7 +648,14 @@ export function skillsCheckCommand(
       if (!existsSync(skillFile)) {
         continue;
       }
-      const frontmatter = parseSkillFrontmatter(readFileSync(skillFile, 'utf8'));
+      let markdown = '';
+      const readFailure = fileIoFailure(() => {
+        markdown = readFileSync(skillFile, 'utf8');
+      }, `Could not read installed skill ${skillFile}`);
+      if (readFailure !== undefined) {
+        return { command, findings: [...findings, readFailure] };
+      }
+      const frontmatter = parseSkillFrontmatter(markdown);
       const versionRange = frontmatter['cutroom-version'] ?? frontmatter.version ?? '';
       const ok = versionRange !== '' && versionSatisfiesRange(cliVersion, versionRange);
       installedSkills.push({ name: packSkill.name, versionRange, ok });

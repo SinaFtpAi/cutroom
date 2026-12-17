@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -73,6 +74,50 @@ const PROJECT_TARGETS: Readonly<Record<string, string>> = {
   cursor: '.cursor/skills',
   agy: '.agents/skills',
 };
+
+/**
+ * Documented user-scope global instruction file per agent. Cursor has no
+ * global AGENTS.md file and reads its user rule pointer instead.
+ */
+const USER_INSTRUCTION_FILES: Readonly<Record<string, string>> = {
+  claude: '.claude/CLAUDE.md',
+  codex: '.codex/AGENTS.md',
+  opencode: '.config/opencode/AGENTS.md',
+  agy: '.gemini/AGENTS.md',
+};
+
+/** Whether the Codex CLI is installed for its headless skill listing check. */
+const codexAvailable =
+  spawnSync('codex', ['--version'], { encoding: 'utf8', timeout: 10_000 }).status === 0;
+
+/**
+ * Asks the Codex CLI to list the skills it sees from a scratch home. This is
+ * the CLI's own discovery path rather than the installer's path map.
+ *
+ * @param fixture - Scratch fixture with a temp home and project.
+ * @returns Raw prompt-input JSON containing the model-visible skill list.
+ */
+function listCodexSkills(fixture: SkillInstallFixture): string {
+  // Codex requires its isolated home folder to exist before the probe runs.
+  mkdirSync(join(fixture.home, '.codex'), { recursive: true });
+  const result = spawnSync('codex', ['debug', 'prompt-input', 'list skills'], {
+    cwd: fixture.project,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      HOME: fixture.home,
+      USERPROFILE: fixture.home,
+      CODEX_HOME: join(fixture.home, '.codex'),
+    },
+    timeout: 30_000,
+  });
+  if (result.status !== 0) {
+    const detail =
+      result.error?.message ?? (result.stderr === '' ? 'unknown error' : result.stderr);
+    throw new Error(`codex skill listing failed: ${detail}`);
+  }
+  return result.stdout;
+}
 
 describe('cutroom skills commands (P11.20)', () => {
   it('lists every skill in the pack with its version range', async () => {
@@ -161,7 +206,14 @@ describe('cutroom skills commands (P11.20)', () => {
         expect(readTextFile(skillFile)).toContain('name: cutroom');
       }
       expect(existsSync(join(fixture.home, '.cursor', 'rules', 'cutroom-skills.mdc'))).toBe(true);
-      expect(existsSync(join(fixture.home, 'AGENTS.md'))).toBe(true);
+      for (const [agent, instructionFile] of Object.entries(USER_INSTRUCTION_FILES)) {
+        const instructionPath = join(fixture.home, instructionFile);
+        expect(existsSync(instructionPath), `${agent} global instruction file`).toBe(true);
+        expect(readTextFile(instructionPath), `${agent} instruction block`).toContain(
+          '<!-- BEGIN cutroom skills -->',
+        );
+      }
+      expect(existsSync(join(fixture.home, 'AGENTS.md'))).toBe(false);
     } finally {
       removeTempDir(fixture.root);
     }
@@ -190,7 +242,7 @@ describe('cutroom skills commands (P11.20)', () => {
     }
   });
 
-  it('checks installed skill versions and warns when a range excludes the CLI version', async () => {
+  it('checks installed versions, warns on mismatches and reports unreadable skills as CR-E8004', async () => {
     const fixture = createInstallFixture();
     try {
       const install = await runSkillsJson(fixture, [
@@ -225,6 +277,21 @@ describe('cutroom skills commands (P11.20)', () => {
       const codes = mismatch.envelope.findings.map((item) => item.code);
       expect(codes).toContain('CR-W8401');
       expect(resultRecord(mismatch.envelope).upToDate).toBe(false);
+
+      // Replace the installed skill path with a directory so readFileSync
+      // fails with EISDIR for any user, including root in containers.
+      rmSync(skillFile);
+      mkdirSync(skillFile);
+      const unreadable = await runSkillsJson(fixture, [
+        'check',
+        '--agent',
+        'claude',
+        '--scope',
+        'user',
+      ]);
+      expect(unreadable.exitCode).toBe(1);
+      expect(unreadable.envelope.findings.map((item) => item.code)).toContain('CR-E8004');
+      expect(unreadable.envelope.findings[0]?.hint).toContain('permissions');
     } finally {
       removeTempDir(fixture.root);
     }
@@ -240,6 +307,34 @@ describe('cutroom skills commands (P11.20)', () => {
       const badScope = await runSkillsJson(fixture, ['install', '--scope', 'global']);
       expect(badScope.exitCode).toBe(2);
       expect(badScope.envelope.findings.map((item) => item.code)).toEqual(['CR-E8001']);
+    } finally {
+      removeTempDir(fixture.root);
+    }
+  });
+});
+
+// Codex is the only installed CLI with a headless skill listing command;
+// Claude Code, OpenCode, Cursor and Antigravity list skills only in their
+// interactive surfaces, so the path assertions above cover their targets.
+describe.skipIf(!codexAvailable)('cutroom skills CLI discovery (P11.20)', () => {
+  it('lists the installed pack through the Codex skill listing under a temp home', async () => {
+    const fixture = createInstallFixture();
+    try {
+      const before = listCodexSkills(fixture);
+      expect(before).not.toMatch(/- cutroom: \(file: /u);
+
+      const install = await runSkillsJson(fixture, [
+        'install',
+        '--agent',
+        'codex',
+        '--scope',
+        'user',
+      ]);
+      expect(install.exitCode).toBe(0);
+      expect(install.envelope.findings).toEqual([]);
+
+      const after = listCodexSkills(fixture);
+      expect(after).toMatch(/- cutroom: \(file: r\d+\/cutroom\/SKILL\.md\)/u);
     } finally {
       removeTempDir(fixture.root);
     }
