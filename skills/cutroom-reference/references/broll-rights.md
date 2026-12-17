@@ -69,7 +69,7 @@ Treat the score as a shortlist, not a verdict. Watch the candidate at the propos
    - `credit`: the credit line exactly as the author or licence asks for it,
    - `licence_url`: the licence text URL, when the source gives one.
 3. For a block `media` variable, the cue value is a 64-character lowercase hex media-store hash, never a path; the generator stages the asset. See `../cutroom-blocks/SKILL.md`.
-4. Run `cutroom lint <edit> --json` before heavy work, then `cutroom qa <edit> --json` after the run. Export QA checks every non-footage asset for a complete source record (`CR-E7006`) and an allowed licence (`CR-E7007`); the final `credits.txt` is built from those records.
+4. Run `cutroom lint <edit> --json` before heavy work, then `cutroom qa <edit> --json` after the run for export QA (`CR-E7001` to `CR-E7005`). The `credits` node's asset-source check reports a missing or incomplete source record (`CR-E7006`) and a licence outside its allowed list (`CR-E7007`), and writes the final `credits.txt` from those records.
 
 Only licences the preset allows pass; the default sound and asset policy accepts own work, CC0 and CC BY, and a stricter format can refuse others. A licence code or spelled-out name is written from the source page, never guessed or copied from memory. Non-commercial model weights and unlicensed media are banned (C6). When the rights are unclear, leave the item out and report the missing asset with `cutroom report missing "<text>" --edit <edit>` instead of adding it.
 
@@ -77,5 +77,5 @@ Only licences the preset allows pass; the default sound and asset policy accepts
 
 - Every indexed and searchable media file has a valid sidecar with `allowed: true` and a cleared licence; every excluded file's reason is known.
 - The chosen candidate's licence, source, author and credit line come from its sidecar and its trim window was verified by watching the clip.
-- The edit carries a complete `asset_sources` record with `kind: b-roll`; `cutroom lint` is clean and QA reports no `CR-E7006` or `CR-E7007`.
+- The edit carries a complete `asset_sources` record with `kind: b-roll`; `cutroom lint` is clean and the `credits` node check reports no `CR-E7006` or `CR-E7007`.
 - The rights sidecar stays with the media until delivery, and no unlicensed or unclear-rights file entered an edit, render or commit.

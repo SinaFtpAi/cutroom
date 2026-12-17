@@ -52,7 +52,7 @@ Note scopes are:
 | `take`    | `ref` naming the take                        | One take choice, reason, layout or sound.                            |
 | `station` | none                                         | A whole-station instruction applied consistently across the station. |
 
-Topics are `cut`, `look`, `captions`, `graphics`, `sound` and `other`. Note statuses are `open`, `resolved` and `reopened`; every transition keeps its author and history.
+Topics are `cut`, `look`, `captions`, `graphics`, `sound` and `other`. A station note has no status field: `resolvedByVersionId` is null while the note is open and names the edit version that answered it once resolved, and `createdAt` records when it was written. Adding a note to an approved station reopens that station: the server records the `reopen` event and moves it to `changes-requested`. The `open`, `resolved` and `reopened` statuses belong to QA review-pack notes, not station notes.
 
 ## Progress and the queue
 

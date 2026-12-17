@@ -36,7 +36,7 @@ The report contains:
 - `labels`: one comparison per manual label, with `label`, `expectedTime`, `expectedFrame`, `status` (`matched` or `inconclusive`), `observedTime`, `observedFrame`, `errorFrames` and a `note`.
 - `previews`: the preview still file names written when `--previews` was passed.
 
-A bad video, missing labels file, malformed labels or failed ffmpeg run is `CR-E2141`; a missing video path is `CR-E8002` (exit 2). If ffmpeg is missing, run `cutroom doctor --json` for the exact fix.
+A missing video or labels path is `CR-E8002` (a missing video exits 2). A bad or unreadable video, malformed labels or failed ffmpeg run is `CR-E2141`. If ffmpeg is missing, run `cutroom doctor --json` for the exact fix.
 
 ## Labels shape
 

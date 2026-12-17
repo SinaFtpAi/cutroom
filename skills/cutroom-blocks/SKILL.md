@@ -69,7 +69,7 @@ cutroom blocks list
 
 7. Use the official HyperFrames skills only for depth.
    - `cutroom skills install --with-hyperframes` adds the pinned official HyperFrames skills next to this pack for block authors. Read them for general HyperFrames techniques, then follow this skill and the parity map where they differ.
-   - Their telemetry, share/publish, cloud/lambda/cloudrun, auth/billing/usage, auto/reverse and machine-memory steps do not apply in Cutroom: Cutroom forces telemetry off and keeps every render local and deterministic (C15, C3). Run HyperFrames only through Cutroom commands, never a global or unpinned CLI.
+   - Their telemetry, share/publish, cloud/lambda/cloudrun, auth/billing/usage, auto/reverse and machine-memory steps do not apply in Cutroom: Cutroom forces telemetry off and keeps every render local and deterministic (C15, C3). Run HyperFrames only through Cutroom commands, or for a capability Cutroom has no command for, through the pinned CLI from the checkout root: `pnpm --filter @cutroom/render exec hyperframes <command> ...`. Never call a global or unpinned CLI.
    - Done when any technique taken from the official skills is re-checked through `blocks lint`, `blocks check` and the Cutroom render path.
 
 ## Reference
@@ -83,7 +83,7 @@ cutroom blocks list
 ## Never
 
 - Read `window.__CUTROOM__.vars`, add a global or wall-clock value, use unseeded randomness, network calls, timers or remote fonts and media inside a block.
-- Call telemetry, publish, share, cloud, lambda, cloudrun, auth, billing, usage, feedback or events, or run an unpinned HyperFrames CLI.
+- Call telemetry, publish, share, cloud, lambda, cloudrun, auth, billing, usage, feedback or events, or run a global or unpinned HyperFrames CLI.
 - Copy registry installs outside `blocks/registry/`, edit generated layer pages, loosen a lint or check, or suppress a finding.
 - Write one-off renderer code in a reel folder; a new capability lands as a block with tests.
 - Copy or vendor Remotion code or depend on a banned licence; add an unnamed dependency.

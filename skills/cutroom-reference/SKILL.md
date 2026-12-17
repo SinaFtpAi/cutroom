@@ -64,13 +64,13 @@ Every command returns the one JSON envelope with `--json`; use `--workspace <dir
 
 6. Put a rights-cleared B-roll file into an edit with its record.
    - Use only a candidate with cleared rights. Place the file where the edit's media expects it, add a complete `asset_sources` record in `edit.yaml` with `kind: b-roll`, the `licence` and `source`/`author` values from the rights sidecar, and a `credit` line that matches the licence; `url` is optional only for own work. Keep the rights sidecar with the media until the final is done.
-   - Export QA fails a missing source record (`CR-E7006`) or a licence the preset does not allow (`CR-E7007`); the final `credits.txt` is built from those records. Never fabricate a source, author, licence or credit line.
+   - The `credits` node's asset-source check fails a missing or incomplete source record (`CR-E7006`) and a licence outside its allowed list (`CR-E7007`), and it builds the final `credits.txt` from those records. `cutroom qa` runs export QA only (`CR-E7001` to `CR-E7005`). Never fabricate a source, author, licence or credit line.
    - For a `media` variable in a block, the value is the media-store hash instead of a path; see `../cutroom-blocks/SKILL.md`. For music and SFX, use `cutroom-sound` and its Openverse commands instead.
-   - Done when the edit uses only rights-cleared B-roll, every used asset has a complete source record and credit, and `cutroom lint <edit> --json` and `cutroom qa <edit> --json` report no source or licence errors.
+   - Done when the edit uses only rights-cleared B-roll, every used asset has a complete source record and credit, `cutroom lint <edit> --json` and `cutroom qa <edit> --json` report no export QA errors, and the `credits` node check reports no `CR-E7006` or `CR-E7007` findings.
 
 ## Reference
 
-- **Reference finder.** `cutroom reference fetch <url>` and `cutroom reference measure <file>` back onto the Python `reference` tool behind the bridge. Common findings: `CR-E2140` fetch failed (link, yt-dlp or download), `CR-E2141` measure failed (video, labels or ffmpeg), `CR-E8002` missing path, `CR-E8004` file cannot be read or written.
+- **Reference finder.** `cutroom reference fetch <url>` and `cutroom reference measure <file>` back onto the Python `reference` tool behind the bridge. Common findings: `CR-E2140` fetch failed (link, yt-dlp or download), `CR-E2141` measure failed (bad or unreadable video, malformed labels or ffmpeg), `CR-E8002` missing path (video or labels file; a missing video exits 2), `CR-E8004` file cannot be read or written.
 - **B-roll finder.** `cutroom broll index <folders>` and `cutroom broll search "<query>"` back onto the Python `broll` tool. Common findings: `CR-E2150` index failed, `CR-E2151` search has no index or folder, `CR-E8002` missing folder or index, `CR-E8004` index cannot be written.
 - **Rights sidecar.** `{ "license": "owned", "allowed": true, "source": "camera archive", "tags": ["typing"], "description": "Close-up of hands typing", "duration": 8.5 }`. Allowed media extensions are `.mp4`, `.mov`, `.mkv`, `.webm`, `.avi` and `.m4v`; duration comes from the sidecar or ffprobe.
 - **Growth rule.** B-roll search is read-only; only a person or an explicit edit change adds a file to an edit. Repeatable format rules go to a format proposal, not a skill.
