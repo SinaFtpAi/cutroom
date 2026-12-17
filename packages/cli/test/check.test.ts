@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -42,7 +43,12 @@ async function checkJson(
  * @param editDir - Fixture edit folder.
  * @param colour - FFmpeg colour of the video frames.
  */
-function writeRenderedFinal(editDir: string, colour: string): void {
+function writeRenderedFinal(
+  editDir: string,
+  colour: string,
+  options: { size?: string; durationSeconds?: number } = {},
+): void {
+  const durationSeconds = options.durationSeconds ?? 2;
   mkdirSync(join(editDir, 'renders'), { recursive: true });
   execFileSync(
     'ffmpeg',
@@ -55,11 +61,11 @@ function writeRenderedFinal(editDir: string, colour: string): void {
       '-f',
       'lavfi',
       '-i',
-      `color=c=${colour}:s=320x240:r=30:d=2`,
+      `color=c=${colour}:s=${options.size ?? '320x240'}:r=30:d=${String(durationSeconds)}`,
       '-f',
       'lavfi',
       '-i',
-      'sine=frequency=440:sample_rate=48000:duration=2',
+      `sine=frequency=440:sample_rate=48000:duration=${String(durationSeconds)}`,
       '-shortest',
       '-c:v',
       'libx264',
@@ -348,9 +354,45 @@ function writePersistedWords(
   editDir: string,
   words: readonly { text: string; start: number; end: number }[],
 ): void {
-  const path = join(editDir, 'align-words.json');
-  writeFileSync(path, `${JSON.stringify({ words }, null, 2)}\n`, 'utf8');
-  writeRunState(editDir, { align: { status: 'done', outputPaths: { words: path } } });
+  writePersistedArtifacts(editDir, { words });
+}
+
+/**
+ * Writes the persisted align and captions artifacts together into one
+ * run state, so a fixture that needs both words and captions keeps
+ * both output paths.
+ *
+ * @param editDir - Fixture edit folder.
+ * @param options - Aligned words and timed caption groups to persist.
+ */
+function writePersistedArtifacts(
+  editDir: string,
+  options: {
+    words?: readonly { text: string; start: number; end: number }[];
+    groups?: readonly {
+      segmentId: string;
+      text: string;
+      highlights: readonly unknown[];
+      range: { startFrame: number; endFrame: number };
+    }[];
+  },
+): void {
+  const nodes: Record<string, { status: string; outputPaths: Record<string, string> }> = {};
+  if (options.words !== undefined) {
+    const wordsPath = join(editDir, 'align-words.json');
+    writeFileSync(wordsPath, `${JSON.stringify({ words: options.words }, null, 2)}\n`, 'utf8');
+    nodes.align = { status: 'done', outputPaths: { words: wordsPath } };
+  }
+  if (options.groups !== undefined) {
+    const captionsPath = join(editDir, 'captions.json');
+    writeFileSync(
+      captionsPath,
+      `${JSON.stringify({ engine: 'hyperframes', groups: options.groups }, null, 2)}\n`,
+      'utf8',
+    );
+    nodes.captions = { status: 'done', outputPaths: { captionsAss: captionsPath } };
+  }
+  writeRunState(editDir, nodes);
 }
 
 /**
@@ -369,11 +411,7 @@ function writePersistedCaptions(
     range: { startFrame: number; endFrame: number };
   }[],
 ): void {
-  const path = join(editDir, 'captions.json');
-  writeFileSync(path, `${JSON.stringify({ engine: 'hyperframes', groups }, null, 2)}\n`, 'utf8');
-  writeRunState(editDir, {
-    captions: { status: 'done', outputPaths: { captionsAss: path } },
-  });
+  writePersistedArtifacts(editDir, { groups });
 }
 
 /**
@@ -784,6 +822,762 @@ describe('cutroom check', () => {
       expect(codes).toContain('CR-E7705');
       expect(codes).toContain('CR-E7704');
     } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+});
+
+/**
+ * Writes one fake framing fixture block with custom body markup and an
+ * optional page framing metadata publication.
+ *
+ * @param editDir - Fixture workspace root.
+ * @param bodyHtml - Markup placed inside the block composition root.
+ * @param framing - Optional metadata published on `window.__CUTROOM_FRAMING__`.
+ */
+function writeFramingBlock(
+  editDir: string,
+  bodyHtml: string,
+  framing?: Readonly<Record<string, unknown>>,
+): void {
+  const blockDir = join(editDir, 'blocks', 'demo', 'framing');
+  mkdirSync(blockDir, { recursive: true });
+  writeFileSync(
+    join(blockDir, 'block.yaml'),
+    [
+      'version: 1',
+      'name: demo/framing',
+      'description: Framing fixture block.',
+      'layer: [front, back, wall, full]',
+      'duration: { min_s: 0.2, default: 0.5 }',
+      'variables:',
+      '  - id: value',
+      '    type: string',
+      '    default: "ok"',
+      '    description: Fixture text value.',
+      'safe_zone: true',
+      'composition: index.html',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+  const metaScript =
+    framing === undefined
+      ? ''
+      : `    <script>window.__CUTROOM_FRAMING__ = ${JSON.stringify(framing)};</script>\n`;
+  writeFileSync(
+    join(blockDir, 'index.html'),
+    [
+      '<!doctype html>',
+      '<html lang="en">',
+      '  <head>',
+      '    <meta charset="utf-8" />',
+      '    <style>',
+      '      * { box-sizing: border-box; }',
+      '      html, body { margin: 0; width: 1080px; height: 1920px; background: #000; overflow: hidden; }',
+      '      body { color: #fff; font-family: sans-serif; font-size: 40px; }',
+      '    </style>',
+      '  </head>',
+      '  <body>',
+      '    <div id="root" data-composition-id="demo-framing" data-start="0" data-duration="0.5" data-width="1080" data-height="1920">',
+      bodyHtml,
+      '    </div>',
+      metaScript.trimEnd(),
+      '  </body>',
+      '</html>',
+      '',
+    ]
+      .filter((line) => line !== '')
+      .join('\n'),
+    'utf8',
+  );
+}
+
+/**
+ * Builds a workspace with one `demo/framing` cue on line L01 and the
+ * matching fixture block.
+ *
+ * @param bodyHtml - Block body markup.
+ * @param framing - Optional framing metadata.
+ * @returns The fixture root, to remove with `removeTempDir`.
+ */
+function makeFramingWorkspace(
+  bodyHtml: string,
+  framing?: Readonly<Record<string, unknown>>,
+): string {
+  const dir = makeWorkspace({
+    blocks: ['demo/*'],
+    cueLines: [
+      '  - block: demo/framing',
+      '    at: { segment: L01 }',
+      '    layer: front',
+      '    vars: { value: "ok" }',
+    ],
+  });
+  writeFramingBlock(dir, bodyHtml, framing);
+  return dir;
+}
+
+/** Default safe-zone probe markup used by metadata-only fixtures. */
+const FRAMING_PROBE =
+  '<div id="probe" data-framing-role="label" style="position:absolute;left:120px;top:320px;width:300px;height:80px;font-size:40px;">ok</div>';
+
+/**
+ * Writes a measured timeline with a J-cut or L-cut audio track beside
+ * the video track, so `cutroom check` derives real audio windows.
+ *
+ * @param editDir - Fixture edit folder.
+ * @param audioClips - Audio clip spans in timeline order, named by line id.
+ * @param videoClips - Video clip spans in timeline order, named by line id.
+ */
+function writeMeasuredTimeline(
+  editDir: string,
+  audioClips: readonly { name: string; durationFrames: number }[],
+  videoClips: readonly { name: string; durationFrames: number }[] = [
+    { name: 'L01', durationFrames: 90 },
+    { name: 'L02', durationFrames: 120 },
+  ],
+): void {
+  const clip = (name: string, durationFrames: number) => ({
+    type: 'Clip',
+    name,
+    kind: 'media',
+    sourceRange: { start: 0, end: durationFrames },
+    enabled: true,
+  });
+  const timeline = {
+    type: 'Timeline',
+    name: 'check-fixture',
+    rate: { num: 30, den: 1 },
+    tracks: {
+      type: 'Stack',
+      name: 'tracks',
+      enabled: true,
+      children: [
+        {
+          type: 'Track',
+          name: 'Video',
+          kind: 'Video',
+          enabled: true,
+          children: videoClips.map((item) => clip(item.name, item.durationFrames)),
+        },
+        {
+          type: 'Track',
+          name: 'Audio',
+          kind: 'Audio',
+          enabled: true,
+          children: audioClips.map((item) => clip(item.name, item.durationFrames)),
+        },
+      ],
+    },
+  };
+  mkdirSync(join(editDir, 'edit'), { recursive: true });
+  writeFileSync(
+    join(editDir, 'edit', 'timeline.json'),
+    `${JSON.stringify(timeline, null, 2)}\n`,
+    'utf8',
+  );
+}
+
+/**
+ * Writes a two-segment edit whose lines have explicit shots and sound
+ * cues, used by the J/L-cut fixtures.
+ *
+ * @param editDir - Fixture edit folder.
+ * @param cueLines - YAML lines appended under `cues:`.
+ * @param extraTop - Extra top-level YAML lines inserted before `export:`.
+ */
+function writeJlcEdit(
+  editDir: string,
+  cueLines: readonly string[],
+  extraTop: readonly string[] = [],
+): void {
+  writeFileSync(
+    join(editDir, 'edit.yaml'),
+    [
+      'version: 1',
+      'kind: reel',
+      'preset: sina/reel',
+      'title: Check fixture',
+      'sources:',
+      '  - id: A',
+      '    path: footage/fixture.mov',
+      'script: script.yaml',
+      'takes:',
+      '  from: auto',
+      'segments:',
+      '  - id: L01',
+      '    source: A',
+      '    in: 0.0',
+      '    out: 3.0',
+      '  - id: L02',
+      '    source: A',
+      '    in: 5.0',
+      '    out: 9.0',
+      'cues:',
+      ...cueLines,
+      ...extraTop,
+      'export:',
+      '  - reel',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+}
+
+/**
+ * Writes a `review_notes.json` approval for one rendered final, letting
+ * a test set the render hash or variant mismatch.
+ *
+ * @param editDir - Fixture edit folder holding `renders/final.mp4`.
+ * @param options - Variant and approval hash overrides.
+ */
+function writeReviewApproval(
+  editDir: string,
+  options: {
+    draftVariantId?: string;
+    approvalVariantId?: string;
+    approvalSha?: string;
+  } = {},
+): void {
+  const finalPath = join(editDir, 'renders', 'final.mp4');
+  const finalSha = createHash('sha256').update(readFileSync(finalPath)).digest('hex');
+  const draftVariantId = options.draftVariantId ?? 'cut-a';
+  const approvalVariantId = options.approvalVariantId ?? draftVariantId;
+  const document = {
+    schemaVersion: 1,
+    drafts: {
+      'draft-a': {
+        draftId: 'draft-a',
+        variantId: draftVariantId,
+        videoPath: finalPath,
+        fileSha256: finalSha,
+        frameMapFile: 'review_frame_maps/draft-a.json',
+        sourceFingerprints: {},
+        segments: {},
+        crop: null,
+        registeredAt: '2026-12-17T00:00:00.000Z',
+      },
+    },
+    notes: [],
+    approvals: {
+      [approvalVariantId]: {
+        variantId: approvalVariantId,
+        draftId: 'draft-a',
+        approvedBy: 'reviewer',
+        approvedAt: '2026-12-17T00:00:00.000Z',
+        renderFingerprint: options.approvalSha ?? finalSha,
+        sourceFingerprints: {},
+        segmentFingerprints: {},
+        crop: null,
+        noteFrames: {},
+      },
+    },
+    latestDraftByVariant: { [draftVariantId]: 'draft-a' },
+    currentSharedBody: null,
+  };
+  writeFileSync(
+    join(editDir, 'review_notes.json'),
+    `${JSON.stringify(document, null, 2)}\n`,
+    'utf8',
+  );
+}
+
+describe('cutroom check P7.13 seeded reel, framing and build faults', () => {
+  it('reports CR-E7701 for a line with no usable in and out frame', async () => {
+    const dir = makeWorkspace();
+    try {
+      writeFileSync(
+        join(dir, 'edit.yaml'),
+        [
+          'version: 1',
+          'kind: reel',
+          'preset: sina/reel',
+          'title: Check fixture',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'script: script.yaml',
+          'segments:',
+          '  - id: L01',
+          '    source: A',
+          '    in: 1.0',
+          '    out: 1.0',
+          '    shots:',
+          '      - at: 1.0',
+          '        layout: F',
+          'export:',
+          '  - reel',
+          '',
+        ].join('\n'),
+        'utf8',
+      );
+      const { exitCode, envelope } = await checkJson([dir], dir);
+      expect(exitCode).toBe(1);
+      expect(envelope.findings.map((item) => item.code)).toContain('CR-E7701');
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
+  it('reports CR-E7702, CR-E7703, CR-E7706 and CR-E7707 through check', async () => {
+    for (const [code, extraLines, cueLines] of [
+      ['CR-E7702', ['    shots:', '      - at: 0.0'], []],
+      ['CR-E7703', ['    shots:', '      - at: 0.0', '        layout: F'], []],
+      [
+        'CR-E7706',
+        ['    shots:', '      - at: 0.0', '        layout: F'],
+        [
+          'cues:',
+          '  - block: demo/framing',
+          '    at: { segment: L01 }',
+          '    layer: front',
+          '    vars: { value: "ok" }',
+        ],
+      ],
+      [
+        'CR-E7707',
+        ['    shots:', '      - at: 0.0', '        layout: F'],
+        ['cues:', '  - block: demo/framing', '    at: { segment: L01 }', '    layer: front'],
+      ],
+    ] as const) {
+      const dir = makeWorkspace({ blocks: ['demo/*'] });
+      try {
+        writeFramingBlock(dir, FRAMING_PROBE);
+        writeFileSync(
+          join(dir, 'edit.yaml'),
+          [
+            'version: 1',
+            'kind: reel',
+            'preset: sina/reel',
+            'title: Check fixture',
+            'sources:',
+            '  - id: A',
+            '    path: footage/fixture.mov',
+            'script: script.yaml',
+            'segments:',
+            '  - id: L01',
+            '    source: A',
+            '    in: 0.0',
+            '    out: 4.2',
+            ...extraLines,
+            ...cueLines,
+            'export:',
+            '  - reel',
+            '',
+          ].join('\n'),
+          'utf8',
+        );
+        const { exitCode, envelope } = await checkJson([dir], dir);
+        expect(exitCode, code).toBe(1);
+        expect(
+          envelope.findings.map((item) => item.code),
+          code,
+        ).toContain(code);
+      } finally {
+        removeTempDir(dir);
+      }
+    }
+  }, 120_000);
+
+  const framingFixtures: readonly {
+    code: string;
+    body: string;
+    framing?: Readonly<Record<string, unknown>>;
+  }[] = [
+    {
+      code: 'CR-E7710',
+      body: '<div id="matte-box" data-matte-alpha="0.4" data-framing-role="label" style="position:absolute;left:120px;top:320px;width:300px;height:80px;font-size:40px;">matte</div>',
+    },
+    {
+      code: 'CR-E7711',
+      body: [
+        '<div id="label-a" data-framing-role="label" style="position:absolute;left:100px;top:320px;width:300px;height:80px;font-size:40px;">Label A</div>',
+        '<div id="label-b" data-framing-role="label" style="position:absolute;left:240px;top:340px;width:300px;height:80px;font-size:40px;">Label B</div>',
+      ].join(''),
+    },
+    {
+      code: 'CR-E7712',
+      body: [
+        '<div id="label-a" data-framing-role="label" style="position:absolute;left:100px;top:420px;width:300px;height:80px;font-size:40px;">Label</div>',
+        '<div id="panel-a" data-framing-role="panel" style="position:absolute;left:260px;top:440px;width:300px;height:120px;font-size:40px;">Panel</div>',
+      ].join(''),
+    },
+    {
+      code: 'CR-E7713',
+      body: '<div id="small-label" data-framing-role="label" style="position:absolute;left:120px;top:320px;width:300px;height:60px;font-size:20px;">small</div>',
+    },
+    {
+      code: 'CR-E7714',
+      body: '<div id="small-panel" data-framing-role="panel" style="position:absolute;left:120px;top:320px;width:300px;height:60px;font-size:20px;">panel</div>',
+    },
+    {
+      code: 'CR-E7715',
+      body: '<div id="small-band" data-framing-role="band" style="position:absolute;left:100px;top:300px;width:200px;height:100px;font-size:40px;">band</div>',
+    },
+    {
+      code: 'CR-E7716',
+      body: '<div id="cap" class="caption-line" data-caption-line dir="ltr" style="position:absolute;left:100px;top:1010px;width:600px;height:80px;font-size:40px;line-height:80px;color:#fff;background:#000;">caption</div>',
+      framing: { headTrack: { lowerLipY: 1000, headTopY: 500 } },
+    },
+    {
+      code: 'CR-E7717',
+      body: '<div id="panel-a" data-framing-role="panel" style="position:absolute;left:120px;top:300px;width:300px;height:80px;font-size:40px;">panel</div>',
+      framing: { headTrack: { lowerLipY: 900, headTopY: 400 } },
+    },
+    {
+      code: 'CR-E7718',
+      body: FRAMING_PROBE,
+      framing: {
+        matteScales: [
+          { layoutId: 'F', matteScale: 1 },
+          { layoutId: 'F', matteScale: 1.3 },
+        ],
+      },
+    },
+    {
+      code: 'CR-E7719',
+      body: FRAMING_PROBE,
+      framing: { backgroundTreatments: ['paper', 'dark-room'] },
+    },
+    {
+      code: 'CR-E7721',
+      body: FRAMING_PROBE,
+      framing: { frameScales: [{ frame: 0, scale: 1.4 }] },
+    },
+    {
+      code: 'CR-E7722',
+      body: FRAMING_PROBE,
+      framing: { staticHolds: [{ label: 'band', startFrame: 0, endFrame: 91 }] },
+    },
+    {
+      code: 'CR-E7723',
+      body: FRAMING_PROBE,
+      framing: {
+        motionSamples: [
+          { frame: 0, x: 0, y: 0 },
+          { frame: 1, x: 2, y: 0 },
+          { frame: 2, x: 4, y: 0 },
+          { frame: 3, x: 60, y: 0 },
+          { frame: 4, x: 62, y: 0 },
+        ],
+      },
+    },
+  ];
+
+  for (const fixture of framingFixtures) {
+    it(`reports ${fixture.code} through cutroom check`, async () => {
+      const dir = makeFramingWorkspace(fixture.body, fixture.framing);
+      try {
+        const { exitCode, envelope } = await checkJson([dir], dir);
+        expect(exitCode).toBe(1);
+        expect(envelope.findings.map((item) => item.code)).toContain(fixture.code);
+      } finally {
+        removeTempDir(dir);
+      }
+    }, 120_000);
+  }
+
+  it('reports CR-E7720 for a same-zoom splice between consecutive takes', async () => {
+    const dir = makeWorkspace();
+    try {
+      writeFileSync(
+        join(dir, 'edit.yaml'),
+        [
+          'version: 1',
+          'kind: reel',
+          'preset: sina/reel',
+          'title: Check fixture',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'script: script.yaml',
+          'segments:',
+          '  - id: L01',
+          '    source: A',
+          '    in: 0.0',
+          '    out: 4.2',
+          '    shots:',
+          '      - at: 0.0',
+          '        layout: F',
+          '        zoom: 1.5',
+          '  - id: L02',
+          '    source: A',
+          '    in: 5.0',
+          '    out: 9.5',
+          '    shots:',
+          '      - at: 5.0',
+          '        layout: F',
+          '        zoom: 1.5',
+          'export:',
+          '  - reel',
+          '',
+        ].join('\n'),
+        'utf8',
+      );
+      const { exitCode, envelope } = await checkJson([dir], dir);
+      expect(exitCode).toBe(1);
+      expect(envelope.findings.map((item) => item.code)).toContain('CR-E7720');
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
+  it('reports CR-E7724 for an unspoken caption number and CR-E7726 for no highlights', async () => {
+    const numberDir = makeWorkspace();
+    const highlightDir = makeWorkspace();
+    try {
+      writePersistedArtifacts(numberDir, {
+        words: [{ text: 'عدد', start: 0.0, end: 0.5 }],
+        groups: [
+          {
+            segmentId: 'L01',
+            text: 'عدد ۴۲',
+            highlights: [{ text: '۴۲' }],
+            range: { startFrame: 0, endFrame: 30 },
+          },
+        ],
+      });
+      const numberResult = await checkJson([numberDir], numberDir);
+      expect(numberResult.exitCode).toBe(1);
+      expect(numberResult.envelope.findings.map((item) => item.code)).toContain('CR-E7724');
+
+      writePersistedCaptions(highlightDir, [
+        {
+          segmentId: 'L01',
+          text: 'سلام',
+          highlights: [],
+          range: { startFrame: 0, endFrame: 30 },
+        },
+      ]);
+      const highlightResult = await checkJson([highlightDir], highlightDir);
+      expect(highlightResult.exitCode).toBe(1);
+      expect(highlightResult.envelope.findings.map((item) => item.code)).toContain('CR-E7726');
+    } finally {
+      removeTempDir(numberDir);
+      removeTempDir(highlightDir);
+    }
+  }, 120_000);
+
+  it('reports CR-E7725 for a cue starting inside 150 ms before a cut', async () => {
+    const dir = makeWorkspace({
+      blocks: ['demo/*'],
+      cueLines: [
+        '  - block: demo/framing',
+        '    at: { frame: 124 }',
+        '    layer: front',
+        '    vars: { value: "ok" }',
+      ],
+    });
+    try {
+      writeFramingBlock(dir, FRAMING_PROBE);
+      const { exitCode, envelope } = await checkJson([dir], dir);
+      expect(exitCode).toBe(1);
+      expect(envelope.findings.map((item) => item.code)).toContain('CR-E7725');
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
+  it('passes a clean J-cut and L-cut edit and fails picture layers following the audio', async () => {
+    const cleanDir = makeWorkspace({
+      blocks: ['demo/*'],
+    });
+    const jcutDir = makeWorkspace({
+      blocks: ['demo/*'],
+    });
+    const lcutDir = makeWorkspace({
+      blocks: ['demo/*'],
+    });
+    try {
+      writeFramingBlock(cleanDir, FRAMING_PROBE);
+      writeJlcEdit(cleanDir, [
+        '  - block: demo/framing',
+        '    at: { frame: 60 }',
+        '    layer: front',
+        '    vars: { value: "lead" }',
+        '  - block: demo/framing',
+        '    at: { frame: 90 }',
+        '    layer: back',
+        '    vars: { value: "pic" }',
+      ]);
+      writeMeasuredTimeline(cleanDir, [
+        { name: 'L01', durationFrames: 60 },
+        { name: 'L02', durationFrames: 150 },
+      ]);
+      const cleanResult = await checkJson([cleanDir], cleanDir);
+      expect(cleanResult.exitCode, JSON.stringify(cleanResult.envelope.findings)).toBe(0);
+      expect(cleanResult.envelope.findings.map((item) => item.code)).not.toContain('CR-E7727');
+
+      writeFramingBlock(jcutDir, FRAMING_PROBE);
+      writeJlcEdit(jcutDir, [
+        '  - block: demo/framing',
+        '    at: { frame: 60 }',
+        '    layer: back',
+        '    vars: { value: "lead" }',
+      ]);
+      writeMeasuredTimeline(jcutDir, [
+        { name: 'L01', durationFrames: 60 },
+        { name: 'L02', durationFrames: 150 },
+      ]);
+      const jcutResult = await checkJson([jcutDir], jcutDir);
+      const jcutFinding = jcutResult.envelope.findings.find((item) => item.code === 'CR-E7727');
+      expect(jcutFinding).toBeDefined();
+      expect(jcutFinding?.data?.lineId).toBe('L02');
+
+      writeFramingBlock(lcutDir, FRAMING_PROBE);
+      writeJlcEdit(lcutDir, [
+        '  - block: demo/framing',
+        '    at: { frame: 95 }',
+        '    layer: wall',
+        '    vars: { value: "tail" }',
+      ]);
+      writeMeasuredTimeline(lcutDir, [
+        { name: 'L01', durationFrames: 120 },
+        { name: 'L02', durationFrames: 90 },
+      ]);
+      const lcutResult = await checkJson([lcutDir], lcutDir);
+      const lcutFinding = lcutResult.envelope.findings.find((item) => item.code === 'CR-E7727');
+      expect(lcutFinding).toBeDefined();
+      expect(lcutFinding?.data?.lineId).toBe('L01');
+    } finally {
+      removeTempDir(cleanDir);
+      removeTempDir(jcutDir);
+      removeTempDir(lcutDir);
+    }
+  }, 120_000);
+
+  it('reports CR-E7728 when a captured still differs from the rendered final frame', async () => {
+    const dir = makeFramingWorkspace(FRAMING_PROBE);
+    try {
+      writeRenderedFinal(dir, 'blue', { size: '1080x1920', durationSeconds: 1 });
+      const { exitCode, envelope } = await checkJson([dir], dir);
+      expect(exitCode).toBe(1);
+      expect(envelope.findings.map((item) => item.code)).toContain('CR-E7728');
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
+  it('accepts sound cues anchored by seconds and marker through check', async () => {
+    const dir = makeWorkspace({
+      blocks: ['starter/stat-counter'],
+      cueLines: [
+        '  - block: starter/stat-counter',
+        '    at: { segment: L01 }',
+        '    layer: front',
+        '    vars: { value: "1234" }',
+        '  - block: starter/stat-counter',
+        '    at: { segment: L02 }',
+        '    layer: front',
+        '    vars: { value: "1234" }',
+      ],
+    });
+    try {
+      writeFileSync(
+        join(dir, 'edit.yaml'),
+        [
+          'version: 1',
+          'kind: reel',
+          'preset: sina/reel',
+          'title: Check fixture',
+          'sources:',
+          '  - id: A',
+          '    path: footage/fixture.mov',
+          'script: script.yaml',
+          'takes:',
+          '  from: auto',
+          'segments:',
+          '  - id: L01',
+          '    source: A',
+          '    in: 0.0',
+          '    out: 4.2',
+          '    shots:',
+          '      - at: 0.0',
+          '        layout: F',
+          '  - id: L02',
+          '    source: A',
+          '    in: 5.0',
+          '    out: 9.5',
+          '    shots:',
+          '      - at: 5.0',
+          '        layout: F',
+          'markers:',
+          '  - name: hit',
+          '    at: 6.0',
+          'cues:',
+          '  - block: starter/stat-counter',
+          '    at: { segment: L01 }',
+          '    layer: front',
+          '    vars: { value: "1234" }',
+          '  - block: starter/stat-counter',
+          '    at: { segment: L02 }',
+          '    layer: front',
+          '    vars: { value: "1234" }',
+          'sound:',
+          '  sfx:',
+          '    - at: { seconds: 1.5 }',
+          '      sound: click-soft',
+          '      gain_db: -6',
+          '    - at: { marker: hit }',
+          '      sound: click-soft',
+          '      gain_db: -6',
+          'export:',
+          '  - reel',
+          '',
+        ].join('\n'),
+        'utf8',
+      );
+      const { envelope } = await checkJson([dir], dir);
+      expect(envelope.findings.map((item) => item.code)).not.toContain('CR-E7705');
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
+  it('rejects a stale or wrong-variant review approval and accepts a matching one', async () => {
+    const staleDir = makeWorkspace();
+    const wrongVariantDir = makeWorkspace();
+    const validDir = makeWorkspace();
+    try {
+      for (const dir of [staleDir, wrongVariantDir, validDir]) {
+        writeRenderedFinal(dir, 'black');
+      }
+      writeReviewApproval(staleDir, { approvalSha: '0'.repeat(64) });
+      const staleResult = await checkJson([staleDir], staleDir);
+      expect(staleResult.envelope.findings.map((item) => item.code)).toContain('CR-E7709');
+
+      writeReviewApproval(wrongVariantDir, {
+        draftVariantId: 'cut-b',
+        approvalVariantId: 'cut-a',
+      });
+      const wrongResult = await checkJson([wrongVariantDir], wrongVariantDir);
+      expect(wrongResult.envelope.findings.map((item) => item.code)).toContain('CR-E7709');
+
+      writeReviewApproval(validDir, {});
+      const validResult = await checkJson([validDir], validDir);
+      expect(validResult.envelope.findings.map((item) => item.code)).not.toContain('CR-E7709');
+    } finally {
+      removeTempDir(staleDir);
+      removeTempDir(wrongVariantDir);
+      removeTempDir(validDir);
+    }
+  }, 120_000);
+
+  it('reports an unreadable edit subfolder instead of skipping the renderer scan', async () => {
+    const dir = makeWorkspace();
+    const lockedDir = join(dir, 'locked');
+    try {
+      mkdirSync(lockedDir);
+      writeFileSync(join(lockedDir, 'render.mjs'), '// hidden renderer\n', 'utf8');
+      chmodSync(lockedDir, 0o000);
+      const { exitCode, envelope } = await checkJson([dir], dir);
+      expect(exitCode).toBe(1);
+      const readFinding = envelope.findings.find((item) => item.code === 'CR-E8004');
+      expect(readFinding).toBeDefined();
+      expect(String(readFinding?.location?.file)).toContain('locked');
+    } finally {
+      chmodSync(lockedDir, 0o755);
       removeTempDir(dir);
     }
   }, 120_000);

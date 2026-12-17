@@ -361,10 +361,30 @@ export function pageExtractorSource(): string {
       if (isCaptionLine) {
         entry.runs = collectRuns(element);
       }
+      var framingRole = element.getAttribute('data-framing-role');
+      if (
+        framingRole === 'label' ||
+        framingRole === 'panel' ||
+        framingRole === 'shape' ||
+        framingRole === 'band'
+      ) {
+        entry.framingRole = framingRole;
+      }
+      var matteAlphaAttr = element.getAttribute('data-matte-alpha');
+      if (matteAlphaAttr !== null) {
+        var matteAlpha = Number(matteAlphaAttr);
+        if (Number.isFinite(matteAlpha)) {
+          entry.matteAlphaFraction = matteAlpha;
+        }
+      }
       elements.push(entry);
     }
     var bodyStyle = document.body ? getComputedStyle(document.body) : null;
     var root = document.querySelector('[data-width][data-height]');
+    var framing = window.__CUTROOM_FRAMING__;
+    if (framing === null || typeof framing !== 'object' || Array.isArray(framing)) {
+      framing = undefined;
+    }
     return {
       page: pageLabel,
       frame: frame,
@@ -372,6 +392,7 @@ export function pageExtractorSource(): string {
       height: root ? Number(root.getAttribute('data-height')) : window.innerHeight,
       elements: elements,
       fonts: declaredFonts(),
+      ...(framing === undefined ? {} : { framing: framing }),
     };
   })`;
 }

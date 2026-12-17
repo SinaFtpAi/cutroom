@@ -39,6 +39,7 @@ export {
   rectInsideSafeZone,
   resolveExportSafeZones,
   safeZoneForPreset,
+  safeZoneInSnapshotSpace,
 } from './safe-zones.js';
 export type { ExportEntryLike } from './safe-zones.js';
 export { parsePageSnapshot } from './snapshot-parse.js';
@@ -65,6 +66,13 @@ export type {
   PageElement,
   PageElementStyle,
   PageFont,
+  PageFrameScaleSample,
+  PageFramingFacts,
+  PageFramingRole,
+  PageHeadTrack,
+  PageMatteScaleSample,
+  PageMotionSample,
   PageRun,
   PageSnapshot,
+  PageStaticHold,
 } from './types.js';

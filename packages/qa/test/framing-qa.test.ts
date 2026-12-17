@@ -234,6 +234,18 @@ describe('auditUnspokenNumbers (P7.13)', () => {
       [],
     );
   });
+
+  it('ignores thousands separators in Persian and Latin caption numbers', () => {
+    expect(
+      auditUnspokenNumbers(
+        [{ text: 'سال ۱٬۴۰۰ و 1,400 بار' }],
+        ['سال', '۱۴۰۰', 'و', '1400', 'بار'],
+      ),
+    ).toEqual([]);
+    const findings = auditUnspokenNumbers([{ text: 'عدد ۱٬۴۰۰' }], ['عدد']);
+    expect(findings.map((item) => item.code)).toEqual([UNSPOKEN_NUMBER_CODE]);
+    expect(findings[0]?.data?.spokenMissingNumber).toBe('1400');
+  });
 });
 
 describe('auditCuesBeforeCuts (P7.13)', () => {

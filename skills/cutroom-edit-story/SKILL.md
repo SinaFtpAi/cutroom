@@ -74,7 +74,7 @@ cutroom schema preset
 7. Inspect the picture and text before delivering.
    - Capture stills at every cut and at least one middle moment: `cutroom stills <edit> --at cut --at 0.5 --json`. Check both sides of each cut, face and head room at each zoom, hands, props and screen text at full size, and captions and cards at phone width.
    - For captions, confirm the words are what was said and the timing matches speech on the final audio. Cloud phrase times can compress a long line into a short window; re-transcribe a caption window when times look spread. Check Persian and mixed text reads right to left. Follow `cutroom-captions` and fix data or preset, not rendered text.
-   - Watch the final once at phone size, with sound off and eyes closed. Check for a black or frozen head or tail (`CR-E7601`, `CR-E7602`), unsafe placement (`CR-E7502`), caption overlap (`CR-E7505`), text overflow (`CR-E7501`), unspoken numbers, static holds, and still-to-video parity (automated checks for these and review sign-off gating are planned in `P7.13`). Do not continue blind if browser still capture fails.
+   - Watch the final once at phone size, with sound off and eyes closed. Check for a black or frozen head or tail (`CR-E7601`, `CR-E7602`), unsafe placement (`CR-E7502`), caption overlap (`CR-E7505`) and text overflow (`CR-E7501`). `cutroom check` also reports unspoken numbers (`CR-E7724`), static holds (`CR-E7722`), still-to-video parity (`CR-E7728`) and an unsigned final (`CR-E7709`), and turns a browser crash during still capture into a hard stop (`CR-E7729`). Do not continue blind if browser still capture fails.
    - Done when every cut, caption, card and audio join has been inspected and no error finding is open.
 
 8. Act on a finding or redo.

@@ -8,7 +8,7 @@ import { auditPageSnapshot } from './audit.js';
 import { openCheckBrowser, resolveChromeExecutable } from './browser.js';
 import { resolveExportSafeZones } from './safe-zones.js';
 import { CHECK_BROWSER_FAILED_CODE } from './types.js';
-import type { ExportSafeZone } from './types.js';
+import type { ExportSafeZone, PageSnapshot } from './types.js';
 
 /**
  * Browser page audit runner for `cutroom check` (task P7.01): opens
@@ -48,6 +48,10 @@ export interface RunPageAuditsResult {
   findings: Finding[];
   /** Stills written when a snapshot folder was given. */
   stills: CheckStill[];
+  /** Every still captured for parity, including internal scratch captures. */
+  capturedStills: CheckStill[];
+  /** Page snapshots in page and frame order, for framing guards. */
+  snapshots: PageSnapshot[];
   /** Number of page-frame snapshots audited. */
   framesAudited: number;
 }
@@ -64,6 +68,12 @@ export interface RunPageAuditsOptions {
   safeZones: readonly ExportSafeZone[];
   /** Folder to write PNG stills into; omitted when `--snapshots` is off. */
   snapshotDir?: string;
+  /**
+   * Internal folder to capture stills into for still-vs-video parity
+   * even when the user did not ask for `--snapshots`. Those stills are
+   * listed under `capturedStills` and carry no finding still path.
+   */
+  captureStillDir?: string;
   /**
    * HyperFrames browser runtime script injected into served HTML pages,
    * needed when auditing generated layer pages whose blocks are mounted
@@ -96,7 +106,13 @@ function safeStillStem(label: string): string {
 export async function runPageAudits(options: RunPageAuditsOptions): Promise<RunPageAuditsResult> {
   const findings: Finding[] = [];
   const stills: CheckStill[] = [];
+  const capturedStills: CheckStill[] = [];
+  const snapshots: PageSnapshot[] = [];
   let framesAudited = 0;
+  const captureDir = options.snapshotDir ?? options.captureStillDir;
+  if (options.captureStillDir !== undefined) {
+    mkdirSync(options.captureStillDir, { recursive: true });
+  }
   const session = await openCheckBrowser({
     executablePath: options.executablePath,
     staticRoot: options.staticRoot,
@@ -121,16 +137,25 @@ export async function runPageAudits(options: RunPageAuditsOptions): Promise<RunP
             options.snapshotDir === undefined
               ? undefined
               : join(options.snapshotDir, `${safeStillStem(page.label)}-f${String(frame)}.png`);
+          const capturePath =
+            captureDir === undefined
+              ? undefined
+              : join(captureDir, `${safeStillStem(page.label)}-f${String(frame)}.png`);
           const snapshot = await handle.snapshotAt(frame);
+          snapshots.push(snapshot);
           findings.push(
             ...auditPageSnapshot(snapshot, {
               safeZones: options.safeZones,
               ...(stillPath === undefined ? {} : { stillPath }),
             }),
           );
-          if (stillPath !== undefined) {
-            writeFileSync(stillPath, await handle.screenshotPng());
-            stills.push({ label: page.label, frame, path: stillPath });
+          if (capturePath !== undefined) {
+            writeFileSync(capturePath, await handle.screenshotPng());
+            const still = { label: page.label, frame, path: capturePath };
+            capturedStills.push(still);
+            if (stillPath !== undefined) {
+              stills.push(still);
+            }
           }
           framesAudited += 1;
         }
@@ -141,7 +166,7 @@ export async function runPageAudits(options: RunPageAuditsOptions): Promise<RunP
   } finally {
     await session.close();
   }
-  return { findings, stills, framesAudited };
+  return { findings, stills, capturedStills, snapshots, framesAudited };
 }
 
 /** Options for {@link auditHtmlPage}. */

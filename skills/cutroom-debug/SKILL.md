@@ -22,7 +22,7 @@ Use this skill when a Cutroom command fails or a finding is unclear. Come back t
 
 3. Check the machine when the code starts with `E9`, `W9` or `I9`.
    - Run `cutroom doctor --json`; project-local fixes can use `cutroom doctor --fix`.
-   - Treat a headless browser failure (`CR-E9117` or a Playwright/Chromium crash) as a hard stop with the exact error: never skip stills and continue blind (automated hard-stop enforcement in `cutroom check` is planned in `P7.13`).
+   - Treat a headless browser failure (`CR-E9117` or a Playwright/Chromium crash) as a hard stop with the exact error: never skip stills and continue blind. `cutroom check` enforces this during still capture with `CR-E7729` and lists every still the crash left uncaptured.
    - Do not work around sandboxed GPU access with ad-hoc shell commands; a typed, allowlisted host GPU queue under the existing GPU lock is planned in `P8.14`.
    - System install commands in doctor findings are printed for a person to run; never install packages yourself.
    - Done when `cutroom doctor` exits 0 or every remaining error is outside your task and recorded in the report.
@@ -50,6 +50,29 @@ Fix these in the edit, preset or workspace file at the reported location; run `c
 | `CR-E1203` | Invalid preset extends value      | Set `extends` to a built-in preset name or a workspace preset path.               |
 
 Node engine codes `CR-E1210` to `CR-E1214` live under `cutroom-presets`: fix the engine name, licence, bench result, node kind or device in `nodes.<kind>`, or use `device: auto`.
+
+## E77xx: reel guards, framing and build integrity
+
+`cutroom check` runs these checks; open `docs/findings/<code>.md` for the exact message and fix.
+
+| Code               | Meaning                                                        | Fix                                                                                |
+| ------------------ | -------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `CR-E7701`–`E7702` | Edit-list line lacks in/out frames or a camera layout          | Give each line a usable span and a shot layout such as `F` or `S`.                 |
+| `CR-E7703`–`E7704` | Edit-list line lacks a graphic block or motion                 | Place a block cue with a motion effect on the line.                                |
+| `CR-E7705`–`E7706` | Edit-list line lacks a sound cue or caption/kinetic block      | Anchor a `sound.sfx` cue and add a caption block or caption overrides on the line. |
+| `CR-E7707`         | Graphic block placed with no variables                         | Set the block variable values the manifest needs.                                  |
+| `CR-E7708`         | Reel folder ships its own `render.mjs`                         | Delete it and render through `cutroom run`.                                        |
+| `CR-E7709`         | Rendered final has no current review sign-off                  | Approve the final's variant in `review_notes.json` after its render hash matches.  |
+| `CR-E7710`–`E7712` | Block covers matte, labels overlap labels, or label hits panel | Move the box clear of the person, other labels and panel shapes.                   |
+| `CR-E7713`–`E7714` | Label text under 36 px or panel text under 32 px               | Raise the font size or shorten the text.                                           |
+| `CR-E7715`–`E7717` | Band fills under half the safe zone, or lip/head gap too small | Widen the band; keep captions 30 px below the lip and panels 40 px above the head. |
+| `CR-E7718`–`E7719` | One layout at two matte scales, or two background treatments   | Use one matte scale per layout and one background treatment per reel.              |
+| `CR-E7720`         | Consecutive takes splice at the same punch zoom                | Reframe one take wide or at a different zoom.                                      |
+| `CR-E7721`–`E7723` | Frame 0 off full scale, static hold over 3 s, or motion jerk   | Open at scale 1, move the held element before 3 s, and ease the motion.            |
+| `CR-E7724`–`E7726` | Unspoken caption number, cue before cut, or no highlight       | Speak the number, start the cue earlier or after the cut, and highlight a keyword. |
+| `CR-E7727`         | Picture layer follows audio outside its picture window         | Clip `back`, `wall` and `full` layers to the picture; only `front` follows audio.  |
+| `CR-E7728`         | Still differs from its video frame                             | Re-capture the still or fix the render so it shows the still's frame.              |
+| `CR-E7729`         | Check browser crashed during still capture                     | Fix Chrome, then run `cutroom check` again; missing stills are never skipped.      |
 
 ## E9xxx: machine, doctor, server and factory
 

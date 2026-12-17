@@ -103,6 +103,31 @@ export function resolveExportSafeZones(
 }
 
 /**
+ * Scales an export preset safe zone from its delivery pixel space into
+ * one audited page's snapshot pixel space, so page elements and the
+ * framing safe-zone fill guard compare against the same coordinates.
+ *
+ * @param zone - Export safe zone in output pixels.
+ * @param width - Snapshot composition width in pixels.
+ * @param height - Snapshot composition height in pixels.
+ * @returns The safe rectangle in snapshot pixels.
+ */
+export function safeZoneInSnapshotSpace(
+  zone: ExportSafeZone,
+  width: number,
+  height: number,
+): CheckRect {
+  const scaleX = zone.width > 0 ? width / zone.width : 1;
+  const scaleY = zone.height > 0 ? height / zone.height : 1;
+  return {
+    x: zone.safe.x * scaleX,
+    y: zone.safe.y * scaleY,
+    width: zone.safe.width * scaleX,
+    height: zone.safe.height * scaleY,
+  };
+}
+
+/**
  * Tests whether one rectangle fits completely inside a safe zone, with
  * a one pixel tolerance so sub-pixel browser layout rounding does not
  * turn a flush edge into a false finding.

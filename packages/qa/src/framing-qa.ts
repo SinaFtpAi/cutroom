@@ -661,12 +661,18 @@ export function auditMotionJerk(samples: readonly MotionSample[]): Finding[] {
  * @returns The normalised number strings, in text order.
  */
 function numbersInText(text: string): string[] {
-  const runs = text.match(/[0-9\u0660-\u0669\u06F0-\u06F9]+/gu) ?? [];
+  const runs =
+    text.match(
+      /[0-9\u0660-\u0669\u06F0-\u06F9]{1,3}(?:[٬,][0-9\u0660-\u0669\u06F0-\u06F9]{3})+(?![0-9\u0660-\u0669\u06F0-\u06F9])|[0-9\u0660-\u0669\u06F0-\u06F9]+/gu,
+    ) ?? [];
   return runs.map((run) => {
+    // Grouping separators are typography, not value: `۱٬۴۰۰` and
+    // `1,400` speak the same 1400 as `۱۴۰۰` and `1400`.
+    const ungrouped = run.replace(/[٬,]/gu, '');
     // Iterate code points so Persian and Arabic-Indic digits map by
     // value; a UTF-16 split would mishandle astral characters.
     let normalised = '';
-    for (const character of run) {
+    for (const character of ungrouped) {
       const codePoint = character.codePointAt(0) ?? 0;
       if (codePoint >= 0x06f0 && codePoint <= 0x06f9) {
         normalised += String(codePoint - 0x06f0);
