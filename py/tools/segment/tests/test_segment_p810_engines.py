@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -19,8 +20,10 @@ from segment.cutroom_node import (
 )
 from segment.segment import SAM_ENGINES
 
+from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest
 
-def _request(tmp_path: Path, inputs: dict[str, str] | None = None) -> object:
+
+def _request(tmp_path: Path, inputs: dict[str, str] | None = None) -> BridgeRequest:
     """Build one track bridge request rooted in a pytest temp directory.
 
     Args:
@@ -30,8 +33,6 @@ def _request(tmp_path: Path, inputs: dict[str, str] | None = None) -> object:
     Returns:
         A request whose ``out_dir`` and ``tmp_dir`` sit under ``tmp_path``.
     """
-    from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest
-
     return BridgeRequest(
         protocol=PROTOCOL_VERSION,
         operation="track",
@@ -74,7 +75,7 @@ def _fake_setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
 
 
-def _recording_run_track(calls: list[dict[str, object]]) -> object:
+def _recording_run_track(calls: list[dict[str, object]]) -> Callable[..., TrackRunReport]:
     """Build a fake track runner that records its arguments.
 
     Args:
@@ -167,7 +168,9 @@ def test_sam_engines_name_the_tiny_config_and_checkpoint() -> None:
 def test_track_request_rejects_an_unknown_engine() -> None:
     """Only the tiny and large SAM 2.1 engines are accepted."""
     with pytest.raises(ValidationError):
-        TrackRequest(points=[ClickPoint(x=1, y=2)], engine="sam21-base")  # type: ignore[arg-type]
+        TrackRequest.model_validate(
+            {"points": [{"x": 1, "y": 2}], "engine": "sam21-base"}
+        )
 
 
 def test_beat_cost_estimate_uses_the_tiny_planning_rate() -> None:
@@ -304,7 +307,7 @@ def test_handler_tracks_only_inside_the_cue_range_with_a_shifted_prompt(
         cue_ranges=[CueRange(start_frame=120, end_frame=210)],
     )
 
-    result = track_handler(params, _request(tmp_path))  # type: ignore[arg-type]
+    result = track_handler(params, _request(tmp_path))
 
     assert result.outputs.keys() == {"mask_0"}
     assert calls[0]["frame"] == 30
@@ -331,7 +334,7 @@ def test_handler_refuses_a_prompt_outside_every_cue_range(
         cue_ranges=[CueRange(start_frame=120, end_frame=210)],
     )
 
-    result = track_handler(params, _request(tmp_path))  # type: ignore[arg-type]
+    result = track_handler(params, _request(tmp_path))
 
     assert result.outputs == {}
     assert [finding.code for finding in result.findings] == [PROMPT_OUTSIDE_RANGES_CODE]
@@ -365,7 +368,7 @@ def test_handler_refuses_a_prompt_missing_from_one_of_several_ranges(
         ],
     )
 
-    result = track_handler(params, _request(tmp_path))  # type: ignore[arg-type]
+    result = track_handler(params, _request(tmp_path))
 
     assert result.outputs == {}
     assert [finding.code for finding in result.findings] == [PROMPT_OUTSIDE_RANGES_CODE]
@@ -418,7 +421,7 @@ def test_handler_failure_on_second_range_leaves_out_dir_empty(
         """
         if calls:
             raise RuntimeError("tracking died on range 2")
-        return recording(  # type: ignore[return-value]
+        return recording(
             source,
             output,
             points=points,
@@ -445,7 +448,7 @@ def test_handler_failure_on_second_range_leaves_out_dir_empty(
     )
 
     with pytest.raises(RuntimeError, match="tracking died"):
-        track_handler(params, _request(tmp_path))  # type: ignore[arg-type]
+        track_handler(params, _request(tmp_path))
 
     assert list((tmp_path / "out").iterdir()) == []
 
@@ -470,7 +473,7 @@ def test_long_beat_warns_with_the_cost_estimate(
         cue_ranges=[CueRange(start_frame=0, end_frame=180)],
     )
 
-    result = track_handler(params, _request(tmp_path))  # type: ignore[arg-type]
+    result = track_handler(params, _request(tmp_path))
 
     assert LONG_BEAT_CODE in [finding.code for finding in result.findings]
     warning = next(f for f in result.findings if f.code == LONG_BEAT_CODE)
@@ -492,7 +495,7 @@ def test_missing_tiny_checkpoint_names_the_tiny_setup(
     Path(tmp_path / "sam2.1_hiera_tiny.pt").unlink()
     params = TrackRequest(points=[ClickPoint(x=1, y=2)], device="cpu")
 
-    result = track_handler(params, _request(tmp_path))  # type: ignore[arg-type]
+    result = track_handler(params, _request(tmp_path))
 
     assert result.outputs == {}
     assert [finding.code for finding in result.findings] == [TRACK_MISSING_CODE]

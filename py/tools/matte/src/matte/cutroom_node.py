@@ -8,9 +8,6 @@ the person in the ``alpha`` input frame by frame with
 tool (numpy over ffmpeg-decoded gray frames); it takes no GPU lock.
 """
 
-# cutroom_py ships no py.typed marker; this keeps the workspace-root
-# mypy run (which installs cutroom_py untyped) in step.
-# mypy: disable-error-code="import-untyped"
 from __future__ import annotations
 
 import shutil
@@ -64,7 +61,7 @@ class HeadResponse(BaseModel):
     findings: list[Finding] = Field(default_factory=list)
 
 
-@node("head", HeadRequest, HeadResponse, tool_version=TOOL_VERSION)  # type: ignore[untyped-decorator]
+@node("head", HeadRequest, HeadResponse, tool_version=TOOL_VERSION)
 def head_handler(params: HeadRequest, request: BridgeRequest) -> HeadResponse:
     """Measure ``head.json`` from the ``alpha`` input and move it to out_dir.
 

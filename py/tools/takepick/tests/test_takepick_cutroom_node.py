@@ -15,8 +15,8 @@ from takepick.cutroom_node import (
     score_handler,
 )
 
-from cutroom_py.node import run  # type: ignore[import-untyped]
-from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse  # type: ignore[import-untyped]
+from cutroom_py.node import run
+from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse
 
 ZWNJ = "\u200c"
 

@@ -10,9 +10,6 @@ onset that follows a long silence. A word starting more than
 onset earns one `CR-W5101` warning.
 """
 
-# cutroom_py ships no py.typed marker (pyproject.toml points mypy at its
-# source for the in-tool run); this line keeps the workspace-root run in step.
-# mypy: disable-error-code="import-untyped"
 from __future__ import annotations
 
 import math

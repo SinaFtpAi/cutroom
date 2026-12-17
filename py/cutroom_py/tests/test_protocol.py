@@ -396,9 +396,11 @@ def test_response_rejects_non_boolean_ok() -> None:
 def test_finding_rejects_unknown_severity() -> None:
     """Reject a finding whose severity is outside the frozen set."""
     with pytest.raises(ValidationError):
-        Finding(
-            code="CR-E0001",
-            severity="fatal",  # type: ignore[arg-type]
-            message="Broken tool.",
-            hint="Fix the tool.",
+        Finding.model_validate(
+            {
+                "code": "CR-E0001",
+                "severity": "fatal",
+                "message": "Broken tool.",
+                "hint": "Fix the tool.",
+            }
         )

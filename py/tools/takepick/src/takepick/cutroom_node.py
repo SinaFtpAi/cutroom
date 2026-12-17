@@ -20,8 +20,8 @@ from typing import Final, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from cutroom_py.node import node, run  # type: ignore[import-untyped]
-from cutroom_py.protocol import BridgeRequest, Finding, log_stderr  # type: ignore[import-untyped]
+from cutroom_py.node import node, run
+from cutroom_py.protocol import BridgeRequest, Finding, log_stderr
 from takepick.ghost import score_take
 from takepick.manifest import TranscriptWords
 
@@ -112,7 +112,7 @@ class ScoreResponse(BaseModel):
     findings: list[Finding] = Field(default_factory=list)
 
 
-@node("score", ScoreRequest, ScoreResponse, tool_version=TOOL_VERSION)  # type: ignore[untyped-decorator]
+@node("score", ScoreRequest, ScoreResponse, tool_version=TOOL_VERSION)
 def score_handler(params: ScoreRequest, request: BridgeRequest) -> ScoreResponse:
     """Score every candidate take against its line and write scores.json.
 

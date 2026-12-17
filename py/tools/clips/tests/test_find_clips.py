@@ -8,6 +8,8 @@ the requested frame rate. Every test builds its transcript in code,
 so no media program or machine state is involved.
 """
 
+from typing import Any
+
 import pytest
 
 from clips.find import ClipFindSettings, find_clips
@@ -20,7 +22,7 @@ def _make_words(
     step: float = 0.45,
     gap: float = 0.05,
     confidence: float = 0.92,
-) -> tuple[list[dict[str, object]], float]:
+) -> tuple[list[dict[str, Any]], float]:
     """Build aligned word entries with deterministic spacing.
 
     Words carry ``confidence``, the key the Cutroom align tool emits
@@ -37,7 +39,7 @@ def _make_words(
     Returns:
         The word entries and the cursor just past the last word.
     """
-    words: list[dict[str, object]] = []
+    words: list[dict[str, Any]] = []
     cursor = start
     for token in text.split():
         end = round(cursor + step, 3)
@@ -54,7 +56,7 @@ def _make_words(
     return words, cursor
 
 
-def _strong_transcript() -> dict[str, object]:
+def _strong_transcript() -> dict[str, Any]:
     """Build a transcript with three strong standalone moments.
 
     Returns:
@@ -74,8 +76,8 @@ def _strong_transcript() -> dict[str, object]:
             "decoding 4K streams twice and cached keyframes."
         ),
     ]
-    segments: list[dict[str, object]] = []
-    all_words: list[dict[str, object]] = []
+    segments: list[dict[str, Any]] = []
+    all_words: list[dict[str, Any]] = []
     cursor = 1.0
     for topic in topics:
         full_text = (
@@ -102,7 +104,7 @@ def _strong_transcript() -> dict[str, object]:
     }
 
 
-def _ten_minute_transcript() -> dict[str, object]:
+def _ten_minute_transcript() -> dict[str, Any]:
     """Build a synthetic 10-minute aligned transcript.
 
     Sentences of eight words repeat with a pause; every eighth
@@ -111,8 +113,8 @@ def _ten_minute_transcript() -> dict[str, object]:
     Returns:
         A transcript dict spanning about 600 seconds.
     """
-    segments: list[dict[str, object]] = []
-    all_words: list[dict[str, object]] = []
+    segments: list[dict[str, Any]] = []
+    all_words: list[dict[str, Any]] = []
     cursor = 1.0
     sentence_index = 0
     while cursor < 590.0:
@@ -141,7 +143,7 @@ def _ten_minute_transcript() -> dict[str, object]:
 
 
 def _stamp_word_alignment(
-    transcript: dict[str, object],
+    transcript: dict[str, Any],
     value: float,
     *,
     legacy_score_key: bool = False,
@@ -207,8 +209,8 @@ def test_strong_transcript_yields_three_nonoverlapping_clips_on_phrase_edges() -
     overlap, and each carries score, hook score, reason and crops.
     """
     transcript = _strong_transcript()
-    segments = transcript["segments"]  # type: ignore[attr-defined]
-    face_track = {
+    segments = transcript["segments"]
+    face_track: dict[str, object] = {
         "tracks": [
             {
                 "start": 0.0,
@@ -224,16 +226,16 @@ def test_strong_transcript_yields_three_nonoverlapping_clips_on_phrase_edges() -
             },
             {
                 "start": segments[2]["start"] - 1.0,
-                "end": transcript["duration"],  # type: ignore[arg-type]
+                "end": transcript["duration"],
                 "type": "uncertain",
                 "confidence": 0.5,
             },
         ]
     }
-    manifest = find_clips(transcript, face_track)  # type: ignore[arg-type]
+    manifest = find_clips(transcript, face_track)
     candidates = manifest["candidates"]
     assert len(candidates) == 3
-    words = transcript["words"]  # type: ignore[attr-defined]
+    words = transcript["words"]
     for index, clip in enumerate(candidates):
         assert 25.0 <= clip["durationSeconds"] <= 50.0
         assert clip["result"] == "selected"
@@ -268,11 +270,11 @@ def test_ten_minute_fixture_yields_phrase_edge_candidates() -> None:
     candidates stay non-overlapping inside the length window.
     """
     transcript = _ten_minute_transcript()
-    assert (transcript["duration"]) >= 590.0  # type: ignore[operator]
-    manifest = find_clips(transcript)  # type: ignore[arg-type]
+    assert (transcript["duration"]) >= 590.0
+    manifest = find_clips(transcript)
     candidates = manifest["candidates"]
     assert candidates
-    words = transcript["words"]  # type: ignore[attr-defined]
+    words = transcript["words"]
     for index, clip in enumerate(candidates):
         assert 25.0 <= clip["durationSeconds"] <= 50.0
         assert clip["text"]
@@ -392,6 +394,6 @@ def test_inverted_duration_window_is_a_value_error() -> None:
     """min_duration at or past max_duration refuses before any search."""
     with pytest.raises(ValueError, match="min_duration"):
         find_clips(
-            _strong_transcript(),  # type: ignore[arg-type]
+            _strong_transcript(),
             settings=ClipFindSettings(min_duration=50.0, max_duration=25.0),
         )

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from transcribe.ct2model import Ct2Checkpoint
 
@@ -75,10 +75,10 @@ def test_without_ctranslate2_there_is_no_conversion(
 
     real_import = builtins.__import__
 
-    def no_ct2(name: str, *args: object, **kwargs: object) -> object:
+    def no_ct2(name: str, *args: Any, **kwargs: Any) -> object:
         if name == "ctranslate2":
             raise ImportError(name)
-        return real_import(name, *args, **kwargs)  # type: ignore[arg-type]
+        return real_import(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", no_ct2)
     assert Ct2Checkpoint("org/Model", tmp_path, "float16").ensure() is None

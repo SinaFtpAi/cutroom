@@ -10,7 +10,7 @@ stamped into the finding data.
 from pathlib import Path
 from typing import Final
 
-from cutroom_py.protocol import Finding, Location, Severity, log_stderr  # type: ignore[import-untyped]
+from cutroom_py.protocol import Finding, Location, Severity, log_stderr
 from grade.findings import SKIN_LUMA_CODE
 from grade.grade_models import GradeRequest
 from grade.probe import (

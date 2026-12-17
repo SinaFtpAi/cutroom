@@ -18,8 +18,8 @@ from headtrack.cutroom_node import (
 from headtrack.detect import FaceLandmarkerWeightsError
 from pydantic import ValidationError
 
-from cutroom_py.node import run  # type: ignore[import-untyped]
-from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse  # type: ignore[import-untyped]
+from cutroom_py.node import run
+from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse
 
 
 def _request(
@@ -158,7 +158,9 @@ def test_run_rejects_an_even_smoothing_window_with_invalid_params(
     response = BridgeResponse.model_validate_json(stdout.getvalue())
     assert response.ok is False
     assert [finding.code for finding in response.findings] == ["CR-E2001"]
-    error_rows = response.findings[0].data["errors"]
+    data = response.findings[0].data
+    assert data is not None
+    error_rows = data["errors"]
     assert error_rows[0]["loc"] == ["smoothing_window"]
 
 

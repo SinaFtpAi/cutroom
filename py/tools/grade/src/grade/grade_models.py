@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from cutroom_py.protocol import Finding  # type: ignore[import-untyped]
+from cutroom_py.protocol import Finding
 
 __all__ = [
     "GradeRequest",

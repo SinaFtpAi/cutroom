@@ -28,9 +28,6 @@ when the API or a download fails, ``CR-E2131`` when the licence is
 not allowed, and ``CR-E2132`` when the recording is not found.
 """
 
-# cutroom_py ships no py.typed marker; this keeps the workspace-root
-# mypy run (which installs cutroom_py untyped) in step.
-# mypy: disable-error-code="import-untyped"
 from __future__ import annotations
 
 import json
@@ -501,7 +498,7 @@ def _default_client() -> OpenverseClient:
     )
 
 
-@node("search", SearchParams, SearchResponse, tool_version=TOOL_VERSION)  # type: ignore[untyped-decorator]
+@node("search", SearchParams, SearchResponse, tool_version=TOOL_VERSION)
 def search_handler(params: SearchParams, request: BridgeRequest) -> SearchResponse:
     """Search Openverse audio for the sound CLI.
 
@@ -516,7 +513,7 @@ def search_handler(params: SearchParams, request: BridgeRequest) -> SearchRespon
     return search_hits(_default_client(), params, request)
 
 
-@node("fetch", FetchParams, FetchResponse, tool_version=TOOL_VERSION)  # type: ignore[untyped-decorator]
+@node("fetch", FetchParams, FetchResponse, tool_version=TOOL_VERSION)
 def fetch_handler(params: FetchParams, request: BridgeRequest) -> FetchResponse:
     """Download one Openverse recording for the sound CLI.
 

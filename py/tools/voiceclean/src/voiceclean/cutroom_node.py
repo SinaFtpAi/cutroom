@@ -26,8 +26,8 @@ from typing import TYPE_CHECKING, Final
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from cutroom_py.node import node, run  # type: ignore[import-untyped]
-from cutroom_py.protocol import BridgeRequest, Finding, log_stderr  # type: ignore[import-untyped]
+from cutroom_py.node import node, run
+from cutroom_py.protocol import BridgeRequest, Finding, log_stderr
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -99,7 +99,7 @@ def _run_pipeline(
     pipeline.run(source, output, loudnorm=loudnorm, progress=typed_progress)
 
 
-@node("clean", CleanRequest, CleanResponse, tool_version=TOOL_VERSION)  # type: ignore[untyped-decorator]
+@node("clean", CleanRequest, CleanResponse, tool_version=TOOL_VERSION)
 def clean_handler(params: CleanRequest, request: BridgeRequest) -> CleanResponse:
     """Clean the ``audio`` input and report the finished wav path.
 

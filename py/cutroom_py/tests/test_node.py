@@ -251,7 +251,9 @@ def test_run_invalid_params_exit_one_with_validation_details() -> None:
     assert response is not None
     assert response.ok is False
     assert response.findings[0].code == "CR-E2001"
-    errors = response.findings[0].data["errors"]  # type: ignore[index]
+    data = response.findings[0].data
+    assert data is not None
+    errors = data["errors"]
     assert errors[0]["loc"] == ["text"]
     assert errors[0]["type"] == "string_type"
 

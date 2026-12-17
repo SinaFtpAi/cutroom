@@ -12,9 +12,6 @@ Importing this module loads no ML stack: the upstream run is a
 subprocess started lazily by the depth runner (task P2.10 lead note).
 """
 
-# cutroom_py ships no py.typed marker; this keeps the workspace-root
-# mypy run (which installs cutroom_py untyped) in step.
-# mypy: disable-error-code="import-untyped"
 from __future__ import annotations
 
 import shutil
@@ -596,7 +593,7 @@ def _run_dav2_stills(
     return DepthResponse(outputs=outputs, findings=findings)
 
 
-@node("depth", DepthRequest, DepthResponse, tool_version=TOOL_VERSION)  # type: ignore[untyped-decorator]
+@node("depth", DepthRequest, DepthResponse, tool_version=TOOL_VERSION)
 def depth_handler(params: DepthRequest, request: BridgeRequest) -> DepthResponse:
     """Run depth on the ``video`` input and move both videos to ``out_dir``.
 

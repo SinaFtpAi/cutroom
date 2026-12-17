@@ -259,8 +259,8 @@ class DeepFilterDenoiser:
         """
         if self._loaded is None:
             _ensure_torchaudio_backend()
-            from df.enhance import init_df  # type: ignore[import-untyped]
-            from df.model import ModelParams  # type: ignore[import-untyped]
+            from df.enhance import init_df  # type: ignore[import-untyped]  # reason: no py.typed
+            from df.model import ModelParams  # type: ignore[import-untyped]  # reason: no py.typed
 
             typed_init: _InitDfFunction = init_df
             network, state, _ = typed_init(

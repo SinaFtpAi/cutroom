@@ -13,9 +13,6 @@ Importing this module loads no ML stack: torch and transformers are
 imported lazily inside the matte runner (task P2.10 lead note).
 """
 
-# cutroom_py ships no py.typed marker; this keeps the workspace-root
-# mypy run (which installs cutroom_py untyped) in step.
-# mypy: disable-error-code="import-untyped"
 from __future__ import annotations
 
 import shutil
@@ -410,7 +407,7 @@ def _cpu_estimate(params: MatteRequest, report: MatteRunReport) -> tuple[float, 
     return estimated, data
 
 
-@node("matte", MatteRequest, MatteResponse, tool_version=TOOL_VERSION)  # type: ignore[untyped-decorator]
+@node("matte", MatteRequest, MatteResponse, tool_version=TOOL_VERSION)
 def matte_handler(params: MatteRequest, request: BridgeRequest) -> MatteResponse:
     """Matte the ``video`` input into ``out_dir/alpha.mp4`` and report it.
 

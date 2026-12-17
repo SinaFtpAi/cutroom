@@ -21,9 +21,6 @@ ML stack at all) loads only pydantic, the bridge protocol and the
 envelope check, never torch or transformers.
 """
 
-# cutroom_py ships no py.typed marker (pyproject.toml points mypy at its
-# source for the in-tool run); this line keeps the workspace-root run in step.
-# mypy: disable-error-code="import-untyped"
 from __future__ import annotations
 
 import json
@@ -274,7 +271,7 @@ def _missing_input_finding(input_name: str) -> AlignResponse:
     )
 
 
-@node("align", AlignRequest, AlignResponse, tool_version=TOOL_VERSION)  # type: ignore[untyped-decorator]
+@node("align", AlignRequest, AlignResponse, tool_version=TOOL_VERSION)
 def align_handler(params: AlignRequest, request: BridgeRequest) -> AlignResponse:
     """Align the ``transcript`` input's words against ``audio`` and write ``words.json``.
 

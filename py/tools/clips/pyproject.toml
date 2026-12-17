@@ -56,9 +56,8 @@ docstring-code-format = true
 [tool.mypy]
 python_version = "3.12"
 strict = true
-# The bridge models come from the workspace's cutroom_py package, which
-# ships no py.typed marker; pointing mypy at its source (relative to this
-# file) lets the strict run analyze those imports instead of skipping them.
+# Pointing mypy at the workspace cutroom_py source (relative to this
+# file) lets the strict run analyze its bridge imports directly.
 mypy_path = ["src", "../../cutroom_py/src"]
 plugins = ["pydantic.mypy"]
 

@@ -15,8 +15,8 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from cutroom_py.node import node  # type: ignore[import-untyped]
-from cutroom_py.protocol import BridgeRequest, Finding, Location, Severity  # type: ignore[import-untyped]
+from cutroom_py.node import node
+from cutroom_py.protocol import BridgeRequest, Finding, Location, Severity
 from grade.findings import REGION_DELTA_CODE, TOOL_VERSION
 from grade.probe import (
     crop_pixels,
@@ -110,7 +110,7 @@ class CheckResponse(BaseModel):
     findings: list[Finding] = Field(default_factory=list)
 
 
-@node("check", CheckRequest, CheckResponse, tool_version=TOOL_VERSION)  # type: ignore[untyped-decorator]
+@node("check", CheckRequest, CheckResponse, tool_version=TOOL_VERSION)
 def check_handler(params: CheckRequest, request: BridgeRequest) -> CheckResponse:
     """Compare preview and final regional luma (the grade_check port).
 

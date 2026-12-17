@@ -7,8 +7,6 @@ weights or FFmpeg run here. The
 real round trip is the @real test in `packages/nodes/test/align.real.test.ts`.
 """
 
-# cutroom_py ships no py.typed marker; see cutroom_node.py.
-# mypy: disable-error-code="import-untyped"
 from __future__ import annotations
 
 import io

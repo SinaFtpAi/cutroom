@@ -12,7 +12,7 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from grade.cutroom_node import GradeRequest, grade_handler, main
@@ -20,8 +20,8 @@ from grade.grade_models import SkinRegionRequest
 from grade.probe import has_audio_stream, measure_region, probe_color
 from pydantic import ValidationError
 
-from cutroom_py.node import run  # type: ignore[import-untyped]
-from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse  # type: ignore[import-untyped]
+from cutroom_py.node import run
+from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest, BridgeResponse
 
 needs_ffmpeg = pytest.mark.skipif(
     shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
@@ -307,7 +307,9 @@ def test_grade_denoise_auto_applies_only_to_apple_log(
         "-y", str(noisy_apple),
     ])
 
-    def jitter_for(source: Path, label: str, denoise: str) -> float:
+    def jitter_for(
+        source: Path, label: str, denoise: Literal["auto", "on", "off"]
+    ) -> float:
         """Grade one noisy clip at one denoise setting and read its jitter.
 
         Args:
@@ -319,7 +321,7 @@ def test_grade_denoise_auto_applies_only_to_apple_log(
             The graded clip temporal jitter.
         """
         request = _request(tmp_path / label, "video", source, {"denoise": denoise})
-        result = grade_handler(GradeRequest(denoise=denoise), request)  # type: ignore[arg-type]
+        result = grade_handler(GradeRequest(denoise=denoise), request)
         return _temporal_jitter(Path(result.outputs["graded"]))
 
     apple_auto = jitter_for(noisy_apple, "apple-auto", "auto")

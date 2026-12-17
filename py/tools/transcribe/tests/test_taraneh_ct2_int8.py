@@ -121,13 +121,13 @@ def test_decoder_loads_int8_on_cpu_with_the_configured_threads(
         tokenizer=types.SimpleNamespace(convert_tokens_to_ids=lambda tokens: [1] * len(tokens)),
         feature_extractor=object(),
     )
-    fake_transformers = types.ModuleType("transformers")
-    fake_transformers.WhisperProcessor = types.SimpleNamespace(  # type: ignore[attr-defined]
+    fake_transformers: Any = types.ModuleType("transformers")
+    fake_transformers.WhisperProcessor = types.SimpleNamespace(
         from_pretrained=lambda _path: fake_processor
     )
-    fake_ct2 = types.ModuleType("ctranslate2")
-    fake_ct2.get_cuda_device_count = lambda: 0  # type: ignore[attr-defined]
-    fake_ct2.models = types.SimpleNamespace(Whisper=FakeWhisper)  # type: ignore[attr-defined]
+    fake_ct2: Any = types.ModuleType("ctranslate2")
+    fake_ct2.get_cuda_device_count = lambda: 0
+    fake_ct2.models = types.SimpleNamespace(Whisper=FakeWhisper)
     monkeypatch.setitem(sys.modules, "ctranslate2", fake_ct2)
     monkeypatch.setitem(sys.modules, "transformers", fake_transformers)
 

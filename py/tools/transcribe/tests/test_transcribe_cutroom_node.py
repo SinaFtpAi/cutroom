@@ -7,8 +7,6 @@ boundary, which is where the request's ``local`` engine becomes the
 Taraneh engine.
 """
 
-# cutroom_py ships no py.typed marker; see cutroom_node.py.
-# mypy: disable-error-code="import-untyped"
 from __future__ import annotations
 
 import io

@@ -637,6 +637,7 @@ def test_run_command_cancellation_kills_the_child_process_group(tmp_path: Path) 
         [sys_executable(), str(helper)], cwd=str(repo_root),
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )
+    grandchild_pid: int | None = None
     try:
         deadline = time.time() + 15
         while time.time() < deadline and not pid_path.exists():
@@ -658,8 +659,9 @@ def test_run_command_cancellation_kills_the_child_process_group(tmp_path: Path) 
     finally:
         if helper_process.poll() is None:
             helper_process.kill()
-        with contextlib.suppress(NameError, ProcessLookupError, PermissionError):
-            os.kill(grandchild_pid, signal_module.SIGKILL)  # type: ignore[has-defined]
+        if grandchild_pid is not None:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(grandchild_pid, signal_module.SIGKILL)
 
 
 def sys_executable() -> str:

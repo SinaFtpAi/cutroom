@@ -21,7 +21,7 @@ from openverse.cutroom_node import (
 from pydantic import ValidationError
 from test_openverse import api_record
 
-from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest  # type: ignore[import-untyped]
+from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -85,7 +85,7 @@ def test_search_writes_hits_with_licence_author_and_credit(tmp_path: Path) -> No
     client = _FakeClient()
     params = SearchParams(query="deep whoosh")
     assert params.licences == ["cc0", "by"]
-    response = search_hits(client, params, _request(tmp_path, "search"))  # type: ignore[arg-type]
+    response = search_hits(client, params, _request(tmp_path, "search"))
     assert response.findings == []
     hits_path = response.outputs["hits"]
     assert hits_path is not None
@@ -114,7 +114,7 @@ def test_search_api_failure_is_a_registered_finding(tmp_path: Path) -> None:
     response = search_hits(
         client,
         SearchParams(query="whoosh"),
-        _request(tmp_path, "search"),  # type: ignore[arg-type]
+        _request(tmp_path, "search"),
     )
     assert response.outputs == {}
     assert [finding.code for finding in response.findings] == [API_CODE]
@@ -134,7 +134,7 @@ def test_fetch_lands_file_record_and_credit_line(tmp_path: Path) -> None:
     client = _FakeClient()
     hit_id = "eab8a6e2-0ac8-4615-9e0d-ebde30523783"
     params = FetchParams(id=hit_id)
-    response = fetch_hit(client, params, _request(tmp_path, "fetch"))  # type: ignore[arg-type]
+    response = fetch_hit(client, params, _request(tmp_path, "fetch"))
     assert response.findings == []
     file_path = response.outputs["file"]
     record_path = response.outputs["record"]
@@ -165,7 +165,7 @@ def test_fetch_refuses_a_disallowed_licence_before_downloading(tmp_path: Path) -
     hit = AudioHit.from_api(api_record(license="by-nc"))
     client = _FakeClient(hits=[hit])
     params = FetchParams(id=hit.id)
-    response = fetch_hit(client, params, _request(tmp_path, "fetch"))  # type: ignore[arg-type]
+    response = fetch_hit(client, params, _request(tmp_path, "fetch"))
     assert response.outputs == {}
     assert [finding.code for finding in response.findings] == [LICENCE_CODE]
     assert "by-nc" in response.findings[0].message
@@ -187,7 +187,7 @@ def test_fetch_reads_the_hit_from_a_saved_search_file(tmp_path: Path) -> None:
 
     client = _NoRecordClient()
     request = _request(tmp_path, "fetch", inputs={"hits": str(saved)})
-    response = fetch_hit(client, FetchParams(id="eab8a6e2-0ac8-4615-9e0d-ebde30523783"), request)  # type: ignore[arg-type]
+    response = fetch_hit(client, FetchParams(id="eab8a6e2-0ac8-4615-9e0d-ebde30523783"), request)
     assert response.findings == []
     assert response.outputs["file"] is not None
 
@@ -227,7 +227,7 @@ def test_fetch_reads_a_cutroom_hit_document_from_the_saved_file(tmp_path: Path) 
     client = _NoRecordClient()
     request = _request(tmp_path, "fetch", inputs={"hits": str(saved)})
     params = FetchParams(id="eab8a6e2-0ac8-4615-9e0d-ebde30523783")
-    response = fetch_hit(client, params, request)  # type: ignore[arg-type]
+    response = fetch_hit(client, params, request)
     assert response.findings == []
     # The direct file URL is downloaded, never the landing page in url.
     assert client.opened_urls == ["https://cdn.example.org/351256.mp3"]
@@ -252,7 +252,7 @@ def test_fetch_reads_the_cli_json_envelope_from_the_saved_file(tmp_path: Path) -
     client = _FakeClient()
     request = _request(tmp_path, "fetch", inputs={"hits": str(saved)})
     params = FetchParams(id="eab8a6e2-0ac8-4615-9e0d-ebde30523783")
-    response = fetch_hit(client, params, request)  # type: ignore[arg-type]
+    response = fetch_hit(client, params, request)
     assert response.findings == []
     assert client.opened_urls == ["https://cdn.example.org/351256.mp3"]
 
@@ -266,7 +266,7 @@ def test_fetch_refuses_a_cutroom_document_without_file_url(tmp_path: Path) -> No
     client = _FakeClient()
     request = _request(tmp_path, "fetch", inputs={"hits": str(saved)})
     params = FetchParams(id="eab8a6e2-0ac8-4615-9e0d-ebde30523783")
-    response = fetch_hit(client, params, request)  # type: ignore[arg-type]
+    response = fetch_hit(client, params, request)
     assert response.outputs == {}
     assert [finding.code for finding in response.findings] == [NOT_FOUND_CODE]
     assert client.opened_urls == []
@@ -278,7 +278,7 @@ def test_fetch_unknown_id_in_saved_search_is_not_found(tmp_path: Path) -> None:
     saved.write_text(json.dumps([api_record()]), encoding="utf-8")
     request = _request(tmp_path, "fetch", inputs={"hits": str(saved)})
     client = _FakeClient()
-    response = fetch_hit(client, FetchParams(id="no-such-id"), request)  # type: ignore[arg-type]
+    response = fetch_hit(client, FetchParams(id="no-such-id"), request)
     assert response.outputs == {}
     assert [finding.code for finding in response.findings] == [NOT_FOUND_CODE]
     assert client.opened_urls == []
