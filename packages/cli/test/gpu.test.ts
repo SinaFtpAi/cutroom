@@ -5,8 +5,7 @@ import { finding } from '@cutroom/core';
 import type { LockHandle, Locks } from '@cutroom/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { COMMANDS } from '../src/index.js';
-import { runCli } from '../src/index.js';
+import { COMMANDS, runCli } from '../src/index.js';
 import { gpuDrainCommand } from '../src/commands/gpu.js';
 import type { ToolBridgeOptions, ToolBridgeResult } from '../src/render.js';
 
@@ -157,7 +156,7 @@ describe('cutroom gpu submit and status', () => {
 
     const status = await runGpuJson(['status']);
     expect(status.exitCode).toBe(0);
-    const jobs = asArray(resultRecord(status.envelope).jobs);
+    const jobs = asArray(resultRecord(status.envelope).jobs, 'gpu status jobs');
     expect(jobs).toHaveLength(1);
     const firstJob = jobs[0] as Record<string, unknown>;
     expect(firstJob.kind).toBe('matte');
@@ -238,12 +237,12 @@ describe('cutroom gpu drain', () => {
     expect(locks.gpuHeld).toBe(false);
 
     const result = outcome.result as Record<string, unknown>;
-    const drainedJobs = asArray(result.drained);
+    const drainedJobs = asArray(result.drained, 'gpu drained jobs');
     expect(drainedJobs).toHaveLength(1);
     expect((drainedJobs[0] as Record<string, unknown>).status).toBe('done');
 
     const status = await runGpuJson(['status']);
-    const jobs = asArray(resultRecord(status.envelope).jobs);
+    const jobs = asArray(resultRecord(status.envelope).jobs, 'gpu status jobs');
     expect((jobs[0] as Record<string, unknown>).status).toBe('done');
   });
 
@@ -278,11 +277,11 @@ describe('cutroom gpu drain', () => {
 
     expect(outcome.findings.map((item) => item.code)).toContain('CR-E2001');
     const result = outcome.result as Record<string, unknown>;
-    const drainedJobs = asArray(result.drained);
+    const drainedJobs = asArray(result.drained, 'gpu drained jobs');
     expect((drainedJobs[0] as Record<string, unknown>).status).toBe('failed');
 
     const status = await runGpuJson(['status']);
-    const jobs = asArray(resultRecord(status.envelope).jobs);
+    const jobs = asArray(resultRecord(status.envelope).jobs, 'gpu status jobs');
     expect((jobs[0] as Record<string, unknown>).status).toBe('failed');
   });
 

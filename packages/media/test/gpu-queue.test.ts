@@ -169,7 +169,7 @@ describe('gpu queue submit', () => {
         inputs: { video: 'footage/reel.mp4' },
         params: {},
         outputDir: 'gpu-out/encode',
-      } as never),
+      }),
     );
 
     expect(code).toBe(GPU_QUEUE_INVALID_CODE);
@@ -238,7 +238,7 @@ describe('gpu queue submit', () => {
     ];
 
     for (const payload of unsafePayloads) {
-      const code = await refusalCode(submitGpuJob(queuePath, payload as never));
+      const code = await refusalCode(submitGpuJob(queuePath, payload));
       expect(code).toBe(GPU_QUEUE_INVALID_CODE);
     }
     expect(existsSync(queuePath)).toBe(false);

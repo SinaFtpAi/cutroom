@@ -209,6 +209,7 @@ function commandNameFromArgs(args: readonly string[]): string {
       first === 'station' ||
       first === 'cache' ||
       first === 'db' ||
+      first === 'gpu' ||
       first === 'project') &&
     second !== undefined
   ) {
@@ -1234,6 +1235,81 @@ function buildProgram(io: CliIO, state: RunState): Command {
     );
   });
   program.addCommand(benchCmd);
+
+  const gpuCmd = new Command('gpu').description('Submit, inspect and drain GPU queue jobs');
+  const gpuSubmitCmd = new Command('submit')
+    .description('Submit one allowlisted GPU job to the workspace GPU queue')
+    .argument('<kind>', 'Job kind: matte, transcribe, depth or segment')
+    .option('--input <name=path>', 'Job input inside the workspace (repeatable)', collectValues, [])
+    .option('--param <name=value>', 'Typed tool param (repeatable)', collectValues, [])
+    .option('--output-dir <dir>', 'Output folder inside the workspace')
+    .option('--queue <file>', 'Queue file to use (default .cutroom/gpu-queue.jsonl)')
+    .option('--memory-mb <n>', 'Memory cap in megabytes for the queued job');
+  addGlobalOptions(gpuSubmitCmd);
+  gpuSubmitCmd.action(async (kindArg: unknown, _options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const stringList = (value: unknown): string[] =>
+      Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+    const { gpuSubmitCommand } = await import('./commands/gpu.js');
+    recordOutcome(
+      command,
+      await gpuSubmitCommand(
+        {
+          kind: typeof kindArg === 'string' ? kindArg : '',
+          inputs: stringList(globals.values.input),
+          params: stringList(globals.values.param),
+          ...(typeof globals.values.outputDir === 'string'
+            ? { outputDir: globals.values.outputDir }
+            : {}),
+          ...(typeof globals.values.queue === 'string' ? { queue: globals.values.queue } : {}),
+          ...(typeof globals.values.memoryMb === 'string'
+            ? { memoryMb: globals.values.memoryMb }
+            : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  gpuCmd.addCommand(gpuSubmitCmd);
+
+  const gpuStatusCmd = new Command('status')
+    .description('Show the jobs in the workspace GPU queue and their statuses')
+    .option('--queue <file>', 'Queue file to use (default .cutroom/gpu-queue.jsonl)');
+  addGlobalOptions(gpuStatusCmd);
+  gpuStatusCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const { gpuStatusCommand } = await import('./commands/gpu.js');
+    recordOutcome(
+      command,
+      await gpuStatusCommand(
+        {
+          ...(typeof globals.values.queue === 'string' ? { queue: globals.values.queue } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  gpuCmd.addCommand(gpuStatusCmd);
+
+  const gpuDrainCmd = new Command('drain')
+    .description('Execute the pending GPU queue jobs under the GPU lock')
+    .option('--queue <file>', 'Queue file to use (default .cutroom/gpu-queue.jsonl)');
+  addGlobalOptions(gpuDrainCmd);
+  gpuDrainCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const { gpuDrainCommand } = await import('./commands/gpu.js');
+    recordOutcome(
+      command,
+      await gpuDrainCommand(
+        {
+          ...(typeof globals.values.queue === 'string' ? { queue: globals.values.queue } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  gpuCmd.addCommand(gpuDrainCmd);
+  program.addCommand(gpuCmd);
 
   const serveCmd = new Command('serve')
     .description('Run the factory HTTP API server')

@@ -519,7 +519,7 @@ export const COMMANDS: readonly CliCommand[] = [
   // <<< P7 end.
 
   // >>> P8 begin: CPU engines.
-  //   Commands: bench.
+  //   Commands: bench, gpu submit, gpu status, gpu drain.
   {
     name: 'bench',
     description: 'Run registry engines on fixed fixtures and write the host bench report',
@@ -541,6 +541,69 @@ export const COMMANDS: readonly CliCommand[] = [
         description: 'Bench only this fixture id from bench/fixtures.yaml',
         takesValue: true,
         valueName: '<id>',
+      },
+    ],
+  },
+  {
+    name: 'gpu submit',
+    description: 'Submit one allowlisted GPU job to the workspace GPU queue',
+    args: '<matte|transcribe|depth|segment>',
+    flags: [
+      {
+        name: '--input',
+        description: 'Job input as name=path inside the workspace (repeatable)',
+        takesValue: true,
+        valueName: 'name=path',
+        multiple: true,
+      },
+      {
+        name: '--param',
+        description: 'Typed tool param as name=value (repeatable)',
+        takesValue: true,
+        valueName: 'name=value',
+        multiple: true,
+      },
+      {
+        name: '--output-dir',
+        description: 'Output folder inside the workspace (default gpu-out/<kind>)',
+        takesValue: true,
+        valueName: '<dir>',
+      },
+      {
+        name: '--queue',
+        description: 'Queue file to use (default .cutroom/gpu-queue.jsonl)',
+        takesValue: true,
+        valueName: '<file>',
+      },
+      {
+        name: '--memory-mb',
+        description: 'Memory cap in megabytes for the queued job',
+        takesValue: true,
+        valueName: '<n>',
+      },
+    ],
+  },
+  {
+    name: 'gpu status',
+    description: 'Show the jobs in the workspace GPU queue and their statuses',
+    flags: [
+      {
+        name: '--queue',
+        description: 'Queue file to use (default .cutroom/gpu-queue.jsonl)',
+        takesValue: true,
+        valueName: '<file>',
+      },
+    ],
+  },
+  {
+    name: 'gpu drain',
+    description: 'Execute the pending GPU queue jobs under the GPU lock',
+    flags: [
+      {
+        name: '--queue',
+        description: 'Queue file to use (default .cutroom/gpu-queue.jsonl)',
+        takesValue: true,
+        valueName: '<file>',
       },
     ],
   },
