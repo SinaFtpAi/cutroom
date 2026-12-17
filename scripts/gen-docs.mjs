@@ -8,9 +8,10 @@
  * finding reference comes from the registry's code entries and code ranges
  * and links each code to its generated page under `docs/findings/`.
  *
- * The generator stays in one module because task P11.11 names only
- * `scripts/gen-docs.mjs` and `node scripts/gen-docs.mjs` must run without a
- * build step.
+ * The schema rendering stays in this module so `node scripts/gen-docs.mjs`
+ * runs without a build step; finding registry parsing and finding-page
+ * rendering are shared with `scripts/gen-findings-docs.mjs` through
+ * `scripts/findings-registry.mjs`.
  *
  * Run as `node scripts/gen-docs.mjs` to rewrite the pages, or
  * `node scripts/gen-docs.mjs --check` to fail when a committed page is
@@ -31,13 +32,7 @@ import {
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import ts from 'typescript';
-
-/** Finding codes look like `CR-E1101`: a severity letter and four digits. */
-const CODE_PATTERN = /^CR-[EWI]\d{4}$/;
-
-/** Severity each code prefix stands for, matching the registry rule. */
-const SEVERITY_BY_PREFIX = { E: 'error', W: 'warning', I: 'info' };
+import { parseRegistrySource } from './findings-registry.mjs';
 
 /**
  * User-file schemas rendered as generated reference pages: the schema kind
@@ -99,14 +94,26 @@ function normalizeText(text) {
 }
 
 /**
+ * Tests whether a type label is one atomic type name, optionally already
+ * suffixed with array brackets. Union, enum, tuple and `const` labels are
+ * not atomic and need parentheses before an array suffix.
+ *
+ * @param {string} label - Type label produced by {@link formatSchemaType}.
+ * @returns {boolean} True when appending `[]` needs no parentheses.
+ */
+function isAtomicArrayItemType(label) {
+  return /^[A-Za-z_$][A-Za-z0-9_$]*(?:\[\])*$/.test(label);
+}
+
+/**
  * Formats the value type of one schema property from its JSON Schema node.
  * The result is a short human label such as `string`, `object[]`,
- * `[number, number]`, `"auto" | object[]` or `const 1`.
+ * `[number, number]`, `(string | object)[]` or `const 1`.
  *
  * @param {Record<string, unknown>} schema - Property schema node.
  * @returns {string} Human-readable type label.
  */
-function formatSchemaType(schema) {
+export function formatSchemaType(schema) {
   if (schema.const !== undefined) {
     return `const ${JSON.stringify(schema.const)}`;
   }
@@ -129,7 +136,11 @@ function formatSchemaType(schema) {
     }
   }
   if (schema.type === 'array') {
-    return isRecord(schema.items) ? `${formatSchemaType(schema.items)}[]` : 'array';
+    if (!isRecord(schema.items)) {
+      return 'array';
+    }
+    const itemType = formatSchemaType(schema.items);
+    return isAtomicArrayItemType(itemType) ? `${itemType}[]` : `(${itemType})[]`;
   }
   if (typeof schema.type === 'string') {
     return schema.type;
@@ -274,195 +285,6 @@ function renderSchemaPage(pageDef, schema) {
 }
 
 /**
- * Removes `as` and `satisfies` wrappers so literal extraction sees the
- * array or object literal underneath a typed registry declaration.
- *
- * @param {object} node - Initializer expression from the registry source.
- * @returns {object} The innermost wrapped expression.
- */
-function unwrapExpression(node) {
-  let current = node;
-  while (ts.isAsExpression(current) || ts.isSatisfiesExpression(current)) {
-    current = current.expression;
-  }
-  return current;
-}
-
-/**
- * Reads a plain string literal text from a registry node.
- *
- * @param {object} node - Node expected to be a string literal.
- * @param {string} label - Name used in the error when it is not one.
- * @returns {string} The literal text.
- */
-function stringLiteralValue(node, label) {
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
-    return node.text;
-  }
-  throw new Error(`${label} must be a plain string literal in registry.ts`);
-}
-
-/**
- * Reads a property name from a registry object entry.
- *
- * @param {object} property - Property assignment from a registry object.
- * @param {string} label - Name used in the error for other name kinds.
- * @returns {string} The property name text.
- */
-function propertyNameText(property, label) {
-  if (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) {
-    return property.name.text;
-  }
-  throw new Error(`${label} has a property name that is not plain text`);
-}
-
-/**
- * Finds the initializer of one top-level registry declaration.
- *
- * @param {object} sourceFile - Parsed registry source.
- * @param {string} name - Declaration name, for example `FINDINGS`.
- * @returns {object} The declaration initializer expression.
- */
-function findInitializer(sourceFile, name) {
-  for (const statement of sourceFile.statements) {
-    if (!ts.isVariableStatement(statement)) {
-      continue;
-    }
-    for (const declaration of statement.declarationList.declarations) {
-      if (
-        ts.isIdentifier(declaration.name) &&
-        declaration.name.text === name &&
-        declaration.initializer !== undefined
-      ) {
-        return declaration.initializer;
-      }
-    }
-  }
-  throw new Error(`registry.ts does not declare ${name} with an initializer`);
-}
-
-/**
- * Extracts the plain string fields of one registry object entry.
- *
- * @param {object} node - Expression expected to be an object literal.
- * @param {string[]} expectedKeys - Field names the entry must have exactly.
- * @param {string} label - Entry name used in errors.
- * @returns {Map<string, string>} Field values by field name.
- */
-function extractStringFields(node, expectedKeys, label) {
-  const objectNode = unwrapExpression(node);
-  if (!ts.isObjectLiteralExpression(objectNode)) {
-    throw new Error(`${label} must be a plain object literal in registry.ts`);
-  }
-  const fields = new Map();
-  for (const property of objectNode.properties) {
-    if (!ts.isPropertyAssignment(property)) {
-      throw new Error(`${label} must use plain key and value pairs in registry.ts`);
-    }
-    const key = propertyNameText(property, label);
-    if (fields.has(key)) {
-      throw new Error(`${label} repeats the field ${key} in registry.ts`);
-    }
-    fields.set(key, stringLiteralValue(property.initializer, `${label}.${key}`));
-  }
-  const actualKeys = [...fields.keys()].sort();
-  const wantedKeys = [...expectedKeys].sort();
-  if (
-    actualKeys.length !== wantedKeys.length ||
-    actualKeys.some((key, index) => key !== wantedKeys[index])
-  ) {
-    throw new Error(
-      `${label} must have exactly the fields ${wantedKeys.join(', ')} in registry.ts`,
-    );
-  }
-  return fields;
-}
-
-/**
- * Parses the finding registry source into its finding entries and code
- * ranges. The registry is TypeScript source that Node cannot import on
- * every supported version, so it is read with the TypeScript compiler API
- * already in the root devDependencies.
- *
- * @param {string} registrySourceText - Contents of `registry.ts`.
- * @returns {{
- *   findings: Map<string, {severity: string, title: string, hint: string}>,
- *   ranges: Array<{range: string, category: string}>,
- * }} Parsed entries and ranges.
- */
-function parseRegistrySource(registrySourceText) {
-  const sourceFile = ts.createSourceFile(
-    'registry.ts',
-    registrySourceText,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS,
-  );
-  const parseErrors = sourceFile.parseDiagnostics ?? [];
-  if (parseErrors.length > 0) {
-    throw new Error(
-      `cannot parse registry.ts: ${ts.flattenDiagnosticMessageText(parseErrors[0].messageText, ' ')}`,
-    );
-  }
-
-  const findingsNode = unwrapExpression(findInitializer(sourceFile, 'FINDINGS'));
-  if (!ts.isObjectLiteralExpression(findingsNode)) {
-    throw new Error('FINDINGS must be a plain object literal in registry.ts');
-  }
-  const findings = new Map();
-  for (const property of findingsNode.properties) {
-    if (!ts.isPropertyAssignment(property)) {
-      throw new Error('every FINDINGS entry must be a plain key and value pair in registry.ts');
-    }
-    const code = stringLiteralValue(property.name, 'a FINDINGS code');
-    if (!CODE_PATTERN.test(code)) {
-      throw new Error(`FINDINGS key ${code} is not a CR finding code`);
-    }
-    if (findings.has(code)) {
-      throw new Error(`FINDINGS registers ${code} twice in registry.ts`);
-    }
-    const fields = extractStringFields(
-      property.initializer,
-      ['severity', 'title', 'hint'],
-      `finding ${code}`,
-    );
-    const severity = fields.get('severity');
-    const title = fields.get('title');
-    const hint = fields.get('hint');
-    if (severity !== SEVERITY_BY_PREFIX[code[3]]) {
-      throw new Error(
-        `finding ${code} has severity ${severity}, which does not match its code prefix`,
-      );
-    }
-    if (title.trim() === '' || hint.trim() === '') {
-      throw new Error(`finding ${code} needs a non-empty title and hint in registry.ts`);
-    }
-    findings.set(code, { severity, title, hint });
-  }
-
-  const rangesNode = unwrapExpression(findInitializer(sourceFile, 'FINDING_CODE_RANGES'));
-  if (!ts.isArrayLiteralExpression(rangesNode)) {
-    throw new Error('FINDING_CODE_RANGES must be a plain array literal in registry.ts');
-  }
-  const ranges = [];
-  const seenDigits = new Set();
-  for (const element of rangesNode.elements) {
-    const fields = extractStringFields(element, ['range', 'category'], 'a code range');
-    const range = fields.get('range');
-    const category = fields.get('category');
-    if (!/^E[0-9]xxx$/.test(range)) {
-      throw new Error(`code range ${range} must look like E0xxx in registry.ts`);
-    }
-    if (category.trim() === '' || seenDigits.has(range[1])) {
-      throw new Error(`code range ${range} is empty or repeats a digit in registry.ts`);
-    }
-    seenDigits.add(range[1]);
-    ranges.push({ range, category });
-  }
-  return { findings, ranges };
-}
-
-/**
  * Renders the finding reference page from parsed registry entries, grouping
  * codes by code range and linking each code to its generated docs page.
  *
@@ -574,7 +396,9 @@ export function renderReferenceDocs(repoRoot) {
 export function findUndocumentedSchemaKeys(schema, markdownText) {
   const rows = new Map();
   for (const line of markdownText.split(/\r?\n/)) {
-    const match = /^- `([^`]+)` \(([^)]*)\): (.*)$/.exec(line);
+    // Type labels can hold their own parentheses, such as `(string | object)[]`,
+    // so match up to the requiredness marker instead of the first `)`.
+    const match = /^- `([^`]+)` \((.*?), (?:required|optional)\): (.*)$/.exec(line);
     if (match !== null) {
       rows.set(match[1], match[3]);
     }

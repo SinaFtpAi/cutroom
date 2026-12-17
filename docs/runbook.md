@@ -86,9 +86,9 @@ doctor` reports which mechanism is active. If no mechanism works, doctor
   time, even when `--jobs` is above one, so two 4K streams are never decoded
   together.
 - **Disk headroom.** `cutroom doctor` fails when free disk space falls below
-  10 GiB (`CR-E9123`). Before heavy work, `cutroom plan` and the `run` plan
-  summary report estimated disk from the source footage; keep enough free
-  space for the workspace cache and new render generations.
+  10 GiB (`CR-E9123`). Before heavy work, the `cutroom run` plan summary
+  reports estimated disk from the source footage; keep enough free space for
+  the workspace cache and new render generations.
 
 ## Caches
 
@@ -109,9 +109,9 @@ changed edit reruns only the affected nodes.
 - **Edit run state** (`<edit>/.cutroom/`): per-edit cache blobs, run
   records under `runs/<run-id>/`, and the run lock. `run` writes state
   atomically, so an interrupted run resumes from completed nodes and
-  validates recorded outputs before reusing them. Use `cutroom plan
---explain` to see cache hits and misses; do not edit run state files by
-  hand.
+  validates recorded outputs before reusing them. The `cutroom run` plan
+  summary reports how many nodes are cached before execution starts; do not
+  edit run state files by hand.
 - **Home caches** (`~/.cache/cutroom/`): home for the heavy lock
   directory, the bench media cache (`~/.cache/cutroom/bench`) and real-world
   test outputs; the GPU lock lives beside it in `~/.cache/sina-tools/`.

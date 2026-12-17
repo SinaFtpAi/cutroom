@@ -9,7 +9,7 @@ Block manifest (block.yaml) declaring a graphics block, its layers, duration and
 - `version` (const 1, required): Schema version of this block manifest; only version 1 exists.
 - `name` (string, required): Block manifest name, such as series/counter.
 - `description` (string, required): What this block does, in one or two sentences for cue writers.
-- `layer` (back | front | wall | full[], required): Graphics layers this block may be placed on.
+- `layer` ((back | front | wall | full)[], required): Graphics layers this block may be placed on.
 - `duration` (object, required): Minimum and default on-screen durations in seconds.
 - `duration.min_s` (number, required): Minimum on-screen time in seconds.
 - `duration.default` (number | const "until_segment_end", required): Default duration in seconds, or until_segment_end.

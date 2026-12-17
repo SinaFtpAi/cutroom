@@ -99,8 +99,9 @@ would do without starting it, run:
 "$CUTROOM_CLI" plan .
 ```
 
-`plan` lists the nodes to run, how many are cached, and estimated time and
-disk. Add `--explain` to see why each node is a cache hit or miss.
+`plan` prints the edit path and one line per node with its id and kind.
+Add `--explain` to print each node's cache decision. `plan` does not read
+previous run state, so every node reports that it has no cached result.
 
 ## 5. Render and check the story
 
@@ -111,8 +112,10 @@ Run the pipeline:
 ```
 
 `run` executes the plan under the machine locks and memory caps, and prints
-the plan summary before any node starts. The first run renders every node;
-later runs reuse cached results and resume after an interruption. When the
+the plan summary before any node starts: nodes to run, cached count,
+estimated time and estimated disk from the source footage. The first run
+renders every node; later runs reuse cached results and resume after an
+interruption. When the
 final video node finishes, `run` publishes it under
 `renders/generations/<generation-id>/final.mp4` and updates
 `renders/current.json`, then prints the final video path.

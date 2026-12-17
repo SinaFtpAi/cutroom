@@ -23,6 +23,7 @@ interface DocsGeneratorModule {
   renderReferenceDocs: (targetRepoRoot: string) => Readonly<Record<string, string>>;
   findUndocumentedSchemaKeys: (schema: unknown, markdownText: string) => string[];
   findUndocumentedFindingCodes: (registrySourceText: string, markdownText: string) => string[];
+  formatSchemaType: (schema: unknown) => string;
 }
 
 /** One schema kind and the generated reference page that documents it. */
@@ -55,13 +56,15 @@ async function loadDocsGeneratorModule(): Promise<DocsGeneratorModule> {
   const renderReferenceDocs = record.renderReferenceDocs;
   const findUndocumentedSchemaKeys = record.findUndocumentedSchemaKeys;
   const findUndocumentedFindingCodes = record.findUndocumentedFindingCodes;
+  const formatSchemaType = record.formatSchemaType;
   if (
     typeof renderReferenceDocs !== 'function' ||
     typeof findUndocumentedSchemaKeys !== 'function' ||
-    typeof findUndocumentedFindingCodes !== 'function'
+    typeof findUndocumentedFindingCodes !== 'function' ||
+    typeof formatSchemaType !== 'function'
   ) {
     throw new Error(
-      'gen-docs.mjs must export renderReferenceDocs, findUndocumentedSchemaKeys and findUndocumentedFindingCodes',
+      'gen-docs.mjs must export renderReferenceDocs, findUndocumentedSchemaKeys, findUndocumentedFindingCodes and formatSchemaType',
     );
   }
   return {
@@ -70,6 +73,7 @@ async function loadDocsGeneratorModule(): Promise<DocsGeneratorModule> {
       findUndocumentedSchemaKeys as DocsGeneratorModule['findUndocumentedSchemaKeys'],
     findUndocumentedFindingCodes:
       findUndocumentedFindingCodes as DocsGeneratorModule['findUndocumentedFindingCodes'],
+    formatSchemaType: formatSchemaType as DocsGeneratorModule['formatSchemaType'],
   };
 }
 
@@ -120,6 +124,41 @@ describe('docs generator exports', () => {
       generator.findUndocumentedSchemaKeys(
         schema,
         `${incompletePage}- \`new_key\` (string, optional): New key.\n`,
+      ),
+    ).toEqual([]);
+  });
+
+  it('wraps non-atomic array item type labels in parentheses', async () => {
+    const generator = await loadDocsGeneratorModule();
+    expect(
+      generator.formatSchemaType({
+        type: 'array',
+        items: { anyOf: [{ type: 'string' }, { type: 'object' }] },
+      }),
+    ).toBe('(string | object)[]');
+    expect(
+      generator.formatSchemaType({
+        type: 'array',
+        items: { enum: ['back', 'front', 'wall', 'full'] },
+      }),
+    ).toBe('(back | front | wall | full)[]');
+    expect(generator.formatSchemaType({ type: 'array', items: { type: 'string' } })).toBe(
+      'string[]',
+    );
+    const schema: unknown = {
+      type: 'object',
+      properties: {
+        items: {
+          type: 'array',
+          items: { anyOf: [{ type: 'string' }, { type: 'object' }] },
+          description: 'Chosen items.',
+        },
+      },
+    };
+    expect(
+      generator.findUndocumentedSchemaKeys(
+        schema,
+        '- `items` ((string | object)[], optional): Chosen items.\n',
       ),
     ).toEqual([]);
   });
@@ -183,6 +222,31 @@ describe('generated reference docs (task P11.11)', () => {
         expected[relativePath],
       );
     }
+  });
+
+  it('describes plan output and keeps cache and disk estimates in the run summary', () => {
+    const quickstart = readFileSync(join(repoRoot, 'docs', 'quickstart.md'), 'utf8').replace(
+      /\s+/g,
+      ' ',
+    );
+    const runbook = readFileSync(join(repoRoot, 'docs', 'runbook.md'), 'utf8').replace(/\s+/g, ' ');
+    expect(quickstart).toContain(
+      '`plan` prints the edit path and one line per node with its id and kind.',
+    );
+    expect(quickstart).toContain(
+      '`plan` does not read previous run state, so every node reports that it has no cached result.',
+    );
+    expect(quickstart).not.toContain('`plan` lists the nodes to run, how many are cached');
+    expect(quickstart).toContain(
+      'the plan summary before any node starts: nodes to run, cached count, estimated time and estimated disk from the source footage.',
+    );
+    expect(runbook).toContain(
+      'the `cutroom run` plan summary reports estimated disk from the source footage',
+    );
+    expect(runbook).toContain(
+      'The `cutroom run` plan summary reports how many nodes are cached before execution starts',
+    );
+    expect(runbook).not.toContain('`cutroom plan`');
   });
 
   it('links the documentation set from docs/README.md and the server runbook from the workstation runbook', () => {

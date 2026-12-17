@@ -105,7 +105,7 @@ Preset file for one creator and kind (reel, story or youtube); a layer may set o
 - `transcribe.align` (boolean, optional): Whether word-level alignment runs after transcription.
 - `transcribe.model` (string, optional): Cloud transcription model name; only used with the gemini engine.
 - `review` (object, optional): Review stills and critic toggle.
-- `review.stills` (string | number[], optional): Stills to capture for review: named sets such as cuts or anchors, or offsets in seconds.
+- `review.stills` ((string | number)[], optional): Stills to capture for review: named sets such as cuts or anchors, or offsets in seconds.
 - `review.critic` (boolean, optional): Whether an automated critic reviews the cut.
 - `youtube` (object, optional): YouTube publish settings: chapters and thumbnail.
 - `youtube.chapters_enabled` (boolean, optional): Whether chapter metadata is written for this preset. Default: `true`.
@@ -121,4 +121,4 @@ Preset file for one creator and kind (reel, story or youtube); a layer may set o
 - `render.draft.encode` (ultrafast | superfast | veryfast | faster | fast | medium | slow | slower | veryslow, optional): x264 encode preset for draft renders, such as veryfast.
 - `render.final` (object, optional): Final render profile settings: the x264 encode preset.
 - `render.final.encode` (ultrafast | superfast | veryfast | faster | fast | medium | slow | slower | veryslow, optional): x264 encode preset for final renders, such as slow.
-- `stations` (script | takes | rough-cut | look | captions | graphics-sound | final[], optional): The stations this format uses, in line order, without repeats.
+- `stations` ((script | takes | rough-cut | look | captions | graphics-sound | final)[], optional): The stations this format uses, in line order, without repeats.

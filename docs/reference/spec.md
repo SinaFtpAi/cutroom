@@ -81,6 +81,6 @@ Edit spec (edit.yaml); times are source seconds at the edge and the compiler con
 - `chapters` (object[], optional): Chapters are only allowed on YouTube edits. Starts are output-timeline seconds, beginning at 0 and strictly increasing.
 - `chapters[].title` (string, required): Chapter title shown on the rough cut and in the export metadata.
 - `chapters[].at` (number, required): Chapter start in seconds on the output timeline; the first chapter starts at 0.
-- `export` (string | object[], optional): Exports to make from this edit, such as reel.
+- `export` ((string | object)[], optional): Exports to make from this edit, such as reel.
 - `export[].preset` (string, required): Workspace export preset name, such as feed45.
 - `overrides` (object, optional): Deep-merged overrides over the resolved preset, keyed like preset sections.
