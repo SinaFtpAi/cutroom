@@ -2,7 +2,7 @@
 
 Owner: root. Updated after every merge, phase event and pause. Shape: `templates/status.md`.
 
-- **Updated:** 2026-12-17 18:30 (+03:30) — `train/48` (`P11.21`) merging to `origin/integration` (**172 / 185 planned P0-P14 tasks merged = 93.0%**, all Phase 11 agent tasks complete)
+- **Updated:** 2026-12-17 18:50 (+03:30) — `train/49` (`P14.11`) merging to `origin/integration` (**173 / 185 planned P0-P14 tasks merged = 93.5%**, all 30 skills reachable)
 - **Phase:** P14 tail + P15 endgame (Phases 0-6, 8-9, 13 all agent tasks merged; P7, P10-P12, P14 finishing; P15 queued in order)
 - **How to resume:** `ember/cr_task.py` on `OpenCode Go 2` (`opencode-go/deepseek-v4.1-flash#high`, cap <= 6 concurrent workers); root on `agy pink` (`gemini-4-neon-medium`); Codex/Opus on hold until Sina asks; `w1:pCB` notified after P15.01-P15.06.
 
@@ -26,12 +26,11 @@ Owner: root. Updated after every merge, phase event and pause. Shape: `templates
 | P11 | 20/21 | 1 | `P11.20` and `P11.21` landed; only human tail `P11.12` remains |
 | P12 | 8/9 | 1 | Human tail `P12.07` |
 | P13 | 10/10 | 0 | All tasks merged |
-| P14 | 4/11 | 7 | `P14.04` (fix r2), `P14.11` (fix r1), `P14.08` (escalated), human tail `P14.03/05/06/07` |
+| P14 | 5/11 | 6 | `P14.11` landed in `train/49`; `P14.04` (r2 review), `P14.08` (escalated), human tail `P14.03/05/06/07` |
 | P15 | 0/9 | 9 | Endgame hardening, local mode, `w1:pCB` review loop, Reel 16 proof, UI review (`D-48`..`D-56`) |
 
-## Active workers (2 / 6 cap)
-- `P14.04` (`Soak test`): in r2 fix on `OpenCode Go 2`
-- `P14.11` (`Last skills and the skill evals`): in r1 fix on `OpenCode Go 2`
+## Active workers (1 / 6 cap)
+- `P14.04` (`Soak test`): in r2 review on `OpenCode Go 2`
 
 ## Next
 1. Land `P11.21`, `P14.04`, `P14.11`, and resolve `P14.08` (Cutroom findings 2-7 + handover split).
