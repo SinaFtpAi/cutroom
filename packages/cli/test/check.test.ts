@@ -1583,6 +1583,110 @@ describe('cutroom check P7.13 seeded reel, framing and build faults', () => {
     }
   }, 120_000);
 
+  it('does not report CR-E7723 across a same-segment shot punch-in', async () => {
+    const dir = makeFramingWorkspace(FRAMING_PROBE);
+    try {
+      writeCameraDocument(dir, [
+        ...steadyCameraRows({
+          seg: 'L01',
+          shot: 0,
+          startFrame: 0,
+          frames: 60,
+          layout: 'F',
+          zoom: 1,
+          x0: 0,
+          y0: 0,
+          scale: 0.5,
+        }),
+        ...steadyCameraRows({
+          seg: 'L01',
+          shot: 1,
+          startFrame: 60,
+          frames: 60,
+          layout: 'S',
+          zoom: 1.5,
+          x0: 300,
+          y0: 0,
+          scale: 0.5,
+        }),
+      ]);
+      const { envelope } = await checkJson([dir], dir);
+      expect(envelope.findings.map((item) => item.code)).not.toContain('CR-E7723');
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
+  it('does not merge static holds across a same-segment shot cut', async () => {
+    const dir = makeFramingWorkspace(FRAMING_PROBE);
+    try {
+      writeCameraDocument(dir, [
+        ...steadyCameraRows({
+          seg: 'L01',
+          shot: 0,
+          startFrame: 0,
+          frames: 60,
+          layout: 'F',
+          zoom: 1,
+          x0: 0,
+          y0: 0,
+          scale: 0.5,
+        }),
+        ...steadyCameraRows({
+          seg: 'L01',
+          shot: 1,
+          startFrame: 60,
+          frames: 60,
+          layout: 'F',
+          zoom: 1,
+          x0: 0,
+          y0: 0,
+          scale: 0.5,
+        }),
+      ]);
+      const { envelope } = await checkJson([dir], dir);
+      expect(envelope.findings.map((item) => item.code)).not.toContain('CR-E7722');
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
+  it('does not report CR-E7715 for a generated dark-card lower third', async () => {
+    const dir = makeWorkspace({
+      blocks: ['starter/lt-dark-card'],
+      cueLines: [
+        '  - block: starter/lt-dark-card',
+        '    at: { segment: L01 }',
+        '    layer: front',
+        '    vars: { name: "مریم احمدی", role: "پژوهشگر حافظه و یادگیری" }',
+      ],
+    });
+    try {
+      const { envelope } = await checkJson([dir], dir);
+      expect(envelope.findings.map((item) => item.code)).not.toContain('CR-E7715');
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
+  it('does not report CR-E7715 for a generated logo reveal rule', async () => {
+    const dir = makeWorkspace({
+      blocks: ['starter/logo-reveal'],
+      cueLines: [
+        '  - block: starter/logo-reveal',
+        '    at: { segment: L01 }',
+        '    layer: full',
+        '    vars: { brand: "استودیو نور", tagline: "سازنده محتوای آموزشی" }',
+      ],
+    });
+    try {
+      const { envelope } = await checkJson([dir], dir);
+      expect(envelope.findings.map((item) => item.code)).not.toContain('CR-E7715');
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
   it('reports CR-E7720 for a same-zoom splice between consecutive takes', async () => {
     const dir = makeWorkspace();
     try {
