@@ -1,5 +1,5 @@
 import { Command } from 'commander';
-import { applyDeprecatedEnvAliases } from '@cutwright/core';
+import { applyDeprecatedEnvAliases } from './env-aliases.js';
 
 import type { CliIO, CommandOutcome } from './render.js';
 import {
