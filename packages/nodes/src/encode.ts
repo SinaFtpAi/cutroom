@@ -13,6 +13,7 @@ import {
   hashFileSha256,
   tempSiblingPath,
 } from './internal/media-helpers.js';
+import { ExportParamsSchema, exportNode } from './export.js';
 
 /**
  * The `encode` node kind and the shared profile encode (task P8.08):
@@ -137,6 +138,37 @@ export const EncodeParamsSchema = z
       .enum(X264_PRESET_NAMES)
       .optional()
       .describe('x264 encode preset overriding the profile default.'),
+    format: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe('Primary export name from the preset format for final delivery publishing.'),
+    exports: z
+      .array(z.string().trim().min(1).describe('One requested export name.'))
+      .optional()
+      .describe('Export names the edit requests; triggers final export presets and publishing.'),
+    slug: z
+      .string()
+      .trim()
+      .regex(
+        /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
+        'Export slug must be lowercase words joined by single dashes.',
+      )
+      .optional()
+      .describe('Slug prefix of each published final file name.'),
+    rendersDir: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe('Folder the finished <slug>-<export>.mp4 files are copied into.'),
+    presetsFile: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe('Exports presets YAML file; defaults to presets/base/exports.yaml.'),
   })
   .refine((params) => (params.width === undefined) === (params.height === undefined), {
     error: 'Profile target size needs both width and height, or neither; pass both or omit both.',
@@ -645,9 +677,13 @@ export function createEncodeNode(): NodeKind<EncodeParams, { video: 'video' }> {
     version: ENCODE_NODE_VERSION,
     params: EncodeParamsSchema,
     inputs: { video: 'video' },
+    // Reframe windows wired by compile() for non-9:16 exports (R-25):
+    // accepted in both profiles, consumed by final export publishing.
+    optionalInputs: { windows: 'json' },
     outputs: { video: 'video' },
     resources: { heavy: true, memoryMb: ENCODE_MEMORY_MB, decoders4k: 1 },
     deterministic: true,
+    paramFilePaths: (params) => (params.presetsFile === undefined ? [] : [params.presetsFile]),
     async execute(ctx: NodeContext<EncodeParams>): Promise<Record<'video', Asset>> {
       const video = ctx.inputs.video;
       if (video === undefined) {
@@ -659,6 +695,26 @@ export function createEncodeNode(): NodeKind<EncodeParams, { video: 'video' }> {
         );
       }
       const isDraft = ctx.params.profile === 'draft';
+      const hasExportPublishing =
+        !isDraft &&
+        (ctx.inputs.windows !== undefined ||
+          ctx.params.format !== undefined ||
+          (ctx.params.exports !== undefined && ctx.params.exports.length > 0) ||
+          ctx.params.rendersDir !== undefined ||
+          ctx.params.presetsFile !== undefined);
+      if (hasExportPublishing) {
+        const exportParams = ExportParamsSchema.parse({
+          format: ctx.params.format ?? 'reel',
+          exports: ctx.params.exports ?? [],
+          slug: ctx.params.slug ?? 'edit',
+          ...(ctx.params.rendersDir === undefined ? {} : { rendersDir: ctx.params.rendersDir }),
+          ...(ctx.params.presetsFile === undefined ? {} : { presetsFile: ctx.params.presetsFile }),
+        });
+        return exportNode.execute({
+          ...ctx,
+          params: exportParams,
+        });
+      }
       const asset = await executeProfileEncode({
         source: video,
         profile: ctx.params.profile,

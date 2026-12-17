@@ -1345,11 +1345,14 @@ describe('compile graph shapes', () => {
     expect(planNode(plan, 'loudness').params).toMatchObject({
       master: { lufs: -14, truePeakDb: -1.5, limiter: 0.89 },
     });
-    expect(planNode(plan, 'encode').params).toEqual({
+    expect(planNode(plan, 'encode').params).toMatchObject({
       profile: 'final',
       width: 1080,
       height: 1920,
       encodePreset: 'slow',
+      format: 'reel',
+      exports: ['reel'],
+      slug: 'reel-min',
     });
   });
 });
@@ -2178,13 +2181,16 @@ describe('compile declared shape choices', () => {
     expect(plan.edges).toContainEqual(['align:source-A', 'match-takes']);
   });
 
-  it('resolves the reel encode params from the render profile (audit #5b M4)', () => {
+  it('resolves the reel encode params from the render profile (audit #5b M4, R-25)', () => {
     const plan = compileExample('examples/reel-min');
-    expect(planNode(plan, 'encode').params).toEqual({
+    expect(planNode(plan, 'encode').params).toMatchObject({
       profile: 'final',
       width: 1080,
       height: 1920,
       encodePreset: 'slow',
+      format: 'reel',
+      exports: ['reel'],
+      slug: 'reel-min',
     });
     // Draft: the 1080x1920 format scaled to 720 high stays even
     // (405 rounds to 406), with the fast draft encode preset.
@@ -2197,6 +2203,26 @@ describe('compile declared shape choices', () => {
     });
     expect(planNode(plan, 'loudness').params).toMatchObject({
       master: { lufs: -14, truePeakDb: -1.5, limiter: 0.89 },
+    });
+  });
+
+  it('wires reframe windows and export presets for a non-9:16 reel (R-25)', () => {
+    const baseEdit = loadRepoYaml('examples/reel-min/edit.yaml', EditSchema);
+    const edit = EditSchema.parse({
+      ...baseEdit,
+      export: ['reel', 'feed45'],
+    });
+    const preset = resolveExamplePreset('examples/reel-min');
+    const editDir = exampleEditDir('examples/reel-min');
+    const plan = compile(edit, preset, { editDir });
+    const encode = planNode(plan, 'encode');
+    expect(encode.inputs.windows).toBeDefined();
+    expect(encode.params).toMatchObject({
+      profile: 'final',
+      format: 'reel',
+      exports: ['reel', 'feed45'],
+      slug: 'reel-min',
+      rendersDir: join(editDir, 'renders'),
     });
   });
 

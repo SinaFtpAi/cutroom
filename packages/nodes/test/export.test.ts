@@ -5,6 +5,7 @@ import { basename, join } from 'node:path';
 
 import type { Asset, Finding, NodeContext } from '@cutroom/core';
 import { CutroomError, toFrame } from '@cutroom/core';
+import { probeMedia } from '@cutroom/media';
 import type { MediaProbe } from '@cutroom/media';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -35,8 +36,10 @@ import type {
 } from '../src/export.js';
 import {
   EXPORT_MEMORY_MB as INDEX_EXPORT_MEMORY_MB,
+  EncodeParamsSchema,
   ExportParamsSchema as IndexExportParamsSchema,
   createExportNode as indexCreateExportNode,
+  encodeNode,
   exportNode as indexExportNode,
 } from '../src/index.js';
 
@@ -1299,4 +1302,58 @@ describe('encode node (export.ts)', () => {
       expect(JSON.parse(readFileSync(qaRun.report.path, 'utf8'))).toMatchObject({ ok: true });
     }
   }, 600_000);
+
+  it('unifies encodeNode with non-9:16 reframe windows in final while preserving draft profile (R-25)', async () => {
+    expect(encodeNode.optionalInputs?.windows).toBe('json');
+    const dir = scratchDirFor('r25-unification');
+    const rendersDir = join(dir, 'renders');
+    const windows = windowsAsset(dir);
+
+    const finalBase = makeContext(
+      { format: 'reel', exports: ['reel', 'feed45'], slug: 'demo', rendersDir },
+      { video: fileAsset(fixtureVideo, 'video'), windows },
+    );
+    const finalParams = EncodeParamsSchema.parse({
+      profile: 'final',
+      width: 1080,
+      height: 1920,
+      encodePreset: 'slow',
+      format: 'reel',
+      exports: ['reel', 'feed45'],
+      slug: 'demo',
+      rendersDir,
+    });
+    const finalResult = await encodeNode.execute({
+      ...finalBase.ctx,
+      params: finalParams,
+    });
+    expect(basename(finalResult.video.path)).toBe('demo-reel.mp4');
+    const reelPublished = join(rendersDir, 'demo-reel.mp4');
+    const feed45Published = join(rendersDir, 'demo-feed45.mp4');
+    expect(existsSync(reelPublished)).toBe(true);
+    expect(existsSync(feed45Published)).toBe(true);
+    const feed45Probe = await probeMedia(feed45Published);
+    expect(feed45Probe.video?.width).toBe(1080);
+    expect(feed45Probe.video?.height).toBe(1350);
+
+    const draftDir = join(dir, 'draft-renders');
+    const draftBase = makeContext(
+      { format: 'reel', exports: ['reel'], slug: 'demo', rendersDir: draftDir },
+      { video: fileAsset(fixtureVideo, 'video'), windows },
+    );
+    const draftParams = EncodeParamsSchema.parse({
+      profile: 'draft',
+      width: 406,
+      height: 720,
+      encodePreset: 'veryfast',
+    });
+    const draftResult = await encodeNode.execute({
+      ...draftBase.ctx,
+      params: draftParams,
+    });
+    const draftProbe = await probeMedia(draftResult.video.path);
+    expect(draftProbe.video?.width).toBe(406);
+    expect(draftProbe.video?.height).toBe(720);
+    expect(existsSync(draftDir)).toBe(false);
+  }, 180_000);
 });

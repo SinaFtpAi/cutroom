@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { basename, isAbsolute, join } from 'node:path';
 
 import { z } from 'zod';
 
@@ -2476,16 +2476,34 @@ function nodeParams(kind: string, context: NodeParamsContext): Record<string, un
           limiter: master.limiter,
         },
       };
-    case 'encode':
+    case 'encode': {
       // Profile params the real `encode` kind accepts (audit #5b
-      // M4): the chosen profile resolved against the preset format
-      // and `render` section, replacing the old format/exports pair
-      // the node's strict schema refused.
-      return resolveProfileEncodeParams(
-        context.renderProfile ?? 'final',
+      // M4, unified with P6.05 export publishing under R-25): the
+      // chosen profile resolved against the preset format and
+      // `render` section, plus final export preset/publishing params
+      // whenever a final edit declares explicit `export` entries.
+      const profile = context.renderProfile ?? 'final';
+      const baseParams = resolveProfileEncodeParams(
+        profile,
         { width: format.width, height: format.height },
         preset.render,
       );
+      const requestedExports = (edit.export ?? []).map((entry) =>
+        typeof entry === 'string' ? entry : entry.preset,
+      );
+      if (profile === 'final' && requestedExports.length > 0) {
+        const folderSlug = basename(editDir);
+        const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(folderSlug) ? folderSlug : 'edit';
+        return {
+          ...baseParams,
+          format: format.export,
+          exports: requestedExports,
+          slug,
+          rendersDir: join(editDir, 'renders'),
+        };
+      }
+      return baseParams;
+    }
     case 'encode-final': {
       // Fail early (constitution C4): an export profile the node does
       // not implement, or a libass engine without the fonts directory
