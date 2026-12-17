@@ -1,0 +1,7 @@
+# Golden set for demo-en/story (F-83).
+# Each entry names an approved demo edit under examples/ and gives one line
+# on why it sets the bar for this format.
+- edit: 01-morning-breath
+  why: Opens on a picture the viewer can see and ends on one small action the story playbook asks for.
+- edit: 02-desk-action
+  why: Keeps one moment across two readable cards and ends on a concrete action instead of a summary.

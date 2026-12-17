@@ -1,0 +1,7 @@
+# Golden set for demo-en/reel (F-83).
+# Each entry names an approved demo edit under examples/ and gives one line
+# on why it sets the bar for this format.
+- edit: 01-one-clear-point
+  why: Opens on the single point in one spoken line and closes on the concrete example the format asks for.
+- edit: 02-one-cut-one-reason
+  why: Gives every cut a visible reason, a new thought and a removed pause.

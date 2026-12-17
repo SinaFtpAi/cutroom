@@ -1,0 +1,20 @@
+# Golden edit for demo-fa/story: one moment with a small closing action.
+version: 1
+kind: story
+preset: demo-fa/story
+title: یک اقدام کوچک
+sources:
+  - id: A
+    path: footage/host.mp4
+script: script.yaml
+segments:
+  - id: L01
+    source: A
+    in: 0.0
+    out: 2.4
+  - id: L02
+    source: A
+    in: 2.8
+    out: 5.2
+export:
+  - story

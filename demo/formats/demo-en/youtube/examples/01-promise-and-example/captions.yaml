@@ -1,0 +1,8 @@
+# Worked example: the approved caption list for this golden edit, in the
+# edit `captions.overrides` shape (word count, text, optional highlight).
+L01:
+  - [5, 'This video shows one clear']
+  - [3, 'idea in action.', { highlight: { idea: brand } }]
+L02:
+  - [5, 'Each chapter gives one example', { highlight: { example: brand } }]
+  - [3, 'you can copy.']

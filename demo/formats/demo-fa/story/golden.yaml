@@ -1,0 +1,7 @@
+# Golden set for demo-fa/story (F-83).
+# Each entry names an approved demo edit under examples/ and gives one line
+# on why it sets the bar for this format.
+- edit: 01-morning-breath
+  why: Opens on a visible morning picture and ends on one small action the viewer can copy.
+- edit: 02-desk-action
+  why: Keeps one moment across two cards and ends on a small concrete action.
