@@ -1,7 +1,5 @@
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
-
-import { resolveGpuLockPath } from '@cutroom/core';
+import { join } from 'node:path';
 
 import { attempt, doctorFinding, failed, formatGiB, passed, systemAction } from './checks.js';
 import type { DoctorCheckContext, DoctorCheckOutcome } from './checks.js';
@@ -354,7 +352,10 @@ export async function checkLockDir(context: DoctorCheckContext): Promise<DoctorC
   const name = 'Lock directories';
   const homeDirectory = homedir();
   const heavyDirectory = join(homeDirectory, '.cache', 'cutroom');
-  const gpuDirectory = dirname(resolveGpuLockPath());
+  // Use the effective folder passed in the context (resolved from the
+  // doctor env), not process.env, so the detail, finding and fix name
+  // the directory the lock probe actually created.
+  const gpuDirectory = context.gpuLockDirectory;
   const hint = `Create the lock directories with: mkdir -p ${heavyDirectory} ${gpuDirectory} && chmod u+w ${heavyDirectory} ${gpuDirectory}.`;
   const fixAction = systemAction(
     checkId,
