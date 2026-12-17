@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -34,7 +35,13 @@ import type {
 } from '@cutroom/graphics';
 import { loudnormMeasure, parseLoudnormMeasurement, probeMedia, run } from '@cutroom/media';
 import type { MediaProbe } from '@cutroom/media';
-import { discoverBlockSources, readMeasuredTimeline } from '@cutroom/nodes';
+import {
+  CameraDocumentSchema,
+  buildCompositeArgs,
+  discoverBlockSources,
+  readMeasuredTimeline,
+} from '@cutroom/nodes';
+import type { CameraDocument } from '@cutroom/nodes';
 import {
   CHECK_BROWSER_FAILED_CODE,
   CHECK_LOUDNESS_CODE,
@@ -83,6 +90,8 @@ import type {
   MatteScaleSample,
   MediaEdgeSample,
   MotionSample,
+  PageFramingFacts,
+  PageHeadTrack,
   PageSnapshot,
   ReelLineRecord,
   RunPageAuditsResult,
@@ -260,6 +269,14 @@ interface PersistedTimelineArtifacts {
   wordsAvailable: boolean;
   /** Timed caption groups in timeline frames, empty when none were found. */
   captionGroups: PersistedCaptionGroup[];
+  /** Persisted camera document path, when the run wrote one. */
+  cameraPath?: string;
+  /** Persisted matte alpha path, when the run wrote one. */
+  mattePath?: string;
+  /** Persisted base picture path, when the run wrote one. */
+  basePath?: string;
+  /** Persisted head-track JSON path, when the run wrote one. */
+  headPath?: string;
 }
 
 /** Run folder id `run.ts` writes the current run under, beside the edit. */
@@ -393,6 +410,10 @@ function readJsonArtifact(filePath: string): unknown {
 async function persistedArtifactPaths(editDir: string): Promise<{
   wordsPath?: string;
   captionsPath?: string;
+  cameraPath?: string;
+  mattePath?: string;
+  basePath?: string;
+  headPath?: string;
 }> {
   let state;
   try {
@@ -407,6 +428,10 @@ async function persistedArtifactPaths(editDir: string): Promise<{
   }
   let wordsPath: string | undefined;
   let captionsPath: string | undefined;
+  let cameraPath: string | undefined;
+  let mattePath: string | undefined;
+  let basePath: string | undefined;
+  let headPath: string | undefined;
   for (const nodeId of Object.keys(state.nodes).sort()) {
     const record = state.nodes[nodeId];
     const paths = record?.outputPaths;
@@ -419,10 +444,26 @@ async function persistedArtifactPaths(editDir: string): Promise<{
     if (typeof paths.captionsAss === 'string' && existsSync(paths.captionsAss)) {
       captionsPath = paths.captionsAss;
     }
+    if (typeof paths.camera === 'string' && existsSync(paths.camera)) {
+      cameraPath = paths.camera;
+    }
+    if (typeof paths.matte === 'string' && existsSync(paths.matte)) {
+      mattePath = paths.matte;
+    }
+    if (typeof paths.base === 'string' && existsSync(paths.base)) {
+      basePath = paths.base;
+    }
+    if (typeof paths.head === 'string' && existsSync(paths.head)) {
+      headPath = paths.head;
+    }
   }
   return {
     ...(wordsPath === undefined ? {} : { wordsPath }),
     ...(captionsPath === undefined ? {} : { captionsPath }),
+    ...(cameraPath === undefined ? {} : { cameraPath }),
+    ...(mattePath === undefined ? {} : { mattePath }),
+    ...(basePath === undefined ? {} : { basePath }),
+    ...(headPath === undefined ? {} : { headPath }),
   };
 }
 
@@ -503,7 +544,381 @@ async function loadPersistedTimelineArtifacts(
     const document = readJsonArtifact(paths.captionsPath);
     captionGroups = parsePersistedCaptionGroups(document) ?? [];
   }
-  return { words, wordsAvailable, captionGroups };
+  return {
+    words,
+    wordsAvailable,
+    captionGroups,
+    ...(paths.cameraPath === undefined ? {} : { cameraPath: paths.cameraPath }),
+    ...(paths.mattePath === undefined ? {} : { mattePath: paths.mattePath }),
+    ...(paths.basePath === undefined ? {} : { basePath: paths.basePath }),
+    ...(paths.headPath === undefined ? {} : { headPath: paths.headPath }),
+  };
+}
+
+/**
+ * Share of the composition height assumed between the top of the head
+ * and the lower lip when reading camera rows: the head track stores the
+ * head top only, while the lip gap guard needs the lower face edge.
+ */
+const HEAD_TOP_TO_LOWER_LIP_SHARE = 0.25;
+
+/**
+ * Production framing facts for the generated layer pages and per-frame
+ * head tracks, derived from the real camera, edit and cue data so the
+ * page guards run on real reels instead of only fixture markup.
+ */
+interface ProductionFramingData {
+  /** Global framing facts published on every generated page. */
+  pageFacts: PageFramingFacts;
+  /** Head-track values keyed by timeline frame. */
+  headTracks: Map<number, PageHeadTrack>;
+}
+
+/**
+ * Parses one persisted `camera.json` document at the file boundary.
+ *
+ * @param cameraPath - Persisted camera document path, when run state names one.
+ * @returns The validated camera document, or undefined when absent or invalid.
+ */
+function readPersistedCamera(cameraPath: string | undefined): CameraDocument | undefined {
+  if (cameraPath === undefined) {
+    return undefined;
+  }
+  const parsed = CameraDocumentSchema.safeParse(readJsonArtifact(cameraPath));
+  return parsed.success ? parsed.data : undefined;
+}
+
+/**
+ * Reads optional head rows from a persisted head-track JSON document
+ * (the camera row path is preferred when both exist).
+ *
+ * @param headPath - Persisted head JSON path, when run state names one.
+ * @param pageHeight - Composition height in pixels.
+ * @returns Head top and lower lip values keyed by timeline frame.
+ */
+function readPersistedHeadTracks(
+  headPath: string | undefined,
+  pageHeight: number,
+): Map<number, PageHeadTrack> {
+  const tracks = new Map<number, PageHeadTrack>();
+  if (headPath === undefined) {
+    return tracks;
+  }
+  const document = readJsonArtifact(headPath);
+  if (typeof document !== 'object' || document === null) {
+    return tracks;
+  }
+  const record = document as Record<string, unknown>;
+  const frames = record.frames;
+  if (!Array.isArray(frames)) {
+    return tracks;
+  }
+  const sourceHeight =
+    typeof record.height === 'number' && record.height > 0 ? record.height : pageHeight;
+  frames.forEach((entry, index) => {
+    let frame = index;
+    let headTopY: number | undefined;
+    if (Array.isArray(entry)) {
+      const top: unknown = (entry as unknown[])[0];
+      if (typeof top === 'number' && Number.isFinite(top)) {
+        headTopY = (top / sourceHeight) * pageHeight;
+      }
+    } else if (typeof entry === 'object' && entry !== null) {
+      const row = entry as Record<string, unknown>;
+      if (typeof row.frame === 'number' && Number.isInteger(row.frame)) {
+        frame = row.frame;
+      }
+      if (typeof row.y_share === 'number' && Number.isFinite(row.y_share)) {
+        headTopY = row.y_share * pageHeight;
+      }
+    }
+    if (headTopY !== undefined) {
+      tracks.set(frame, {
+        headTopY,
+        lowerLipY: headTopY + pageHeight * HEAD_TOP_TO_LOWER_LIP_SHARE,
+      });
+    }
+  });
+  return tracks;
+}
+
+/**
+ * Builds the framing facts a real `cutroom check` run publishes on its
+ * generated layer pages. Camera rows supply per-layout shot scales,
+ * frame-0 scale, static holds, motion samples and head tracks; edit
+ * shots are the fallback when no camera artifact was persisted yet.
+ * Background treatment comes from the reel cues so a paper and dark
+ * mix in one reel is visible without fixture markup.
+ *
+ * @param options - Edit, resolved cues, camera document, head path and page height.
+ * @returns Page framing facts and per-frame head tracks.
+ */
+function buildProductionFramingData(options: {
+  edit: Edit;
+  cues: readonly {
+    block: string;
+    vars: Readonly<Record<string, unknown>>;
+  }[];
+  camera: CameraDocument | undefined;
+  headPath: string | undefined;
+  pageHeight: number;
+}): ProductionFramingData {
+  const { edit, cues, camera, headPath, pageHeight } = options;
+  const matteScales: MatteScaleSample[] = [];
+  const frameScales: FrameScaleSample[] = [];
+  const staticHolds: StaticHoldSpan[] = [];
+  const motionSamples: MotionSample[] = [];
+  const headTracks = new Map<number, PageHeadTrack>();
+  const segmentList = Array.isArray(edit.segments) ? edit.segments : [];
+  if (camera !== undefined && camera.rows.length > 0) {
+    for (const row of camera.rows) {
+      if (row.f === row.shot_f0) {
+        matteScales.push({ layoutId: row.layout, matteScale: row.zoom });
+      }
+      if (row.head_top !== null) {
+        headTracks.set(row.f, {
+          headTopY: row.head_top,
+          lowerLipY: row.head_top + pageHeight * HEAD_TOP_TO_LOWER_LIP_SHARE,
+        });
+      }
+      motionSamples.push({ frame: row.f, x: row.x0, y: row.y0 });
+    }
+    const firstRow = camera.rows[0];
+    if (firstRow !== undefined) {
+      frameScales.push({ frame: 0, scale: firstRow.zoom });
+    }
+    // Consecutive identical camera windows are a static picture hold.
+    let runStart = 0;
+    const sameWindow = (
+      left: CameraDocument['rows'][number],
+      right: CameraDocument['rows'][number],
+    ) =>
+      left.layout === right.layout &&
+      left.x0 === right.x0 &&
+      left.y0 === right.y0 &&
+      left.scale === right.scale;
+    for (let index = 1; index <= camera.rows.length; index += 1) {
+      const previous = camera.rows[index - 1];
+      const current = camera.rows[index];
+      if (previous === undefined) {
+        continue;
+      }
+      if (current !== undefined && sameWindow(previous, current)) {
+        continue;
+      }
+      const startRow = camera.rows[runStart];
+      if (startRow !== undefined) {
+        staticHolds.push({
+          label: `${startRow.seg}-camera`,
+          startFrame: startRow.f,
+          endFrame: previous.f + 1,
+        });
+      }
+      runStart = index;
+    }
+  } else {
+    let layout = 'F';
+    let firstShotZoom: number | undefined;
+    for (const segment of segmentList) {
+      const shots = segment.shots ?? [];
+      for (const shot of shots) {
+        if (shot.layout !== undefined) {
+          layout = shot.layout;
+        }
+        const zoom = shot.zoom ?? 1;
+        firstShotZoom ??= zoom;
+        matteScales.push({ layoutId: layout, matteScale: zoom });
+      }
+    }
+    if (firstShotZoom !== undefined) {
+      frameScales.push({ frame: 0, scale: firstShotZoom });
+    }
+    if (headTracks.size === 0) {
+      for (const [frame, track] of readPersistedHeadTracks(headPath, pageHeight)) {
+        headTracks.set(frame, track);
+      }
+    }
+  }
+  const treatments = new Set<string>();
+  for (const cue of cues) {
+    const paper =
+      cue.block.endsWith('/paper-sheet') ||
+      cue.vars.on_paper === true ||
+      cue.vars.on_paper === 'true';
+    treatments.add(paper ? 'paper' : 'dark-room');
+  }
+  const dedupeMatteScales = new Map<string, MatteScaleSample>();
+  for (const sample of matteScales) {
+    dedupeMatteScales.set(`${sample.layoutId}\u0000${String(sample.matteScale)}`, sample);
+  }
+  const pageFacts: PageFramingFacts = {
+    ...(dedupeMatteScales.size === 0 ? {} : { matteScales: [...dedupeMatteScales.values()] }),
+    ...(treatments.size === 0 ? {} : { backgroundTreatments: [...treatments] }),
+    ...(frameScales.length === 0 ? {} : { frameScales }),
+    ...(staticHolds.length === 0 ? {} : { staticHolds }),
+    ...(motionSamples.length === 0 ? {} : { motionSamples }),
+  };
+  return { pageFacts, headTracks };
+}
+
+/**
+ * Appends the production framing publication to one generated layer
+ * page, so the browser extractor reads the same facts shape the seeds
+ * use, with the head track switched per sampled frame.
+ *
+ * @param pageFile - Generated layer page path.
+ * @param data - Production framing facts and head tracks.
+ */
+function publishFramingFactsOnPage(pageFile: string, data: ProductionFramingData): void {
+  const headMap: Record<string, PageHeadTrack> = {};
+  for (const [frame, track] of [...data.headTracks.entries()].sort(
+    (left, right) => left[0] - right[0],
+  )) {
+    headMap[String(frame)] = track;
+  }
+  const safeJson = (value: unknown): string =>
+    JSON.stringify(value).replaceAll('</script', '<\\/script');
+  const script =
+    `<script>(function(){var facts=${safeJson(data.pageFacts)};` +
+    `var tracks=${safeJson(headMap)};` +
+    `window.__CUTROOM_FRAMING__=facts;` +
+    `window.__CUTROOM_APPLY_FRAMING__=function(frame){` +
+    `var track=tracks[String(Math.round(frame))];` +
+    `if(track){facts.headTrack=track;}else{delete facts.headTrack;}` +
+    `};})();</script>`;
+  const html = readFileSync(pageFile, 'utf8');
+  const withFacts = html.includes('</body>')
+    ? html.replace('</body>', `${script}</body>`)
+    : `${html}${script}`;
+  writeFileSync(pageFile, withFacts, 'utf8');
+}
+
+/**
+ * Computes the mean person-matte alpha fraction inside one rectangle of
+ * a composition-sized grayscale frame.
+ *
+ * @param pixels - Gray alpha bytes, width times height.
+ * @param width - Frame width in pixels.
+ * @param height - Frame height in pixels.
+ * @param rect - Element bounding box in composition pixels.
+ * @returns Mean alpha share from 0 to 1.
+ */
+function meanMatteAlphaInRect(
+  pixels: Uint8Array,
+  width: number,
+  height: number,
+  rect: CheckRect,
+): number {
+  const left = Math.max(0, Math.min(width, Math.floor(rect.x)));
+  const top = Math.max(0, Math.min(height, Math.floor(rect.y)));
+  const right = Math.max(left, Math.min(width, Math.ceil(rect.x + rect.width)));
+  const bottom = Math.max(top, Math.min(height, Math.ceil(rect.y + rect.height)));
+  const count = (right - left) * (bottom - top);
+  if (count <= 0) {
+    return 0;
+  }
+  let total = 0;
+  for (let y = top; y < bottom; y += 1) {
+    for (let x = left; x < right; x += 1) {
+      total += pixels[y * width + x] ?? 0;
+    }
+  }
+  return total / (count * 255);
+}
+
+/**
+ * Attaches measured person-matte coverage to every framed element in
+ * the page snapshots from the persisted matte alpha video. A missing
+ * or unreadable matte skips measurement instead of guessing a value.
+ *
+ * @param snapshots - Page snapshots captured for framing audits.
+ * @param mattePath - Persisted matte alpha video path, when present.
+ * @param scratchDir - Scratch folder for extracted gray frames.
+ * @param context - Run context for ffmpeg and cancellation.
+ * @returns Snapshots with measured matte coverage where available.
+ */
+async function attachMatteAlpha(
+  snapshots: readonly PageSnapshot[],
+  mattePath: string | undefined,
+  scratchDir: string,
+  context: CommandContext,
+): Promise<PageSnapshot[]> {
+  if (mattePath === undefined) {
+    return [...snapshots];
+  }
+  const frameCache = new Map<string, Uint8Array | undefined>();
+  const framePixels = async (snapshot: PageSnapshot): Promise<Uint8Array | undefined> => {
+    const key = `${String(snapshot.frame)}:${String(snapshot.width)}x${String(snapshot.height)}`;
+    if (frameCache.has(key)) {
+      return frameCache.get(key);
+    }
+    const rawPath = join(
+      scratchDir,
+      `matte-${String(snapshot.frame)}-${String(snapshot.width)}x${String(snapshot.height)}.gray`,
+    );
+    try {
+      await run(
+        'ffmpeg',
+        [
+          '-nostdin',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-y',
+          '-i',
+          mattePath,
+          '-vf',
+          `select='eq(n\\,${String(snapshot.frame)})',scale=${String(snapshot.width)}:${String(snapshot.height)},format=gray`,
+          '-frames:v',
+          '1',
+          '-f',
+          'rawvideo',
+          rawPath,
+        ],
+        {
+          memoryMb: CHECK_FFMPEG_MEMORY_MB,
+          ...(context.signal === undefined ? {} : { signal: context.signal }),
+        },
+      );
+      const bytes = new Uint8Array(readFileSync(rawPath));
+      const pixels = bytes.length >= snapshot.width * snapshot.height ? bytes : undefined;
+      frameCache.set(key, pixels);
+      return pixels;
+    } catch {
+      // A matte frame outside the artifact range leaves the guard skipped.
+      frameCache.set(key, undefined);
+      return undefined;
+    }
+  };
+  const enriched: PageSnapshot[] = [];
+  for (const snapshot of snapshots) {
+    if (!snapshot.elements.some((element) => element.framingRole !== undefined)) {
+      enriched.push(snapshot);
+      continue;
+    }
+    const pixels = await framePixels(snapshot);
+    if (pixels === undefined) {
+      enriched.push(snapshot);
+      continue;
+    }
+    enriched.push({
+      ...snapshot,
+      elements: snapshot.elements.map((element) =>
+        element.framingRole === undefined
+          ? element
+          : {
+              ...element,
+              matteAlphaFraction: meanMatteAlphaInRect(
+                pixels,
+                snapshot.width,
+                snapshot.height,
+                element.rect,
+              ),
+            },
+      ),
+    });
+  }
+  return enriched;
 }
 
 /**
@@ -1155,6 +1570,118 @@ async function mediaAuditFindings(
   }
 }
 
+/** Bottom-to-top order of the graphic layer stills in the compositor. */
+const PARITY_LAYER_ORDER: readonly string[] = ['wall', 'back', 'full', 'front'];
+
+/**
+ * Composites every captured layer still of one frame over a base still
+ * through the shared compositor builder (`buildCompositeArgs`), using
+ * the persisted matte, so the parity still is the full picture the
+ * render path promises instead of one narrow layer page.
+ *
+ * @param options - Frame stills, base and matte stills, output path, rate and size.
+ * @returns Candidate still path, or undefined when a behind layer has no matte still.
+ */
+async function compositeParityWithBase(options: {
+  layerStills: ReadonlyMap<string, string>;
+  baseStillPath: string;
+  matteStillPath?: string;
+  outputPath: string;
+  rate: Rate;
+  width: number;
+  height: number;
+  signal?: AbortSignal;
+}): Promise<string | undefined> {
+  const behindLayer = options.layerStills.has('back') || options.layerStills.has('wall');
+  if (behindLayer && options.matteStillPath === undefined) {
+    return undefined;
+  }
+  const wallPath = options.layerStills.get('wall');
+  const backPath = options.layerStills.get('back');
+  const fullPath = options.layerStills.get('full');
+  const frontPath = options.layerStills.get('front');
+  const args = buildCompositeArgs({
+    basePath: options.baseStillPath,
+    ...(options.matteStillPath === undefined ? {} : { mattePath: options.matteStillPath }),
+    ...(wallPath === undefined ? {} : { wallPath }),
+    ...(backPath === undefined ? {} : { backPath }),
+    ...(fullPath === undefined ? {} : { fullPath }),
+    ...(frontPath === undefined ? {} : { frontPath }),
+    outputPath: options.outputPath,
+    matteRanges: options.matteStillPath === undefined ? [] : [{ startFrame: 0, endFrame: 1 }],
+    ...(fullPath === undefined ? {} : { fullRanges: [{ startFrame: 0, endFrame: 1 }] }),
+    frameCount: 1,
+    frameRate: options.rate,
+    inputWidth: options.width,
+    inputHeight: options.height,
+  });
+  await run('ffmpeg', args, {
+    memoryMb: CHECK_FFMPEG_MEMORY_MB,
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+  });
+  return options.outputPath;
+}
+
+/**
+ * Composites every captured layer still of one frame over the extracted
+ * final frame when no persisted base still exists. Transparent layer
+ * areas keep the final frame, so unlisted footage never reads as a
+ * parity mismatch.
+ *
+ * @param options - Final frame still, layer stills and output path.
+ * @returns The composited candidate still path.
+ */
+async function compositeParityOverFinal(options: {
+  finalFramePath: string;
+  layerStills: ReadonlyMap<string, string>;
+  outputPath: string;
+  signal?: AbortSignal;
+}): Promise<string> {
+  if (options.layerStills.size === 0) {
+    return options.finalFramePath;
+  }
+  const ordered = PARITY_LAYER_ORDER.map((label) => ({
+    label,
+    path: options.layerStills.get(label),
+  })).filter((entry): entry is { label: string; path: string } => entry.path !== undefined);
+  if (ordered.length === 0) {
+    return options.finalFramePath;
+  }
+  const args: string[] = [
+    '-nostdin',
+    '-hide_banner',
+    '-loglevel',
+    'error',
+    '-y',
+    '-i',
+    options.finalFramePath,
+  ];
+  for (const entry of ordered) {
+    args.push('-i', entry.path);
+  }
+  const chain = ['[0:v]format=rgba[base]'];
+  let current = 'base';
+  ordered.forEach((entry, index) => {
+    const next = `overlay${String(index)}`;
+    chain.push(`[${current}][${String(index + 1)}:v]overlay=format=auto:shortest=1[${next}]`);
+    current = next;
+  });
+  args.push(
+    '-filter_complex',
+    chain.join(';'),
+    '-map',
+    `[${current}]`,
+    '-frames:v',
+    '1',
+    options.outputPath,
+  );
+  await run('ffmpeg', args, {
+    memoryMb: CHECK_FFMPEG_MEMORY_MB,
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+  });
+  return options.outputPath;
+}
+
 /**
  * Runs `cutroom check [path] [--at <t>...] [--snapshots]`.
  *
@@ -1406,6 +1933,13 @@ export async function checkCommand(
   try {
     if (cues.length > 0) {
       const stageRoot = join(scratchDir, 'stage');
+      const productionFraming = buildProductionFramingData({
+        edit,
+        cues: cues.map((cue) => ({ block: cue.block, vars: cue.vars })),
+        camera: readPersistedCamera(artifacts.cameraPath),
+        headPath: artifacts.headPath,
+        pageHeight: preset.format?.height ?? 1920,
+      });
       const pages: {
         relativePath: string;
         label: string;
@@ -1419,7 +1953,7 @@ export async function checkCommand(
           continue;
         }
         const stageDir = join(stageRoot, layer);
-        generateLayerPage({
+        const generated = generateLayerPage({
           layer,
           width: preset.format?.width ?? 1080,
           height: preset.format?.height ?? 1920,
@@ -1444,6 +1978,7 @@ export async function checkCommand(
           fontsDir: join(context.repoRoot, 'assets', 'fonts'),
           stageDir,
         });
+        publishFramingFactsOnPage(generated.pageFile, productionFraming);
         const frames = new Set<number>(requestedFrames);
         for (const cue of layerCues) {
           frames.add(cue.startFrame);
@@ -1521,7 +2056,13 @@ export async function checkCommand(
           }
         }
       }
-      findings.push(...framingAuditFindings(pageAuditResult.snapshots, safeZones, fps));
+      const framingSnapshots = await attachMatteAlpha(
+        pageAuditResult.snapshots,
+        artifacts.mattePath,
+        scratchDir,
+        context,
+      );
+      findings.push(...framingAuditFindings(framingSnapshots, safeZones, fps));
     }
     const mediaResult = await mediaAuditFindings(finalPath, preset, scratchDir, context);
     findings.push(...mediaResult.findings);
@@ -1534,17 +2075,18 @@ export async function checkCommand(
       pageAuditResult.capturedStills.length > 0
     ) {
       try {
-        const stillByFrame = new Map<number, { label: string; path: string }>();
+        const stillsByFrame = new Map<number, Map<string, string>>();
         for (const still of pageAuditResult.capturedStills) {
           if (still.frame >= mediaResult.durationFrames) {
             continue;
           }
-          const existing = stillByFrame.get(still.frame);
-          if (existing === undefined || (existing.label !== 'front' && still.label === 'front')) {
-            stillByFrame.set(still.frame, { label: still.label, path: still.path });
+          const layerStillMap = stillsByFrame.get(still.frame) ?? new Map<string, string>();
+          if (!layerStillMap.has(still.label)) {
+            layerStillMap.set(still.label, still.path);
           }
+          stillsByFrame.set(still.frame, layerStillMap);
         }
-        const parityFrames = [...stillByFrame.keys()].sort((left, right) => left - right);
+        const parityFrames = [...stillsByFrame.keys()].sort((left, right) => left - right);
         if (parityFrames.length > 0) {
           const videoFrames = await captureStills({
             inputPath: mediaResult.auditedFinal,
@@ -1553,16 +2095,85 @@ export async function checkCommand(
             ...(context.signal === undefined ? {} : { signal: context.signal }),
           });
           const videoByFrame = new Map(videoFrames.map((still) => [still.frame, still.path]));
+          const baseByFrame = new Map<number, string>();
+          if (artifacts.basePath !== undefined) {
+            try {
+              const baseFrames = await captureStills({
+                inputPath: artifacts.basePath,
+                outputDir: join(scratchDir, 'parity-base'),
+                frames: parityFrames,
+                ...(context.signal === undefined ? {} : { signal: context.signal }),
+              });
+              for (const still of baseFrames) {
+                baseByFrame.set(still.frame, still.path);
+              }
+            } catch {
+              // A missing base frame falls back to overlaying on the final.
+            }
+          }
+          const matteByFrame = new Map<number, string>();
+          if (artifacts.mattePath !== undefined) {
+            try {
+              const matteFrames = await captureStills({
+                inputPath: artifacts.mattePath,
+                outputDir: join(scratchDir, 'parity-matte'),
+                frames: parityFrames,
+                ...(context.signal === undefined ? {} : { signal: context.signal }),
+              });
+              for (const still of matteFrames) {
+                matteByFrame.set(still.frame, still.path);
+              }
+            } catch {
+              // A matte frame outside the artifact range leaves behind layers unchecked.
+            }
+          }
+          const width = preset.format?.width ?? 1080;
+          const height = preset.format?.height ?? 1920;
           for (const frame of parityFrames) {
-            const pageStill = stillByFrame.get(frame);
+            const layerStills = stillsByFrame.get(frame);
             const videoFramePath = videoByFrame.get(frame);
-            if (pageStill === undefined || videoFramePath === undefined) {
+            if (layerStills === undefined || videoFramePath === undefined) {
+              continue;
+            }
+            let candidateStillPath: string | undefined;
+            const baseStillPath = baseByFrame.get(frame);
+            if (baseStillPath !== undefined) {
+              const candidateVideo = join(scratchDir, `parity-candidate-f${String(frame)}.mp4`);
+              const matteStillPath = matteByFrame.get(frame);
+              const composited = await compositeParityWithBase({
+                layerStills,
+                baseStillPath,
+                ...(matteStillPath === undefined ? {} : { matteStillPath }),
+                outputPath: candidateVideo,
+                rate,
+                width,
+                height,
+                ...(context.signal === undefined ? {} : { signal: context.signal }),
+              });
+              if (composited !== undefined) {
+                const extracted = await captureStills({
+                  inputPath: composited,
+                  outputDir: join(scratchDir, `parity-candidate-frames-${String(frame)}`),
+                  frames: [0],
+                  ...(context.signal === undefined ? {} : { signal: context.signal }),
+                });
+                candidateStillPath = extracted[0]?.path;
+              }
+            } else {
+              candidateStillPath = await compositeParityOverFinal({
+                finalFramePath: videoFramePath,
+                layerStills,
+                outputPath: join(scratchDir, `parity-fallback-f${String(frame)}.png`),
+                ...(context.signal === undefined ? {} : { signal: context.signal }),
+              });
+            }
+            if (candidateStillPath === undefined) {
               continue;
             }
             findings.push(
               ...(await checkStillParity({
                 frame,
-                stillPath: pageStill.path,
+                stillPath: candidateStillPath,
                 videoFramePath,
                 ...(context.signal === undefined ? {} : { signal: context.signal }),
               })),

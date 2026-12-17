@@ -894,6 +894,66 @@ function writeFramingBlock(
 }
 
 /**
+ * Writes one transparent fixture block that draws a single solid box on
+ * the composition, so layer stills can be compared with a matching
+ * composed final frame.
+ *
+ * @param editDir - Fixture workspace root.
+ * @param name - Block name under `demo/`.
+ * @param colour - CSS colour of the box.
+ * @param left - Box left edge in composition pixels.
+ * @param top - Box top edge in composition pixels.
+ */
+function writeTransparentBoxBlock(
+  editDir: string,
+  name: string,
+  colour: string,
+  left: number,
+  top: number,
+): void {
+  const blockDir = join(editDir, 'blocks', 'demo', name);
+  mkdirSync(blockDir, { recursive: true });
+  writeFileSync(
+    join(blockDir, 'block.yaml'),
+    [
+      'version: 1',
+      `name: demo/${name}`,
+      'description: Transparent box fixture block.',
+      'layer: [front, back, wall, full]',
+      'duration: { min_s: 0.2, default: 1 }',
+      'variables: []',
+      'safe_zone: true',
+      'composition: index.html',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+  writeFileSync(
+    join(blockDir, 'index.html'),
+    [
+      '<!doctype html>',
+      '<html lang="en">',
+      '  <head>',
+      '    <meta charset="utf-8" />',
+      '    <style>',
+      '      * { box-sizing: border-box; }',
+      '      html, body { margin: 0; width: 1080px; height: 1920px; background: transparent; overflow: hidden; }',
+      `      .box { position: absolute; left: ${String(left)}px; top: ${String(top)}px; width: 200px; height: 200px; background: ${colour}; }`,
+      '    </style>',
+      '  </head>',
+      '  <body>',
+      `    <div id="root" data-composition-id="demo-${name}" data-start="0" data-duration="1" data-width="1080" data-height="1920">`,
+      '      <div id="box" class="box"></div>',
+      '    </div>',
+      '  </body>',
+      '</html>',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+}
+
+/**
  * Builds a workspace with one `demo/framing` cue on line L01 and the
  * matching fixture block.
  *
@@ -1278,6 +1338,85 @@ describe('cutroom check P7.13 seeded reel, framing and build faults', () => {
     }, 120_000);
   }
 
+  it('publishes framing facts from a generated production block and saved camera and matte artifacts', async () => {
+    const dir = makeWorkspace({
+      blocks: ['starter/callout-card'],
+      cueLines: [
+        '  - block: starter/callout-card',
+        '    at: { segment: L01 }',
+        '    layer: front',
+        '    vars: { label: "نکته", text: "جمله" }',
+      ],
+    });
+    try {
+      const cameraPath = join(dir, 'camera.json');
+      writeFileSync(
+        cameraPath,
+        `${JSON.stringify(
+          {
+            fps: 30,
+            frames: 1,
+            rows: [
+              {
+                f: 0,
+                seg: 'L01',
+                line: 'L01',
+                layout: 'F',
+                shot: 0,
+                shot_f0: 0,
+                zoom: 1.4,
+                x0: 0,
+                y0: 0,
+                scale: 0.5,
+                eye: [540, 690],
+                head_top: 400,
+                head_cx: 540,
+                shoulder: 300,
+                personFree: false,
+              },
+            ],
+          },
+          null,
+          2,
+        )}\n`,
+        'utf8',
+      );
+      const mattePath = join(dir, 'matte.mp4');
+      execFileSync(
+        'ffmpeg',
+        [
+          '-nostdin',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-y',
+          '-f',
+          'lavfi',
+          '-i',
+          'color=c=white:s=64x64:r=30:d=5',
+          '-c:v',
+          'libx264',
+          '-pix_fmt',
+          'yuv420p',
+          mattePath,
+        ],
+        { stdio: 'pipe', timeout: 60_000 },
+      );
+      writeRunState(dir, {
+        camera: { status: 'done', outputPaths: { camera: cameraPath } },
+        matte: { status: 'done', outputPaths: { matte: mattePath } },
+      });
+      const { exitCode, envelope } = await checkJson([dir], dir);
+      expect(exitCode).toBe(1);
+      const codes = envelope.findings.map((item) => item.code);
+      expect(codes).toContain('CR-E7710');
+      expect(codes).toContain('CR-E7714');
+      expect(codes).toContain('CR-E7721');
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
   it('reports CR-E7720 for a same-zoom splice between consecutive takes', async () => {
     const dir = makeWorkspace();
     try {
@@ -1383,6 +1522,9 @@ describe('cutroom check P7.13 seeded reel, framing and build faults', () => {
     const cleanDir = makeWorkspace({
       blocks: ['demo/*'],
     });
+    const cleanLcutDir = makeWorkspace({
+      blocks: ['demo/*'],
+    });
     const jcutDir = makeWorkspace({
       blocks: ['demo/*'],
     });
@@ -1408,6 +1550,25 @@ describe('cutroom check P7.13 seeded reel, framing and build faults', () => {
       const cleanResult = await checkJson([cleanDir], cleanDir);
       expect(cleanResult.exitCode, JSON.stringify(cleanResult.envelope.findings)).toBe(0);
       expect(cleanResult.envelope.findings.map((item) => item.code)).not.toContain('CR-E7727');
+
+      writeFramingBlock(cleanLcutDir, FRAMING_PROBE);
+      writeJlcEdit(cleanLcutDir, [
+        '  - block: demo/framing',
+        '    at: { frame: 95 }',
+        '    layer: front',
+        '    vars: { value: "tail" }',
+        '  - block: demo/framing',
+        '    at: { frame: 0 }',
+        '    layer: back',
+        '    vars: { value: "pic" }',
+      ]);
+      writeMeasuredTimeline(cleanLcutDir, [
+        { name: 'L01', durationFrames: 120 },
+        { name: 'L02', durationFrames: 90 },
+      ]);
+      const cleanLcutResult = await checkJson([cleanLcutDir], cleanLcutDir);
+      expect(cleanLcutResult.exitCode, JSON.stringify(cleanLcutResult.envelope.findings)).toBe(0);
+      expect(cleanLcutResult.envelope.findings.map((item) => item.code)).not.toContain('CR-E7727');
 
       writeFramingBlock(jcutDir, FRAMING_PROBE);
       writeJlcEdit(jcutDir, [
@@ -1442,6 +1603,7 @@ describe('cutroom check P7.13 seeded reel, framing and build faults', () => {
       expect(lcutFinding?.data?.lineId).toBe('L01');
     } finally {
       removeTempDir(cleanDir);
+      removeTempDir(cleanLcutDir);
       removeTempDir(jcutDir);
       removeTempDir(lcutDir);
     }
@@ -1454,6 +1616,82 @@ describe('cutroom check P7.13 seeded reel, framing and build faults', () => {
       const { exitCode, envelope } = await checkJson([dir], dir);
       expect(exitCode).toBe(1);
       expect(envelope.findings.map((item) => item.code)).toContain('CR-E7728');
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
+  it('passes still parity for a multi-layer footage edit with a base and matte artifact', async () => {
+    const dir = makeWorkspace({
+      blocks: ['demo/*'],
+      cueLines: [
+        '  - block: demo/backbox',
+        '    at: { frame: 0 }',
+        '    layer: back',
+        '  - block: demo/frontbox',
+        '    at: { frame: 0 }',
+        '    layer: front',
+      ],
+    });
+    try {
+      writeTransparentBoxBlock(dir, 'backbox', '#808080', 100, 100);
+      writeTransparentBoxBlock(dir, 'frontbox', '#ffffff', 400, 400);
+      mkdirSync(join(dir, 'footage'), { recursive: true });
+      mkdirSync(join(dir, 'renders'), { recursive: true });
+      const basePath = join(dir, 'footage', 'base.mp4');
+      const mattePath = join(dir, 'footage', 'matte.mp4');
+      const finalPath = join(dir, 'renders', 'final.mp4');
+      const encode = (args: readonly string[]): void => {
+        execFileSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', ...args], {
+          stdio: 'pipe',
+          timeout: 60_000,
+        });
+      };
+      encode([
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=0x202020:s=1080x1920:r=30:d=1',
+        '-c:v',
+        'libx264',
+        '-crf',
+        '12',
+        '-pix_fmt',
+        'yuv420p',
+        basePath,
+      ]);
+      encode([
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=black:s=1080x1920:r=30:d=1',
+        '-c:v',
+        'libx264',
+        '-crf',
+        '12',
+        '-pix_fmt',
+        'yuv420p',
+        mattePath,
+      ]);
+      encode([
+        '-i',
+        basePath,
+        '-vf',
+        'drawbox=x=100:y=100:w=200:h=200:color=0x808080:t=fill,drawbox=x=400:y=400:w=200:h=200:color=white:t=fill',
+        '-c:v',
+        'libx264',
+        '-crf',
+        '12',
+        '-pix_fmt',
+        'yuv420p',
+        finalPath,
+      ]);
+      writeRunState(dir, {
+        base: { status: 'done', outputPaths: { base: basePath } },
+        matte: { status: 'done', outputPaths: { matte: mattePath } },
+      });
+      const { envelope } = await checkJson([dir], dir);
+      expect(envelope.findings.map((item) => item.code)).not.toContain('CR-E7728');
     } finally {
       removeTempDir(dir);
     }

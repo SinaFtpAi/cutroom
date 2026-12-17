@@ -206,6 +206,36 @@ export function pageExtractorSource(): string {
       }
       return getComputedStyle(element).direction === 'rtl' ? 'rtl' : 'ltr';
     }
+    function hasClassToken(element, tokens) {
+      for (var index = 0; index < tokens.length; index += 1) {
+        if (element.classList.contains(tokens[index])) {
+          return true;
+        }
+      }
+      return false;
+    }
+    function classFramingRole(element) {
+      if (hasClassToken(element, ['panel', 'card'])) {
+        return 'panel';
+      }
+      if (hasClassToken(element, ['band', 'shade', 'scrim', 'rule'])) {
+        return 'band';
+      }
+      if (hasClassToken(element, ['shape'])) {
+        return 'shape';
+      }
+      return null;
+    }
+    function insidePanel(element) {
+      var current = element.parentElement;
+      while (current && current !== document.body) {
+        if (hasClassToken(current, ['panel', 'card'])) {
+          return true;
+        }
+        current = current.parentElement;
+      }
+      return false;
+    }
     function collectRuns(line) {
       var runs = [];
       function walk(node, inheritedDir) {
@@ -333,7 +363,8 @@ export function pageExtractorSource(): string {
       var text = isCaptionLine
         ? (element.textContent || '').replace(/\\s+/g, ' ').trim()
         : directText(element);
-      if (text === '' && !isCaptionRoot) {
+      var classRole = classFramingRole(element);
+      if (text === '' && !isCaptionRoot && classRole === null) {
         continue;
       }
       var background = effectiveBackground(element);
@@ -363,11 +394,29 @@ export function pageExtractorSource(): string {
       }
       var framingRole = element.getAttribute('data-framing-role');
       if (
-        framingRole === 'label' ||
-        framingRole === 'panel' ||
-        framingRole === 'shape' ||
-        framingRole === 'band'
+        framingRole !== 'label' &&
+        framingRole !== 'panel' &&
+        framingRole !== 'shape' &&
+        framingRole !== 'band'
       ) {
+        // Existing production blocks carry semantic classes rather than
+        // audit attributes. Derive the role from them so a real layer
+        // page is audited without adding fixtures-only markup.
+        if (classRole === 'panel') {
+          framingRole = text === '' ? 'shape' : 'panel';
+        } else if (classRole === 'band' || classRole === 'shape') {
+          framingRole = classRole;
+        } else if (
+          text !== '' &&
+          !isCaption &&
+          !hasClassToken(element, ['caption', 'track', 'fill'])
+        ) {
+          framingRole = insidePanel(element) ? 'panel' : 'label';
+        } else {
+          framingRole = null;
+        }
+      }
+      if (framingRole !== null) {
         entry.framingRole = framingRole;
       }
       var matteAlphaAttr = element.getAttribute('data-matte-alpha');
@@ -422,6 +471,9 @@ export function snapshotExpression(frame: number, pageLabel: string): string {
     }
     if (typeof window.__hfWaitForSeekCompletion === 'function') {
       await window.__hfWaitForSeekCompletion();
+    }
+    if (typeof window.__CUTROOM_APPLY_FRAMING__ === 'function') {
+      window.__CUTROOM_APPLY_FRAMING__(${String(frame)});
     }
     await new Promise(function (resolve) {
       requestAnimationFrame(function () { requestAnimationFrame(resolve); });

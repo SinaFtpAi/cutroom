@@ -550,6 +550,13 @@ export async function openCheckBrowser(options: CheckBrowserOptions): Promise<Ch
       throw browserFailure('The check browser did not attach to a page target.');
     }
     await send('Page.enable', {}, sessionId);
+    // Keep unpainted layer-page pixels transparent in still captures, so
+    // parity composites real layers over footage instead of a white sheet.
+    await send(
+      'Emulation.setDefaultBackgroundColorOverride',
+      { color: { r: 0, g: 0, b: 0, a: 0 } },
+      sessionId,
+    );
     await send(
       'Emulation.setDeviceMetricsOverride',
       { width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile: false },
@@ -625,7 +632,13 @@ export async function openCheckBrowser(options: CheckBrowserOptions): Promise<Ch
         }
       },
       async screenshotPng(): Promise<Uint8Array> {
-        const shot = await send('Page.captureScreenshot', { format: 'png' }, sessionId);
+        // Layer pages have transparent backgrounds; keeping alpha lets still
+        // parity composite the real layers over footage without a fake matte.
+        const shot = await send(
+          'Page.captureScreenshot',
+          { format: 'png', omitBackground: true },
+          sessionId,
+        );
         const data = shot.data;
         if (typeof data !== 'string') {
           throw browserFailure(`The check browser returned no screenshot for ${label}.`, {
