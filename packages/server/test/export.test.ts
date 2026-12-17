@@ -201,15 +201,15 @@ function listFiles(directory: string): string[] {
 
 /** Expected text files for {@link seedCatalog}. */
 const EXPECTED_FILES = [
-  'creators/demo2/stories/01-night-story/edit.yaml',
   'creators/demo/reels/15-launch-reel/edit.yaml',
+  'creators/demo2/stories/01-night-story/edit.yaml',
   'cutroom.workspace.yaml',
-  'formats/demo2/story/golden.yaml',
-  'formats/demo2/story/playbook.md',
   'formats/demo/reel/golden.yaml',
   'formats/demo/reel/playbook.md',
-  'presets/demo2/story.yaml',
+  'formats/demo2/story/golden.yaml',
+  'formats/demo2/story/playbook.md',
   'presets/demo/reel.yaml',
+  'presets/demo2/story.yaml',
 ];
 
 describe('plain-file export (P9.13)', () => {
