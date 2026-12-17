@@ -707,10 +707,11 @@ describe('bridge contract (architecture section 6, testing section 2)', () => {
       }
     }
     expect(emittedCodes.size).toBeGreaterThan(0);
-    const registryText = readFileSync(
-      join(repoRoot, 'packages/core/src/findings/registry.ts'),
-      'utf8',
-    );
+    const findingsDir = join(repoRoot, 'packages/core/src/findings');
+    const registryText = readdirSync(findingsDir)
+      .filter((name) => name.startsWith('registry') && name.endsWith('.ts'))
+      .map((name) => readFileSync(join(findingsDir, name), 'utf8'))
+      .join('\n');
     for (const code of emittedCodes) {
       expect(registryText, code).toContain(`'${code}'`);
       expect(existsSync(join(repoRoot, 'docs/findings', `${code}.md`)), code).toBe(true);

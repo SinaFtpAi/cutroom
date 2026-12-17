@@ -10,7 +10,87 @@
  * devDependencies. Anything but plain string-literal entries fails loudly
  * instead of silently dropping a code from the docs.
  */
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import ts from 'typescript';
+
+const DEFAULT_REGISTRY_DIR = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../packages/core/src/findings',
+);
+
+/**
+ * Resolves a relative `.js` import specifier in a TypeScript file to its
+ * sibling `.ts` source file path.
+ *
+ * @param {string} baseDir - Directory of the importing file.
+ * @param {string} specifier - Relative module specifier (e.g. `./registry-part1.js`).
+ * @returns {string} Absolute `.ts` path.
+ */
+function resolveSiblingTs(baseDir, specifier) {
+  const tsPath = specifier.endsWith('.js') ? `${specifier.slice(0, -3)}.ts` : `${specifier}.ts`;
+  return resolve(baseDir, tsPath);
+}
+
+/**
+ * Collects relative named imports and re-exports from a TypeScript source file.
+ *
+ * @param {object} sourceFile - Parsed TypeScript source file.
+ * @returns {Map<string, { specifier: string, exportedName: string }>} Map of local name to source.
+ */
+function collectRelativeBindings(sourceFile) {
+  const bindings = new Map();
+  for (const statement of sourceFile.statements) {
+    if (
+      ts.isImportDeclaration(statement) &&
+      ts.isStringLiteral(statement.moduleSpecifier) &&
+      statement.moduleSpecifier.text.startsWith('.') &&
+      statement.importClause?.namedBindings &&
+      ts.isNamedImports(statement.importClause.namedBindings)
+    ) {
+      const specifier = statement.moduleSpecifier.text;
+      for (const element of statement.importClause.namedBindings.elements) {
+        const localName = element.name.text;
+        const exportedName = element.propertyName ? element.propertyName.text : localName;
+        bindings.set(localName, { specifier, exportedName });
+      }
+    } else if (
+      ts.isExportDeclaration(statement) &&
+      statement.moduleSpecifier &&
+      ts.isStringLiteral(statement.moduleSpecifier) &&
+      statement.moduleSpecifier.text.startsWith('.') &&
+      statement.exportClause &&
+      ts.isNamedExports(statement.exportClause)
+    ) {
+      const specifier = statement.moduleSpecifier.text;
+      for (const element of statement.exportClause.elements) {
+        const exportedName = element.propertyName ? element.propertyName.text : element.name.text;
+        bindings.set(element.name.text, { specifier, exportedName });
+      }
+    }
+  }
+  return bindings;
+}
+
+/**
+ * Parses a sibling TypeScript source file.
+ *
+ * @param {string} filePath - Absolute path to the `.ts` file.
+ * @returns {object} Parsed TypeScript source file.
+ */
+function loadTsSourceFile(filePath) {
+  const text = readFileSync(filePath, 'utf8');
+  const sf = ts.createSourceFile(filePath, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const parseErrors = sf.parseDiagnostics ?? [];
+  if (parseErrors.length > 0) {
+    throw new Error(
+      `cannot parse ${filePath}: ${ts.flattenDiagnosticMessageText(parseErrors[0].messageText, ' ')}`,
+    );
+  }
+  return sf;
+}
 
 /** Finding codes look like `CR-E1101`: a severity letter and four digits. */
 const CODE_PATTERN = /^CR-[EWI]\d{4}$/;
@@ -129,41 +209,61 @@ function extractStringFields(node, expectedKeys, label) {
  * @param {object} initializer - Initializer of the `FINDINGS` declaration.
  * @returns {Map<string, {severity: string, title: string, hint: string}>} Entries by code.
  */
-function extractFindings(initializer) {
+function extractFindings(initializer, bindings, baseDir) {
   const registryNode = unwrapExpression(initializer);
   if (!ts.isObjectLiteralExpression(registryNode)) {
     throw new Error('FINDINGS must be a plain object literal in registry.ts');
   }
   const findings = new Map();
-  for (const property of registryNode.properties) {
-    if (!ts.isPropertyAssignment(property)) {
-      throw new Error('every FINDINGS entry must be a plain key and value pair in registry.ts');
-    }
-    const code = stringLiteralValue(property.name, 'a FINDINGS code');
-    if (!CODE_PATTERN.test(code)) {
-      throw new Error(`FINDINGS key ${code} is not a CR finding code`);
-    }
-    if (findings.has(code)) {
-      throw new Error(`FINDINGS registers ${code} twice in registry.ts`);
-    }
-    const fields = extractStringFields(
-      property.initializer,
-      ['severity', 'title', 'hint'],
-      `finding ${code}`,
-    );
-    const severity = fields.get('severity');
-    const title = fields.get('title');
-    const hint = fields.get('hint');
-    if (severity !== SEVERITY_BY_PREFIX[code[3]]) {
-      throw new Error(
-        `finding ${code} has severity ${severity}, which does not match its code prefix`,
+  const addObjectEntries = (objectNode) => {
+    for (const property of objectNode.properties) {
+      if (ts.isSpreadAssignment(property) && ts.isIdentifier(property.expression)) {
+        const ref = bindings.get(property.expression.text);
+        if (ref === undefined) {
+          throw new Error(`cannot resolve spread ...${property.expression.text} in registry.ts`);
+        }
+        const partPath = resolveSiblingTs(baseDir, ref.specifier);
+        if (!existsSync(partPath)) {
+          throw new Error(`missing registry part file ${partPath}`);
+        }
+        const partSf = loadTsSourceFile(partPath);
+        const partInit = unwrapExpression(findInitializer(partSf, ref.exportedName));
+        if (!ts.isObjectLiteralExpression(partInit)) {
+          throw new Error(`${ref.exportedName} must be a plain object literal in ${partPath}`);
+        }
+        addObjectEntries(partInit);
+        continue;
+      }
+      if (!ts.isPropertyAssignment(property)) {
+        throw new Error('every FINDINGS entry must be a plain key and value pair in registry.ts');
+      }
+      const code = stringLiteralValue(property.name, 'a FINDINGS code');
+      if (!CODE_PATTERN.test(code)) {
+        throw new Error(`FINDINGS key ${code} is not a CR finding code`);
+      }
+      if (findings.has(code)) {
+        throw new Error(`FINDINGS registers ${code} twice in registry.ts`);
+      }
+      const fields = extractStringFields(
+        property.initializer,
+        ['severity', 'title', 'hint'],
+        `finding ${code}`,
       );
+      const severity = fields.get('severity');
+      const title = fields.get('title');
+      const hint = fields.get('hint');
+      if (severity !== SEVERITY_BY_PREFIX[code[3]]) {
+        throw new Error(
+          `finding ${code} has severity ${severity}, which does not match its code prefix`,
+        );
+      }
+      if (title.trim() === '' || hint.trim() === '') {
+        throw new Error(`finding ${code} needs a non-empty title and hint in registry.ts`);
+      }
+      findings.set(code, { severity, title, hint });
     }
-    if (title.trim() === '' || hint.trim() === '') {
-      throw new Error(`finding ${code} needs a non-empty title and hint in registry.ts`);
-    }
-    findings.set(code, { severity, title, hint });
-  }
+  };
+  addObjectEntries(registryNode);
   return findings;
 }
 
@@ -206,7 +306,7 @@ function extractRanges(initializer) {
  *   ranges: Array<{range: string, category: string}>,
  * }} Parsed entries and ranges.
  */
-export function parseRegistrySource(registrySourceText) {
+export function parseRegistrySource(registrySourceText, registryPath) {
   const sourceFile = ts.createSourceFile(
     'registry.ts',
     registrySourceText,
@@ -221,8 +321,24 @@ export function parseRegistrySource(registrySourceText) {
     );
   }
 
-  const findings = extractFindings(findInitializer(sourceFile, 'FINDINGS'));
-  const ranges = extractRanges(findInitializer(sourceFile, 'FINDING_CODE_RANGES'));
+  const baseDir = registryPath ? dirname(resolve(registryPath)) : DEFAULT_REGISTRY_DIR;
+  const bindings = collectRelativeBindings(sourceFile);
+  const findings = extractFindings(findInitializer(sourceFile, 'FINDINGS'), bindings, baseDir);
+  let rangesInit;
+  try {
+    rangesInit = findInitializer(sourceFile, 'FINDING_CODE_RANGES');
+  } catch (err) {
+    const ref = bindings.get('FINDING_CODE_RANGES');
+    if (ref === undefined) {
+      throw err;
+    }
+    const targetPath = resolveSiblingTs(baseDir, ref.specifier);
+    if (!existsSync(targetPath)) {
+      throw err;
+    }
+    rangesInit = findInitializer(loadTsSourceFile(targetPath), ref.exportedName);
+  }
+  const ranges = extractRanges(rangesInit);
   return { findings, ranges };
 }
 
