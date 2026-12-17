@@ -35,13 +35,14 @@ cutroom schema preset
 1. Use a long edit whose transcript is aligned.
    - The finder runs over an aligned transcript (`words` data) from a long edit, such as a `kind: youtube` edit after its align step. It accepts optional face-track spans only when a producer supplies classified visual spans; without them every candidate is marked for a manual crop check.
    - Confirm the long edit's frame rate: candidate frame bounds are derived at that rate, while source-edge cutting uses seconds.
-   - If this checkout exposes no clip command or registered `make-clips` action, do not write code or call internal Python modules by hand; record `cutroom report missing "clip finder command" --edit <long-edit>` and hand the gap to a person.
-   - Done when the long edit has a current aligned transcript and you can name its output frame rate and source media path.
+   - If this checkout exposes no clip command or registered `make-clips` action, do not write code or call internal Python modules by hand. When the task supplies an aligned transcript fixture such as `clip-fixtures/transcript.json`, apply the finder and builder contracts below to that fixture: write `clip-candidates.json` and the chosen `clips/<candidate-id>/edit.yaml` from the contract, and record `cutroom report missing "clip finder command" --edit <long-edit>`. Otherwise record that report and hand the gap to a person.
+   - Done when the long edit has a current aligned transcript and you can name its output frame rate and source media path, or the supplied fixture and its sentence spans are ready to use.
 
 2. Find candidates inside the length window.
    - Defaults are a 25 to 50 second window, up to 3 non-overlapping candidates and a minimum 0.5 rubric score. The rubric scores hook strength, standalone sense, speech density, payoff and alignment clarity, with each candidate carrying a readable reason such as `hook=0.95, standalone=0.90`.
    - Edges sit on sentence boundaries and are padded into the gap outside the first and last boundary words so a cut never lands inside a word. Candidates never overlap and stay inside the requested window.
    - Low alignment confidence rejects a window instead of promoting a badly timed clip; an inverted window fails with `CR-E4307`.
+   - From a supplied transcript fixture, use its `segments` sentence spans the same way: pick contiguous sentence windows inside 25 to 50 seconds, start and end on sentence boundaries, keep scores 0 to 1 and a reason containing a `hook` component, make non-overlapping candidates with unique ids and write them as `{ "candidates": [...] }` in `clip-candidates.json`.
    - Done when you have candidate ids, source ranges, durations, scores, hook scores, reasons, sentence spans and crop metadata, and every candidate starts and ends on a phrase edge.
 
 3. Review the candidates before building anything.
@@ -54,6 +55,7 @@ cutroom schema preset
    - The `make-clips` builder turns each chosen candidate into a schema-valid reel edit: one segment per sentence span in order, or one segment over the full candidate range when the manifest has no sentences; the title is the opening sentence; the preset, source id and source path must be non-empty.
    - Every built clip reuses the same long-edit source media and enters the station line at station 2, `takes`; it records that entry station in the result so the line skips the script step.
    - Each built edit is parsed with the edit schema before it is written. Fix the candidate manifest, preset or source fields and retry; never hand-edit a built reel to bypass the schema.
+   - When no `make-clips` action exists but the task supplies an aligned transcript fixture, write the chosen candidate's edit from these contract fields: `clips/<candidate-id>/edit.yaml` with `kind: reel`, the reel format preset (for example `demo-en/reel`), source id `A`, one segment per candidate sentence span in order, and the source footage copied beside it.
    - Done when each chosen candidate has one schema-valid reel edit whose segments lie inside the candidate, with its candidate id and entry station recorded.
 
 5. Lint, render and check each clip.

@@ -14,7 +14,7 @@ import {
   elapsedMinutes,
 } from './metrics.mjs';
 import { applyReferenceSolution } from './reference.mjs';
-import { prepareTaskWorkspace, REPO_ROOT } from './setup.mjs';
+import { CUTROOM_BIN, prepareTaskWorkspace, REPO_ROOT } from './setup.mjs';
 
 /**
  * Command-line entry point for the Cutroom skill evals (P14.11).
@@ -30,9 +30,6 @@ import { prepareTaskWorkspace, REPO_ROOT } from './setup.mjs';
  *   node evals/skills/harness/run.mjs --reference [--task <id>] [--json]
  *   node evals/skills/harness/run.mjs --cli opencode --cli codex [--task <id>]
  */
-
-/** Cutroom CLI binary used to materialize the demo workspace and install skills. */
-const CUTROOM_BIN = join(REPO_ROOT, 'packages', 'cli', 'bin', 'cutroom');
 
 /**
  * Reads and validates the task catalogue.

@@ -1,7 +1,8 @@
 # Server install reference
 
-Reference for `cutroom-self-host`. Read `docs/runbook-server.md` for the
-commands in full; this page names the shapes, paths and secret handling.
+Reference for `cutroom-self-host`. This page names the shapes, paths,
+secret handling and core commands; when you have a Cutroom checkout, read
+its `docs/runbook-server.md` for the procedures in full.
 
 ## Shared layout
 
@@ -54,23 +55,59 @@ printed, pasted into tickets, or committed.
   the install, start `cutroom.slice`, `cutroom-serve.service`, one worker per
   pool and `cutroom-backup.timer`, then run the migration only when the owner
   asks and check health.
-- Containers bundled: build `deploy/Containerfile`, start only `postgres` with
-  `--profile bundled-db`, create the two roles with SQL streamed on stdin, run
-  the owner-requested migration, grant DML to the app role, then start server
-  and worker services.
+- Containers bundled: build `deploy/Containerfile` with
+  `docker build -f deploy/Containerfile -t cutroom:local .`, start only
+  `postgres` with `--profile bundled-db`, create the two roles with SQL
+  streamed on stdin, run the owner-requested migration, grant DML to the app
+  role, then start server and worker services.
 - Containers external: add `-f deploy/compose.external.yaml`, no bundled
   profile; the override fails fast when `CUTROOM_DATABASE_URL` is unset. Have
   the database owner apply the DML grants after every migration.
 - Never let production serve stay up before schema and grants exist on a fresh
   database, and never run a migration as an upgrade side effect.
 
+### Bundled role and grant SQL
+
+After `docker compose -f deploy/compose.yaml --profile bundled-db up -d postgres`,
+create `cutroom_app` (data access only, no DDL) and `cutroom_migrator`
+(owns the schema, never a superuser) with SQL streamed on stdin through
+`psql -f -`, never `-c`:
+
+```sql
+CREATE ROLE cutroom_app LOGIN PASSWORD :'pwapp' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+CREATE ROLE cutroom_migrator LOGIN PASSWORD :'pwmig' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+ALTER DATABASE cutroom OWNER TO cutroom_migrator;
+ALTER SCHEMA public OWNER TO cutroom_migrator;
+GRANT CONNECT ON DATABASE cutroom TO cutroom_app;
+```
+
+Run the migration only when the instance owner asks:
+`docker compose -f deploy/compose.yaml --profile bundled-db --profile migrate run --rm migrate cutroom db migrate`,
+then `cutroom db status`. Grant DML to the app role after migration and after
+every later migration:
+
+```sql
+GRANT USAGE ON SCHEMA public TO cutroom_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO cutroom_app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO cutroom_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE cutroom_migrator IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO cutroom_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE cutroom_migrator IN SCHEMA public
+  GRANT USAGE, SELECT ON SEQUENCES TO cutroom_app;
+```
+
+Then start the app services without the migrate profile:
+`docker compose -f deploy/compose.yaml --profile bundled-db up -d server worker-heavy worker-render worker-light agents`.
+
 ## Health and doctor
 
 - `GET /api/health` is public and reports database status and pool size, slots
   per pool, free disk against the reserve, available agent adapters and last
   backup. `status: ok` needs database, disk and backup sections all `ok`.
-- `cutroom doctor --instance` must be all green before the instance takes work:
-  database reachable with the app role, pools inside the slice, ffmpeg and
-  Python tool envs present, fonts verified and disk above reserve.
+- `cutroom doctor` checks the local setup (tools, ffmpeg, Python tool envs,
+  fonts and disk) and `--fix` repairs what it can; run it before the instance
+  takes work. On this branch `cutroom doctor` accepts only `--fix`; the
+  instance-wide `cutroom doctor --instance` mode belongs to the pending P9.10
+  server series.
 - Verify session cookies are `Secure` behind TLS and CORS allows only the app
   origin before exposing the server.

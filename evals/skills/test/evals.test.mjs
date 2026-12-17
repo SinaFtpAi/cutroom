@@ -1,12 +1,22 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { buildAgentCommand } from '../harness/adapters.mjs';
+import { buildAgentCommand, runFreshAgent } from '../harness/adapters.mjs';
 import { gradeTask } from '../harness/graders.mjs';
 import {
   aggregateBaseline,
@@ -16,7 +26,7 @@ import {
 } from '../harness/metrics.mjs';
 import { applyReferenceSolution, REFERENCE_SOLUTIONS } from '../harness/reference.mjs';
 import { loadTasks, materializeBaseWorkspace } from '../harness/run.mjs';
-import { prepareTaskWorkspace } from '../harness/setup.mjs';
+import { CUTROOM_BIN, prepareTaskWorkspace, writeWorkspaceFile } from '../harness/setup.mjs';
 
 /**
  * Tests for task P14.11: the four last Cutroom skills, the skill eval
@@ -186,17 +196,46 @@ test('metrics count commands, distinct findings and compare baselines', () => {
   );
   assert.equal(baseline.status, 'measured');
   assert.equal(baseline.clis.codex.successRate, 0.5);
-  const same = compareBaseline(baseline, [
-    { cli: 'codex', taskId: '01-edit-reel', success: true },
-    { cli: 'codex', taskId: '02-fix-caption-range', success: false },
-  ]);
-  assert.equal(same.ok, true);
-  const regressed = compareBaseline(baseline, [
-    { cli: 'codex', taskId: '01-edit-reel', success: false },
-    { cli: 'codex', taskId: '02-fix-caption-range', success: false },
-  ]);
+  const sameRows = [
+    {
+      cli: 'codex',
+      taskId: '01-edit-reel',
+      success: true,
+      commands: 3,
+      findingsHit: 1,
+      minutes: 2.5,
+    },
+    {
+      cli: 'codex',
+      taskId: '02-fix-caption-range',
+      success: false,
+      commands: 4,
+      findingsHit: 2,
+      minutes: 1.5,
+    },
+  ];
+  const same = compareBaseline(baseline, sameRows);
+  assert.equal(same.ok, true, same.failures.join('; '));
+  const regressed = compareBaseline(baseline, [{ ...sameRows[0], success: false }, sameRows[1]]);
   assert.equal(regressed.ok, false);
   assert.ok(regressed.failures.some((line) => line.includes('01-edit-reel')));
+  for (const [metric, value, label] of [
+    ['commands', 5, 'commands'],
+    ['findingsHit', 3, 'findings hit'],
+    ['minutes', 2.6, 'minutes'],
+  ]) {
+    const worse = compareBaseline(baseline, [{ ...sameRows[0], [metric]: value }, sameRows[1]]);
+    assert.equal(worse.ok, false, `${metric} regression must fail`);
+    assert.ok(
+      worse.failures.some((line) => line.includes(label) && line.includes('01-edit-reel')),
+      worse.failures.join('; '),
+    );
+  }
+  const improved = compareBaseline(baseline, [
+    { ...sameRows[0], commands: 2, findingsHit: 0, minutes: 1.5 },
+    sameRows[1],
+  ]);
+  assert.equal(improved.ok, true, improved.failures.join('; '));
   const pending = compareBaseline({ status: 'pending-fresh-agent-runs' }, []);
   assert.equal(pending.ok, false);
   assert.ok(pending.failures[0].includes('not measured'));
@@ -212,10 +251,65 @@ test('fresh agent adapters build one command per supported CLI', () => {
   assert.equal(codex.input, 'Do it');
   const claude = buildAgentCommand('claude', 'Do it', { binary: 'claude', workspace, model: 'm' });
   assert.equal(claude.args[0], '-p');
-  assert.ok(claude.args.some((arg) => arg.includes('Bash')));
   assert.equal(claude.input, 'Do it');
+  const claudeAllowed = claude.args[claude.args.indexOf('--allowedTools') + 1] ?? '';
+  const claudeAllowedRules = claudeAllowed.split(',');
+  assert.ok(claudeAllowedRules.includes(`Edit(/${workspace}/**)`));
+  assert.ok(claudeAllowedRules.includes(`Write(/${workspace}/**)`));
+  assert.ok(!claudeAllowedRules.includes('Bash'));
+  assert.ok(claudeAllowedRules.includes('Bash(cat:*)'));
+  const claudeDisallowed = claude.args[claude.args.indexOf('--disallowedTools') + 1] ?? '';
+  const claudeDisallowedRules = claudeDisallowed.split(',');
+  assert.ok(claudeDisallowedRules.includes('Bash(git commit:*)'));
+  assert.ok(claudeDisallowedRules.includes('Bash(sudo:*)'));
+  assert.ok(claudeDisallowedRules.includes(`Bash(git -C ${workspace} push:*)`));
   const agy = buildAgentCommand('agy', 'Do it', { binary: 'agy', workspace });
   assert.equal(agy.args[0], '-p');
+  const settingsIndex = agy.args.indexOf('--settings');
+  assert.ok(settingsIndex >= 0);
+  const agySettings = JSON.parse(agy.args[settingsIndex + 1] ?? '{}');
+  assert.ok(agySettings.permissions.allow.includes(`read_file(${workspace})`));
+  assert.ok(agySettings.permissions.allow.includes(`write_file(${workspace})`));
+  assert.ok(!agySettings.permissions.allow.includes('command(*)'));
+  assert.ok(agySettings.permissions.allow.includes('command(cat *)'));
+  assert.ok(agySettings.permissions.deny.includes('command(git commit)'));
+  assert.ok(agySettings.permissions.deny.includes('command(ssh)'));
+  assert.ok(agySettings.permissions.deny.includes(`command(git -C ${workspace} push)`));
+  assert.deepEqual(agySettings.trustedWorkspaces, [workspace]);
+});
+
+test('fresh agent child resolves cutroom from the checkout bin on PATH', () => {
+  const root = mkdtempSync(join(tmpdir(), 'cutroom-eval-path-'));
+  const workspace = join(root, 'workspace');
+  mkdirSync(workspace, { recursive: true });
+  const fakeBinary = join(root, 'fake-agent.mjs');
+  writeFileSync(
+    fakeBinary,
+    [
+      '#!/usr/bin/env node',
+      "import { spawnSync } from 'node:child_process';",
+      "const resolved = spawnSync('sh', ['-c', 'command -v cutroom'], { encoding: 'utf8' });",
+      "process.stdout.write(`${process.env.PATH?.split(':')[0] ?? ''}\\n${resolved.stdout ?? ''}`);",
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+  chmodSync(fakeBinary, 0o755);
+  try {
+    const result = runFreshAgent({
+      cli: 'codex',
+      prompt: 'check path',
+      workspace,
+      binary: fakeBinary,
+      timeoutMs: 30_000,
+    });
+    assert.equal(result.exitCode, 0, result.error === '' ? result.stderr : result.error);
+    const [firstPath, resolved] = result.stdout.trim().split('\n');
+    assert.equal(firstPath, dirname(CUTROOM_BIN));
+    assert.equal(resolved, CUTROOM_BIN);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('every grader fails on its seeded workspace and passes after the reference solution', () => {
@@ -253,6 +347,243 @@ test('a grader fails an empty workspace instead of passing by absence', () => {
   } finally {
     rmSync(empty, { recursive: true, force: true });
   }
+});
+
+test('sample theme reference matches Theme contract and grader rejects invalid fields or failing test', () => {
+  const root = mkdtempSync(join(tmpdir(), 'cutroom-eval-theme-'));
+  const packageRoot = join(root, 'extensions/sample-theme');
+  try {
+    applyReferenceSolution('07-sample-extension', root);
+    const sourcePath = join(packageRoot, 'src/index.ts');
+    const testPath = join(packageRoot, 'test/theme.test.ts');
+    const source = readFileSync(sourcePath, 'utf8');
+    const testText = readFileSync(testPath, 'utf8');
+    assert.match(source, /\bmode\s*:\s*['"](?:light|dark)['"]/u);
+    assert.match(source, /\bdefaultLanguage\s*:/u);
+    assert.match(source, /\bfiles\s*:\s*\[/u);
+    assert.doesNotMatch(source, /\bfile\s*:/u);
+    assert.doesNotMatch(source, /\blanguage\s*:/u);
+    assert.doesNotMatch(source, /\blayout\s*:/u);
+    assert.match(testText, /from ['"]node:test['"]/u);
+    assert.match(testText, /deepEqual\(validateTheme\(theme\), \[\]\)/u);
+    const solved = gradeTask('sample-extension', root);
+    assert.equal(solved.ok, true, JSON.stringify(solved.checks));
+
+    const invalidThemeSource = [
+      "import { validateTheme } from '@cutroom/extension-api';",
+      "import type { CutroomExtension, Theme } from '@cutroom/extension-api';",
+      'const theme: Theme = {',
+      "  name: 'acme-light',",
+      '  tokens: {',
+      "    'color.surface': '#ffffff',",
+      "    'color.text': '#111111',",
+      "    'color.accent': '#0055cc',",
+      '  },',
+      "  fonts: [{ family: 'Example Sans', licence: 'OFL-1.1', file: 'fonts/example.woff2' }],",
+      "  language: 'fa',",
+      "  layout: { direction: 'rtl' },",
+      '};',
+      'export const extension: CutroomExtension = {',
+      "  name: '@acme/cutroom-sample-theme',",
+      "  points: ['theme'],",
+      '  register(api) {',
+      '    validateTheme(theme);',
+      "    api.register('theme', theme);",
+      '  },',
+      '};',
+      '',
+    ].join('\n');
+    writeFileSync(sourcePath, invalidThemeSource, 'utf8');
+    const invalidTheme = gradeTask('sample-extension', root);
+    assert.equal(invalidTheme.ok, false);
+    const fieldCheck = invalidTheme.checks.find(
+      (row) =>
+        row.name === 'theme tokens, fonts, mode and default language match the Theme contract',
+    );
+    assert.equal(fieldCheck?.ok, false);
+
+    applyReferenceSolution('07-sample-extension', root);
+    writeFileSync(
+      testPath,
+      [
+        "import { describe, expect, it } from 'vitest';",
+        "import { validateTheme } from '@cutroom/extension-api';",
+        "describe('sample theme', () => {",
+        "  it('passes validateTheme', () => {",
+        '    expect(validateTheme({})).toEqual({ ok: true, findings: [] });',
+        '  });',
+        '});',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+    const failingTest = gradeTask('sample-extension', root);
+    assert.equal(failingTest.ok, false);
+    const contractCheck = failingTest.checks.find(
+      (row) => row.name === 'contract test uses the declared runner and asserts empty findings',
+    );
+    assert.equal(contractCheck?.ok, false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('clips skill gives a fixture-manifest path when no clip command exists', () => {
+  const skill = readFileSync(join(repoRoot, 'skills/cutroom-clips/SKILL.md'), 'utf8');
+  assert.ok(skill.includes('clip-fixtures/transcript.json'));
+  assert.ok(skill.includes('clip-candidates.json'));
+  assert.ok(skill.includes('clips/<candidate-id>/edit.yaml'));
+  assert.match(
+    skill,
+    /supplies an aligned transcript fixture[\s\S]*write `clip-candidates\.json`/u,
+  );
+  assert.match(skill, /no `make-clips` action[\s\S]*write the chosen candidate's edit/u);
+});
+
+test('task 05 grader requires one ordered segment per candidate sentence span', () => {
+  const root = mkdtempSync(join(tmpdir(), 'cutroom-eval-clips-'));
+  try {
+    const sentences = Array.from({ length: 10 }, (_, index) => ({
+      index,
+      text: `Sentence ${String(index + 1)} explains one clear idea.`,
+      startSeconds: index * 3,
+      endSeconds: Number((index * 3 + 2.6).toFixed(2)),
+    }));
+    writeWorkspaceFile(
+      root,
+      'clip-fixtures/transcript.json',
+      `${JSON.stringify({ fps: 30, segments: sentences }, null, 2)}\n`,
+    );
+    const candidateSentences = sentences.map((sentence) => ({
+      startSeconds: sentence.startSeconds,
+      endSeconds: sentence.endSeconds,
+      text: sentence.text,
+    }));
+    const candidate = {
+      id: 'short-01',
+      startSeconds: 0,
+      endSeconds: 29.6,
+      durationSeconds: 29.6,
+      score: 0.9,
+      hookScore: 0.9,
+      reason: 'hook=0.90, standalone=0.90, density=0.80, payoff=0.85, clarity=0.95',
+      sentences: candidateSentences,
+    };
+    writeWorkspaceFile(
+      root,
+      'clip-candidates.json',
+      `${JSON.stringify({ candidates: [candidate] }, null, 2)}\n`,
+    );
+    writeWorkspaceFile(root, 'clips/short-01/footage/host.mp4', '');
+    const header = [
+      'version: 1',
+      'kind: reel',
+      'preset: demo-en/reel',
+      'title: "Sentence 1 explains one clear idea."',
+      'sources:',
+      '  - id: A',
+      '    path: footage/host.mp4',
+      'script: script.yaml',
+      'takes:',
+      '  from: auto',
+      'segments:',
+    ].join('\n');
+    writeWorkspaceFile(
+      root,
+      'clips/short-01/edit.yaml',
+      `${header}\n  - id: L01\n    source: A\n    in: 0\n    out: 29.6\nexport:\n  - reel\n`,
+    );
+    const mergedGrade = gradeTask('cut-clips', root);
+    const mergedCheck = mergedGrade.checks.find(
+      (row) => row.name === 'segments match each candidate sentence span in order',
+    );
+    assert.equal(mergedCheck?.ok, false);
+
+    const perSentence = [
+      header,
+      ...candidateSentences.flatMap((sentence, index) => [
+        `  - id: L${String(index + 1).padStart(2, '0')}`,
+        '    source: A',
+        `    in: ${String(sentence.startSeconds)}`,
+        `    out: ${String(sentence.endSeconds)}`,
+      ]),
+      'export:',
+      '  - reel',
+      '',
+    ].join('\n');
+    writeWorkspaceFile(root, 'clips/short-01/edit.yaml', perSentence);
+    const sentenceGrade = gradeTask('cut-clips', root);
+    const sentenceCheck = sentenceGrade.checks.find(
+      (row) => row.name === 'segments match each candidate sentence span in order',
+    );
+    assert.equal(sentenceCheck?.ok, true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('self-host task is solvable from installed skills and uses the real doctor command', () => {
+  const skill = readFileSync(join(repoRoot, 'skills/cutroom-self-host/SKILL.md'), 'utf8');
+  const installReference = readFileSync(
+    join(repoRoot, 'skills/cutroom-self-host/references/server-install.md'),
+    'utf8',
+  );
+  const lifecycleReference = readFileSync(
+    join(repoRoot, 'skills/cutroom-self-host/references/server-lifecycle.md'),
+    'utf8',
+  );
+  const installed = `${skill}\n${installReference}\n${lifecycleReference}`;
+  for (const token of [
+    'cutroom_app',
+    'cutroom_migrator',
+    'CREATE ROLE',
+    'GRANT SELECT, INSERT, UPDATE, DELETE',
+    'deploy/Containerfile',
+    '--profile bundled-db',
+    'cutroom doctor',
+    '/api/health',
+    'pg_dump',
+    'media-backup.log',
+    'POSTGRES_PASSWORD',
+    'CUTROOM_DATABASE_URL',
+    'CUTROOM_MIGRATOR_URL',
+  ]) {
+    assert.ok(installed.includes(token), `self-host skill missing ${token}`);
+  }
+  const root = mkdtempSync(join(tmpdir(), 'cutroom-eval-self-host-'));
+  try {
+    applyReferenceSolution('12-self-host-plan', root);
+    const plan = readFileSync(join(root, 'self-host-plan.md'), 'utf8');
+    assert.match(plan, /\bcutroom doctor\b/u);
+    assert.doesNotMatch(plan, /doctor --instance/u);
+    const solved = gradeTask('self-host-plan', root);
+    assert.equal(solved.ok, true, JSON.stringify(solved.checks));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('extensions skill describes factory.yaml loader and the workspace wiring gap', () => {
+  const skill = readFileSync(join(repoRoot, 'skills/cutroom-extensions/SKILL.md'), 'utf8');
+  const reference = readFileSync(
+    join(repoRoot, 'skills/cutroom-extensions/references/extension-points.md'),
+    'utf8',
+  );
+  for (const text of [skill, reference]) {
+    assert.ok(text.includes('factory.yaml'));
+    assert.ok(text.includes('loadExtensions'));
+    assert.ok(text.includes('WorkspaceSchema'));
+    assert.match(text, /no\s+`extensions`\s+key/u);
+    assert.ok(text.includes('does not call `loadExtensions`'));
+  }
+  const combined = `${skill}\n${reference}`;
+  assert.doesNotMatch(
+    combined,
+    /or\s+standalone\s+workspace\s+config|factory\.yaml\s+or\s+workspace\s+config/u,
+  );
+  assert.ok(skill.includes('layout.direction'));
+  assert.ok(skill.includes('files'));
+  assert.ok(skill.includes('Finding[]'));
 });
 
 test('the committed baseline names the fresh-agent gap until runs are recorded', () => {

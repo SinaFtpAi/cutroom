@@ -15,6 +15,9 @@ import { fileURLToPath } from 'node:url';
 /** Repository root, derived from this harness file's location. */
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
+/** Cutroom CLI binary in this checkout. */
+export const CUTROOM_BIN = join(REPO_ROOT, 'packages', 'cli', 'bin', 'cutroom');
+
 /** Cached paths under one materialized demo workspace. */
 export const DEMO_PATHS = {
   enReelLanguage: 'creators/demo-en/reels/01-language-basics',

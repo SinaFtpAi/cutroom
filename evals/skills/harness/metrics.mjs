@@ -92,13 +92,25 @@ export function aggregateBaseline(rows, generatedAt) {
 }
 
 /**
+ * Per-task metrics where a larger value is worse, with their report labels.
+ * Success has the opposite direction: falling from pass to fail is a
+ * regression.
+ */
+const LOWER_IS_BETTER_METRICS = [
+  { key: 'commands', label: 'commands' },
+  { key: 'findingsHit', label: 'findings hit' },
+  { key: 'minutes', label: 'minutes' },
+];
+
+/**
  * Checks a measured run against a stored baseline. A baseline whose status
  * is not `measured` names a gap ruling and is not enforced; a measured
- * baseline fails on any task that passed before and failed now or on a
- * lower overall success rate for a CLI.
+ * baseline fails when a task passed before and failed now, when an overall
+ * CLI success rate falls, or when a recorded per-task command count,
+ * findings-hit count or minutes rise above the baseline.
  *
  * @param {Record<string, unknown>} baseline - Stored baseline JSON.
- * @param {{cli: string, taskId: string, success: boolean}[]} rows - Current run rows.
+ * @param {{cli: string, taskId: string, success: boolean, commands?: number, findingsHit?: number, minutes?: number}[]} rows - Current run rows.
  * @returns {{ok: boolean, failures: string[]}} Comparison result.
  */
 export function compareBaseline(baseline, rows) {
@@ -121,8 +133,25 @@ export function compareBaseline(baseline, rows) {
       const current = currentRows.find((row) => row.taskId === taskId);
       if (current === undefined) {
         failures.push(`Task ${taskId} ran on ${cli} before and did not run now.`);
-      } else if (storedResult.success === true && current.success === false) {
-        failures.push(`Task ${taskId} regressed from pass to fail on ${cli}.`);
+      } else {
+        if (storedResult.success === true && current.success === false) {
+          failures.push(`Task ${taskId} regressed from pass to fail on ${cli}.`);
+        }
+        for (const metric of LOWER_IS_BETTER_METRICS) {
+          const storedValue = storedResult[metric.key];
+          if (typeof storedValue !== 'number' || !Number.isFinite(storedValue)) {
+            failures.push(`Baseline task ${taskId} on ${cli} has no recorded ${metric.label}.`);
+            continue;
+          }
+          const currentValue = current[metric.key];
+          if (typeof currentValue !== 'number' || !Number.isFinite(currentValue)) {
+            failures.push(`Task ${taskId} on ${cli} is missing current ${metric.label}.`);
+          } else if (currentValue > storedValue) {
+            failures.push(
+              `Task ${taskId} on ${cli} ${metric.label} regressed from ${String(storedValue)} to ${String(currentValue)}.`,
+            );
+          }
+        }
       }
     }
     const passed = currentRows.filter((row) => row.success).length;

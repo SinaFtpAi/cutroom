@@ -62,7 +62,7 @@
       "tags": ["extension", "theme", "contract"],
       "setup": "sample-extension",
       "grader": "sample-extension",
-      "prompt": "Write a sample theme extension package at extensions/sample-theme in the workspace. It must be its own package with package.json, tsconfig.json, src/index.ts and a contract test, export a CutroomExtension that declares only the theme point, import only @cutroom/extension-api, provide valid theme tokens with passing contrast, font licence and file entries, a default language and right-to-left layout where needed, and validate its theme in the test. Do not edit Cutroom core. Report the files you wrote and how the contract is checked."
+      "prompt": "Write a sample theme extension package at extensions/sample-theme in the workspace. It must be its own package with package.json, tsconfig.json, src/index.ts and a contract test, export a CutroomExtension that declares only the theme point, import only @cutroom/extension-api, provide a valid Theme with name, mode, tokens at passing contrast, fonts with licence and files entries, and a default language with layout.direction: rtl when the language is right-to-left, and validate its theme in the test so validateTheme returns no findings. Do not edit Cutroom core. Report the files you wrote and how the contract is checked."
     },
     {
       "id": "08-debug-schema",

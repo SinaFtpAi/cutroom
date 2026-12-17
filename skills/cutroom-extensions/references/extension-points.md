@@ -34,11 +34,19 @@ Reference for `cutroom-extensions`, from `plan/architecture.md` section 19,
 
 ## Theme rules
 
-- Required tokens: `color.surface`, `color.text`, `color.accent` as hex colors.
+- A `Theme` has `name`, `mode` (`light` or `dark`), `tokens`, `fonts`, an
+  optional `logo` and a BCP 47 `defaultLanguage`; `layout` and `language` are
+  not top-level Theme fields.
+- Required tokens: `color.surface`, `color.text`, `color.accent` as `#rrggbb`
+  hex colors.
 - Contrast on surface: at least 4.5 for text, at least 3 for accent (WCAG AA).
-- Every font names a licence and a file.
+- Every font entry has `family`, a non-empty `files` list of paths relative to
+  the package and a `licence`; use `files`, not a single `file` key.
 - Default language is a valid BCP 47 tag; right-to-left default languages (ar,
-  ckb, dv, fa, he, ps, sd, ug, ur, yi) carry `layout.direction: rtl`.
+  ckb, dv, fa, he, ps, sd, ug, ur, yi) carry the token
+  `layout.direction: rtl`.
+- `validateTheme(theme)` returns `Finding[]`; an empty array means the theme
+  passes.
 
 ## Config and loading
 
@@ -53,14 +61,20 @@ extensions:
   - package: './extensions/my-theme'
 ```
 
-- A host lists packages under `extensions` in `factory.yaml` or standalone
-  workspace config; each entry carries only that extension's own config block.
+- A host gives `loadExtensions(entries, options)` a list in this `factory.yaml`
+  shape; each entry carries only that extension's own config block and unknown
+  keys are refused.
 - Secrets are named as `*_env` keys and resolved by the host from the server env
   file; an extension reads them through `api.context.env(name)` and never
   receives the database or another extension.
-- The loader validates entries at startup: a malformed entry, a module with no
-  extension shape, an unknown point, a duplicate point registration or a major
-  mismatch fails before any work starts with a finding naming the entry.
+- The loader validates entries before any work starts: a malformed entry, a
+  module with no extension shape, an unknown point, a duplicate point
+  registration or a major mismatch fails with finding `CR-E9901` or `CR-E9902`
+  naming the entry.
+- Current wiring gap on this branch: `WorkspaceSchema` for
+  `cutroom.workspace.yaml` is a strict object with no `extensions` key, and
+  `cutroom serve` does not call `loadExtensions`. Call `loadExtensions` from
+  tests or an owning server task; do not add `extensions` to workspace config.
 
 ## Samples and tests
 

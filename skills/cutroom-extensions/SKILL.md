@@ -49,7 +49,7 @@ cutroom skills list
    - Auth: verify credentials, list users and map roles; a disabled user is refused and never falls back to another account.
    - Agent: implement the adapter contract from architecture section 14: availability, usage windows when known, abort-aware run in the sandbox, structured result and report events; never print credentials or write outside the sandbox.
    - Importer: `scan` and `plan` are a dry run equal to the write; the write goes through the action registry writer and a second identical write is a no-op.
-   - Theme: return tokens, fonts with licence and file, logo, default language and layout; `validateTheme` checks required tokens `color.surface`, `color.text`, `color.accent`, contrast 4.5 for text and 3 for accent on surface, WCAG AA, valid BCP 47 language and `layout.direction: rtl` for right-to-left default languages.
+   - Theme: return a `Theme` with `name`, `mode` (`light` or `dark`), `tokens`, `fonts` (each entry with `family`, a non-empty `files` list of paths relative to the package, and `licence`), optional `logo` and a valid BCP 47 `defaultLanguage`; put direction in the `layout.direction` token, not a top-level `layout` or `language` field. `validateTheme(theme)` returns `Finding[]` (empty when valid) and checks required tokens `color.surface`, `color.text`, `color.accent`, contrast 4.5 for text and 3 for accent on surface, WCAG AA, valid BCP 47 language and `layout.direction: rtl` for right-to-left default languages.
    - Blocks: a `BlockPack` is a folder of `block.yaml` entries plus compositions; each block passes Cutroom block lint and its golden still contract.
    - Done when every required method or field is present, the contract checks pass for valid inputs and refuse an invalid or partial input with a registered finding.
 
@@ -59,10 +59,11 @@ cutroom skills list
    - Keep tests focused on the contract results, not on internal helper structure; never weaken a contract test or skip a refusal case.
    - Done when the package typechecks, its contract test passes, and every required refusal case is covered.
 
-5. Load it in instance config and verify startup.
-   - List the package under `extensions` in `factory.yaml` (or the workspace config in standalone mode) with only that extension's own `config` block. Name secret env vars there (`*_env` keys) and keep values in the host env file.
-   - The loader refuses a malformed entry, a module with no extension shape, an unknown point, a duplicate registration or an API major mismatch before any work starts, with a finding naming the entry. Fix the config or package rather than catching around the loader.
-   - Done when the server starts with the extension loaded, the chosen point is active (for example media mirrors through the storage backend or the theme renders) and a bad entry fails fast with its named finding.
+5. Wire it through the loader contract and verify loading.
+   - Give a host the `extensions` list in the `factory.yaml` shape: each entry names `package` (a package name or local path) and carries only that extension's own `config` block; unknown entry keys are refused. Name secret env vars there (`*_env` keys) and keep values in the host env file.
+   - The loader (`loadExtensions` in `@cutroom/extension-api`) refuses a malformed entry, a module with no extension shape, an unknown point, a duplicate registration or an API major mismatch before any work starts, with finding `CR-E9901` or `CR-E9902` naming the entry. Fix the config or package rather than catching around the loader.
+   - Current wiring gap on this branch: `cutroom.workspace.yaml` has no `extensions` key (`WorkspaceSchema` is strict) and `cutroom serve` does not call `loadExtensions` yet. Do not add `extensions` to workspace config; prove the package through `loadExtensions` in its contract test until server and standalone wiring lands.
+   - Done when the entry loads through `loadExtensions`, the chosen point is active in the registry (for example media mirrors through the storage backend or the theme renders) and a bad entry fails fast with its named finding.
 
 6. Hand over and keep ownership clear.
    - Document the package name, point, config keys, secret env names and contract test path in the instance repo. Keep generic capabilities in Cutroom through an issue or task; never copy instance code into the Cutroom tree.
@@ -71,7 +72,8 @@ cutroom skills list
 
 ## Reference
 
-- **Config shape.** A host lists entries under `extensions` in `factory.yaml` or workspace config; each entry names `package` and carries only its own `config` block. Secrets are named as `*_env` keys and resolved by the host from the server env file; an extension reads them through `api.context.env(name)` and never receives the database or another extension.
+- **Config shape.** The loader takes an `extensions` list in the `factory.yaml` shape; each entry names `package` and carries only its own `config` block, and unknown keys are refused. Secrets are named as `*_env` keys and resolved by the host from the server env file; an extension reads them through `api.context.env(name)` and never receives the database or another extension.
+- **Current wiring gap.** `WorkspaceSchema` for `cutroom.workspace.yaml` is a strict object with no `extensions` key, and `cutroom serve` does not call `loadExtensions` on this branch. Hosts and tests call `loadExtensions` directly; do not add `extensions` to workspace config until the server tasks wire it.
 - **Built-in defaults.** Local disk storage (`@cutroom/storage-local`) and S3-compatible storage (`@cutroom/storage-s3`); local accounts (`@cutroom/auth-local`); agent adapters `opencode`, `codex`, `claude`, `agy` and deterministic `fake`; files importer; default light and dark themes; the built-in generic blocks.
 - **Publish and render backend.** `PublishTarget` and `RenderBackend` are reserved interfaces with no built-in implementation; do not treat them as implemented points.
 - **Finding codes.** `CR-E99xx` covers extension config, loading and contract refusals; local server and pipeline codes reuse their registered ranges. Read `docs/findings/<code>.md` or use `cutroom-debug`.

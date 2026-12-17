@@ -61,6 +61,10 @@ Reference for `cutroom-clips`, drawn from the clip finder tool, the
 
 ## Making clip reels
 
+- When a task supplies an aligned transcript fixture and no clip command or
+  `make-clips` action exists, write the candidate manifest `clip-candidates.json`
+  and the chosen `clips/<candidate-id>/edit.yaml` directly from this contract;
+  record the missing command with `cutroom report missing`.
 - The `make-clips` builder takes the chosen candidates and the long edit's
   preset, source id and source media path.
 - It builds one reel edit per candidate: segments are the candidate's sentence

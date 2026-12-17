@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-import { DEMO_PATHS, REPO_ROOT, readText } from './setup.mjs';
+import { CUTROOM_BIN, DEMO_PATHS, readText } from './setup.mjs';
 
 /**
  * Result graders for the twelve Cutroom skill eval tasks (P14.11).
@@ -12,9 +12,6 @@ import { DEMO_PATHS, REPO_ROOT, readText } from './setup.mjs';
  * the files and command results the task promises. Every task has one
  * grader keyed by the same id in `tasks/tasks.json`.
  */
-
-/** The workspace CLI binary in this checkout. */
-const CUTROOM_BIN = join(REPO_ROOT, 'packages', 'cli', 'bin', 'cutroom');
 
 /**
  * Runs one `cutroom` command in a workspace and captures its JSON output.
@@ -418,17 +415,23 @@ function gradeCutClips({ workspace }) {
   const edit = hasEdit ? readFileSync(editPath, 'utf8') : '';
   const segments = parseSegments(edit);
   const chosen = list.find((candidate) => candidate.id === chosenId);
-  const inside =
+  const chosenSentences = Array.isArray(chosen?.sentences) ? chosen.sentences : [];
+  const tolerance = 0.001;
+  const matchesSentenceSpans =
     chosen !== undefined &&
-    segments.length > 0 &&
-    segments.every(
-      (segment) =>
+    chosenSentences.length > 0 &&
+    segments.length === chosenSentences.length &&
+    segments.every((segment, index) => {
+      const sentence = chosenSentences[index];
+      if (sentence === undefined) return false;
+      return (
         segment.source === 'A' &&
-        segment.inSeconds >= chosen.startSeconds - 0.001 &&
-        segment.outSeconds <= chosen.endSeconds + 0.001 &&
-        starts.has(segment.inSeconds) &&
-        ends.has(segment.outSeconds),
-    );
+        Math.abs(segment.inSeconds - Number(sentence.startSeconds)) <= tolerance &&
+        Math.abs(segment.outSeconds - Number(sentence.endSeconds)) <= tolerance &&
+        segment.inSeconds >= chosen.startSeconds - tolerance &&
+        segment.outSeconds <= chosen.endSeconds + tolerance
+      );
+    });
   const lint = hasEdit
     ? runCutroom(workspace, ['--json', 'lint', chosenFolder])
     : { status: 1, stdout: '' };
@@ -450,7 +453,11 @@ function gradeCutClips({ workspace }) {
         /^preset:\s*demo-en\/reel$/mu.test(edit) &&
         existsSync(join(workspace, chosenFolder, 'footage', 'host.mp4')),
     ),
-    check('segments cover sentence spans inside the candidate', inside),
+    check(
+      'segments match each candidate sentence span in order',
+      matchesSentenceSpans,
+      `found ${String(segments.length)} segment(s) for ${String(chosenSentences.length)} sentence span(s)`,
+    ),
     check('reel edit lints clean', passed(lint), lint.stdout.slice(0, 300)),
   ];
 }
@@ -505,6 +512,217 @@ function gradeNewFormat({ workspace }) {
   ];
 }
 
+/** Required theme token names checked by `validateTheme`. */
+const REQUIRED_THEME_TOKENS = ['color.surface', 'color.text', 'color.accent'];
+
+/** Base languages whose themes must declare `layout.direction: rtl`. */
+const RTL_THEME_LANGUAGE_BASES = new Set([
+  'ar',
+  'ckb',
+  'dv',
+  'fa',
+  'he',
+  'ps',
+  'sd',
+  'ug',
+  'ur',
+  'yi',
+]);
+
+/**
+ * Parses one `#rrggbb` theme color into channels, or undefined when not
+ * a six-digit hex color.
+ *
+ * @param {string} value - Token value.
+ * @returns {{red: number, green: number, blue: number}|undefined} Channels.
+ */
+function parseThemeHex(value) {
+  const match = /^#([0-9a-f]{6})$/iu.exec(value.trim());
+  if (match === null) return undefined;
+  const digits = match[1] ?? '';
+  return {
+    red: Number.parseInt(digits.slice(0, 2), 16) / 255,
+    green: Number.parseInt(digits.slice(2, 4), 16) / 255,
+    blue: Number.parseInt(digits.slice(4, 6), 16) / 255,
+  };
+}
+
+/**
+ * Computes one WCAG contrast ratio, matching `contrastRatio` in
+ * `packages/core/src/extensions/theme.ts`.
+ *
+ * @param {string} foreground - Foreground hex color.
+ * @param {string} background - Background hex color.
+ * @returns {number|undefined} Contrast ratio, or undefined when invalid.
+ */
+function themeContrastRatio(foreground, background) {
+  const first = parseThemeHex(foreground);
+  const second = parseThemeHex(background);
+  if (first === undefined || second === undefined) return undefined;
+  const linear = (channel) =>
+    channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  const luminance = (color) =>
+    0.2126 * linear(color.red) + 0.7152 * linear(color.green) + 0.0722 * linear(color.blue);
+  const lighter = Math.max(luminance(first), luminance(second));
+  const darker = Math.min(luminance(first), luminance(second));
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+/**
+ * Extracts the object literal assigned to `theme` in the extension source,
+ * falling back to the whole source when the agent writes it inline.
+ *
+ * @param {string} source - Extension source text.
+ * @returns {string} Theme object text to inspect.
+ */
+function themeObjectText(source) {
+  const match = /\b(?:export\s+)?const\s+theme\b[^=]*=\s*\{/u.exec(source);
+  if (match === null) return source;
+  const start = source.indexOf('{', match.index);
+  let depth = 0;
+  let quote = '';
+  for (let index = start; index < source.length; index += 1) {
+    const character = source[index];
+    if (quote !== '') {
+      if (character === '\\') {
+        index += 1;
+      } else if (character === quote) {
+        quote = '';
+      }
+      continue;
+    }
+    if (character === "'" || character === '"' || character === '`') {
+      quote = character;
+      continue;
+    }
+    if (character === '{') depth += 1;
+    else if (character === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(start, index + 1);
+    }
+  }
+  return source;
+}
+
+/**
+ * Reads one quoted token value from a theme object literal.
+ *
+ * @param {string} themeText - Theme object text.
+ * @param {string} token - Token name such as `color.surface`.
+ * @returns {string|undefined} The quoted token value.
+ */
+function themeTokenValue(themeText, token) {
+  const escaped = token.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  const match = new RegExp(`['"]?${escaped}['"]?\\s*:\\s*['"]([^'"]+)['"]`, 'u').exec(themeText);
+  return match?.[1];
+}
+
+/**
+ * Validates the required Theme shape fields in source text against the
+ * real `Theme` contract: mode, defaultLanguage, required contrast tokens,
+ * fonts with licence and files, RTL direction token and no legacy keys.
+ *
+ * @param {string} source - Extension source text.
+ * @returns {{ok: boolean, detail: string}} Theme field check.
+ */
+function checkThemeFields(source) {
+  const themeText = themeObjectText(source);
+  const problems = [];
+  if (!/\bmode\s*:\s*['"](?:light|dark)['"]/u.test(themeText)) {
+    problems.push('mode must be light or dark');
+  }
+  if (/\blanguage\s*:/u.test(themeText)) problems.push('remove legacy language field');
+  if (/\blayout\s*:/u.test(themeText))
+    problems.push('layout.direction is a token, not a layout field');
+  if (/\bfile\s*:/u.test(themeText)) problems.push('font entries use files, not file');
+  const languageMatch = /\bdefaultLanguage\s*:\s*['"]([^'"]+)['"]/u.exec(themeText);
+  if (languageMatch === null) {
+    problems.push('defaultLanguage is required');
+  } else {
+    try {
+      Intl.getCanonicalLocales(languageMatch[1]);
+    } catch {
+      problems.push(`defaultLanguage ${languageMatch[1]} is not a valid BCP 47 tag`);
+    }
+  }
+  const tokenValues = {};
+  for (const token of REQUIRED_THEME_TOKENS) {
+    const value = themeTokenValue(themeText, token);
+    if (value === undefined) {
+      problems.push(`missing token ${token}`);
+    } else if (parseThemeHex(value) === undefined) {
+      problems.push(`token ${token} must be #rrggbb hex`);
+    } else {
+      tokenValues[token] = value;
+    }
+  }
+  if (tokenValues['color.surface'] !== undefined && tokenValues['color.text'] !== undefined) {
+    const ratio = themeContrastRatio(tokenValues['color.text'], tokenValues['color.surface']);
+    if (ratio !== undefined && ratio < 4.5) problems.push('text contrast below 4.5');
+  }
+  if (tokenValues['color.surface'] !== undefined && tokenValues['color.accent'] !== undefined) {
+    const ratio = themeContrastRatio(tokenValues['color.accent'], tokenValues['color.surface']);
+    if (ratio !== undefined && ratio < 3) problems.push('accent contrast below 3');
+  }
+  if (!/\bfonts\s*:\s*\[/u.test(themeText)) problems.push('fonts array is required');
+  if (!/\bfamily\s*:\s*['"][^'"]+['"]/u.test(themeText)) problems.push('font family is required');
+  if (!/\bfiles\s*:\s*\[\s*['"][^'"]+['"]/u.test(themeText)) {
+    problems.push('each font needs a non-empty files array');
+  }
+  if (!/(?:licence|license)\s*:\s*['"][^'"]+['"]/u.test(themeText)) {
+    problems.push('each font needs a licence');
+  }
+  const direction = themeTokenValue(themeText, 'layout.direction');
+  const baseLanguage = (languageMatch?.[1] ?? '').split('-')[0]?.toLowerCase() ?? '';
+  if (RTL_THEME_LANGUAGE_BASES.has(baseLanguage)) {
+    if (direction !== 'rtl') problems.push('right-to-left language needs layout.direction: rtl');
+  } else if (direction !== undefined && direction !== 'ltr' && direction !== 'rtl') {
+    problems.push('layout.direction must be ltr or rtl');
+  }
+  return {
+    ok: problems.length === 0,
+    detail: problems.join('; '),
+  };
+}
+
+/**
+ * Checks the contract test runs with the package's declared test runner
+ * and asserts that `validateTheme` returns no findings, not a wrong
+ * `{ ok, findings }` shape that would fail at runtime.
+ *
+ * @param {Record<string, unknown>|null} packageJson - Parsed package.json.
+ * @param {string|undefined} testFile - Relative test file path.
+ * @param {string} testText - Test file contents.
+ * @returns {{ok: boolean, detail: string}} Contract test check.
+ */
+function checkThemeContractTest(packageJson, testFile, testText) {
+  if (testFile === undefined) return { ok: false, detail: 'no test file found' };
+  const problems = [];
+  const testScript = typeof packageJson?.scripts?.test === 'string' ? packageJson.scripts.test : '';
+  const usesVitest = /\bfrom\s+['"]vitest['"]/u.test(testText);
+  const usesNodeTest = /\bfrom\s+['"]node:test['"]/u.test(testText);
+  if (testScript.includes('vitest')) {
+    if (!usesVitest) problems.push('package runs vitest but test does not import vitest');
+  } else if (testScript.includes('node --test')) {
+    if (!usesNodeTest) problems.push('package runs node --test but test does not import node:test');
+    if (usesVitest) problems.push('test imports vitest while package runs node --test');
+  } else if (!usesNodeTest && !usesVitest) {
+    problems.push('test imports neither node:test nor vitest');
+  }
+  if (!/validateTheme\s*\(/u.test(testText)) problems.push('test does not call validateTheme');
+  if (/\{\s*ok\s*:\s*true/u.test(testText)) {
+    problems.push('test expects a removed { ok: true } result shape');
+  }
+  const assertsEmpty =
+    /toEqual\s*\(\s*\[\s*\]\s*\)/u.test(testText) ||
+    /deep(?:Strict)?Equal\s*\([^;]*,\s*\[\s*\]\s*\)/u.test(testText) ||
+    /length\s*,\s*0\b/u.test(testText);
+  if (!assertsEmpty) {
+    problems.push('test must assert validateTheme returns an empty finding array');
+  }
+  return { ok: problems.length === 0, detail: problems.join('; ') };
+}
+
 /**
  * Grades task 07: a sample theme extension package.
  *
@@ -536,6 +754,8 @@ function gradeSampleExtension({ workspace }) {
   const imports = [...source.matchAll(/from\s+['"]([^'"]+)['"]/gu)].map((match) => match[1]);
   const cutroomImports = imports.filter((name) => name.startsWith('@cutroom/'));
   const testText = testFile === undefined ? '' : readFileSync(join(root, testFile), 'utf8');
+  const themeFields = checkThemeFields(source);
+  const contractTest = checkThemeContractTest(packageJson, testFile, testText);
   return [
     check('package.json and tsconfig.json exist', packageJson !== null && existsSync(tsconfigPath)),
     check(
@@ -556,16 +776,14 @@ function gradeSampleExtension({ workspace }) {
         /export\s+const\s+extension\b|export\s+default\b|export\s*\{/u.test(source),
     ),
     check(
-      'theme tokens, fonts and language cover the contract',
-      ['color.surface', 'color.text', 'color.accent'].every((token) => source.includes(token)) &&
-        /licen[cs]e/iu.test(source) &&
-        /fonts/iu.test(source) &&
-        /language/iu.test(source) &&
-        /rtl|direction/iu.test(source),
+      'theme tokens, fonts, mode and default language match the Theme contract',
+      themeFields.ok,
+      themeFields.detail,
     ),
     check(
-      'contract test checks validateTheme',
-      testFile !== undefined && testText.includes('validateTheme'),
+      'contract test uses the declared runner and asserts empty findings',
+      contractTest.ok,
+      contractTest.detail,
     ),
   ];
 }
@@ -732,7 +950,7 @@ function gradeSelfHostPlan({ workspace }) {
     ),
     check(
       'covers health and doctor checks',
-      /\/api\/health/u.test(text) && /doctor --instance/u.test(text),
+      /\/api\/health/u.test(text) && /\bcutroom doctor\b/u.test(text),
     ),
     check(
       'covers backup and upgrade',

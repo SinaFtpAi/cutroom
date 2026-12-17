@@ -1,6 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
+
+import { CUTROOM_BIN } from './setup.mjs';
 
 /**
  * Fresh-agent CLI adapters for the Cutroom skill evals (P14.11).
@@ -27,6 +29,143 @@ const DEFAULT_BINARY = {
   claude: 'claude',
   agy: 'agy',
 };
+
+/**
+ * Read-only shell rules for the Claude eval sandbox, copied from
+ * `packages/agents/src/adapters/claude.ts`. Bare `Bash` would let a fresh
+ * agent write anywhere on the host; file changes stay scoped to the
+ * workspace through the `Edit` and `Write` rules.
+ */
+const READ_ONLY_BASH_RULES = [
+  'Bash(ls:*)',
+  'Bash(cat:*)',
+  'Bash(head:*)',
+  'Bash(tail:*)',
+  'Bash(wc:*)',
+  'Bash(grep:*)',
+  'Bash(pwd)',
+  'Bash(git status:*)',
+  'Bash(git diff:*)',
+  'Bash(git log:*)',
+];
+
+/**
+ * Command prefixes denied to sandbox agents, copied from the Cutroom
+ * Claude and agy adapters (`KIT_DENIED_COMMANDS`): history-rewriting and
+ * publishing git verbs plus privilege and remote tools.
+ */
+const DENIED_COMMAND_PREFIXES = [
+  'git commit',
+  'git push',
+  'git reset',
+  'git checkout',
+  'git switch',
+  'git stash',
+  'git clean',
+  'git rebase',
+  'git merge',
+  'git branch -D',
+  'git worktree',
+  'git tag',
+  'sudo',
+  'su',
+  'ssh',
+  'scp',
+  'rsync',
+  'docker',
+  'kubectl',
+  'gh',
+  'glab',
+];
+
+/** Git verbs denied in `git -C <workspace> <verb>` form. */
+const DENIED_GIT_VERBS = [
+  'commit',
+  'push',
+  'reset',
+  'checkout',
+  'switch',
+  'stash',
+  'clean',
+  'rebase',
+  'merge',
+  'branch -D',
+  'worktree',
+  'tag',
+];
+
+/**
+ * Builds the full deny list for one workspace: kit command prefixes plus
+ * each denied git verb addressed at the workspace with `git -C`.
+ *
+ * @param {string} workspace - Workspace folder.
+ * @returns {string[]} Denied command prefixes.
+ */
+function deniedCommandPrefixes(workspace) {
+  return [
+    ...DENIED_COMMAND_PREFIXES,
+    ...DENIED_GIT_VERBS.map((verb) => `git -C ${workspace} ${verb}`),
+  ];
+}
+
+/**
+ * Builds the Claude `--allowedTools` and `--disallowedTools` values:
+ * file tools scoped to the workspace, read-only Bash commands only, and
+ * the command deny list as a second fence.
+ *
+ * @param {string} workspace - Workspace folder.
+ * @returns {{allowedTools: string, disallowedTools: string}} Tool rules.
+ */
+function claudeSandboxTools(workspace) {
+  // `//` anchors the pattern at the filesystem root, matching the
+  // Cutroom Claude adapter; workspace is absolute here, so the template
+  // deliberately produces `/<workspace>/**` like that adapter.
+  const sandboxPattern = `/${workspace}/**`;
+  return {
+    allowedTools: [
+      'Read',
+      'Grep',
+      'Glob',
+      `Edit(${sandboxPattern})`,
+      `Write(${sandboxPattern})`,
+      ...READ_ONLY_BASH_RULES,
+    ].join(','),
+    disallowedTools: deniedCommandPrefixes(workspace)
+      .map((command) => `Bash(${command}:*)`)
+      .join(','),
+  };
+}
+
+/**
+ * Builds the agy inline `--settings` JSON that limits file reads and
+ * writes to the workspace, allows only bounded read-only shell commands,
+ * denies the kit command prefixes and trusts only the workspace.
+ *
+ * @param {string} workspace - Workspace folder.
+ * @returns {string} Serialized settings JSON.
+ */
+function agySandboxSettings(workspace) {
+  return JSON.stringify({
+    permissions: {
+      allow: [
+        `read_file(${workspace})`,
+        `write_file(${workspace})`,
+        'command(ls *)',
+        'command(cat *)',
+        'command(head *)',
+        'command(tail *)',
+        'command(wc *)',
+        'command(grep *)',
+        'command(pwd)',
+        'command(git status*)',
+        'command(git diff*)',
+        'command(git log*)',
+      ],
+      deny: deniedCommandPrefixes(workspace).map((command) => `command(${command})`),
+    },
+    trustedWorkspaces: [workspace],
+  });
+}
 
 /**
  * Builds the headless command line for one fresh agent CLI.
@@ -72,7 +211,8 @@ export function buildAgentCommand(cli, prompt, options) {
         ],
         input: prompt,
       };
-    case 'claude':
+    case 'claude': {
+      const tools = claudeSandboxTools(options.workspace);
       return {
         command: options.binary,
         args: [
@@ -84,13 +224,16 @@ export function buildAgentCommand(cli, prompt, options) {
           '--permission-mode',
           'dontAsk',
           '--allowedTools',
-          'Read,Write,Edit,Glob,Grep,Bash',
+          tools.allowedTools,
+          '--disallowedTools',
+          tools.disallowedTools,
           '--no-session-persistence',
           '--add-dir',
           options.workspace,
         ],
         input: prompt,
       };
+    }
     case 'agy':
       return {
         command: options.binary,
@@ -102,6 +245,8 @@ export function buildAgentCommand(cli, prompt, options) {
           '--mode',
           'accept-edits',
           ...(options.model === undefined ? [] : ['--model', options.model]),
+          '--settings',
+          agySandboxSettings(options.workspace),
         ],
       };
     default:
@@ -179,13 +324,17 @@ export function runFreshAgent(options) {
     ...(options.model === undefined ? {} : { model: options.model }),
   });
   const startedAt = Date.now();
+  // Fresh agents expect `cutroom` on PATH, but the checkout binary is not
+  // installed globally; prepend its folder so every skill command resolves.
+  const inheritedPath = process.env.PATH ?? '';
+  const childPath = `${dirname(CUTROOM_BIN)}${delimiter}${inheritedPath}`;
   const result = spawnSync(command.command, command.args, {
     cwd: options.workspace,
     encoding: 'utf8',
     input: command.input,
     timeout: options.timeoutMs,
     maxBuffer: 32 * 1024 * 1024,
-    env: { ...process.env },
+    env: { ...process.env, PATH: childPath },
   });
   const timedOut = result.error?.code === 'ETIMEDOUT';
   const stdout = result.stdout ?? '';

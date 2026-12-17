@@ -8,18 +8,18 @@ cutroom-version: '>=0.1.0'
 
 Use this skill when you install or keep one Cutroom factory server running. Come back to the `cutroom` skill for core terms when the server is healthy or the job moves to another area. Read `../cutroom-actions/SKILL.md` for what happens through the server API and `../cutroom-develop/SKILL.md` before changing deploy scripts or server code.
 
-A Cutroom server is a live system. Deploys, database migrations, restores and unit changes run only when the instance owner asks in the task. The container and systemd installs share one folder layout and one `factory.yaml`, so switching between them changes only how processes start. The complete procedures live in `docs/runbook-server.md`; this skill is the map and the rules.
+A Cutroom server is a live system. Deploys, database migrations, restores and unit changes run only when the instance owner asks in the task. The container and systemd installs share one folder layout and one `factory.yaml`, so switching between them changes only how processes start. The complete procedures live in the Cutroom checkout's `docs/runbook-server.md`; the installed reference pages carry the steps an instance operator needs, and this skill is the map and the rules.
 
 ## What to read
 
-| Read                                                             | Use it for                                                                        |
-| ---------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| [references/server-install.md](references/server-install.md)     | Layout, prerequisites, config and env names, both installs and the health checks. |
-| [references/server-lifecycle.md](references/server-lifecycle.md) | Upgrade, rollback, backup, restore, secret rotation and slice sizing.             |
-| `docs/runbook-server.md`                                         | The exact commands for each install and lifecycle step; this skill points to it.  |
-| `deploy/factory.example.yaml`                                    | The config shape with comments; copy it to `/etc/cutroom/factory.yaml`.           |
-| `deploy/compose.yaml` and `deploy/compose.external.yaml`         | Container services, profiles and the external-database override.                  |
-| `../cutroom-debug/SKILL.md`                                      | `CR-E9xxx` codes and tool or config hints.                                        |
+| Read                                                             | Use it for                                                                              |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| [references/server-install.md](references/server-install.md)     | Layout, prerequisites, config and env names, both installs and the health checks.       |
+| [references/server-lifecycle.md](references/server-lifecycle.md) | Upgrade, rollback, backup, restore, secret rotation and slice sizing.                   |
+| `docs/runbook-server.md`                                         | Exact commands for each step when you have a Cutroom checkout; this skill points to it. |
+| `deploy/factory.example.yaml`                                    | The config shape with comments; copy it to `/etc/cutroom/factory.yaml`.                 |
+| `deploy/compose.yaml` and `deploy/compose.external.yaml`         | Container services, profiles and the external-database override.                        |
+| `../cutroom-debug/SKILL.md`                                      | `CR-E9xxx` codes and tool or config hints.                                              |
 
 ## Live commands
 
@@ -35,20 +35,20 @@ cutroom skills list
 1. Choose the install shape and read the runbook first.
    - Pick systemd or containers and a bundled or external PostgreSQL 15 or newer. Containers with the bundled profile suit a single-host evaluation install; systemd plus an external managed database suits a shared host.
    - The image and compose file never install systemd units, and systemd never needs Docker. Both use the same paths for media, cache, export, backups, config and env, so one `factory.yaml` works for either.
-   - Read the whole `docs/runbook-server.md` section for your shape before running anything.
+   - Read the reference page for your shape and, in a Cutroom checkout, the matching `docs/runbook-server.md` section before running anything.
    - Done when you can name the install shape, the database shape, the config path and the env file path for this host.
 
 2. Prepare config and secret names before first start.
    - Copy `deploy/factory.example.yaml` to `/etc/cutroom/factory.yaml` and edit instance name and language, database listen mode, slice sizes, paths, pool slots, pressure thresholds, backup mode and agent ladders. Keep env var _names_ in config; never put a secret value in any file under git or `/etc/cutroom/factory.yaml`.
    - Create the env file by hand with mode `0600`: `/etc/cutroom/env` on systemd or `deploy/.env` on containers. Name `POSTGRES_PASSWORD`, `CUTROOM_APP_DB_PASSWORD`, `CUTROOM_MIGRATOR_DB_PASSWORD`, `CUTROOM_DATABASE_URL` and `CUTROOM_MIGRATOR_URL`; values live only on the host. On systemd keep the migrator URL in root-only `/etc/cutroom/migrator.env`, not in the file every service loads.
-   - The app role has data access only and no DDL. The migrator role owns the schema but is never a superuser. Compose passes each name only to the service that needs it.
+   - The app role `cutroom_app` has data access only and no DDL. The migrator role `cutroom_migrator` owns the schema but is never a superuser. Compose passes each name only to the service that needs it.
    - Done when config holds only names and non-secret settings, neither env file is in git, and the app and migrator roles are distinct.
 
 3. Install and start.
    - Systemd: review `sudo bash deploy/install.sh --dry-run`, then run the install, start the slice, serve, one worker per pool and the backup timer, then check health. A new release lands in its own folder and `current` points at it.
-   - Containers with bundled PostgreSQL: build the image, start only `postgres` with `--profile bundled-db`, create the app and migrator roles with SQL streamed on stdin, run the owner-requested migration, grant DML to the app role, then start server and workers without the one-off migrate service.
+   - Containers with bundled PostgreSQL: build `deploy/Containerfile` (`docker build -f deploy/Containerfile -t cutroom:local .`), start only `postgres` with `--profile bundled-db`, create the `cutroom_app` and `cutroom_migrator` roles with `CREATE ROLE` SQL streamed on stdin (never `-c`), run the owner-requested migration, grant DML to `cutroom_app` (`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO cutroom_app;` plus sequences and default privileges), then start server and workers without the one-off migrate service.
    - Containers with an external database: add `-f deploy/compose.external.yaml` and no bundled profile; the override fails fast when `CUTROOM_DATABASE_URL` is missing. Have the database owner grant the same DML after every owner-requested migration.
-   - Done when the stack starts from the runbook commands, `GET /api/health` answers, and `cutroom doctor --instance` is all green inside the slice.
+   - Done when the stack starts from the documented commands, `GET /api/health` answers, and `cutroom doctor` reports the local setup clean inside the slice (`--fix` only when repair is intended).
 
 4. Prove health and expose safely.
    - `GET /api/health` is public by design and reports database, pool slots, free disk, agent adapters and last backup. `status: ok` requires database, disk and backup sections all `ok`; agents degrade nothing because manual stations keep working.

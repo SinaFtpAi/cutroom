@@ -22,13 +22,19 @@ a ruling.
   Antigravity; `harness/metrics.mjs` counts commands, distinct finding codes,
   minutes and compares a measured baseline; `harness/run.mjs` is the entry
   point.
-- Tests: `node --test evals/skills/test/evals.test.mjs` runs nine tests:
+- Tests: `node --test evals/skills/test/evals.test.mjs` runs fifteen tests:
   catalogue coverage, skill graph/drift/genericity, every fenced command in
-  the four new skills, metrics and baseline comparison, adapter command
-  shapes, the three-CLI-capable reference self-test (every grader fails on
-  its seeded workspace and passes after the reference solution, 12 of 12),
-  an empty-workspace refusal, the pending baseline record and isolated
-  workspace preparation.
+  the four new skills, metrics and baseline comparison (success down and
+  commands, findings hit and minutes up regress), adapter command shapes with
+  workspace-scoped Claude/agy sandbox flags and PATH resolution for `cutroom`,
+  the three-CLI-capable reference self-test (every grader fails on its seeded
+  workspace and passes after the reference solution, 12 of 12), an
+  empty-workspace refusal, the pending baseline record, isolated workspace
+  preparation, the real `Theme` reference and grader refusal of invalid theme
+  fields or a failing contract test, the clips fixture-manifest path and
+  one-segment-per-sentence check, the self-host skill grounding and real
+  `cutroom doctor` command, and the `factory.yaml` loader wiring gap in the
+  extensions skill.
 
 ## Task coverage
 
@@ -66,7 +72,9 @@ baseline record is therefore explicitly pending rather than invented:
 
 `evals/skills/baseline.json` carries `status: "pending-fresh-agent-runs"` and
 the ruling text. `compareBaseline` refuses a regression once a measured
-baseline is written; while pending it fails comparison with a clear "not
+baseline is written: a task that passed before and fails now, a lower CLI
+success rate, or a higher per-task command count, findings-hit count or
+minutes fails the run. While pending it fails comparison with a clear "not
 measured" message, so a release cannot silently claim it met the floor.
 
 ## Rulings and gaps proposed in this report
@@ -83,10 +91,12 @@ measured" message, so a release cannot silently claim it met the floor.
    registry (the P14.10 review r0 finding 3 already records the same gap).
    Task `05-cut-clips` therefore fixes the result contract (phrase-edge
    candidates, chosen reel edit, lint) against a transcript fixture, and the
-   `cutroom-clips` skill tells an agent to report `cutroom report missing
-   "clip finder command"` rather than call internal Python modules or write
-   code. Wire the action/registry before claiming the task runs end to end
-   through a CLI.
+   `cutroom-clips` skill now tells an agent to apply the finder and builder
+   contracts to a supplied aligned transcript fixture (`clip-candidates.json`
+   and `clips/<candidate-id>/edit.yaml`) while still recording `cutroom report
+   missing "clip finder command"`, rather than call internal Python modules or
+   write code. Wire the action/registry before claiming the task runs end to
+   end through a CLI.
 3. **Server-only flows evaluated locally.** `make-story-versions` and the
    station note/action flows normally run on a factory server; the eval
    harness runs against the neutral demo workspace without a live database,
@@ -103,3 +113,23 @@ measured" message, so a release cannot silently claim it met the floor.
 5. **No new dependency, finding code or schema change.** The harness uses
    Node built-ins and the existing `cutroom` CLI; no registry entry, preset
    key or package file outside the task's scope changed.
+6. **`cutroom doctor --instance` belongs to P9.10 (gap ruling).** On this
+   branch `cutroom doctor` exposes only `--fix` (`packages/cli/src/main.ts`),
+   while `docs/runbook-server.md` and the compose health check still call the
+   pending `cutroom doctor --instance` from the P9.10 server series. The
+   self-host skill references and task 12 grader now use the real
+   `cutroom doctor` plus `GET /api/health`; the server-side `--instance` mode
+   stays with the owning P9.10 task.
+7. **Standalone and server extension wiring (gap ruling).** `WorkspaceSchema`
+   for `cutroom.workspace.yaml` is strict and has no `extensions` key, and
+   `cutroom serve` does not call `loadExtensions` yet. The extensions skill
+   and reference describe the `factory.yaml` loader contract accurately and
+   tell authors not to put `extensions` in workspace config; wiring startup
+   belongs to the owning server tasks. `docs/extensions.md` still names
+   standalone workspace config and is left to that owner.
+8. **Theme reference and contract test (fix round).** The task 07 reference
+   writes a real `Theme` (`mode`, `defaultLanguage`, `fonts[].files`,
+   `layout.direction` token) and a `node --test` contract test asserting
+   `validateTheme(theme)` deep-equals `[]`; the grader rejects legacy fields,
+   invalid tokens, contrast failures, mismatched test runners and tests that
+   expect a non-empty result.
