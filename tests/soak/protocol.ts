@@ -1,4 +1,4 @@
-import type { ProjectPriority } from '../../packages/schema/src/index.js';
+import type { ProjectPriority, StationKind } from '../../packages/schema/src/index.js';
 
 /**
  * IPC and HTTP contract shared by the local soak orchestrator and its real
@@ -21,6 +21,10 @@ export interface SoakSetupEdit {
   id: string;
   projectId: string;
   title: string;
+  /** Folder holding the edit's edit.yaml; defaults to the child's fixture edit folder. */
+  sourceEditDir?: string;
+  /** Edit kind used for its station line; defaults to `story`. */
+  kind?: StationKind;
 }
 
 /** Input for the child's deterministic setup pass. */
@@ -28,6 +32,8 @@ export interface SoakSetupPayload {
   operatorNames: readonly string[];
   projects: readonly SoakSetupProject[];
   edits: readonly SoakSetupEdit[];
+  /** Password for scripted operator accounts; local soak default when unset. */
+  password?: string;
 }
 
 /** One drafted station returned by the child setup pass. */

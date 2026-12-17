@@ -36,6 +36,7 @@ interface PendingRequest {
 export class SoakServerProcess {
   readonly dataDir: string;
   readonly eventLogPath: string;
+  readonly #requestedPort: number;
   #child: ChildProcess | null = null;
   #port = 0;
   #pid = 0;
@@ -44,11 +45,13 @@ export class SoakServerProcess {
   #stderr = '';
 
   /**
-   * @param options - Data folder and persistent event-log path shared across restarts.
+   * @param options - Data folder, persistent event-log path shared across
+   *   restarts, and optional fixed TCP port (0 asks the OS for a free port).
    */
-  constructor(options: { dataDir: string; eventLogPath: string }) {
+  constructor(options: { dataDir: string; eventLogPath: string; port?: number }) {
     this.dataDir = resolve(options.dataDir);
     this.eventLogPath = resolve(options.eventLogPath);
+    this.#requestedPort = options.port ?? 0;
   }
 
   /** Base HTTP URL of the current child process. */
@@ -80,6 +83,7 @@ export class SoakServerProcess {
         'server-child-main.ts',
         this.dataDir,
         this.eventLogPath,
+        String(this.#requestedPort),
       ],
       {
         cwd: REPO_ROOT,

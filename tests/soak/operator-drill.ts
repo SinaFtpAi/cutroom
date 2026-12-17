@@ -114,15 +114,17 @@ function actionBaseHour(editIndex: number): number {
  * @param state - Scenario state to populate or refresh after a restart.
  * @param baseUrl - Current child server base URL.
  * @param setup - Result from `SoakServerProcess.setup`.
+ * @param password - Operator password override; local soak password when unset.
  */
 export async function applyOperatorSetup(
   state: OperatorScenarioState,
   baseUrl: string,
   setup: SoakSetupResult,
+  password?: string,
 ): Promise<void> {
   state.sessions.clear();
   for (const operator of setup.operators) {
-    state.sessions.set(operator.id, await loginOperator(baseUrl, operator.name));
+    state.sessions.set(operator.id, await loginOperator(baseUrl, operator.name, password));
   }
   if (state.operators.length === 0) {
     const byName = new Map(setup.operators.map((operator) => [operator.name, operator]));

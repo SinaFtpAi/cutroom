@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -12,9 +12,19 @@ import {
   renderSoakMarkdown,
   runEventStreamRestartProbe,
 } from '../../tests/soak/index.js';
-import { stagingConfigFromEnv } from '../../tests/soak/staging.js';
+import {
+  STAGING_PASSWORD,
+  buildStagingSetupPayload,
+  buildStagingSoakResult,
+  planStagingJobs,
+  renderStagingMarkdown,
+  stagingConfigFromEnv,
+} from '../../tests/soak/staging.js';
+import { httpRequest, loginOperator } from '../../tests/soak/http-client.js';
+import { SoakServerProcess } from '../../tests/soak/server-process.js';
 import { makeSimJob, rollingSlotSeconds, slotSecondsFromRuns } from '../../tests/soak/scenario.js';
 import type { SoakObservation } from '../../tests/soak/index.js';
+import type { SoakSetupResult } from '../../tests/soak/protocol.js';
 
 /**
  * Copies one observation so a test can break one field without changing
@@ -328,6 +338,189 @@ describe('soak harness (P14.04)', () => {
     });
     expect(config.durationHours).toBe(24);
     expect(config.stagingConfirmed).toBe(true);
+  });
+
+  it('creates staging stations and fake drafts through the server station service', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'cutroom-soak-staging-setup-'));
+    const editDir = join(dir, 'fixture-edit');
+    await mkdir(editDir, { recursive: true });
+    await writeFile(
+      join(editDir, 'edit.yaml'),
+      [
+        'version: 1',
+        'kind: reel',
+        'preset: demo-en/reel',
+        'title: Staging fixture edit',
+        'sources:',
+        '  - id: A',
+        '    path: footage/host.mp4',
+        'script: script.yaml',
+        'takes:',
+        '  from: auto',
+        'segments:',
+        '  - id: L01',
+        '    source: A',
+        '    in: 0.0',
+        '    out: 2.4',
+        'export:',
+        '  - reel',
+        '',
+      ].join('\n'),
+      'utf8',
+    );
+    await writeFile(join(editDir, 'script.yaml'), 'scenes: []\n', 'utf8');
+    const payload = buildStagingSetupPayload([editDir]);
+    expect(payload.projects).toHaveLength(3);
+    expect(payload.operatorNames).toHaveLength(5);
+    expect(payload.edits).toHaveLength(1);
+    expect(payload.edits[0]?.kind).toBe('reel');
+    expect(payload.edits[0]?.sourceEditDir).toBe(editDir);
+    expect(payload.password).toBe(STAGING_PASSWORD);
+    const server = new SoakServerProcess({
+      dataDir: join(dir, 'server'),
+      eventLogPath: join(dir, 'events.jsonl'),
+    });
+    await server.start();
+    try {
+      const setup = await server.setup(payload);
+      expect(setup.operators).toHaveLength(5);
+      expect(setup.projects).toHaveLength(3);
+      expect(setup.edits).toHaveLength(1);
+      expect(setup.drafts).toHaveLength(1);
+      expect(setup.drafts[0]?.adapter).toBe('fake');
+      expect(setup.drafts[0]?.stationsQueued).toBe(7);
+      // The local soak password is not the staging password, so default login fails.
+      await expect(loginOperator(server.baseUrl, 'operator-1')).rejects.toThrow(
+        /operator login failed/u,
+      );
+      const session = await loginOperator(server.baseUrl, 'operator-1', STAGING_PASSWORD);
+      const edit = setup.edits[0];
+      if (edit === undefined) {
+        throw new Error('staging setup created no edit');
+      }
+      const stations = await httpRequest(server.baseUrl, 'GET', `/api/edits/${edit.id}/stations`, {
+        session,
+      });
+      expect(stations.statusCode).toBe(200);
+      const parsed = JSON.parse(stations.bodyText) as {
+        result?: { stations?: { name?: string; state?: string }[] };
+      };
+      expect(parsed.result?.stations).toHaveLength(7);
+      expect(parsed.result?.stations?.[0]?.name).toBe('script');
+      expect(parsed.result?.stations?.[0]?.state).toBe('awaiting-approval');
+    } finally {
+      await server.stop();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('replays SSE events across a real restart with the staging password', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'cutroom-soak-sse-staging-'));
+    try {
+      const observation = await runEventStreamRestartProbe({
+        dataDir: join(dir, 'server'),
+        eventLogPath: join(dir, 'events.jsonl'),
+        password: STAGING_PASSWORD,
+      });
+      expect(observation.disconnects).toBe(1);
+      expect(observation.reconnects).toBe(1);
+      expect(observation.restartProcessVerified).toBe(true);
+      expect(observation.replayedEvents).toBeGreaterThan(0);
+      expect(observation.missedEvents).toBe(0);
+      expect(observation.resyncs).toBe(0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('plans every fixture edit through queue jobs and evaluates staged media coverage', async () => {
+    const fixtureDirs = Array.from({ length: 20 }, (_value, index) =>
+      join('/tmp', `staging-edit-${String(index + 1)}`),
+    );
+    const payload = buildStagingSetupPayload(fixtureDirs);
+    const setup: SoakSetupResult = {
+      operators: payload.operatorNames.map((name, index) => ({
+        id: `operator-${String(index + 1)}`,
+        name,
+      })),
+      projects: payload.projects.map((project) => ({
+        ...project,
+        edits: payload.edits.filter((edit) => edit.projectId === project.id).length,
+      })),
+      edits: payload.edits.map((edit) => ({
+        id: edit.id,
+        projectId: edit.projectId,
+        title: edit.title,
+        stationId: `station-${edit.id}`,
+        stationsQueued: 7,
+      })),
+      drafts: payload.edits.map((edit) => ({
+        editId: edit.id,
+        stationId: `station-${edit.id}`,
+        station: 'script',
+        adapter: 'fake',
+        stationsQueued: 7,
+      })),
+    };
+    const plans = planStagingJobs(setup, payload, 24);
+    const runPlans = plans.filter((plan) => plan.kind === 'run');
+    expect(runPlans).toHaveLength(20);
+    expect(new Set(runPlans.map((plan) => plan.editId)).size).toBe(20);
+    expect(plans.filter((plan) => plan.priority === 3)).toHaveLength(3);
+    expect(plans.some((plan) => plan.background)).toBe(true);
+    expect(plans.some((plan) => plan.pool === 'heavy' && !plan.background)).toBe(true);
+
+    const observation = cloneObservation(await getBaseline());
+    observation.environment = 'staging-vm';
+    const mediaRuns = Array.from({ length: 24 }, (_value, index) => ({
+      edit: `/fixture/edit-${String((index % 20) + 1).padStart(2, '0')}`,
+      status: 0,
+      peakMb: 64,
+      seconds: 1.5,
+    }));
+    const extras = {
+      workerKills: observation.kills.length,
+      serverRestarts: observation.serverRestarts,
+      mediaRuns,
+      memory: observation.memorySamples.map((sample) => ({
+        label: sample.processId,
+        peakMb: sample.peakMb,
+        capMb: sample.capMb,
+      })),
+      minFreeBytes: observation.disk.minFreeBytes,
+      apiLatenciesMs: observation.apiLatenciesMs,
+      drafts: 20,
+      fakeDrafts: 20,
+      completedAtIso: '2026-12-17T12:00:00.000Z',
+    };
+    const result = buildStagingSoakResult(observation, extras);
+    expect(result.report).toEqual(evaluateSoakReport(observation));
+    const markdown = renderStagingMarkdown(result);
+    expect(markdown).toContain('# P14.04 soak test');
+    expect(markdown).toContain('## Findings');
+    expect(markdown).toContain('## Row S checks');
+    expect(markdown).toContain('- Verdict: approve');
+    expect(markdown).toContain('No findings.');
+    for (const id of SOAK_ROW_CHECK_IDS) {
+      expect(markdown).toContain(id);
+    }
+    expect(markdown).not.toContain('| FAIL |');
+
+    const missingCoverage = buildStagingSoakResult(observation, {
+      ...extras,
+      mediaRuns: mediaRuns.filter((_run, index) => index !== 0).slice(0, 19),
+    });
+    const missingMarkdown = renderStagingMarkdown(missingCoverage);
+    expect(missingMarkdown).toContain('- Verdict: changes');
+    expect(missingMarkdown).toContain('media coverage');
+
+    const failedCheckObservation = cloneObservation(observation);
+    failedCheckObservation.disk.admissionRefusals = 0;
+    const failedMarkdown = renderStagingMarkdown(
+      buildStagingSoakResult(failedCheckObservation, extras),
+    );
+    expect(failedMarkdown).toContain('[blocker] disk-reserve');
+    expect(failedMarkdown).toContain('| FAIL |');
   });
 
   it('renders every row S check and its numbers into the review markdown', async () => {

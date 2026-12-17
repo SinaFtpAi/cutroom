@@ -80,13 +80,18 @@ export async function httpRequest(
  *
  * @param baseUrl - Child server base URL.
  * @param name - Account name.
+ * @param password - Password to submit; the local soak password by default.
  * @returns Session cookie and CSRF token.
  */
-export async function loginOperator(baseUrl: string, name: string): Promise<OperatorSession> {
+export async function loginOperator(
+  baseUrl: string,
+  name: string,
+  password: string = SOAK_OPERATOR_PASSWORD,
+): Promise<OperatorSession> {
   const response = await fetch(`${baseUrl}/api/auth/login`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name, password: SOAK_OPERATOR_PASSWORD }),
+    body: JSON.stringify({ name, password }),
   });
   const body = await response.text();
   if (response.status !== 200) {

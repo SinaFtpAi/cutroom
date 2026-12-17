@@ -32,6 +32,48 @@ export function readPeakRssMb(pid: number): number {
 }
 
 /**
+ * Walks a live process tree through `/proc/<pid>/task/<pid>/children`
+ * and returns the highest kernel peak RSS among its descendants.
+ *
+ * @param rootPid - Parent process id whose descendants are sampled.
+ * @returns Highest descendant `VmHWM` in MB, or 0 when no child is readable.
+ */
+export function readDescendantPeakRssMb(rootPid: number): number {
+  let maximum = 0;
+  const pending = [rootPid];
+  const visited = new Set<number>();
+  while (pending.length > 0) {
+    const pid = pending.pop();
+    if (pid === undefined || visited.has(pid)) {
+      continue;
+    }
+    visited.add(pid);
+    let childText: string;
+    try {
+      childText = readFileSync(`/proc/${String(pid)}/task/${String(pid)}/children`, 'utf8');
+    } catch {
+      continue;
+    }
+    for (const token of childText.trim().split(/\s+/u)) {
+      if (token === '') {
+        continue;
+      }
+      const childPid = Number(token);
+      if (!Number.isInteger(childPid) || childPid <= 0) {
+        continue;
+      }
+      pending.push(childPid);
+      try {
+        maximum = Math.max(maximum, readPeakRssMb(childPid));
+      } catch {
+        // The child exited between the children read and the status read.
+      }
+    }
+  }
+  return maximum;
+}
+
+/**
  * Real worker child process running the shipped `Worker` class, kept
  * alive during the soak so its kernel peak RSS can be measured with the
  * server and per-job child processes.

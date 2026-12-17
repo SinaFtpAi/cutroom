@@ -154,6 +154,26 @@ function writeSourceEdit(directory: string): void {
 }
 
 /**
+ * Reads one fixture edit's spec from its edit.yaml and validates it, so
+ * the station line stores the same spec the media nodes run.
+ *
+ * @param sourceEditDir - Fixture edit folder holding edit.yaml.
+ * @returns The validated spec as a plain record.
+ */
+function loadEditSpec(sourceEditDir: string): Record<string, unknown> {
+  const file = join(sourceEditDir, 'edit.yaml');
+  const loaded = loadYamlWithSchema(readFileSync(file, 'utf8'), EditSchema, {
+    file,
+    env: {},
+    envAllowedKeyPaths: [],
+  });
+  if (!loaded.ok) {
+    throw new Error(`fixture edit ${file} is invalid: ${JSON.stringify(loaded.findings)}`);
+  }
+  return loaded.data;
+}
+
+/**
  * Runs one real station draft pass through the deterministic fake agent
  * adapter, storing the agent's changed version and applying transitions
  * through the app's shared station store.
@@ -162,6 +182,7 @@ function writeSourceEdit(directory: string): void {
  * @param store - Shared station store the app was built over.
  * @param editId - Edit whose first station drafts.
  * @param sourceEditDir - Fixture edit source folder.
+ * @param kind - Edit kind for the draft preset context.
  * @returns The drafted station id, name and station count.
  */
 async function draftFirstStation(
@@ -169,6 +190,7 @@ async function draftFirstStation(
   store: InMemoryStationStore,
   editId: string,
   sourceEditDir: string,
+  kind: 'reel' | 'story' | 'youtube',
 ): Promise<{ stationId: string; station: string; stationsQueued: number; adapter: string }> {
   const stations = await app.stationService.listStationsForEdit(editId);
   const station = stations.find((candidate) => candidate.name === 'script') ?? stations[0];
@@ -303,7 +325,7 @@ async function draftFirstStation(
       draftVersionId: station.draftVersionId,
       skillText: 'soak station skill',
       playbookText: '# soak playbook\n',
-      preset: { version: 1, kind: 'story' },
+      preset: { version: 1, kind },
       agent: { adapter: 'fake', model: 'fake-model', account: 'soak-fake-account', maxSeconds: 30 },
     },
     ports,
@@ -336,8 +358,9 @@ async function runSetup(
   store: InMemoryStationStore,
   accountStore: AccountStore,
   payload: SoakSetupPayload,
-  sourceEditDir: string,
+  defaultSourceEditDir: string,
 ): Promise<SoakSetupResult> {
+  const password = payload.password ?? SOAK_OPERATOR_PASSWORD;
   const operators: { id: string; name: string }[] = [];
   for (const name of payload.operatorNames) {
     const existing = await accountStore.findUserByName(name);
@@ -346,7 +369,7 @@ async function runSetup(
       (await app.serverService.createUser({
         name,
         displayName: `Operator ${name}`,
-        password: SOAK_OPERATOR_PASSWORD,
+        password,
         role: 'approver',
         isAdmin: false,
       }));
@@ -377,6 +400,10 @@ async function runSetup(
   const edits: SoakSetupResult['edits'] = [];
   const drafts: SoakSetupResult['drafts'] = [];
   for (const edit of payload.edits) {
+    const sourceEditDir = edit.sourceEditDir ?? defaultSourceEditDir;
+    const kind = edit.kind ?? 'story';
+    const spec =
+      edit.sourceEditDir === undefined ? storySpec(edit.title) : loadEditSpec(sourceEditDir);
     await app.projectService.createEdit({
       id: edit.id,
       title: edit.title,
@@ -387,11 +414,11 @@ async function runSetup(
       editId: edit.id,
       projectId: edit.projectId,
       title: edit.title,
-      kind: 'story',
-      spec: storySpec(edit.title),
+      kind,
+      spec,
       authorId: owner.id,
     });
-    const drafted = await draftFirstStation(app, store, edit.id, sourceEditDir);
+    const drafted = await draftFirstStation(app, store, edit.id, sourceEditDir, kind);
     edits.push({
       id: edit.id,
       projectId: edit.projectId,
@@ -412,6 +439,8 @@ async function runSetup(
 
 const dataDir = process.argv[2] ?? process.cwd();
 const eventLogPath = process.argv[3] ?? join(dataDir, 'event-log.jsonl');
+const requestedPort = Number(process.argv[4] ?? '0');
+const listenPort = Number.isInteger(requestedPort) && requestedPort >= 0 ? requestedPort : 0;
 const sourceEditDir = join(dataDir, 'fixture-edit');
 mkdirSync(dataDir, { recursive: true });
 writeSourceEdit(sourceEditDir);
@@ -428,7 +457,7 @@ const app = createServerApp({
   diskReserveBytes: 50_000_000_000,
   pollIntervalMs: 0,
 });
-await app.listen({ host: '127.0.0.1', port: 0 });
+await app.listen({ host: '127.0.0.1', port: listenPort });
 const address = app.server.address();
 const port = typeof address === 'object' && address !== null ? address.port : 0;
 const ready: ServerChildMessage = { type: 'ready', port, pid: process.pid };

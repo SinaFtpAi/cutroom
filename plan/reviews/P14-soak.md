@@ -4,7 +4,7 @@
 - Model: deterministic scripted clients and fake agent adapter
 - Date: 2026-12-17T00:00:00.000Z
 - Inputs read: `plan/testing.md` section 9 row S, `plan/tasks/P14.md` P14.04, `plan/templates/review.md`, `tests/soak/**` (branch `t/P14.04`, base `integration`)
-- Verdict: changes (local harness only; staging VM row S not run)
+- Verdict: changes (local harness only; staging runner ready for VM row S; staging VM row S not run)
 - Environment: local-accelerated
 - Started: 2026-12-17T00:00:00.000Z
 - Duration: 24 h logical (tick 10 s)
@@ -12,8 +12,15 @@
 
 ## Findings
 
-1. [blocker] Staging VM row S has not run for 24 real hours with real media nodes; only the local accelerated harness was evaluated. The staging runner (`tests/soak/staging-cli.ts`) must run on the staging VM before P14.04 is complete.
-2. [major] The production server still uses a process-local event log (D-34 `event_log` table not wired), so a real server restart cannot replay with `Last-Event-ID` until persistent event storage exists.
+1. [blocker] Staging VM row S has not run for 24 real hours with real media nodes; only the local accelerated harness was evaluated. The staging runner (`tests/soak/staging-cli.ts`) now creates three projects, five operators, twenty edits with station-service fake drafts, drives the edits through real PostgreSQL worker queue jobs, kills a worker every two hours, restarts the server with `Last-Event-ID` SSE replay against a disk-persisted event log, and evaluates all ten row S checks; it must still run on the staging VM before P14.04 is complete or a root ruling must resolve the gap.
+2. [major] The production CLI server still uses a process-local event log (D-34 `event_log` table not wired), so a real server restart cannot replay with `Last-Event-ID` until persistent event storage exists; the staging runner server child uses a durable file-backed event log for its replay check.
+
+## Staging runner readiness
+
+- `tests/soak/staging.ts` creates 3 projects, 5 operators and 20 fixture edits, creates station lines through the server station service and fake drafts through the station drafter, seeds and drives the 20 edits through real PostgreSQL worker queue jobs, runs the pressure window against the real scheduler gate, records worker kills and a server restart with durable `Last-Event-ID` SSE replay, and evaluates all ten row S checks through `evaluateSoakReport`.
+- `renderStagingMarkdown` renders the review template findings and row S check verdicts and checks unique media edit coverage, so a 24-hour run with 24 media rows for 20 edits is not marked FAIL.
+- Local checks: `pnpm exec vitest run --project scripts scripts/test/soak.test.ts --maxWorkers=2` passed all 15 tests, including the staging station/draft setup, staging-password SSE replay, queue plan and renderer regressions.
+- Staging VM row S: not run in this environment (no staging VM access under the run limits); root ruling needed on whether to defer the 24-hour VM run or schedule it before the phase gate.
 
 ## Scenario numbers
 

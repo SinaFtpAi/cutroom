@@ -44,6 +44,7 @@ function parseSseFrame(frame: string): ParsedSseFrame {
 export class SoakEventStream {
   readonly #server: SoakServerProcess;
   readonly #operatorName: string;
+  readonly #password: string | undefined;
   #session: OperatorSession | null = null;
   #abort: AbortController | null = null;
   #readerTask: Promise<void> | null = null;
@@ -67,9 +68,12 @@ export class SoakEventStream {
     operatorName: string;
     operatorId: string;
     projectIds: readonly string[];
+    /** Password for the operator login; local soak default when unset. */
+    password?: string;
   }) {
     this.#server = input.server;
     this.#operatorName = input.operatorName;
+    this.#password = input.password;
   }
 
   /** Latest sequence number the SSE client has actually received. */
@@ -86,7 +90,7 @@ export class SoakEventStream {
    * Signs the operator in over HTTP and opens the live SSE stream.
    */
   async start(): Promise<void> {
-    this.#session = await loginOperator(this.#server.baseUrl, this.#operatorName);
+    this.#session = await loginOperator(this.#server.baseUrl, this.#operatorName, this.#password);
     await this.#openStream();
   }
 
@@ -311,6 +315,8 @@ export async function runEventStreamRestartProbe(options: {
   dataDir: string;
   eventLogPath: string;
   wipePersistentLog?: boolean;
+  /** Operator password override, for staging-password coverage. */
+  password?: string;
 }): Promise<SoakEventStreamObservation> {
   const { mkdirSync, rmSync } = await import('node:fs');
   mkdirSync(options.dataDir, { recursive: true });
@@ -321,11 +327,13 @@ export async function runEventStreamRestartProbe(options: {
   await server.start();
   let stream: SoakEventStream | null = null;
   try {
-    const setup = await server.setup({
+    const setupPayload = {
       operatorNames: ['operator-1'],
-      projects: [{ id: PROBE_PROJECT_ID, name: 'Probe', priority: 'normal' }],
+      projects: [{ id: PROBE_PROJECT_ID, name: 'Probe', priority: 'normal' as const }],
       edits: [],
-    });
+      ...(options.password === undefined ? {} : { password: options.password }),
+    };
+    const setup = await server.setup(setupPayload);
     const operator = setup.operators[0];
     if (operator === undefined) {
       throw new Error('SSE probe has no operator');
@@ -335,6 +343,7 @@ export async function runEventStreamRestartProbe(options: {
       operatorName: 'operator-1',
       operatorId: operator.id,
       projectIds: [],
+      ...(options.password === undefined ? {} : { password: options.password }),
     });
     await stream.start();
     const firstSeq = await server.publishProgress(PROBE_PROJECT_ID, {
@@ -362,11 +371,7 @@ export async function runEventStreamRestartProbe(options: {
     }
     const pids = await server.restart();
     stream.setRestartVerified(pids.before > 0 && pids.after > 0 && pids.before !== pids.after);
-    await server.setup({
-      operatorNames: ['operator-1'],
-      projects: [{ id: PROBE_PROJECT_ID, name: 'Probe', priority: 'normal' }],
-      edits: [],
-    });
+    await server.setup(setupPayload);
     await server.publishProgress(PROBE_PROJECT_ID, {
       type: 'progress',
       job: 'probe-job',
