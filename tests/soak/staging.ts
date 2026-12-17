@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import { materializeDemoWorkspace, systemDiskSpace } from '../../packages/server/src/index.js';
 import type { JobPool, JobRow } from '../../packages/db/src/index.js';
-import { createDatabase, enqueueJob, setJobEtaSeconds } from '../../packages/db/src/index.js';
+import { createDatabase, enqueueJob } from '../../packages/db/src/index.js';
 
 import { SoakEventStream } from './event-stream.js';
 import { evaluateSoakReport } from './evaluate.js';
@@ -317,7 +317,9 @@ export function planStagingJobs(
     let pool: JobPool;
     if (index < 4) {
       hour = 0;
-      pool = JOB_POOLS[index] ?? 'heavy';
+      // Put edit 3 (normal) in the same 'heavy' pool as edit 0 (urgent) at
+      // hour 0 so urgent-next exercises real same-pool priority contention.
+      pool = index === 3 ? 'heavy' : (JOB_POOLS[index] ?? 'heavy');
     } else if (index < 8) {
       hour = (index - 3) * 2;
       pool = JOB_POOLS[(index - 4) % JOB_POOLS.length] ?? 'heavy';
@@ -1108,7 +1110,7 @@ async function collectQueueEvidence(input: {
       completions: state === 'done' ? 1 : 0,
       peakMb: input.jobPeakMb.get(plan.id) ?? 0,
       memoryCapMb: SOAK_CONSTANTS.workerCapMb,
-      etaSeconds: plan.etaSeconds,
+      etaSeconds: row?.eta_seconds ?? 0,
       killed: killedJobIds.has(plan.id),
     });
     if (state === 'done' && finishedMs !== null) {
@@ -1182,11 +1184,6 @@ async function collectQueueEvidence(input: {
         continue;
       }
       maxWaitingPriority = Math.max(maxWaitingPriority, other.priority);
-    }
-    if (maxWaitingPriority === 0) {
-      // The claimed job itself is the only queued work in its pool; the
-      // evaluator counts this as pending urgent work when it is urgent.
-      maxWaitingPriority = plan.priority;
     }
     urgentChecks.push({
       atHour: secondsSince(new Date(startMs), originMs) / 3600,
@@ -1313,29 +1310,20 @@ export async function runStagingSoak(config: StagingConfig): Promise<StagingSoak
       }
     };
 
-    const enqueuePlan = async (
-      plan: StagingJobPlan,
-      pressureActive: boolean,
-      remainingPressureSeconds: number,
-    ): Promise<void> => {
-      const etaSeconds =
-        pressureActive && (plan.pool === 'heavy' || plan.background)
-          ? Math.round(remainingPressureSeconds)
-          : 0;
-      const updated = { ...plan, etaSeconds };
-      plan.etaSeconds = etaSeconds;
+    const enqueuePlan = async (plan: StagingJobPlan): Promise<void> => {
+      // Leave jobs.eta_seconds for the real server scheduler to populate
+      // rather than writing synthetic guesses from the harness.
       await enqueueJob(database, {
-        id: updated.id,
-        pool: updated.pool,
-        kind: updated.kind,
-        editId: updated.editId,
-        projectId: updated.projectId,
-        priority: updated.priority,
-        background: updated.background,
-        payload: { editDir: updated.editDir },
+        id: plan.id,
+        pool: plan.pool,
+        kind: plan.kind,
+        editId: plan.editId,
+        projectId: plan.projectId,
+        priority: plan.priority,
+        background: plan.background,
+        payload: { editDir: plan.editDir },
       });
-      await setJobEtaSeconds(database, updated.id, etaSeconds);
-      recordedQueued.add(updated.id);
+      recordedQueued.add(plan.id);
     };
 
     const waitForHourJobs = async (
@@ -1461,12 +1449,9 @@ export async function runStagingSoak(config: StagingConfig): Promise<StagingSoak
         await eventStream.reconnect(baseline, latest);
       }
       const dueJobs = planByHour.get(hour) ?? [];
-      const remainingPressureSeconds = pressureActive
-        ? Math.max(0, (pressureEndHour - hour) * (config.hourMs / 1000))
-        : 0;
       for (const plan of dueJobs) {
         if (!recordedQueued.has(plan.id)) {
-          await enqueuePlan(plan, pressureActive, remainingPressureSeconds);
+          await enqueuePlan(plan);
         }
       }
       while (
