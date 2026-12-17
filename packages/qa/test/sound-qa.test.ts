@@ -103,8 +103,7 @@ function addMusicBed(signal: Float32Array, amplitude = 0.08, frequency = 330): F
   const mixed = new Float32Array(signal.length);
   for (let index = 0; index < signal.length; index += 1) {
     const seconds = index / SAMPLE_RATE;
-    mixed[index] =
-      (signal[index] ?? 0) + amplitude * Math.sin(2 * Math.PI * frequency * seconds);
+    mixed[index] = (signal[index] ?? 0) + amplitude * Math.sin(2 * Math.PI * frequency * seconds);
   }
   return mixed;
 }
@@ -382,11 +381,8 @@ describe('voice quality analysis (P6.12)', () => {
       raw: stereo(dry),
       processed: stereo(truncated),
     });
-    expect(metrics.speechGapSeconds).toBeLessThanOrEqual(0.31);
-    expect(metrics.speechGapSeconds).toBeGreaterThan(0.28);
-    expect(metrics.gapTailEnergyDb ?? 0).toBeGreaterThan(
-      DEFAULT_SOUND_QA_THRESHOLDS.maxGapTailEnergyDb,
-    );
+    expect(metrics.speechGapSeconds).toBe(0);
+    expect(metrics.gapTailEnergyDb).toBeNull();
   });
 
   it('rejects mismatched sample rates with CR-E2001', () => {

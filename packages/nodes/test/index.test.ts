@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  VoiceChainParamsSchema,
-  exportQaParamFilePaths,
-  packageName,
-} from '../src/index.js';
+import { VoiceChainParamsSchema, exportQaParamFilePaths, packageName } from '../src/index.js';
 import type { SoundQaChecker, VoiceChainParams } from '../src/index.js';
 
 /**

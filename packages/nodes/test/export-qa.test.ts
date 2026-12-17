@@ -512,9 +512,9 @@ describe('export-qa node (P6.06)', () => {
   });
 
   it('rejects a voice chain that omits applied (P6.12)', () => {
-    expect(
-      VoiceChainParamsSchema.safeParse({ declared: ['raw'], rawMic: true }).success,
-    ).toBe(false);
+    expect(VoiceChainParamsSchema.safeParse({ declared: ['raw'], rawMic: true }).success).toBe(
+      false,
+    );
     expect(
       ExportQaParamsSchema.safeParse({
         voiceChain: { declared: ['raw'], rawMic: true },

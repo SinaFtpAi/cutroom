@@ -50,8 +50,7 @@ export const VoiceChainParamsSchema = z.strictObject({
   applied: z
     .array(z.string().trim().min(1))
     .min(1)
-    .optional()
-    .describe('Voice chain stages the run applied; defaults to the declared chain.'),
+    .describe('Voice chain stages the run applied, in order.'),
   rawMic: z
     .boolean()
     .default(false)
@@ -71,26 +70,39 @@ export type VoiceChainParams = z.infer<typeof VoiceChainParamsSchema>;
  * lock and numeric sound quality checks, recording the chain in the
  * report asset.
  */
-export const ExportQaParamsSchema = z.strictObject({
-  width: z.number().int().min(1).default(1080),
-  height: z.number().int().min(1).default(1920),
-  fps: z.number().positive().default(30),
-  pixelFormat: z.string().min(1).default('yuv420p'),
-  videoCodec: z.string().min(1).default('h264'),
-  audioCodec: z.string().min(1).default('aac'),
-  sampleRate: z.number().int().min(1).default(48_000),
-  channels: z.number().int().min(1).default(2),
-  loudness: z.number().default(-14),
-  loudnessTolerance: z.number().min(0).default(1),
-  truePeakMaxDb: z.number().default(-1),
-  voiceChain: VoiceChainParamsSchema.optional(),
-  rawVoicePath: z
-    .string()
-    .trim()
-    .min(1)
-    .optional()
-    .describe('Raw microphone reference media file for the spectrogram and tail checks.'),
-});
+export const ExportQaParamsSchema = z
+  .strictObject({
+    width: z.number().int().min(1).default(1080),
+    height: z.number().int().min(1).default(1920),
+    fps: z.number().positive().default(30),
+    pixelFormat: z.string().min(1).default('yuv420p'),
+    videoCodec: z.string().min(1).default('h264'),
+    audioCodec: z.string().min(1).default('aac'),
+    sampleRate: z.number().int().min(1).default(48_000),
+    channels: z.number().int().min(1).default(2),
+    loudness: z.number().default(-14),
+    loudnessTolerance: z.number().min(0).default(1),
+    truePeakMaxDb: z.number().default(-1),
+    voiceChain: VoiceChainParamsSchema.optional(),
+    rawVoicePath: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe('Raw microphone reference media file for the spectrogram and tail checks.'),
+  })
+  .superRefine((params, ctx) => {
+    // Sound QA always records the declared and applied chain, so a raw
+    // reference without a chain declaration must fail at the boundary
+    // rather than let the node invent one.
+    if (params.rawVoicePath !== undefined && params.voiceChain === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['voiceChain'],
+        message: 'voiceChain is required when rawVoicePath is set.',
+      });
+    }
+  });
 
 /** Parsed params of the `export-qa` node kind. */
 export type ExportQaParams = z.infer<typeof ExportQaParamsSchema>;
@@ -196,15 +208,13 @@ export function createExportQaNode(
       }
       let soundResult: SoundQaResult | undefined;
       const voiceChain = ctx.params.voiceChain;
-      if (voiceChain !== undefined || ctx.params.rawVoicePath !== undefined) {
-        const declaredVoiceChain = voiceChain?.declared ?? ['raw'];
-        const appliedVoiceChain = voiceChain?.applied ?? declaredVoiceChain;
+      if (voiceChain !== undefined) {
         soundResult = await soundChecker({
           processedPath: video.path,
           ...(ctx.params.rawVoicePath === undefined ? {} : { rawPath: ctx.params.rawVoicePath }),
-          declaredVoiceChain,
-          appliedVoiceChain,
-          rawMic: voiceChain?.rawMic ?? true,
+          declaredVoiceChain: voiceChain.declared,
+          appliedVoiceChain: voiceChain.applied,
+          rawMic: voiceChain.rawMic,
           scratchDir: join(ctx.tmpDir, 'sound-qa'),
           signal: ctx.signal,
           memoryMb: EXPORT_QA_MEMORY_MB,

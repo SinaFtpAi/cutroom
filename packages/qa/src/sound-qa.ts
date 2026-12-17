@@ -4,9 +4,18 @@ import { join } from 'node:path';
 
 import { CutroomError, finding } from '@cutroom/core';
 import type { Finding } from '@cutroom/core';
-import { run } from '@cutroom/media';
 
-import type { ExportQaCommandOptions, ExportQaCommandRunner } from './export-qa.js';
+import {
+  LOCAL_MEDIA_PROTOCOLS,
+  createCappedMediaRunner,
+  mediaToolFailure,
+  runCheckedMediaCommand,
+} from './media-runner.js';
+import type {
+  MediaCommandOptions,
+  MediaCommandRunner,
+  MediaRunnerProfile,
+} from './media-runner.js';
 
 /**
  * Voice chain lock and voice-quality QA (task P6.12, features F-33,
@@ -26,14 +35,18 @@ import type { ExportQaCommandOptions, ExportQaCommandRunner } from './export-qa.
  * same numeric contract over several files for no reuse elsewhere.
  */
 
-/** Protocols FFmpeg may open while decoding QA audio; network stays shut. */
-const LOCAL_PROTOCOLS = 'file,pipe';
-
 /** Prefix on every QA tool failure so nested wraps stay idempotent. */
 const SOUND_QA_FAILURE_PREFIX = 'Sound QA could not run: ';
 
 /** Memory cap for one sound QA decode, in megabytes (constitution C9). */
 export const SOUND_QA_MEMORY_MB = 512;
+
+/** Shared media-runner wording and cap for sound QA. */
+const SOUND_QA_RUNNER_PROFILE: MediaRunnerProfile = {
+  failurePrefix: SOUND_QA_FAILURE_PREFIX,
+  failureHint: 'Check that the audio file exists and FFmpeg is installed, then run again.',
+  defaultMemoryMb: SOUND_QA_MEMORY_MB,
+};
 
 /** Sample rate the QA decodes both sides at, balancing accuracy and memory. */
 export const SOUND_QA_SAMPLE_RATE = 16_000;
@@ -52,6 +65,13 @@ const SPECTRUM_POWER_FLOOR = 1e-12;
 
 /** Bins below this many dB under a frame's peak are ignored as noise. */
 const SPECTRAL_COMPARE_FLOOR_DB = 60;
+
+/**
+ * Relative tolerance above the gap bed floor that absorbs frame-phase
+ * ripple from a steady bed when its period does not divide the frame
+ * length; real reverb tails sit many dB above this floor.
+ */
+const BED_FLOOR_TOLERANCE = 0.05;
 
 /**
  * Finding code per sound QA check. Codes are registered in
@@ -156,7 +176,7 @@ export interface VoiceChainReport {
   declared: string[];
   /** Stages the run actually applied, in order. */
   applied: string[];
-  /** True when the preset mandates the raw mic and forbids enhancers. */
+  /** Effective raw-mic rule: the flag or a raw-only declared chain. */
   rawMic: boolean;
   /** True when both chain checks passed. */
   ok: boolean;
@@ -219,7 +239,7 @@ export interface AnalyzeVoiceQualityOptions {
 }
 
 /** Command runner seam for sound QA decoding and tests. */
-export type SoundQaCommandRunner = ExportQaCommandRunner;
+export type SoundQaCommandRunner = MediaCommandRunner;
 
 /** Options for {@link checkSoundQa}. */
 export interface SoundQaOptions {
@@ -229,8 +249,8 @@ export interface SoundQaOptions {
   rawPath?: string;
   /** Preset-declared voice chain stages. */
   declaredVoiceChain: readonly string[];
-  /** Stages the run actually applied; defaults to the declared chain. */
-  appliedVoiceChain?: readonly string[];
+  /** Stages the run actually applied, in order. */
+  appliedVoiceChain: readonly string[];
   /** True when the preset mandates the raw mic and forbids enhancers. */
   rawMic?: boolean;
   /** Scratch folder for decoded PCM; a fresh temporary folder by default. */
@@ -258,41 +278,11 @@ function soundQaFailure(
   data: Record<string, unknown> = {},
   cause?: unknown,
 ): CutroomError {
-  const sentence = message.endsWith('.') ? message : `${message}.`;
-  const text = sentence.startsWith(SOUND_QA_FAILURE_PREFIX)
-    ? sentence
-    : `${SOUND_QA_FAILURE_PREFIX}${sentence}`;
-  const built = finding('CR-E2001', {
-    message: text,
-    hint: 'Check that the audio file exists and FFmpeg is installed, then run again.',
-    data,
-  });
-  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+  return mediaToolFailure(SOUND_QA_RUNNER_PROFILE, message, data, cause);
 }
 
-/**
- * Runs one media command through the shared capped runner and maps its
- * failure into the sound QA `CR-E2001` shape while preserving other
- * Cutroom codes.
- *
- * @param command - Executable and arguments.
- * @param options - Signal and memory cap.
- * @returns Captured stdout and stderr text.
- */
-async function runMediaCommand(
-  command: readonly string[],
-  options: ExportQaCommandOptions,
-): Promise<{ stdout: string; stderr: string }> {
-  const [executable, ...args] = command;
-  if (executable === undefined) {
-    throw soundQaFailure('the media command was empty', { reason: 'empty-command' });
-  }
-  const result = await run(executable, args, {
-    memoryMb: options.memoryMb ?? SOUND_QA_MEMORY_MB,
-    ...(options.signal === undefined ? {} : { signal: options.signal }),
-  });
-  return { stdout: result.stdout, stderr: result.stderrTail.join('\n') };
-}
+/** Default capped runner for sound QA media commands. */
+const runMediaCommand = createCappedMediaRunner(SOUND_QA_RUNNER_PROFILE);
 
 /**
  * Runs one command through the runner and wraps failures as `CR-E2001`.
@@ -302,66 +292,96 @@ async function runMediaCommand(
  * @param options - Signal and memory cap.
  * @returns Captured stdout and stderr text.
  */
-async function runCommand(
+function runCommand(
   runner: SoundQaCommandRunner,
   command: readonly string[],
-  options: ExportQaCommandOptions,
+  options: MediaCommandOptions,
 ): Promise<{ stdout: string; stderr: string }> {
-  try {
-    return await runner(command, options);
-  } catch (error) {
-    if (error instanceof CutroomError && error.finding.code !== 'CR-E2001') {
-      throw error;
-    }
-    const detail =
-      error instanceof CutroomError
-        ? error.finding.message
-        : error instanceof Error
-          ? error.message
-          : String(error);
-    const underlyingData = error instanceof CutroomError ? error.finding.data : undefined;
-    throw soundQaFailure(detail, { ...(underlyingData ?? {}), command: command[0] ?? '' }, error);
-  }
+  return runCheckedMediaCommand(runner, SOUND_QA_RUNNER_PROFILE, command, options);
 }
 
+/** Parsed voice chain stage: `raw` (or `none`) or a `<kind>:<engine>` token. */
+interface ParsedChainStage {
+  /** Stage kind, or `raw` for the raw microphone token. */
+  kind: string;
+  /** Engine name after the colon, empty for a bare token. */
+  engine: string;
+}
+
+/** Engine spellings that switch an optional stage off. */
+const DISABLED_STAGE_ENGINES = new Set(['off', 'disabled', 'none', 'false', 'no', '0']);
+
+/** Stage kinds that are voice enhancers when their engine is active. */
+const ENHANCER_STAGE_KINDS = new Set(['voice-enhance', 'voice-enhancer', 'enhance']);
+
+/** Engine name prefixes that identify voice enhancer engines. */
+const ENHANCER_ENGINE_PREFIXES = ['mossformer', 'clearvoice'];
+
 /**
- * Normalizes one chain stage for comparison and enhancer detection.
+ * Parses one chain stage under the exact stage grammar: `raw` (or
+ * `none` as its old alias) or a `<kind>:<engine>` token. Whitespace
+ * around the colon and letter case are normalized so separator
+ * variants compare equal; substring matches never make a stage an
+ * enhancer.
  *
  * @param stage - Raw stage label from a preset or run report.
- * @returns Folded stage label.
+ * @returns The parsed kind and engine tokens.
  */
-function normalizeStage(stage: string): string {
-  return stage.trim().toLowerCase().replace(/\s+/g, ' ');
+function parseStage(stage: string): ParsedChainStage {
+  const normalized = stage.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (normalized === 'raw' || normalized === 'none') {
+    return { kind: 'raw', engine: '' };
+  }
+  const colonIndex = normalized.indexOf(':');
+  if (colonIndex < 0) {
+    return { kind: normalized, engine: '' };
+  }
+  return {
+    kind: normalized.slice(0, colonIndex).trim(),
+    engine: normalized.slice(colonIndex + 1).trim(),
+  };
 }
 
 /**
- * Builds the normalized joined key of one chain.
+ * Builds the normalized joined key of one chain from parsed tokens.
  *
  * @param stages - Chain stages in order.
  * @returns Stable comparison key.
  */
 function chainKey(stages: readonly string[]): string {
-  return stages.map(normalizeStage).join('|');
+  return stages
+    .map((stage) => {
+      const parsed = parseStage(stage);
+      return parsed.engine === '' ? parsed.kind : `${parsed.kind}:${parsed.engine}`;
+    })
+    .join('|');
 }
 
 /**
- * Tests whether one stage is a voice enhancer.
+ * Tests whether one stage is an active voice enhancer. Disabled
+ * spellings such as `voice-enhance:off` and bare tokens such as
+ * `unenhanced` are not enhancers.
  *
  * @param stage - Chain stage label.
- * @returns True for voice-enhance, MossFormer or ClearVoice stages.
+ * @returns True for active voice-enhance, MossFormer or ClearVoice stages.
  */
 function isEnhancerStage(stage: string): boolean {
-  const normalized = normalizeStage(stage);
+  const parsed = parseStage(stage);
+  if (parsed.kind === 'raw') {
+    return false;
+  }
+  if (DISABLED_STAGE_ENGINES.has(parsed.kind) || DISABLED_STAGE_ENGINES.has(parsed.engine)) {
+    return false;
+  }
   return (
-    normalized.includes('enhanc') ||
-    normalized.includes('mossformer') ||
-    normalized.includes('clearvoice')
+    ENHANCER_STAGE_KINDS.has(parsed.kind) ||
+    ENHANCER_ENGINE_PREFIXES.some((prefix) => parsed.engine.startsWith(prefix))
   );
 }
 
 /**
  * Tests whether a declared chain explicitly names the raw microphone:
- * a non-empty chain whose every stage is `raw` or `none`.
+ * a non-empty chain whose every parsed stage is `raw` or `none`.
  *
  * @param stages - Declared chain stages.
  * @returns True when the preset mandates the raw mic chain.
@@ -370,10 +390,7 @@ function isRawChain(stages: readonly string[]): boolean {
   if (stages.length === 0) {
     return false;
   }
-  return stages.every((stage) => {
-    const normalized = normalizeStage(stage);
-    return normalized === 'raw' || normalized === 'none';
-  });
+  return stages.every((stage) => parseStage(stage).kind === 'raw');
 }
 
 /**
@@ -393,7 +410,9 @@ export function auditVoiceChain(input: VoiceChainAuditInput): VoiceChainAudit {
   const forbiddenStages = applied.filter((stage) => isEnhancerStage(stage));
   const rawMicRule = rawMic || isRawChain(declared);
   const enhancerForbidden = rawMicRule && forbiddenStages.length > 0;
-  const swapped = !enhancerForbidden && chainKey(declared) !== chainKey(applied);
+  const chainsDiffer = chainKey(declared) !== chainKey(applied);
+  const swapped = !enhancerForbidden && chainsDiffer;
+  const swapSubsumed = enhancerForbidden && chainsDiffer;
   const findings: Finding[] = [];
   if (enhancerForbidden) {
     findings.push(
@@ -427,7 +446,9 @@ export function auditVoiceChain(input: VoiceChainAuditInput): VoiceChainAudit {
     ok: !swapped,
     detail: swapped
       ? `applied [${applied.join(', ')}] differs from declared [${declared.join(', ')}]`
-      : `applied [${applied.join(', ')}] matches declared [${declared.join(', ')}]`,
+      : swapSubsumed
+        ? `applied [${applied.join(', ')}] differs from declared [${declared.join(', ')}]; swap is subsumed by CR-E7009`
+        : `applied [${applied.join(', ')}] matches declared [${declared.join(', ')}]`,
     hard: true,
   };
   const enhancerCheck: SoundQaCheck = {
@@ -445,7 +466,7 @@ export function auditVoiceChain(input: VoiceChainAuditInput): VoiceChainAudit {
     report: {
       declared,
       applied,
-      rawMic,
+      rawMic: rawMicRule,
       ok: checks.every((check) => check.ok),
     },
     checks,
@@ -622,18 +643,62 @@ function logSpectrum(mono: Float64Array, offset: number, hann: Float64Array): Fl
 }
 
 /**
+ * Resolves threshold overrides over the defaults and rejects invalid
+ * values so a misconfigured check never skips a required measurement.
+ *
+ * @param overrides - Partial threshold table from options.
+ * @returns The complete validated threshold table.
+ * @throws {CutroomError} CR-E2001 when a threshold cannot be measured.
+ */
+function resolveSoundQaThresholds(overrides?: Partial<SoundQaThresholds>): SoundQaThresholds {
+  const thresholds: SoundQaThresholds = {
+    ...DEFAULT_SOUND_QA_THRESHOLDS,
+    ...overrides,
+  };
+  const invalid: string[] = [];
+  const windowSamples = thresholds.stftWindowSamples;
+  if (
+    !Number.isFinite(windowSamples) ||
+    windowSamples < 2 ||
+    !Number.isInteger(windowSamples) ||
+    !Number.isInteger(Math.log2(windowSamples))
+  ) {
+    invalid.push(
+      `stftWindowSamples must be a power of two at least 2 (got ${String(windowSamples)})`,
+    );
+  }
+  if (!Number.isFinite(thresholds.frameSeconds) || thresholds.frameSeconds <= 0) {
+    invalid.push(`frameSeconds must be positive (got ${String(thresholds.frameSeconds)})`);
+  }
+  if (
+    !Number.isFinite(thresholds.stftHopSamples) ||
+    !Number.isInteger(thresholds.stftHopSamples) ||
+    thresholds.stftHopSamples <= 0
+  ) {
+    invalid.push(
+      `stftHopSamples must be a positive integer (got ${String(thresholds.stftHopSamples)})`,
+    );
+  }
+  if (invalid.length > 0) {
+    throw soundQaFailure(`invalid sound QA thresholds: ${invalid.join('; ')}`, {
+      reason: 'invalid-threshold',
+      invalid,
+    });
+  }
+  return thresholds;
+}
+
+/**
  * Measures the numeric voice-quality metrics of one processed voice
  * against the raw reference.
  *
  * @param options - Raw and processed samples plus thresholds.
  * @returns The measured metrics.
- * @throws {CutroomError} CR-E2001 when the two sample rates disagree.
+ * @throws {CutroomError} CR-E2001 when thresholds are invalid or the
+ *   two sample rates disagree.
  */
 export function analyzeVoiceQuality(options: AnalyzeVoiceQualityOptions): VoiceQualityMetrics {
-  const thresholds: SoundQaThresholds = {
-    ...DEFAULT_SOUND_QA_THRESHOLDS,
-    ...options.thresholds,
-  };
+  const thresholds = resolveSoundQaThresholds(options.thresholds);
   if (options.raw.sampleRate !== options.processed.sampleRate) {
     throw soundQaFailure(
       `raw sample rate ${String(options.raw.sampleRate)} Hz does not match processed sample rate ${String(options.processed.sampleRate)} Hz`,
@@ -647,18 +712,41 @@ export function analyzeVoiceQuality(options: AnalyzeVoiceQualityOptions): VoiceQ
   const processedMono = monoDownmix(options.processed, processedFrames);
   const rawMono = hasRawReference ? monoDownmix(options.raw, rawFrames) : processedMono;
   const frameSize = Math.max(1, Math.round(sampleRate * thresholds.frameSeconds));
-  const frameCount = Math.floor(rawMono.length / frameSize);
+  // Bound the frame grid to the shorter buffer so a short processed
+  // buffer never counts missing frames as silent gap and dilutes tails.
+  const frameCount = Math.floor(Math.min(rawMono.length, processedMono.length) / frameSize);
   const speech: boolean[] = [];
   for (let frame = 0; frame < frameCount; frame += 1) {
     const start = frame * frameSize;
     speech.push(powerDb(meanSquare(rawMono, start, start + frameSize)) > thresholds.silenceDb);
   }
+  let rawSpeechPower = 0;
+  let processedSpeechPower = 0;
+  let speechFrameCount = 0;
+  for (let frame = 0; frame < frameCount; frame += 1) {
+    if (speech[frame] !== true) {
+      continue;
+    }
+    const start = frame * frameSize;
+    rawSpeechPower += meanSquare(rawMono, start, start + frameSize);
+    processedSpeechPower += meanSquare(processedMono, start, start + frameSize);
+    speechFrameCount += 1;
+  }
+  // A loudness master shifts the whole voice by one gain; align the
+  // spectrogram to that gain so only timbre changes count as a delta.
+  const speechGainDb =
+    hasRawReference &&
+    speechFrameCount > 0 &&
+    rawSpeechPower > SPECTRUM_POWER_FLOOR &&
+    processedSpeechPower > SPECTRUM_POWER_FLOOR
+      ? 10 * Math.log10(processedSpeechPower / rawSpeechPower)
+      : 0;
   // Speech gaps are inner non-speech runs between the first and last
   // speech frame; leading and trailing room tone are not tails.
   const firstSpeech = speech.indexOf(true);
   const lastSpeech = speech.lastIndexOf(true);
   let gapFrameCount = 0;
-  let processedGapPower = 0;
+  let processedTailPower = 0;
   let rawGapPower = 0;
   if (firstSpeech >= 0 && lastSpeech > firstSpeech) {
     const start = firstSpeech;
@@ -677,20 +765,30 @@ export function analyzeVoiceQuality(options: AnalyzeVoiceQualityOptions): VoiceQ
       if (gapFrames * thresholds.frameSeconds + 1e-9 < thresholds.minGapSeconds) {
         continue;
       }
+      const processedPowers: number[] = [];
+      const rawPowers: number[] = [];
       for (let gapFrame = gapStart; gapFrame < frame; gapFrame += 1) {
         const sampleStart = gapFrame * frameSize;
-        processedGapPower += meanSquare(
-          processedMono,
-          sampleStart,
-          Math.min(processedMono.length, sampleStart + frameSize),
-        );
-        rawGapPower += meanSquare(rawMono, sampleStart, sampleStart + frameSize);
+        processedPowers.push(meanSquare(processedMono, sampleStart, sampleStart + frameSize));
+        rawPowers.push(meanSquare(rawMono, sampleStart, sampleStart + frameSize));
+      }
+      // A music bed plays through the whole gap, so its power is the
+      // floor of the gap's frame powers. Subtracting that floor removes
+      // the bed while a decaying reverb tail stays above it.
+      let bedFloorPower = Number.POSITIVE_INFINITY;
+      for (const power of processedPowers) {
+        bedFloorPower = Math.min(bedFloorPower, power);
+      }
+      const bedRemovedPower = bedFloorPower * (1 + BED_FLOOR_TOLERANCE);
+      for (let index = 0; index < processedPowers.length; index += 1) {
+        processedTailPower += Math.max(0, (processedPowers[index] ?? 0) - bedRemovedPower);
+        rawGapPower += rawPowers[index] ?? 0;
         gapFrameCount += 1;
       }
     }
   }
   const hasGap = gapFrameCount > 0;
-  const gapTailEnergyDb = hasGap ? powerDb(processedGapPower / gapFrameCount) : null;
+  const gapTailEnergyDb = hasGap ? powerDb(processedTailPower / gapFrameCount) : null;
   const rawGapTailEnergyDb =
     hasGap && hasRawReference ? powerDb(rawGapPower / gapFrameCount) : null;
   const gapTailExcessDb =
@@ -704,9 +802,9 @@ export function analyzeVoiceQuality(options: AnalyzeVoiceQualityOptions): VoiceQ
   let spectralBins = 0;
   let comparedSpectralFrames = 0;
   const windowSize = thresholds.stftWindowSamples;
-  const hopSize = Math.max(1, thresholds.stftHopSamples);
+  const hopSize = thresholds.stftHopSamples;
   const minLength = Math.min(rawMono.length, processedMono.length);
-  if (hasRawReference && windowSize > 1 && (windowSize & (windowSize - 1)) === 0) {
+  if (hasRawReference) {
     const hann = new Float64Array(windowSize);
     for (let index = 0; index < windowSize; index += 1) {
       hann[index] = 0.5 * (1 - Math.cos((2 * Math.PI * index) / (windowSize - 1)));
@@ -730,7 +828,8 @@ export function analyzeVoiceQuality(options: AnalyzeVoiceQualityOptions): VoiceQ
         if (rawDb < compareFloorDb) {
           continue;
         }
-        spectralTotal += Math.abs((processedSpectrum[bin] ?? 0) - rawDb);
+        const alignedProcessedDb = (processedSpectrum[bin] ?? 0) - speechGainDb;
+        spectralTotal += Math.abs(alignedProcessedDb - rawDb);
         spectralBins += 1;
       }
       comparedSpectralFrames += 1;
@@ -763,7 +862,7 @@ async function decodeAudioFile(
   filePath: string,
   rawPath: string,
   runner: SoundQaCommandRunner,
-  options: ExportQaCommandOptions,
+  options: MediaCommandOptions,
 ): Promise<VoiceAudioSamples> {
   await runCommand(
     runner,
@@ -775,7 +874,7 @@ async function decodeAudioFile(
       'error',
       '-y',
       '-protocol_whitelist',
-      LOCAL_PROTOCOLS,
+      LOCAL_MEDIA_PROTOCOLS,
       '-threads',
       '2',
       '-i',
@@ -935,16 +1034,20 @@ function qualityFinding(
  * @throws {CutroomError} CR-E2001 when an input or FFmpeg decode fails.
  */
 export async function checkSoundQa(options: SoundQaOptions): Promise<SoundQaResult> {
-  const thresholds: SoundQaThresholds = {
-    ...DEFAULT_SOUND_QA_THRESHOLDS,
-    ...options.thresholds,
-  };
+  const thresholds = resolveSoundQaThresholds(options.thresholds);
   const declared = [...options.declaredVoiceChain];
-  const applied = [...(options.appliedVoiceChain ?? options.declaredVoiceChain)];
+  const appliedVoiceChain: readonly string[] | undefined = (options as Partial<SoundQaOptions>)
+    .appliedVoiceChain;
+  if (appliedVoiceChain === undefined) {
+    throw soundQaFailure('the applied voice chain is required', {
+      reason: 'missing-applied-chain',
+    });
+  }
+  const applied = [...appliedVoiceChain];
   const rawMic = options.rawMic ?? false;
   const chainAudit = auditVoiceChain({ declared, applied, rawMic });
   const runner = options.runner ?? runMediaCommand;
-  const commandOptions: ExportQaCommandOptions = {
+  const commandOptions: MediaCommandOptions = {
     memoryMb: options.memoryMb ?? SOUND_QA_MEMORY_MB,
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   };

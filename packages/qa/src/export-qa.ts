@@ -3,8 +3,26 @@ import { resolve } from 'node:path';
 
 import { CutroomError, finding } from '@cutroom/core';
 import type { Finding } from '@cutroom/core';
-import { run } from '@cutroom/media';
 import { z } from 'zod';
+
+import {
+  LOCAL_MEDIA_PROTOCOLS,
+  createCappedMediaRunner,
+  mediaToolFailure,
+  runCheckedMediaCommand,
+} from './media-runner.js';
+import type {
+  MediaCommandOptions as ExportQaCommandOptions,
+  MediaCommandResult as ExportQaCommandResult,
+  MediaCommandRunner as ExportQaCommandRunner,
+  MediaRunnerProfile,
+} from './media-runner.js';
+
+export type {
+  MediaCommandOptions as ExportQaCommandOptions,
+  MediaCommandResult as ExportQaCommandResult,
+  MediaCommandRunner as ExportQaCommandRunner,
+} from './media-runner.js';
 
 /**
  * Export QA (task P6.06): the TypeScript port of Studio's
@@ -28,9 +46,6 @@ import { z } from 'zod';
  * the delivery target, command runner and check-name vocabulary; a
  * split would duplicate that context across modules.
  */
-
-/** Protocols FFprobe and FFmpeg may open; network protocols stay shut. */
-const LOCAL_PROTOCOLS = 'file,pipe';
 
 /** Prefix on every QA tool failure so nested wraps stay idempotent. */
 const QA_FAILURE_PREFIX = 'Export QA could not run: ';
@@ -58,6 +73,13 @@ const TRUE_PEAK_RE = /True peak:[\s\S]*?Peak:\s*(-?[0-9]+(?:\.[0-9]+)?)\s*dBFS/;
 
 /** Memory cap for one export QA run in megabytes (C9). */
 export const EXPORT_QA_MEMORY_MB = 512;
+
+/** Shared media-runner wording and cap for export QA. */
+const EXPORT_QA_RUNNER_PROFILE: MediaRunnerProfile = {
+  failurePrefix: QA_FAILURE_PREFIX,
+  failureHint: 'Check that the video file exists and FFmpeg is installed, then run again.',
+  defaultMemoryMb: EXPORT_QA_MEMORY_MB,
+};
 
 /**
  * Finding code per failed check name, grouped by gate area. The codes
@@ -183,28 +205,6 @@ export interface ExportQaResult {
   findings: Finding[];
 }
 
-/** Options passed to one media command runner call. */
-export interface ExportQaCommandOptions {
-  /** Aborts the child process when fired. */
-  signal?: AbortSignal;
-  /** Memory cap in megabytes applied to the child. */
-  memoryMb?: number;
-}
-
-/** Captured output of one media command. */
-export interface ExportQaCommandResult {
-  /** Standard output text. */
-  stdout: string;
-  /** Standard error text. */
-  stderr: string;
-}
-
-/** Runs one complete media command and resolves with its captured output. */
-export type ExportQaCommandRunner = (
-  command: readonly string[],
-  options: ExportQaCommandOptions,
-) => Promise<ExportQaCommandResult>;
-
 /** Options for {@link checkExportQa}. */
 export interface ExportQaOptions {
   /** Cancels the probe and media scans. */
@@ -298,79 +298,27 @@ function qaToolFailure(
   data: Record<string, unknown> = {},
   cause?: unknown,
 ): CutroomError {
-  const sentence = message.endsWith('.') ? message : `${message}.`;
-  // Keep a message that already carries the QA prefix unchanged so a
-  // wrapped QA error never gains a second identical prefix.
-  const text = sentence.startsWith(QA_FAILURE_PREFIX)
-    ? sentence
-    : `${QA_FAILURE_PREFIX}${sentence}`;
-  const built = finding('CR-E2001', {
-    message: text,
-    hint: 'Check that the video file exists and FFmpeg is installed, then run again.',
-    data,
-  });
-  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+  return mediaToolFailure(EXPORT_QA_RUNNER_PROFILE, message, data, cause);
 }
 
-/**
- * Runs one media command through the shared capped process runner
- * from `@cutroom/media`, converting its stderr tail back into text.
- * `run` errors pass through unchanged so {@link runCommand} is the
- * single wrapping point and keeps the underlying finding data,
- * including `stderrTail`.
- *
- * @param command - Executable and arguments, never a shell string.
- * @param options - Signal and memory cap.
- * @returns Captured stdout and stderr text.
- */
-async function runMediaCommand(
-  command: readonly string[],
-  options: ExportQaCommandOptions,
-): Promise<ExportQaCommandResult> {
-  const [executable, ...args] = command;
-  if (executable === undefined) {
-    return Promise.reject(
-      qaToolFailure('the media command was empty', { reason: 'empty-command' }),
-    );
-  }
-  const result = await run(executable, args, {
-    memoryMb: options.memoryMb ?? EXPORT_QA_MEMORY_MB,
-    ...(options.signal === undefined ? {} : { signal: options.signal }),
-  });
-  return { stdout: result.stdout, stderr: result.stderrTail.join('\n') };
-}
+/** Default capped runner for export QA media commands. */
+const runMediaCommand = createCappedMediaRunner(EXPORT_QA_RUNNER_PROFILE);
 
 /**
  * Runs one media command through the given runner and wraps every
- * failure except other Cutroom codes as one QA `CR-E2001`, keeping the
- * underlying finding data (stderr tail, argv, exit code) alongside the
- * command name.
+ * failure except other Cutroom codes as one QA `CR-E2001`.
  *
  * @param runner - Command runner to invoke.
  * @param command - Executable and arguments.
  * @param options - Signal and memory cap.
  * @returns Captured stdout and stderr text.
  */
-async function runCommand(
+function runCommand(
   runner: ExportQaCommandRunner,
   command: readonly string[],
   options: ExportQaCommandOptions,
 ): Promise<ExportQaCommandResult> {
-  try {
-    return await runner(command, options);
-  } catch (error) {
-    if (error instanceof CutroomError && error.finding.code !== 'CR-E2001') {
-      throw error;
-    }
-    const detail =
-      error instanceof CutroomError
-        ? error.finding.message
-        : error instanceof Error
-          ? error.message
-          : String(error);
-    const underlyingData = error instanceof CutroomError ? error.finding.data : undefined;
-    throw qaToolFailure(detail, { ...(underlyingData ?? {}), command: command[0] ?? '' }, error);
-  }
+  return runCheckedMediaCommand(runner, EXPORT_QA_RUNNER_PROFILE, command, options);
 }
 
 /**
@@ -750,7 +698,7 @@ async function detectHeadTailIssues(
         '-v',
         'info',
         '-protocol_whitelist',
-        LOCAL_PROTOCOLS,
+        LOCAL_MEDIA_PROTOCOLS,
         '-threads',
         '2',
         ...window.seekArgs,
@@ -874,7 +822,7 @@ async function measureLoudness(
       '-v',
       'info',
       '-protocol_whitelist',
-      LOCAL_PROTOCOLS,
+      LOCAL_MEDIA_PROTOCOLS,
       '-threads',
       '2',
       '-i',
@@ -1057,7 +1005,7 @@ export async function checkExportQa(
       '-v',
       'error',
       '-protocol_whitelist',
-      LOCAL_PROTOCOLS,
+      LOCAL_MEDIA_PROTOCOLS,
       '-print_format',
       'json',
       '-show_format',
