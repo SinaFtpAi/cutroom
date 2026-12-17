@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -95,7 +96,9 @@ import type {
   PageSnapshot,
   ReelLineRecord,
   RunPageAuditsResult,
+  ScopedTranscriptWord,
   StaticHoldSpan,
+  UnspokenNumberLine,
   ZoomSpliceLine,
 } from '@cutroom/qa';
 import type { Edit, Layer, Preset } from '@cutroom/schema';
@@ -254,6 +257,8 @@ interface PersistedCaptionGroup {
   startFrame: number;
   /** First timeline frame after the group, exclusive. */
   endFrame: number;
+  /** Segment id recorded on the persisted caption group, when present. */
+  segmentId?: string;
 }
 
 /**
@@ -378,7 +383,15 @@ function parsePersistedCaptionGroups(document: unknown): PersistedCaptionGroup[]
         );
       }
     }
-    parsed.push({ text: record.text, highlights, startFrame, endFrame });
+    parsed.push({
+      text: record.text,
+      highlights,
+      startFrame,
+      endFrame,
+      ...(typeof record.segmentId === 'string' && record.segmentId !== ''
+        ? { segmentId: record.segmentId }
+        : {}),
+    });
   }
   return parsed;
 }
@@ -643,37 +656,60 @@ function readPersistedHeadTracks(
 }
 
 /**
+ * Maps one camera layout id to its explicit background treatment: P is
+ * the full-frame paper sheet, S the split wall layout, and F the
+ * full-frame room layout. Every shot of a reel must share one treatment.
+ *
+ * @param layout - Camera layout id from a shot or camera row.
+ * @returns The background treatment name.
+ */
+function backgroundTreatmentForLayout(layout: string): string {
+  if (layout === 'P') {
+    return 'paper';
+  }
+  if (layout === 'S') {
+    return 'wall';
+  }
+  if (layout === 'F') {
+    return 'room';
+  }
+  return layout;
+}
+
+/**
  * Builds the framing facts a real `cutroom check` run publishes on its
  * generated layer pages. Camera rows supply per-layout shot scales,
- * frame-0 scale, static holds, motion samples and head tracks; edit
- * shots are the fallback when no camera artifact was persisted yet.
- * Background treatment comes from the reel cues so a paper and dark
- * mix in one reel is visible without fixture markup.
+ * frame-0 scale, motion samples and head tracks; edit shots are the
+ * fallback when no camera artifact was persisted yet. Background
+ * treatment comes from the declared layout per shot, never from cue
+ * block names, so captions and graphic cues do not invent a second
+ * treatment. Reel-only scale and treatment guards publish only for
+ * reel edits, so stories with intentional zoom steps stay clean.
  *
- * @param options - Edit, resolved cues, camera document, head path and page height.
+ * @param options - Edit, camera document, head path and page height.
  * @returns Page framing facts and per-frame head tracks.
  */
 function buildProductionFramingData(options: {
   edit: Edit;
-  cues: readonly {
-    block: string;
-    vars: Readonly<Record<string, unknown>>;
-  }[];
   camera: CameraDocument | undefined;
   headPath: string | undefined;
   pageHeight: number;
 }): ProductionFramingData {
-  const { edit, cues, camera, headPath, pageHeight } = options;
+  const { edit, camera, headPath, pageHeight } = options;
   const matteScales: MatteScaleSample[] = [];
   const frameScales: FrameScaleSample[] = [];
-  const staticHolds: StaticHoldSpan[] = [];
   const motionSamples: MotionSample[] = [];
   const headTracks = new Map<number, PageHeadTrack>();
+  const treatments = new Set<string>();
   const segmentList = Array.isArray(edit.segments) ? edit.segments : [];
+  const isReel = edit.kind === 'reel';
   if (camera !== undefined && camera.rows.length > 0) {
     for (const row of camera.rows) {
-      if (row.f === row.shot_f0) {
+      if (row.f === row.shot_f0 && isReel) {
         matteScales.push({ layoutId: row.layout, matteScale: row.zoom });
+      }
+      if (isReel) {
+        treatments.add(backgroundTreatmentForLayout(row.layout));
       }
       if (row.head_top !== null) {
         headTracks.set(row.f, {
@@ -692,39 +728,6 @@ function buildProductionFramingData(options: {
     if (firstRow !== undefined) {
       frameScales.push({ frame: 0, scale: firstRow.zoom });
     }
-    // Consecutive identical camera windows within one shot are a static
-    // picture hold; a cut between shots ends the hold even with the same
-    // framing.
-    let runStart = 0;
-    const sameWindow = (
-      left: CameraDocument['rows'][number],
-      right: CameraDocument['rows'][number],
-    ) =>
-      left.seg === right.seg &&
-      left.shot === right.shot &&
-      left.layout === right.layout &&
-      left.x0 === right.x0 &&
-      left.y0 === right.y0 &&
-      left.scale === right.scale;
-    for (let index = 1; index <= camera.rows.length; index += 1) {
-      const previous = camera.rows[index - 1];
-      const current = camera.rows[index];
-      if (previous === undefined) {
-        continue;
-      }
-      if (current !== undefined && sameWindow(previous, current)) {
-        continue;
-      }
-      const startRow = camera.rows[runStart];
-      if (startRow !== undefined) {
-        staticHolds.push({
-          label: `${startRow.seg}-camera`,
-          startFrame: startRow.f,
-          endFrame: previous.f + 1,
-        });
-      }
-      runStart = index;
-    }
   } else {
     let layout = 'F';
     let firstShotZoom: number | undefined;
@@ -736,7 +739,10 @@ function buildProductionFramingData(options: {
         }
         const zoom = shot.zoom ?? 1;
         firstShotZoom ??= zoom;
-        matteScales.push({ layoutId: layout, matteScale: zoom });
+        if (isReel) {
+          matteScales.push({ layoutId: layout, matteScale: zoom });
+          treatments.add(backgroundTreatmentForLayout(layout));
+        }
       }
     }
     if (firstShotZoom !== undefined) {
@@ -748,14 +754,6 @@ function buildProductionFramingData(options: {
       }
     }
   }
-  const treatments = new Set<string>();
-  for (const cue of cues) {
-    const paper =
-      cue.block.endsWith('/paper-sheet') ||
-      cue.vars.on_paper === true ||
-      cue.vars.on_paper === 'true';
-    treatments.add(paper ? 'paper' : 'dark-room');
-  }
   const dedupeMatteScales = new Map<string, MatteScaleSample>();
   for (const sample of matteScales) {
     dedupeMatteScales.set(`${sample.layoutId}\u0000${String(sample.matteScale)}`, sample);
@@ -764,7 +762,6 @@ function buildProductionFramingData(options: {
     ...(dedupeMatteScales.size === 0 ? {} : { matteScales: [...dedupeMatteScales.values()] }),
     ...(treatments.size === 0 ? {} : { backgroundTreatments: [...treatments] }),
     ...(frameScales.length === 0 ? {} : { frameScales }),
-    ...(staticHolds.length === 0 ? {} : { staticHolds }),
     ...(motionSamples.length === 0 ? {} : { motionSamples }),
   };
   return { pageFacts, headTracks };
@@ -1127,6 +1124,7 @@ function framingAuditFindings(
     const bandRects: CheckRect[] = [];
     let captionTopY: number | undefined;
     let panelBottomY: number | undefined;
+    const headTopY = snapshot.framing?.headTrack?.headTopY;
     for (const element of snapshot.elements) {
       if (element.matteAlphaFraction !== undefined) {
         findings.push(
@@ -1163,7 +1161,12 @@ function framingAuditFindings(
           });
         }
         const bottom = element.rect.y + element.rect.height;
-        panelBottomY = panelBottomY === undefined ? bottom : Math.max(panelBottomY, bottom);
+        // Only a panel above the head is measured for the head gap: an
+        // ordinary lower-third card below the face must not read as a
+        // negative gap against the head track.
+        if (headTopY === undefined || bottom <= headTopY) {
+          panelBottomY = panelBottomY === undefined ? bottom : Math.max(panelBottomY, bottom);
+        }
       } else if (element.framingRole === 'shape') {
         shapes.push({ selector: element.selector, rect: element.rect });
       } else if (element.framingRole === 'band') {
@@ -1223,6 +1226,63 @@ function framingAuditFindings(
       motionSamples.set(sample.frame, sample);
     }
   }
+  // Measure static holds from rendered band/panel geometry across the
+  // sampled frames. A frozen band under a drifting camera still holds,
+  // while a locked camera over animated graphics is not a picture hold;
+  // elements hidden at opacity 0 are absent from snapshots, so presence
+  // across samples also proves opacity stayed visible.
+  const snapshotsByPage = new Map<string, PageSnapshot[]>();
+  for (const snapshot of snapshots) {
+    const pageSnapshots = snapshotsByPage.get(snapshot.page) ?? [];
+    pageSnapshots.push(snapshot);
+    snapshotsByPage.set(snapshot.page, pageSnapshots);
+  }
+  const sameRect = (left: CheckRect, right: CheckRect): boolean =>
+    left.x === right.x &&
+    left.y === right.y &&
+    left.width === right.width &&
+    left.height === right.height;
+  const recordHold = (selector: string, state: { startFrame: number; lastFrame: number }): void => {
+    const hold: StaticHoldSpan = {
+      label: selector,
+      startFrame: state.startFrame,
+      endFrame: state.lastFrame + 1,
+    };
+    staticHolds.set(
+      `${hold.label}\u0000${String(hold.startFrame)}\u0000${String(hold.endFrame)}`,
+      hold,
+    );
+  };
+  for (const pageSnapshots of snapshotsByPage.values()) {
+    pageSnapshots.sort((left, right) => left.frame - right.frame);
+    const active = new Map<string, { rect: CheckRect; startFrame: number; lastFrame: number }>();
+    for (const snapshot of pageSnapshots) {
+      const current = new Map<string, CheckRect>();
+      for (const element of snapshot.elements) {
+        if (element.framingRole !== 'band' && element.framingRole !== 'panel') {
+          continue;
+        }
+        current.set(element.selector, element.rect);
+      }
+      for (const [selector, state] of [...active.entries()]) {
+        const rect = current.get(selector);
+        if (rect !== undefined && sameRect(rect, state.rect) && snapshot.frame > state.lastFrame) {
+          state.lastFrame = snapshot.frame;
+          continue;
+        }
+        recordHold(selector, state);
+        active.delete(selector);
+      }
+      for (const [selector, rect] of current) {
+        if (!active.has(selector)) {
+          active.set(selector, { rect, startFrame: snapshot.frame, lastFrame: snapshot.frame });
+        }
+      }
+    }
+    for (const [selector, state] of active) {
+      recordHold(selector, state);
+    }
+  }
   findings.push(...auditHeadTrackGaps(headRows));
   findings.push(...auditSingleMatteScalePerLayout([...matteScales.values()]));
   findings.push(...auditSingleBackgroundTreatment([...backgroundTreatments]));
@@ -1276,15 +1336,62 @@ interface CheckResolvedCue {
 }
 
 /**
+ * Tells whether one cue block is a caption/kinetic cue rather than a
+ * graphic block: caption blocks carry `caption` in the name or render
+ * the shared `lines_html` variable.
+ *
+ * @param cue - Cue carrying its block manifest name.
+ * @param manifests - Block manifests by name.
+ * @returns True when the cue is a caption or kinetic captions block.
+ */
+function cueIsCaption(
+  cue: { block: string },
+  manifests: ReadonlyMap<string, NonNullable<LayerBlockSource['manifest']>>,
+): boolean {
+  return (
+    cue.block.includes('caption') ||
+    manifests.get(cue.block)?.variables.some((variable) => variable.id === 'lines_html') === true
+  );
+}
+
+/**
+ * Finds the edit-list line whose audio window, falling back to its
+ * picture span, contains one timeline frame.
+ *
+ * @param frame - Timeline frame to place on a line.
+ * @param spans - Declared segment spans in timeline frames.
+ * @param audioWindows - Measured audio window per line, when a timeline exists.
+ * @returns The line id, or undefined when no line owns the frame.
+ */
+function lineIdAtFrame(
+  frame: number,
+  spans: readonly DeclaredSegmentSpan[],
+  audioWindows: ReadonlyMap<string, LineAudioWindow>,
+): string | undefined {
+  for (const span of spans) {
+    const measured = audioWindows.get(span.id);
+    const window =
+      measured === undefined || measured.endFrame <= measured.startFrame
+        ? { startFrame: span.timelineStartFrame, endFrame: span.timelineEndFrame }
+        : measured;
+    if (frame >= window.startFrame && frame < window.endFrame) {
+      return span.id;
+    }
+  }
+  return undefined;
+}
+
+/**
  * Builds the edit-list line records and zoom lines for the reel
- * guards from the segments that declare camera `shots:`. A segment
- * with shots is an author-declared edit-list line and must be
- * complete (layout, block with vars, motion, sound cue, caption);
- * a segment without shots takes its layout and treatments from the
- * preset, so it has no edit-list line to refuse. Cues join a line by
- * their resolved start frame, motion comes from cue effects, the
- * sound cue from `sound.sfx` anchored to the segment, and the
- * caption treatment from a caption block cue or caption overrides.
+ * guards from every declared segment. Each reel segment is an
+ * edit-list line and must be complete (layout, graphic block with
+ * vars, motion, sound cue, caption); a segment without shots still
+ * reports its missing layout. Cues join a line by their resolved
+ * start frame, motion comes from cue effects, the sound cue from
+ * `sound.sfx` anchored to the segment, and the caption treatment from
+ * a caption block cue or caption overrides. Caption cues never satisfy
+ * the graphic block field, and while no align artifact exists a
+ * word-anchored cue or sound effect counts as present and deferred.
  *
  * @param edit - Loaded edit with segments merged in.
  * @param spans - Declared segment spans in timeline frames.
@@ -1292,6 +1399,7 @@ interface CheckResolvedCue {
  * @param manifests - Block manifests by name.
  * @param audioWindows - Real audio window per line, when a timeline was measured.
  * @param resolutionContext - Timeline context the shared cue resolver uses for sound anchors.
+ * @param wordsAvailable - True when a persisted align artifact was found.
  * @returns Line records for completeness and lines for the zoom splice guard.
  */
 function reelLinesForEdit(
@@ -1301,6 +1409,7 @@ function reelLinesForEdit(
   manifests: ReadonlyMap<string, NonNullable<LayerBlockSource['manifest']>>,
   audioWindows: ReadonlyMap<string, LineAudioWindow>,
   resolutionContext: CueResolutionContext,
+  wordsAvailable: boolean,
 ): { lines: ReelLineRecord[]; zoomLines: ZoomSpliceLine[] } {
   const declared = Array.isArray(edit.segments) ? edit.segments : [];
   const editCues = edit.cues ?? [];
@@ -1308,9 +1417,6 @@ function reelLinesForEdit(
   const lines: ReelLineRecord[] = [];
   const zoomLines: ZoomSpliceLine[] = [];
   for (const segment of declared) {
-    if (segment.shots === undefined) {
-      continue;
-    }
     const span = spans.find((candidate) => candidate.id === segment.id);
     if (span === undefined) {
       continue;
@@ -1326,15 +1432,38 @@ function reelLinesForEdit(
     const segmentCues = cues.filter(
       (cue) => cue.startFrame >= audioWindow.startFrame && cue.startFrame < audioWindow.endFrame,
     );
-    const firstAuthoredCue = segmentCues
-      .map((cue) => editCues[cue.cueIndex])
-      .find((cue) => cue !== undefined);
-    const motionComponent = segmentCues
+    // Word-anchored cues stay unresolved while no align artifact exists;
+    // count them on their anchored line so a valid pre-run reel reports
+    // only the deferred anchor, not missing block, motion or caption.
+    const deferredCues: CheckResolvedCue[] = [];
+    if (!wordsAvailable) {
+      editCues.forEach((cue, cueIndex) => {
+        if (cue.at.word !== undefined && cue.at.segment === segment.id) {
+          deferredCues.push({
+            block: cue.block,
+            layer: cue.layer,
+            startFrame: span.timelineStartFrame,
+            endFrame: span.timelineStartFrame,
+            vars: cue.vars ?? {},
+            cueIndex,
+          });
+        }
+      });
+    }
+    const lineCues = [...segmentCues, ...deferredCues].sort(
+      (left, right) => left.cueIndex - right.cueIndex,
+    );
+    const graphicCues = lineCues.filter((cue) => !cueIsCaption(cue, manifests));
+    const firstGraphicCue = graphicCues[0];
+    const motionComponent = lineCues
       .map((cue) => editCues[cue.cueIndex]?.effects?.[0]?.component)
       .find((component) => component !== undefined);
     // Resolve every sound anchor through the shared cue resolver so
     // segment, frame, seconds and marker anchors all land on a frame.
     const soundCue = effects.find((effect, effectIndex) => {
+      if (!wordsAvailable && effect.at.word !== undefined && effect.at.segment === segment.id) {
+        return true;
+      }
       let anchor: ResolvedCueAnchor;
       try {
         anchor = resolveCueAnchor(effect.at, resolutionContext, effectIndex);
@@ -1349,29 +1478,24 @@ function reelLinesForEdit(
       }
       return anchor.frame >= audioWindow.startFrame && anchor.frame < audioWindow.endFrame;
     })?.sound;
-    const hasCaptionBlock = segmentCues.some(
-      (cue) =>
-        cue.block.includes('caption') ||
-        manifests.get(cue.block)?.variables.some((variable) => variable.id === 'lines_html') ===
-          true,
-    );
+    const hasCaptionBlock = lineCues.some((cue) => cueIsCaption(cue, manifests));
     const hasCaptionOverrides = (edit.captions?.overrides[segment.id]?.length ?? 0) > 0;
-    const layout = segment.shots.find((shot) => shot.layout !== undefined)?.layout;
+    const layout = segment.shots?.find((shot) => shot.layout !== undefined)?.layout;
     lines.push({
       lineId: segment.id,
       inFrame: span.timelineStartFrame,
       outFrame: span.timelineEndFrame,
       ...(layout === undefined ? {} : { layout }),
-      ...(segmentCues[0] === undefined ? {} : { block: segmentCues[0].block }),
-      ...(segmentCues.some((cue) => cueVarsOf(editCues[cue.cueIndex]?.vars) !== undefined) &&
-      firstAuthoredCue !== undefined
+      ...(firstGraphicCue === undefined ? {} : { block: firstGraphicCue.block }),
+      ...(firstGraphicCue !== undefined &&
+      cueVarsOf(editCues[firstGraphicCue.cueIndex]?.vars) !== undefined
         ? { hasBlockVars: true }
         : {}),
       ...(motionComponent === undefined ? {} : { motion: motionComponent }),
       ...(soundCue === undefined ? {} : { soundCue }),
       ...(hasCaptionBlock || hasCaptionOverrides ? { captionOrKinetic: 'caption' } : {}),
     });
-    const zoom = segment.shots.find((shot) => shot.zoom !== undefined)?.zoom;
+    const zoom = segment.shots?.find((shot) => shot.zoom !== undefined)?.zoom;
     zoomLines.push({ lineId: segment.id, ...(zoom === undefined ? {} : { zoom }) });
   }
   return { lines, zoomLines };
@@ -1701,6 +1825,86 @@ async function compositeParityOverFinal(options: {
   return options.outputPath;
 }
 
+/** Modification stamp of one existing snapshot PNG, for partial-capture detection. */
+interface SnapshotStillStamp {
+  /** Last modification time in milliseconds. */
+  mtimeMs: number;
+  /** File size in bytes. */
+  size: number;
+}
+
+/**
+ * Records the snapshot PNG files already in a folder before a browser
+ * audit starts, so a crash can tell stills written by this run from
+ * older files left by a previous run.
+ *
+ * @param dir - Snapshot folder, when `--snapshots` was passed.
+ * @returns File names mapped to their current modification stamp.
+ */
+function snapshotStillStamps(dir: string | undefined): Map<string, SnapshotStillStamp> {
+  const stamps = new Map<string, SnapshotStillStamp>();
+  if (dir === undefined) {
+    return stamps;
+  }
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return stamps;
+  }
+  for (const name of names) {
+    if (!name.endsWith('.png')) {
+      continue;
+    }
+    try {
+      const stat = statSync(join(dir, name));
+      stamps.set(name, { mtimeMs: stat.mtimeMs, size: stat.size });
+    } catch {
+      // A file removed between listing and stat is simply absent.
+    }
+  }
+  return stamps;
+}
+
+/**
+ * Lists the timeline frames whose snapshot PNG this run wrote before a
+ * browser failure, ignoring older same-named files from a previous run.
+ *
+ * @param dir - Snapshot folder holding captured stills.
+ * @param before - Stamps recorded before the browser audit started.
+ * @returns Captured frame numbers in ascending order.
+ */
+function stillFramesWrittenSince(
+  dir: string,
+  before: ReadonlyMap<string, SnapshotStillStamp>,
+): number[] {
+  const frames = new Set<number>();
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  for (const name of names) {
+    const match = /-f(\d+)\.png$/.exec(name);
+    if (match?.[1] === undefined) {
+      continue;
+    }
+    let stat;
+    try {
+      stat = statSync(join(dir, name));
+    } catch {
+      continue;
+    }
+    const previous = before.get(name);
+    if (previous?.size === stat.size && previous.mtimeMs === stat.mtimeMs) {
+      continue;
+    }
+    frames.add(Number(match[1]));
+  }
+  return [...frames].sort((left, right) => left - right);
+}
+
 /**
  * Runs `cutroom check [path] [--at <t>...] [--snapshots]`.
  *
@@ -1855,16 +2059,21 @@ export async function checkCommand(
   const editFiles = collectEditFiles(editDir);
   findings.push(...editFiles.findings);
   findings.push(...auditReelLocalRenderers(editFiles.files));
-  const reelLines = reelLinesForEdit(
-    edit,
-    spans,
-    cues,
-    manifests,
-    audioLoad.windows,
-    resolutionContext,
-  );
-  findings.push(...auditReelLineCompleteness(reelLines.lines));
-  findings.push(...auditSameZoomSplice(reelLines.zoomLines));
+  // Reel-only edit-list and same-zoom guards apply to reels; a story
+  // legitimately holds shots without cues and steps its zoom.
+  if (edit.kind === 'reel') {
+    const reelLines = reelLinesForEdit(
+      edit,
+      spans,
+      cues,
+      manifests,
+      audioLoad.windows,
+      resolutionContext,
+      artifacts.wordsAvailable,
+    );
+    findings.push(...auditReelLineCompleteness(reelLines.lines));
+    findings.push(...auditSameZoomSplice(reelLines.zoomLines));
+  }
   const fps = rate.num / rate.den;
   findings.push(
     ...auditCuesBeforeCuts(
@@ -1911,14 +2120,41 @@ export async function checkCommand(
         })),
       ),
     );
-    if (artifacts.wordsAvailable) {
-      findings.push(
-        ...auditUnspokenNumbers(
-          artifacts.captionGroups.map((group) => ({ text: group.text })),
-          artifacts.words.map((word) => word.text),
-        ),
-      );
+  }
+  // Unspoken numbers walk line-scoped caption text and each graphic
+  // block's rendered string variables, checked only against words
+  // spoken on the same line (F-60 / B5 per-line graphic-or-caption rule).
+  if (artifacts.wordsAvailable) {
+    const numberLines: UnspokenNumberLine[] = artifacts.captionGroups.map((group) => ({
+      lineId:
+        group.segmentId ?? lineIdAtFrame(group.startFrame, spans, audioLoad.windows) ?? 'reel',
+      text: group.text,
+      source: 'caption',
+    }));
+    for (const cue of cues) {
+      if (cueIsCaption(cue, manifests)) {
+        continue;
+      }
+      const manifest = manifests.get(cue.block);
+      const lineId = lineIdAtFrame(cue.startFrame, spans, audioLoad.windows);
+      if (manifest === undefined || lineId === undefined) {
+        continue;
+      }
+      for (const variable of manifest.variables) {
+        if (variable.type !== 'string') {
+          continue;
+        }
+        const value = cue.vars[variable.id];
+        if (typeof value === 'string' && value.trim() !== '') {
+          numberLines.push({ lineId, text: value, source: 'graphic' });
+        }
+      }
     }
+    const spokenWords: ScopedTranscriptWord[] = artifacts.words.map((word) => ({
+      lineId: word.segmentId,
+      text: word.text,
+    }));
+    findings.push(...auditUnspokenNumbers(numberLines, spokenWords));
   }
   const requestedFrames: number[] = [];
   const requestedFindings: Finding[] = [];
@@ -1954,11 +2190,23 @@ export async function checkCommand(
       const stageRoot = join(scratchDir, 'stage');
       const productionFraming = buildProductionFramingData({
         edit,
-        cues: cues.map((cue) => ({ block: cue.block, vars: cue.vars })),
         camera: readPersistedCamera(artifacts.cameraPath),
         headPath: artifacts.headPath,
         pageHeight: preset.format?.height ?? 1920,
       });
+      // Every layer page samples the shared union of page frames. A
+      // cue boundary on one layer then still has stills for every other
+      // active layer, so parity compares the full composite instead of
+      // treating a missing sibling still as a pixel mismatch.
+      const sharedFrames = new Set<number>(requestedFrames);
+      for (const cue of cues) {
+        sharedFrames.add(cue.startFrame);
+        sharedFrames.add(Math.max(cue.startFrame, cue.endFrame - 1));
+      }
+      if (sharedFrames.size === 0) {
+        sharedFrames.add(0);
+      }
+      const pageFrames = [...sharedFrames].sort((left, right) => left - right);
       const pages: {
         relativePath: string;
         label: string;
@@ -1998,20 +2246,12 @@ export async function checkCommand(
           stageDir,
         });
         publishFramingFactsOnPage(generated.pageFile, productionFraming);
-        const frames = new Set<number>(requestedFrames);
-        for (const cue of layerCues) {
-          frames.add(cue.startFrame);
-          frames.add(Math.max(cue.startFrame, cue.endFrame - 1));
-        }
-        if (frames.size === 0) {
-          frames.add(0);
-        }
         pages.push({
           relativePath: `${layer}/index.html`,
           label: layer,
           width: preset.format?.width ?? 1080,
           height: preset.format?.height ?? 1920,
-          frames: [...frames],
+          frames: pageFrames,
         });
       }
       const executablePath = resolveChromeExecutable(context.env);
@@ -2040,6 +2280,7 @@ export async function checkCommand(
         }
         const captureStillDir =
           snapshotDir ?? (finalAvailable ? join(scratchDir, 'parity-stills') : undefined);
+        const snapshotStampsBefore = snapshotStillStamps(snapshotDir);
         try {
           pageAuditResult = await runPageAudits({
             executablePath,
@@ -2069,7 +2310,10 @@ export async function checkCommand(
                 expectedFrames: [...new Set(pages.flatMap((page) => page.frames))].sort(
                   (left, right) => left - right,
                 ),
-                capturedFrames: pageAuditResult.stills.map((still) => still.frame),
+                // runPageAudits throws before returning its partial
+                // list, so read the stills this run already wrote; a
+                // frame captured before the crash is not reported missing.
+                capturedFrames: stillFramesWrittenSince(snapshotDir, snapshotStampsBefore),
               }),
             );
           }

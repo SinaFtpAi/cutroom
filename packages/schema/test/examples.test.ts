@@ -110,6 +110,8 @@ const exampleCases: ExampleCase[] = [
     extendsValue: 'base/reel',
     exportName: 'reel',
     files: [
+      'reel-min/blocks/registry/pop/block.yaml',
+      'reel-min/blocks/registry/pop/compositions/components/pop.html',
       'reel-min/cutroom.workspace.yaml',
       'reel-min/edit.yaml',
       'reel-min/presets/sina/reel.yaml',

@@ -14,12 +14,42 @@ segments:
     source: A
     in: 0.0
     out: 4.2
+    shots:
+      - { at: 0.0, layout: F, zoom: 1.0 }
   - id: L02
     source: A
     in: 5.0
     out: 9.5
+    shots:
+      - { at: 5.0, layout: F, zoom: 1.0 }
+captions:
+  overrides:
+    L01:
+      - [2, 'خط اول']
+    L02:
+      - [2, 'خط دوم']
+cues:
+  - block: starter/logo-reveal
+    at: { segment: L01 }
+    layer: full
+    vars: { brand: 'استودیو نور', tagline: 'سازنده محتوای آموزشی' }
+    effects:
+      - component: registry/pop
+  - block: starter/logo-reveal
+    at: { segment: L02 }
+    layer: full
+    vars: { brand: 'استودیو نور', tagline: 'سازنده محتوای آموزشی' }
+    effects:
+      - component: registry/pop
 sound:
   bed:
     path: audio/music/bed.wav
+  sfx:
+    - at: { segment: L01 }
+      sound: click-soft
+      gain_db: -6
+    - at: { segment: L02 }
+      sound: click-soft
+      gain_db: -6
 export:
   - reel

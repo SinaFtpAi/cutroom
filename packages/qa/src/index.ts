@@ -108,7 +108,6 @@ export {
 } from './framing-qa.js';
 export type {
   CaptionHighlightLine,
-  CaptionTextLine,
   CueStart,
   FrameScaleSample,
   HeadTrackRow,
@@ -121,7 +120,9 @@ export type {
   MotionSample,
   PictureLayerSpan,
   SafeZoneFillInput,
+  ScopedTranscriptWord,
   StaticHoldSpan,
+  UnspokenNumberLine,
   ZoomSpliceLine,
 } from './framing-qa.js';
 export {

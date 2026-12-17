@@ -100,9 +100,168 @@ function fixturePresetYaml(blocks?: readonly string[]): string {
       ? []
       : blocks.length === 0
         ? ['graphics:', '  blocks: []']
-        : ['graphics:', '  blocks:', ...blocks.map((block) => `    - ${block}`)]),
+        : [
+            'graphics:',
+            '  blocks:',
+            ...blocks.map((block) => `    - ${block}`),
+            // Fixture workspaces write a motion component under registry/pop;
+            // admitting registry/* lets complete-reel cues validate it.
+            ...(blocks.includes('registry/*') ? [] : ['    - registry/*']),
+          ]),
     '',
   ].join('\n');
+}
+
+/**
+ * Writes one minimal registry effect component block so a cue can carry
+ * a valid motion effect without a shared component pack.
+ *
+ * @param editDir - Fixture workspace root.
+ */
+function writeMotionComponent(editDir: string): void {
+  const componentDir = join(editDir, 'blocks', 'registry', 'pop');
+  mkdirSync(join(componentDir, 'compositions', 'components'), { recursive: true });
+  writeFileSync(
+    join(componentDir, 'block.yaml'),
+    [
+      'version: 1',
+      'name: registry/pop',
+      "description: 'Pop motion component fixture.'",
+      'layer: [back, front, wall, full]',
+      'duration: { min_s: 0.2, default: 1 }',
+      'variables: []',
+      'safe_zone: false',
+      'composition: compositions/components/pop.html',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+  writeFileSync(
+    join(componentDir, 'compositions', 'components', 'pop.html'),
+    [
+      '<!doctype html>',
+      '<html><head><meta charset="utf-8" /></head><body>',
+      '<div id="pop-root" data-composition-id="pop" data-start="0" data-duration="1" data-width="1080" data-height="1920">',
+      '<div id="pop-layer"></div>',
+      '</div>',
+      '</body></html>',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
+}
+
+/**
+ * Builds YAML lines for a complete two-segment reel edit: shots with a
+ * layout, caption overrides and segment-anchored sound effects cover the
+ * line fields the caller's cue list does not repeat.
+ *
+ * @param cueLines - Cue lines placed after `cues:`.
+ * @param options - Optional segment overrides.
+ * @returns The edit file text.
+ */
+function completeEditYaml(
+  cueLines: readonly string[],
+  options: { segments?: readonly string[] } = {},
+): string {
+  return [
+    'version: 1',
+    'kind: reel',
+    'preset: sina/reel',
+    'title: Check fixture',
+    'sources:',
+    '  - id: A',
+    '    path: footage/fixture.mov',
+    'script: script.yaml',
+    'takes:',
+    '  from: auto',
+    'segments:',
+    ...(options.segments ?? [
+      '  - id: L01',
+      '    source: A',
+      '    in: 0.0',
+      '    out: 4.2',
+      '    shots:',
+      '      - { at: 0.0, layout: F, zoom: 1.0 }',
+      '  - id: L02',
+      '    source: A',
+      '    in: 5.0',
+      '    out: 9.5',
+      '    shots:',
+      '      - { at: 5.0, layout: F, zoom: 1.0 }',
+    ]),
+    'captions:',
+    '  overrides:',
+    '    L01:',
+    "      - [2, 'خط اول']",
+    '    L02:',
+    "      - [2, 'خط دوم']",
+    'cues:',
+    ...cueLines,
+    'sound:',
+    '  sfx:',
+    '    - at: { segment: L01 }',
+    '      sound: click-soft',
+    '      gain_db: -6',
+    '    - at: { segment: L02 }',
+    '      sound: click-soft',
+    '      gain_db: -6',
+    'export:',
+    '  - reel',
+    '',
+  ].join('\n');
+}
+
+/**
+ * Writes a complete single-line reel edit whose graphic cue and sound
+ * effect both anchor to a spoken word, so the pre-run and resolved
+ * word-anchor paths can be tested on a shots-based reel.
+ *
+ * @param dir - Fixture workspace root.
+ */
+function writeWordAnchoredReelEdit(dir: string): void {
+  writeFileSync(
+    join(dir, 'edit.yaml'),
+    [
+      'version: 1',
+      'kind: reel',
+      'preset: sina/reel',
+      'title: Check fixture',
+      'sources:',
+      '  - id: A',
+      '    path: footage/fixture.mov',
+      'script: script.yaml',
+      'takes:',
+      '  from: auto',
+      'segments:',
+      '  - id: L01',
+      '    source: A',
+      '    in: 0.0',
+      '    out: 4.2',
+      '    shots:',
+      '      - { at: 0.0, layout: F, zoom: 1.0 }',
+      'captions:',
+      '  overrides:',
+      '    L01:',
+      "      - [2, 'خط اول']",
+      'cues:',
+      '  - block: starter/logo-reveal',
+      '    at: { segment: L01, word: hello }',
+      '    layer: full',
+      "    vars: { brand: 'استودیو نور', tagline: 'سازنده محتوای آموزشی' }",
+      '    effects:',
+      '      - component: registry/pop',
+      'sound:',
+      '  sfx:',
+      '    - at: { segment: L01, word: hello }',
+      '      sound: click-soft',
+      '      gain_db: -6',
+      'export:',
+      '  - reel',
+      '',
+    ].join('\n'),
+    'utf8',
+  );
 }
 
 /**
@@ -517,27 +676,45 @@ describe('cutroom check', () => {
     expect(exitCode, JSON.stringify(envelope.findings)).toBe(0);
     expect(envelope.command).toBe('check');
     expect(envelope.findings).toEqual([]);
-    expect(envelope.result).toMatchObject({ framesAudited: 0, mediaAudited: false });
+    expect(envelope.result).toMatchObject({ framesAudited: 4, mediaAudited: false });
     expect(envelope.durationMs).toBeLessThan(20_000);
     expect(elapsed).toBeLessThan(20_000);
   });
 
+  it('passes examples/story-min without reel-only completeness and zoom findings', async () => {
+    const { exitCode, envelope } = await checkJson(['examples/story-min'], repoRoot);
+    expect(exitCode, JSON.stringify(envelope.findings)).toBe(0);
+    expect(envelope.findings).toEqual([]);
+    expect(envelope.result).toMatchObject({ framesAudited: 0, mediaAudited: false });
+  });
+
   it('times a real browser session with cues under the 20 s budget', async () => {
-    const dir = makeWorkspace({
-      blocks: ['starter/stat-counter'],
-      cueLines: [
-        '  - block: starter/stat-counter',
-        '    at: { segment: L01 }',
-        '    layer: front',
-        '    vars: { value: "1234" }',
-      ],
-    });
+    const dir = makeWorkspace({ blocks: ['starter/logo-reveal'] });
     try {
+      writeMotionComponent(dir);
+      writeFileSync(
+        join(dir, 'edit.yaml'),
+        completeEditYaml([
+          '  - block: starter/logo-reveal',
+          '    at: { segment: L01 }',
+          '    layer: full',
+          "    vars: { brand: 'استودیو نور', tagline: 'سازنده محتوای آموزشی' }",
+          '    effects:',
+          '      - component: registry/pop',
+          '  - block: starter/logo-reveal',
+          '    at: { segment: L02 }',
+          '    layer: full',
+          "    vars: { brand: 'استودیو نور', tagline: 'سازنده محتوای آموزشی' }",
+          '    effects:',
+          '      - component: registry/pop',
+        ]),
+        'utf8',
+      );
       const startedAt = Date.now();
       const { exitCode, envelope } = await checkJson([dir], dir);
       const elapsed = Date.now() - startedAt;
       expect(exitCode, JSON.stringify(envelope.findings)).toBe(0);
-      expect(envelope.result).toMatchObject({ framesAudited: 2, mediaAudited: false });
+      expect(envelope.result).toMatchObject({ framesAudited: 4, mediaAudited: false });
       expect(envelope.durationMs).toBeLessThan(20_000);
       expect(elapsed).toBeLessThan(20_000);
     } finally {
@@ -622,20 +799,31 @@ describe('cutroom check', () => {
   }, 120_000);
 
   it('renders a clean generated layer page through the browser session with zero findings', async () => {
-    const dir = makeWorkspace({
-      blocks: ['starter/stat-counter'],
-      cueLines: [
-        '  - block: starter/stat-counter',
-        '    at: { segment: L01 }',
-        '    layer: front',
-        '    vars: { value: "1234" }',
-      ],
-    });
+    const dir = makeWorkspace({ blocks: ['starter/logo-reveal'] });
     try {
+      writeMotionComponent(dir);
+      writeFileSync(
+        join(dir, 'edit.yaml'),
+        completeEditYaml([
+          '  - block: starter/logo-reveal',
+          '    at: { segment: L01 }',
+          '    layer: full',
+          "    vars: { brand: 'استودیو نور', tagline: 'سازنده محتوای آموزشی' }",
+          '    effects:',
+          '      - component: registry/pop',
+          '  - block: starter/logo-reveal',
+          '    at: { segment: L02 }',
+          '    layer: full',
+          "    vars: { brand: 'استودیو نور', tagline: 'سازنده محتوای آموزشی' }",
+          '    effects:',
+          '      - component: registry/pop',
+        ]),
+        'utf8',
+      );
       const { exitCode, envelope } = await checkJson([dir], dir);
       expect(exitCode, JSON.stringify(envelope.findings)).toBe(0);
       expect(envelope.findings).toEqual([]);
-      expect(envelope.result).toMatchObject({ framesAudited: 2, mediaAudited: false });
+      expect(envelope.result).toMatchObject({ framesAudited: 4, mediaAudited: false });
     } finally {
       removeTempDir(dir);
     }
@@ -703,16 +891,10 @@ describe('cutroom check', () => {
   }, 120_000);
 
   it('defers a word-anchored cue without a false error when no align artifact is persisted', async () => {
-    const dir = makeWorkspace({
-      blocks: ['starter/stat-counter'],
-      cueLines: [
-        '  - block: starter/stat-counter',
-        '    at: { segment: L01, word: hello }',
-        '    layer: front',
-        '    vars: { value: "1234" }',
-      ],
-    });
+    const dir = makeWorkspace({ blocks: ['starter/logo-reveal'] });
     try {
+      writeMotionComponent(dir);
+      writeWordAnchoredReelEdit(dir);
       const { exitCode, envelope } = await checkJson([dir], dir);
       expect(exitCode, JSON.stringify(envelope.findings)).toBe(0);
       expect(envelope.findings).toEqual([]);
@@ -723,16 +905,10 @@ describe('cutroom check', () => {
   }, 120_000);
 
   it('resolves a word-anchored cue from the persisted align words when present', async () => {
-    const dir = makeWorkspace({
-      blocks: ['starter/stat-counter'],
-      cueLines: [
-        '  - block: starter/stat-counter',
-        '    at: { segment: L01, word: hello }',
-        '    layer: front',
-        '    vars: { value: "1234" }',
-      ],
-    });
+    const dir = makeWorkspace({ blocks: ['starter/logo-reveal'] });
     try {
+      writeMotionComponent(dir);
+      writeWordAnchoredReelEdit(dir);
       writePersistedWords(dir, [{ text: 'hello', start: 1.0, end: 1.4 }]);
       const { exitCode, envelope } = await checkJson([dir], dir);
       expect(exitCode, JSON.stringify(envelope.findings)).toBe(0);
@@ -890,11 +1066,13 @@ describe('cutroom check', () => {
  * @param editDir - Fixture workspace root.
  * @param bodyHtml - Markup placed inside the block composition root.
  * @param framing - Optional metadata published on `window.__CUTROOM_FRAMING__`.
+ * @param durationSeconds - Default cue duration in seconds; 0.5 when omitted.
  */
 function writeFramingBlock(
   editDir: string,
   bodyHtml: string,
   framing?: Readonly<Record<string, unknown>>,
+  durationSeconds = 0.5,
 ): void {
   const blockDir = join(editDir, 'blocks', 'demo', 'framing');
   mkdirSync(blockDir, { recursive: true });
@@ -905,7 +1083,7 @@ function writeFramingBlock(
       'name: demo/framing',
       'description: Framing fixture block.',
       'layer: [front, back, wall, full]',
-      'duration: { min_s: 0.2, default: 0.5 }',
+      `duration: { min_s: 0.2, default: ${String(durationSeconds)} }`,
       'variables:',
       '  - id: value',
       '    type: string',
@@ -935,7 +1113,7 @@ function writeFramingBlock(
       '    </style>',
       '  </head>',
       '  <body>',
-      '    <div id="root" data-composition-id="demo-framing" data-start="0" data-duration="0.5" data-width="1080" data-height="1920">',
+      `    <div id="root" data-composition-id="demo-framing" data-start="0" data-duration="${String(durationSeconds)}" data-width="1080" data-height="1920">`,
       bodyHtml,
       '    </div>',
       metaScript.trimEnd(),
@@ -1126,13 +1304,31 @@ function writeJlcEdit(
       '    source: A',
       '    in: 0.0',
       '    out: 3.0',
+      '    shots:',
+      '      - { at: 0.0, layout: F, zoom: 1.0 }',
       '  - id: L02',
       '    source: A',
       '    in: 5.0',
       '    out: 9.0',
+      '    shots:',
+      '      - { at: 5.0, layout: F, zoom: 1.0 }',
+      'captions:',
+      '  overrides:',
+      '    L01:',
+      "      - [2, 'خط اول']",
+      '    L02:',
+      "      - [2, 'خط دوم']",
       'cues:',
       ...cueLines,
       ...extraTop,
+      'sound:',
+      '  sfx:',
+      '    - at: { segment: L01 }',
+      '      sound: click-soft',
+      '      gain_db: -6',
+      '    - at: { segment: L02 }',
+      '      sound: click-soft',
+      '      gain_db: -6',
       'export:',
       '  - reel',
       '',
@@ -1803,15 +1999,26 @@ describe('cutroom check P7.13 seeded reel, framing and build faults', () => {
     });
     try {
       writeFramingBlock(cleanDir, FRAMING_PROBE);
+      writeMotionComponent(cleanDir);
       writeJlcEdit(cleanDir, [
+        '  - block: demo/framing',
+        '    at: { frame: 0 }',
+        '    layer: front',
+        '    vars: { value: "l01" }',
+        '    effects:',
+        '      - component: registry/pop',
         '  - block: demo/framing',
         '    at: { frame: 60 }',
         '    layer: front',
         '    vars: { value: "lead" }',
+        '    effects:',
+        '      - component: registry/pop',
         '  - block: demo/framing',
         '    at: { frame: 90 }',
         '    layer: back',
         '    vars: { value: "pic" }',
+        '    effects:',
+        '      - component: registry/pop',
       ]);
       writeMeasuredTimeline(cleanDir, [
         { name: 'L01', durationFrames: 60 },
@@ -1822,15 +2029,26 @@ describe('cutroom check P7.13 seeded reel, framing and build faults', () => {
       expect(cleanResult.envelope.findings.map((item) => item.code)).not.toContain('CR-E7727');
 
       writeFramingBlock(cleanLcutDir, FRAMING_PROBE);
+      writeMotionComponent(cleanLcutDir);
       writeJlcEdit(cleanLcutDir, [
         '  - block: demo/framing',
         '    at: { frame: 95 }',
         '    layer: front',
         '    vars: { value: "tail" }',
+        '    effects:',
+        '      - component: registry/pop',
         '  - block: demo/framing',
         '    at: { frame: 0 }',
         '    layer: back',
         '    vars: { value: "pic" }',
+        '    effects:',
+        '      - component: registry/pop',
+        '  - block: demo/framing',
+        '    at: { frame: 120 }',
+        '    layer: front',
+        '    vars: { value: "l02" }',
+        '    effects:',
+        '      - component: registry/pop',
       ]);
       writeMeasuredTimeline(cleanLcutDir, [
         { name: 'L01', durationFrames: 120 },
@@ -2069,6 +2287,398 @@ describe('cutroom check P7.13 seeded reel, framing and build faults', () => {
       removeTempDir(staleDir);
       removeTempDir(wrongVariantDir);
       removeTempDir(validDir);
+    }
+  }, 120_000);
+
+  it('reports CR-E7702 to CR-E7706 for a reel segment with no shots or cues (P7.13)', async () => {
+    const dir = makeWorkspace();
+    try {
+      const { exitCode, envelope } = await checkJson([dir], dir);
+      expect(exitCode).toBe(1);
+      const codes = envelope.findings.map((item) => item.code);
+      for (const code of ['CR-E7702', 'CR-E7703', 'CR-E7704', 'CR-E7705', 'CR-E7706']) {
+        expect(codes, code).toContain(code);
+      }
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
+  it('requires vars on the graphic block cue and never lets a caption cue hide CR-E7703 (P7.13)', async () => {
+    const noVarsDir = makeWorkspace({ blocks: ['demo/*'] });
+    const captionOnlyDir = makeWorkspace({ blocks: ['captions/*'] });
+    try {
+      writeFramingBlock(noVarsDir, FRAMING_PROBE);
+      writeFileSync(
+        join(noVarsDir, 'edit.yaml'),
+        completeEditYaml([
+          '  - block: demo/framing',
+          '    at: { segment: L01 }',
+          '    layer: front',
+          '  - block: demo/framing',
+          '    at: { frame: 30 }',
+          '    layer: front',
+          '    vars: { value: "second" }',
+        ]),
+        'utf8',
+      );
+      const noVarsResult = await checkJson([noVarsDir], noVarsDir);
+      expect(noVarsResult.exitCode).toBe(1);
+      expect(noVarsResult.envelope.findings.map((item) => item.code)).toContain('CR-E7707');
+
+      writeCaptionFixtureBlock(captionOnlyDir);
+      writeFileSync(
+        join(captionOnlyDir, 'edit.yaml'),
+        completeEditYaml([
+          '  - block: captions/fixture',
+          '    at: { segment: L01 }',
+          '    layer: front',
+        ]),
+        'utf8',
+      );
+      const captionOnlyResult = await checkJson([captionOnlyDir], captionOnlyDir);
+      expect(captionOnlyResult.exitCode).toBe(1);
+      expect(captionOnlyResult.envelope.findings.map((item) => item.code)).toContain('CR-E7703');
+    } finally {
+      removeTempDir(noVarsDir);
+      removeTempDir(captionOnlyDir);
+    }
+  }, 120_000);
+
+  it('does not report CR-E7717 for a production lower-third card below the head track (P7.13)', async () => {
+    const dir = makeWorkspace({
+      blocks: ['starter/lt-dark-card'],
+      cueLines: [
+        '  - block: starter/lt-dark-card',
+        '    at: { segment: L01 }',
+        '    layer: front',
+        '    vars: { name: "مریم احمدی", role: "پژوهشگر" }',
+      ],
+    });
+    try {
+      writeCameraDocument(
+        dir,
+        steadyCameraRows({
+          seg: 'L01',
+          shot: 0,
+          startFrame: 0,
+          frames: 120,
+          layout: 'F',
+          zoom: 1,
+          x0: 0,
+          y0: 0,
+          scale: 0.5,
+        }),
+      );
+      const { envelope } = await checkJson([dir], dir);
+      expect(envelope.findings.map((item) => item.code)).not.toContain('CR-E7717');
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
+  it('passes still parity when back and front cues start at different frames (P7.13)', async () => {
+    const dir = makeWorkspace({
+      blocks: ['demo/*'],
+      cueLines: [
+        '  - block: demo/backbox',
+        '    at: { frame: 0 }',
+        '    layer: back',
+        '  - block: demo/frontbox',
+        '    at: { frame: 15 }',
+        '    layer: front',
+      ],
+    });
+    try {
+      writeTransparentBoxBlock(dir, 'backbox', '#808080', 100, 100);
+      writeTransparentBoxBlock(dir, 'frontbox', '#ffffff', 400, 400);
+      mkdirSync(join(dir, 'footage'), { recursive: true });
+      mkdirSync(join(dir, 'renders'), { recursive: true });
+      const basePath = join(dir, 'footage', 'base.mp4');
+      const mattePath = join(dir, 'footage', 'matte.mp4');
+      const finalPath = join(dir, 'renders', 'final.mp4');
+      const encode = (args: readonly string[]): void => {
+        execFileSync('ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-y', ...args], {
+          stdio: 'pipe',
+          timeout: 60_000,
+        });
+      };
+      encode([
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=0x202020:s=1080x1920:r=30:d=1',
+        '-c:v',
+        'libx264',
+        '-crf',
+        '12',
+        '-pix_fmt',
+        'yuv420p',
+        basePath,
+      ]);
+      encode([
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=black:s=1080x1920:r=30:d=1',
+        '-c:v',
+        'libx264',
+        '-crf',
+        '12',
+        '-pix_fmt',
+        'yuv420p',
+        mattePath,
+      ]);
+      encode([
+        '-i',
+        basePath,
+        '-vf',
+        "drawbox=x=100:y=100:w=200:h=200:color=0x808080:t=fill,drawbox=x=400:y=400:w=200:h=200:color=white:t=fill:enable='gte(n,15)'",
+        '-c:v',
+        'libx264',
+        '-crf',
+        '12',
+        '-pix_fmt',
+        'yuv420p',
+        finalPath,
+      ]);
+      writeRunState(dir, {
+        base: { status: 'done', outputPaths: { base: basePath } },
+        matte: { status: 'done', outputPaths: { matte: mattePath } },
+      });
+      const { envelope } = await checkJson([dir], dir);
+      expect(envelope.findings.map((item) => item.code)).not.toContain('CR-E7728');
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
+  it('hard-stops still capture with CR-E7729 and reports only uncaptured planned frames (P7.13)', async () => {
+    const crashBody = [
+      '<div id="probe" data-framing-role="label" style="position:absolute;left:120px;top:320px;width:300px;height:80px;font-size:40px;">ok</div>',
+      '<script>',
+      '(function () {',
+      '  function wrap(original) {',
+      '    return function (frame) {',
+      '      if (frame >= 7) { throw new Error("capture failed"); }',
+      '      if (typeof original === "function") { return original(frame); }',
+      '    };',
+      '  }',
+      '  if (typeof window.__CUTROOM_APPLY_FRAMING__ === "function") {',
+      '    window.__CUTROOM_APPLY_FRAMING__ = wrap(window.__CUTROOM_APPLY_FRAMING__);',
+      '  } else {',
+      '    var timer = setInterval(function () {',
+      '      if (typeof window.__CUTROOM_APPLY_FRAMING__ === "function") {',
+      '        window.__CUTROOM_APPLY_FRAMING__ = wrap(window.__CUTROOM_APPLY_FRAMING__);',
+      '        clearInterval(timer);',
+      '      }',
+      '    }, 1);',
+      '  }',
+      '})();',
+      '</script>',
+    ].join('');
+    const dir = makeFramingWorkspace(crashBody);
+    try {
+      const { exitCode, envelope } = await checkJson([dir, '--snapshots'], dir);
+      expect(exitCode).toBe(1);
+      const crashFindings = envelope.findings.filter((item) => item.code === 'CR-E7729');
+      expect(crashFindings.length).toBeGreaterThan(0);
+      const missingFrames = crashFindings
+        .map((item) => item.data?.frame)
+        .filter((frame): frame is number => typeof frame === 'number');
+      expect(missingFrames).toEqual([14]);
+      expect(existsSync(join(dir, 'renders', 'check', 'front-f0.png'))).toBe(true);
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
+  it('reports CR-E7722 for a frozen band under a moving camera shot (P7.13)', async () => {
+    const dir = makeWorkspace({
+      blocks: ['demo/*'],
+      cueLines: [
+        '  - block: demo/framing',
+        '    at: { segment: L01 }',
+        '    layer: front',
+        '    vars: { value: "ok" }',
+      ],
+    });
+    try {
+      writeFramingBlock(
+        dir,
+        '<div id="static-band" data-framing-role="band" style="position:absolute;left:100px;top:300px;width:880px;height:700px;font-size:40px;">band</div>',
+        undefined,
+        4,
+      );
+      writeCameraDocument(
+        dir,
+        steadyCameraRows({
+          seg: 'L01',
+          shot: 0,
+          startFrame: 0,
+          frames: 120,
+          layout: 'F',
+          zoom: 1,
+          x0: 0,
+          y0: 0,
+          scale: 0.5,
+        }).map((row, index) => ({ ...row, x0: index * 0.5 })),
+      );
+      const { envelope } = await checkJson([dir], dir);
+      expect(envelope.findings.map((item) => item.code)).toContain('CR-E7722');
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
+  it('does not report CR-E7722 for a locked camera shot whose graphic animates (P7.13)', async () => {
+    const dir = makeWorkspace({
+      blocks: ['starter/lt-dark-card'],
+      cueLines: [
+        '  - block: starter/lt-dark-card',
+        '    at: { segment: L01 }',
+        '    layer: front',
+        '    vars: { name: "مریم احمدی", role: "پژوهشگر" }',
+      ],
+    });
+    try {
+      writeCameraDocument(
+        dir,
+        steadyCameraRows({
+          seg: 'L01',
+          shot: 0,
+          startFrame: 0,
+          frames: 120,
+          layout: 'F',
+          zoom: 1,
+          x0: 0,
+          y0: 0,
+          scale: 0.5,
+        }),
+      );
+      const { envelope } = await checkJson([dir], dir);
+      expect(envelope.findings.map((item) => item.code)).not.toContain('CR-E7722');
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
+  it('does not report CR-E7719 for a paper-sheet layout with a caption cue (P7.13)', async () => {
+    const dir = makeWorkspace({
+      blocks: ['series/*', 'captions/*'],
+      cueLines: [
+        '  - block: series/paper-sheet',
+        '    at: { segment: L01 }',
+        '    layer: full',
+        '    vars: { value: "12" }',
+        '  - block: captions/fixture',
+        '    at: { segment: L01 }',
+        '    layer: front',
+      ],
+    });
+    try {
+      writeCaptionFixtureBlock(dir);
+      writeCameraDocument(
+        dir,
+        steadyCameraRows({
+          seg: 'L01',
+          shot: 0,
+          startFrame: 0,
+          frames: 120,
+          layout: 'P',
+          zoom: 1,
+          x0: 0,
+          y0: 0,
+          scale: 0.5,
+        }),
+      );
+      const { envelope } = await checkJson([dir], dir);
+      expect(envelope.findings.map((item) => item.code)).not.toContain('CR-E7719');
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
+  it('reports CR-E7719 for a reel mixing F and S layouts (P7.13)', async () => {
+    const dir = makeWorkspace({ blocks: ['demo/*'] });
+    try {
+      writeFramingBlock(dir, FRAMING_PROBE);
+      writeFileSync(
+        join(dir, 'edit.yaml'),
+        completeEditYaml(
+          [
+            '  - block: demo/framing',
+            '    at: { segment: L01 }',
+            '    layer: front',
+            '    vars: { value: "ok" }',
+          ],
+          {
+            segments: [
+              '  - id: L01',
+              '    source: A',
+              '    in: 0.0',
+              '    out: 4.2',
+              '    shots:',
+              '      - { at: 0.0, layout: F, zoom: 1.0 }',
+              '  - id: L02',
+              '    source: A',
+              '    in: 5.0',
+              '    out: 9.5',
+              '    shots:',
+              '      - { at: 5.0, layout: S, zoom: 1.0 }',
+            ],
+          },
+        ),
+        'utf8',
+      );
+      const { envelope } = await checkJson([dir], dir);
+      expect(envelope.findings.map((item) => item.code)).toContain('CR-E7719');
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
+  it('flags an invented graphic-variable number and a number spoken on another line (P7.13)', async () => {
+    const graphicDir = makeWorkspace({
+      blocks: ['demo/*'],
+      cueLines: [
+        '  - block: demo/framing',
+        '    at: { segment: L01 }',
+        '    layer: front',
+        '    vars: { value: "42" }',
+      ],
+    });
+    const crossLineDir = makeWorkspace();
+    try {
+      writeFramingBlock(graphicDir, FRAMING_PROBE);
+      writePersistedWords(graphicDir, [{ text: 'عدد', start: 0.0, end: 0.5 }]);
+      const graphicResult = await checkJson([graphicDir], graphicDir);
+      const graphicFinding = graphicResult.envelope.findings.find(
+        (item) => item.code === 'CR-E7724',
+      );
+      expect(graphicFinding).toBeDefined();
+      expect(graphicFinding?.data?.source).toBe('graphic');
+      expect(graphicFinding?.data?.spokenMissingNumber).toBe('42');
+
+      writePersistedArtifacts(crossLineDir, {
+        words: [
+          { text: 'عدد', start: 0.0, end: 0.5 },
+          { text: '42', start: 6.0, end: 6.4 },
+        ],
+        groups: [
+          {
+            segmentId: 'L01',
+            text: 'عدد 42',
+            highlights: [{ text: '42' }],
+            range: { startFrame: 0, endFrame: 30 },
+          },
+        ],
+      });
+      const crossLineResult = await checkJson([crossLineDir], crossLineDir);
+      expect(crossLineResult.envelope.findings.map((item) => item.code)).toContain('CR-E7724');
+    } finally {
+      removeTempDir(graphicDir);
+      removeTempDir(crossLineDir);
     }
   }, 120_000);
 

@@ -708,44 +708,72 @@ function numbersInText(text: string): string[] {
 }
 
 /**
- * One caption line the unspoken-number guard reads.
+ * One aligned transcript word scoped to the edit-list line it was
+ * spoken on, so a number spoken on one line cannot justify text shown
+ * on another line (F-60 / B5 per-line rule).
  */
-export interface CaptionTextLine {
-  /** Visible caption text. */
+export interface ScopedTranscriptWord {
+  /** Edit-list line id the word belongs to. */
+  lineId: string;
+  /** Spoken word text. */
   text: string;
 }
 
 /**
- * Fails every caption number the aligned transcript never speaks: a
- * number on screen with no spoken source is a wrong caption, in
- * either digit script.
+ * One on-screen text sample the unspoken-number guard reads: caption
+ * text or a graphic block's variable/rendered text, scoped to its line.
+ */
+export interface UnspokenNumberLine {
+  /** Edit-list line id the text belongs to. */
+  lineId: string;
+  /** Visible caption or graphic text. */
+  text: string;
+  /** Where the text came from, so the finding names the fix site. */
+  source: 'caption' | 'graphic';
+}
+
+/**
+ * Fails every number shown in caption or graphic text that the aligned
+ * transcript never speaks on the same line: a number on screen with no
+ * spoken source is wrong copy, in either digit script, and a number
+ * spoken on a different line does not justify it.
  *
- * @param captions - Caption lines to audit.
- * @param transcriptWords - Aligned transcript words in spoken order.
- * @returns One finding per unspoken caption number.
+ * @param lines - Line-scoped caption and graphic text samples to audit.
+ * @param transcriptWords - Aligned transcript words with their line ids.
+ * @returns One finding per unspoken number, in text order.
  */
 export function auditUnspokenNumbers(
-  captions: readonly CaptionTextLine[],
-  transcriptWords: readonly string[],
+  lines: readonly UnspokenNumberLine[],
+  transcriptWords: readonly ScopedTranscriptWord[],
 ): Finding[] {
-  const spoken = new Set<string>();
+  const spokenByLine = new Map<string, Set<string>>();
   for (const word of transcriptWords) {
-    for (const numberText of numbersInText(word)) {
+    const spoken = spokenByLine.get(word.lineId) ?? new Set<string>();
+    for (const numberText of numbersInText(word.text)) {
       spoken.add(numberText);
     }
+    spokenByLine.set(word.lineId, spoken);
   }
   const findings: Finding[] = [];
-  for (const caption of captions) {
-    for (const numberText of numbersInText(caption.text)) {
-      if (!spoken.has(numberText)) {
-        findings.push(
-          finding(UNSPOKEN_NUMBER_CODE, {
-            message: `Caption number ${numberText} is never spoken in the transcript.`,
-            hint: `Speak ${numberText} in the line, or remove it from the caption text.`,
-            data: { spokenMissingNumber: numberText, text: caption.text },
-          }),
-        );
+  for (const line of lines) {
+    const spoken = spokenByLine.get(line.lineId) ?? new Set<string>();
+    for (const numberText of numbersInText(line.text)) {
+      if (spoken.has(numberText)) {
+        continue;
       }
+      findings.push(
+        finding(UNSPOKEN_NUMBER_CODE, {
+          message: `Number ${numberText} in ${line.source} text of line ${line.lineId} is never spoken on that line in the transcript.`,
+          hint: `Speak ${numberText} on line ${line.lineId}, or remove it from the ${line.source} text.`,
+          location: { file: line.lineId },
+          data: {
+            spokenMissingNumber: numberText,
+            text: line.text,
+            lineId: line.lineId,
+            source: line.source,
+          },
+        }),
+      );
     }
   }
   return findings;

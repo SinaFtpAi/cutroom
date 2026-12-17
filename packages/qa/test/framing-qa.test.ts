@@ -271,27 +271,70 @@ describe('auditMotionJerk (P7.13)', () => {
 
 describe('auditUnspokenNumbers (P7.13)', () => {
   it('fails a caption number the transcript never speaks, in either digit script', () => {
-    const findings = auditUnspokenNumbers([{ text: 'سال ۱۴۰۰ و 42 بار' }], ['سال', '۱۴۰۰', 'بار']);
+    const findings = auditUnspokenNumbers(
+      [{ lineId: 'L01', text: 'سال ۱۴۰۰ و 42 بار', source: 'caption' }],
+      [
+        { lineId: 'L01', text: 'سال' },
+        { lineId: 'L01', text: '۱۴۰۰' },
+        { lineId: 'L01', text: 'بار' },
+      ],
+    );
     expect(findings.map((item) => item.code)).toEqual([UNSPOKEN_NUMBER_CODE]);
     expect(findings[0]?.data?.spokenMissingNumber).toBe('42');
+    expect(findings[0]?.data?.lineId).toBe('L01');
   });
 
   it('passes numbers the transcript speaks in the other digit script', () => {
-    expect(auditUnspokenNumbers([{ text: 'قیمت 1400 تومان' }], ['قیمت', '۱۴۰۰', 'تومان'])).toEqual(
-      [],
-    );
+    expect(
+      auditUnspokenNumbers(
+        [{ lineId: 'L01', text: 'قیمت 1400 تومان', source: 'caption' }],
+        [
+          { lineId: 'L01', text: 'قیمت' },
+          { lineId: 'L01', text: '۱۴۰۰' },
+          { lineId: 'L01', text: 'تومان' },
+        ],
+      ),
+    ).toEqual([]);
   });
 
   it('ignores thousands separators in Persian and Latin caption numbers', () => {
     expect(
       auditUnspokenNumbers(
-        [{ text: 'سال ۱٬۴۰۰ و 1,400 بار' }],
-        ['سال', '۱۴۰۰', 'و', '1400', 'بار'],
+        [{ lineId: 'L01', text: 'سال ۱٬۴۰۰ و 1,400 بار', source: 'caption' }],
+        [
+          { lineId: 'L01', text: 'سال' },
+          { lineId: 'L01', text: '۱۴۰۰' },
+          { lineId: 'L01', text: 'و' },
+          { lineId: 'L01', text: '1400' },
+          { lineId: 'L01', text: 'بار' },
+        ],
       ),
     ).toEqual([]);
-    const findings = auditUnspokenNumbers([{ text: 'عدد ۱٬۴۰۰' }], ['عدد']);
+    const findings = auditUnspokenNumbers(
+      [{ lineId: 'L01', text: 'عدد ۱٬۴۰۰', source: 'caption' }],
+      [{ lineId: 'L01', text: 'عدد' }],
+    );
     expect(findings.map((item) => item.code)).toEqual([UNSPOKEN_NUMBER_CODE]);
     expect(findings[0]?.data?.spokenMissingNumber).toBe('1400');
+  });
+
+  it('fails an invented number in a graphic variable on the same line', () => {
+    const findings = auditUnspokenNumbers(
+      [{ lineId: 'L01', text: 'عدد 42', source: 'graphic' }],
+      [{ lineId: 'L01', text: 'عدد' }],
+    );
+    expect(findings.map((item) => item.code)).toEqual([UNSPOKEN_NUMBER_CODE]);
+    expect(findings[0]?.data?.source).toBe('graphic');
+    expect(findings[0]?.data?.spokenMissingNumber).toBe('42');
+  });
+
+  it('fails a number spoken on a different line from the caption that shows it', () => {
+    const findings = auditUnspokenNumbers(
+      [{ lineId: 'L01', text: 'عدد 42', source: 'caption' }],
+      [{ lineId: 'L02', text: '42' }],
+    );
+    expect(findings.map((item) => item.code)).toEqual([UNSPOKEN_NUMBER_CODE]);
+    expect(findings[0]?.data?.lineId).toBe('L01');
   });
 });
 
