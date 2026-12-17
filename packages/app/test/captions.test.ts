@@ -120,6 +120,23 @@ describe('lintCaptionText', () => {
     expect(wholeRun).toEqual([]);
   });
 
+  it('keeps dashes when the preset sets text.ban_dashes false (task P14.08)', () => {
+    const dashText = 'این یک خط است \u2014 ادامه دارد';
+    expect(
+      lintCaptionText(dashText, [], 'en', { banDashes: false }).map((finding) => finding.code),
+    ).toEqual([]);
+    // Thousands separators stay banned even when dashes are allowed.
+    expect(
+      lintCaptionText('قیمت ۱\u066C۴۰۰ تومان \u2014 است', [], 'en', { banDashes: false }).map(
+        (finding) => finding.code,
+      ),
+    ).toEqual(['CR-E5201']);
+    // Default keeps the strict constitution C8 ban.
+    expect(lintCaptionText(dashText, [], 'en').map((finding) => finding.code)).toEqual([
+      'CR-E5202',
+    ]);
+  });
+
   it('passes clean Persian corpus lines and localises its messages', () => {
     expect(lintCaptionText('می\u200Cخواهم نسخه\u200Cی جدید را ببینم', [], 'en')).toEqual([]);
     expect(lintCaptionText('سال ۱۴۰۰ بود', [], 'fa')[0]).toBeUndefined();
