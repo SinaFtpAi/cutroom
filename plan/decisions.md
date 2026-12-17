@@ -214,6 +214,16 @@ the root during the run (leads' rulings stay in their ledgers). Format:
 - D-56 (2026-12-17, Sina): After Reel 16 passes, run the independent UI review in `w1:pCB` against the kit UI skills,
   fix every confirmed UI finding, push to `integration`, and update the task records. Production machines and databases
   remain untouched (C16), and Studio tasks stay deferred until Cutroom v1.0.0.
+- D-57 (2026-12-17, Sina): Rename Cutroom to **Cutwright** in one mechanical step (step 7b, after local mode `P15.06`
+  and before the `w1:pCB` review loop `P15.07`), because another open-source AI video editor is already named CUTROOM
+  (`VanoPeradze/cutroom`) and CuttingRoom is a commercial cloud editor, while `cutwright` is free on npm, PyPI, GitHub,
+  `cutwright.dev`, and `cutwright.io`. Rename `@cutroom/*` -> `@cutwright/*`, `cutroom` CLI -> `cutwright`,
+  `CUTROOM_*` -> `CUTWRIGHT_*` (keeping deprecated `CUTROOM_*` aliases with a warning), `cutroom_py` -> `cutwright_py`,
+  `cutroom-*` skills -> `cutwright-*`, docs, plan, schemas, finding docs, cache/lock paths, and web app title. Keep
+  stable `CR-E` error codes unchanged. Leave the GitHub repo name, agent-kit product file, and worktree paths unchanged
+  until after v1.0.0. After the rename, `grep -ri cutroom` matches only this decision record and the alias code.
+- D-58 (2026-12-17, Sina): After the UI review (`D-56`) completes, Claude (`w1:pCB`) builds the public GitHub page for
+  Cutwright (logo, real demos including Reel 16, and docs), with root supporting demo renders when asked.
 
 ## Later (not in this build)
 - A Cutroom voiceover node (beyond HyperFrames `tts` in blocks); public release and the choice of Cutroom's own licence (all dependencies already permissive, C6); dubbing,
