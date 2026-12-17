@@ -32,9 +32,9 @@ import { DURATION_DECIMALS, hashFileSha256, tempSiblingPath } from './internal/m
  * The `loudness` node kind (task P6.04): the mastering step after
  * `mix`. It runs two-pass loudnorm to the preset master (integrated
  * loudness, true-peak ceiling and loudness range, linear mode by
- * default) behind the preset limiter ceiling, exactly the kit
- * `mix.py` order (limiter, then measure, then applied loudnorm), and
- * reports the mastered integrated loudness, true peak and loudness
+ * default) behind the preset limiter ceiling, in the order (limiter,
+ * then measure, then applied loudnorm), and reports the mastered
+ * integrated loudness, true peak and loudness
  * range as a JSON asset next to the mastered video. The picture is
  * stream-copied; the audio is written as float PCM in a MOV
  * intermediate that the final encode re-encodes to AAC.
@@ -79,20 +79,19 @@ export const REQUIRED_LOUDNESS_TOLERANCES = {
 const LOUDNESS_NODE_VERSION = '1' as const;
 
 /**
- * Limiter attack in the kit `mix.py` master form
+ * Limiter attack in the master form
  * (`alimiter=limit=0.89:attack=2:release=60:level=disabled`).
  */
 const MASTER_LIMITER_ATTACK_MS = 2;
 /**
- * Limiter release in the kit `mix.py` master form (see
+ * Limiter release in the master form (see
  * {@link MASTER_LIMITER_ATTACK_MS}).
  */
 const MASTER_LIMITER_RELEASE_MS = 60;
 /**
- * Output sample rate of the mastered audio in hertz: the kit mixes
- * work at 48 kHz (`SR = 48000` in `mix.py`) and the delivery encode
- * expects 48 kHz stereo, so loudnorm's 192 kHz internal rate is
- * resampled back down after the apply pass.
+ * Output sample rate of the mastered audio in hertz: the mix works at
+ * 48 kHz and the delivery encode expects 48 kHz stereo, so loudnorm's
+ * 192 kHz internal rate is resampled back down after the apply pass.
  */
 const MASTER_SAMPLE_RATE_HZ = 48000;
 
@@ -103,8 +102,8 @@ const MASTER_SAMPLE_RATE_HZ = 48000;
  * block the compiler emits for `loudness` (`lufs`, `truePeakDb`,
  * `limiter`), with the bounds imported from `@cutroom/core` so node
  * schema and compiler share one spelling (the `audio-chain`
- * precedent, task P3.08 review finding 9). The defaults spell the
- * Studio master (-14 LUFS, -1.5 dBTP, LRA 11).
+ * precedent, task P3.08 review finding 9). The defaults match the base
+ * preset master (-14 LUFS, -1.5 dBTP, LRA 11).
  */
 const MasterParamsSchema = z.strictObject({
   lufs: z.number().min(AUDIO_CHAIN_MIN_LUFS).max(AUDIO_CHAIN_MAX_LUFS).default(-14),
@@ -417,8 +416,8 @@ export function assertLoudnessOutput(options: AssertLoudnessOutputOptions): void
  * Trims a mastered file by one measured true-peak overshoot and
  * returns the trimmed path: loudnorm's true-peak control is
  * predictive, and the 192 kHz to 48 kHz resample can rebuild a peak
- * a few hundredths of a decibel over the ceiling (reel 15 lands at
- * -1.45 dBTP against a -1.5 target), so the finished file is pulled
+ * a few hundredths of a decibel over the ceiling (a measured pass can
+ * land at -1.45 dBTP against a -1.5 target), so the finished file is pulled
  * down by exactly the overshoot and re-measured by the caller. The
  * picture is stream-copied; only the audio gain changes. Exported as
  * the test seam for the trim loop `execute` runs (the

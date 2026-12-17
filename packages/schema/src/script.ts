@@ -10,14 +10,14 @@ import { z } from 'zod';
  * its positional id (`1`, `2`, ...) when normalized. An object entry
  * carries its own `id` and `text`, an `optional` flag for lines that may
  * be left out or unsigned lines that were never shot, and optional
- * `parts`: split parts of the line (reel 15 line 17 is either one whole
- * take or the parts 17a and 17b). Expansion keeps the whole line first,
- * then each part, parts optional by default, matching the hand-fixed
- * `takes.yaml` for reel 15.
+ * `parts`: split parts of the line (line 17 is either one whole take or
+ * the parts 17a and 17b). Expansion keeps the whole line first, then
+ * each part, parts optional by default, matching a hand-fixed
+ * `takes.yaml`.
  *
  * Two lines said in one breath are written as two ordinary entries (3
- * and 4 on reel 15); the matcher splits their shared take at the
- * boundary word. A merged id such as `3+4` is also accepted at script
+ * and 4); the matcher splits their shared take at the boundary word. A
+ * merged id such as `3+4` is also accepted at script
  * input for one entry spoken as a single breath: expansion normalizes
  * it to the picker-compatible id `3plus4` (see {@link pickerLineId}),
  * keeping both components in order, so the takepick loader, clip
@@ -158,8 +158,8 @@ export function normalizeScriptEntries(entries: readonly ScriptEntry[]): ScriptL
  * Expands script lines to the flat picker lines take matching works on:
  * a line without parts stays as it is; a line with parts yields the
  * whole line first (without its parts), then each part as its own line,
- * optional unless the part says otherwise. This is the reel 15 line 17
- * shape: pick the whole line, or leave it out and pick 17a and 17b.
+ * optional unless the part says otherwise. This is the line 17 shape:
+ * pick the whole line, or leave it out and pick 17a and 17b.
  *
  * @param lines - Normalized script lines.
  * @returns The flat lines, in reading order.

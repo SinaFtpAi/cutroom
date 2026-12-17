@@ -1,6 +1,6 @@
 /**
- * Export QA (task P6.06): the TypeScript port of Studio's
- * `system/studio/tools/export_qa.py`. It checks one rendered file
+ * Export QA (task P6.06): the TypeScript port of the export QA tool.
+ * It checks one rendered file
  * against the delivery profile: container and streams, video codec,
  * displayed size with rotation, frame rate, pixel format, square pixel
  * aspect, BT.709 colour tags, head and tail black or frozen frames,

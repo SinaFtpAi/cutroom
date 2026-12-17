@@ -19,9 +19,8 @@ import {
  * Single-input audio filter builders (task P2.03). Each function returns
  * ffmpeg filter text; `atempo` outside the 0.5..2 range returns a comma
  * chain of several `atempo` filters, which the chain joiners and graph
- * accept like any other built filter string. Where Studio's kit scripts
- * run a form in production (`mix.py`, `music.py`) or the Demo2 story
- * build does, the output reproduces that form.
+ * accept like any other built filter string. The output reproduces the
+ * forms validated in production.
  */
 
 /**
@@ -192,8 +191,8 @@ export interface AfadeOptions {
 }
 
 /**
- * Builds an `afade` filter. The Demo2 segment chain fades every shot
- * in and out with this; the kit music tail fades the looped bed out.
+ * Builds an `afade` filter. The segment chain fades every shot in and
+ * out with this; the music tail fades the looped bed out.
  *
  * @param options - Direction, window and curve.
  * @returns Filter text such as `afade=t=out:st=29.996:d=0.004`.
@@ -283,8 +282,8 @@ function biquadShelf(filterName: string, options: BiquadShelfOptions): string {
 }
 
 /**
- * Builds a `highpass` filter. Studio's bed EQ and the Demo2 segment
- * audio both run `highpass=f=HZ`.
+ * Builds a `highpass` filter. Both the bed EQ and the segment audio
+ * run `highpass=f=HZ`.
  *
  * @param options - Cutoff frequency and optional shaping.
  * @returns Filter text such as `highpass=f=40`.
@@ -308,8 +307,8 @@ export function lowpass(options: BiquadShelfOptions): string {
 
 /**
  * Options for {@link equalizer}. The peaking band always emits its width
- * type and width (defaults `q` and 1, the Studio bed-EQ form), because
- * ffmpeg's own defaults for those are the same values spelled out.
+ * type and width (defaults `q` and 1, the bed-EQ form), because ffmpeg's
+ * own defaults for those are the same values spelled out.
  */
 export interface EqualizerOptions {
   /** Centre frequency in Hz, above zero. */
@@ -325,7 +324,7 @@ export interface EqualizerOptions {
 }
 
 /**
- * Builds a peaking `equalizer` band in Studio's bed-EQ form
+ * Builds a peaking `equalizer` band in the bed-EQ form
  * `equalizer=f=300:t=q:w=1:g=DB`.
  *
  * @param options - Frequency, gain and optional width/mix.
@@ -440,14 +439,15 @@ export function amix(options: AmixOptions): string {
 /**
  * Loudnorm target shared by the measure and apply forms. Ranges are
  * ffmpeg's own: integrated loudness -70..-5 LUFS, true peak -9..0 dBTP,
- * loudness range 1..50 LU. Studio masters to -14 LUFS, -1.5 dBTP, LRA 11.
+ * loudness range 1..50 LU. The base preset master lands at -14 LUFS,
+ * -1.5 dBTP, LRA 11.
  */
 export interface LoudnormTarget {
   /** Integrated loudness target in LUFS. */
   integratedLufs: number;
   /** True-peak ceiling in dBTP. */
   truePeakDb: number;
-  /** Loudness range target in LU (default 11, Studio's master value). */
+  /** Loudness range target in LU (default 11, the base preset master value). */
   loudnessRange?: number;
   /** Treat a mono input as dual-mono (only when given). */
   dualMono?: boolean;
@@ -456,8 +456,8 @@ export interface LoudnormTarget {
 /**
  * Builds the first-pass `loudnorm` measurement filter, which prints the
  * input statistics as JSON on stderr (`print_format=json`) while
- * passing audio through. This is the exact measure form both Studio
- * mastering scripts run.
+ * passing audio through. This is the measure form the mastering chain
+ * runs.
  *
  * @param target - Loudness target.
  * @returns Filter text such as
@@ -501,13 +501,14 @@ export interface LoudnormMeasurement {
  * Loudnorm target for {@link loudnormApply}, with the linear-mode flag.
  */
 export interface LoudnormApplyTarget extends LoudnormTarget {
-  /** Normalise linearly when possible (default true, Studio's form). */
+  /** Normalise linearly when possible (default true). */
   linear?: boolean;
 }
 
 /**
  * Builds the second-pass `loudnorm` apply filter from a first-pass
- * measurement, in Studio's option order with `linear=true` by default.
+ * measurement, in the standard option order with `linear=true` by
+ * default.
  *
  * @param target - Loudness target and linear flag.
  * @param measurement - Numbers from the measure pass JSON report.
@@ -650,8 +651,7 @@ export function parseLoudnormMeasurement(lines: readonly string[]): LoudnormMeas
 
 /**
  * Builds an `aresample` filter forcing an exact output sample rate, the
- * `aresample=48000` step both Studio mastering scripts end their chains
- * with.
+ * `aresample=48000` step the mastering chain ends with.
  *
  * @param sampleRate - Output sample rate in Hz, a positive whole number.
  * @returns Filter text such as `aresample=48000`.
@@ -796,8 +796,8 @@ export interface AlimiterOptions {
   /** Release time (default 50 in ffmpeg). */
   release?: number;
   /**
-   * Auto-level mode: `false` emits Studio's `level=disabled`, `true`
-   * emits `level=true`, and omitting it leaves ffmpeg's default on.
+   * Auto-level mode: `false` emits `level=disabled`, `true` emits
+   * `level=true`, and omitting it leaves ffmpeg's default on.
    */
   autoLevel?: boolean;
   /**
@@ -810,8 +810,8 @@ export interface AlimiterOptions {
 }
 
 /**
- * Builds an `alimiter` lookahead limiter, the master safety stage in
- * kit `mix.py` before loudnorm (`alimiter=limit=0.89:attack=2:release=60:level=disabled`).
+ * Builds an `alimiter` lookahead limiter, the master safety stage
+ * before loudnorm (`alimiter=limit=0.89:attack=2:release=60:level=disabled`).
  *
  * @param options - Limit ceiling and optional timing/level mode.
  * @returns Filter text such as `alimiter=limit=0.89:attack=2:release=60:level=disabled`.
@@ -845,10 +845,10 @@ export interface Ebur128Options {
 }
 
 /**
- * Builds an `ebur128` loudness measurement filter. Studio's `mix.py`
- * measures voice, bed and master with it, including the
- * `ebur128=peak=true` summary form. The filter passes audio through;
- * callers read the measurement from stderr.
+ * Builds an `ebur128` loudness measurement filter. The mix measures
+ * voice, bed and master with it, including the `ebur128=peak=true`
+ * summary form. The filter passes audio through; callers read the
+ * measurement from stderr.
  *
  * @param options - Optional true-peak mode.
  * @returns Filter text such as `ebur128=peak=true` or bare `ebur128`.

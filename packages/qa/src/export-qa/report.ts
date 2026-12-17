@@ -44,7 +44,7 @@ export function exportQaFindings(report: ExportQaReport): Finding[] {
  * Runs every export QA check against one rendered file.
  *
  * @param filePath - Rendered video file to check.
- * @param targetOverrides - Delivery profile values replacing Studio defaults.
+ * @param targetOverrides - Delivery profile values replacing default values.
  * @param options - Signal, memory cap and optional command runner.
  * @returns The measured report and its E7xxx findings.
  * @throws {CutroomError} CR-E2001 when the file or a media command fails;

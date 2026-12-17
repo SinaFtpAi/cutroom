@@ -11,7 +11,7 @@ import { CutroomError, finding } from '@cutroom/core';
  * layer so `/tmp` growth stays bounded, and rendered frames pass
  * through a spool that refuses work past a byte cap
  * (back-pressure) instead of piling up without limit. The spool
- * cap is the task bound: reel 15 renders without a frame pile
+ * cap is the task bound: a full reel renders without a frame pile
  * over 2 GB.
  */
 

@@ -22,9 +22,8 @@ import {
  * Single-input video filter builders (task P2.03). Each function returns
  * the ffmpeg filter text for one filter (or, for `fade`, one filter with
  * its options); joining and labelling live in `graph.ts`. Option order
- * in the output is fixed per builder so goldens are stable, and wherever
- * Studio's kit scripts already run a form in production, the output
- * reproduces that form.
+ * in the output is fixed per builder so goldens are stable, and the
+ * builders reproduce the forms validated in production.
  */
 
 /**
@@ -118,8 +117,8 @@ export function setpts(expression: string): string {
 
 /**
  * Builds the frame-exact `setpts` form for a timeline rate:
- * `setpts=N/(FPS*TB)`, the form Studio's kit `make_takes.py` uses to
- * re-time joined parts at a constant frame rate. A rational rate writes
+ * `setpts=N/(FPS*TB)`, the form used to re-time joined parts at a
+ * constant frame rate. A rational rate writes
  * its division in parentheses, `N/((30000/1001)*TB)`.
  *
  * @param rate - Timeline frame rate.
@@ -158,8 +157,8 @@ export type ColorRange = 'auto' | 'unknown' | 'limited' | 'tv' | 'mpeg' | 'full'
 /**
  * Options for {@link scale}. Width and height are optional individually
  * (a missing side defaults to the input side, and `-1` preserves aspect
- * ratio), because Studio also runs colour-only scales that keep the
- * input size. At least one sizing, flags or colour option is required.
+ * ratio), because colour-only scales also keep the input size. At least
+ * one sizing, flags or colour option is required.
  */
 export interface ScaleOptions {
   /** Output width in pixels, or an expression such as `iw/2`. */
@@ -207,8 +206,8 @@ const COLOR_RANGES: readonly ColorRange[] = [
 /**
  * Builds a `scale` filter. When a width or height is given the flags
  * default to `lanczos` (the task's scale form); a colour-only scale
- * emits no flags, matching Studio's encoder chains. A missing side
- * next to a given side emits `iw` or `ih` positionally.
+ * emits no flags, matching the encoder chains. A missing side next to a
+ * given side emits `iw` or `ih` positionally.
  *
  * @param options - Output size, flags and colour overrides.
  * @returns Filter text such as `scale=1080:1920:flags=lanczos`.
@@ -535,7 +534,7 @@ function formatUnsharpAmount(value: number, label: string): string {
 
 /**
  * Builds an `unsharp` filter, always emitting all six positional values
- * so the defaults are visible in goldens. Studio's Demo2 build runs
+ * so the defaults are visible in goldens. The reference form runs
  * `unsharp=5:5:0.45:5:5:0.0`; this builder formats the trailing `0.0`
  * as `0`, which ffmpeg reads identically.
  *
@@ -558,11 +557,9 @@ export function unsharp(options: UnsharpOptions = {}): string {
 
 /**
  * Builds a `select` filter from a frame expression. This is the form
- * Studio's kit uses to skip the head of a decode (`select=gte(n,START)`
- * in `build.py`/`compose.py`, written there with an escaped comma in
- * Python source); here the whole expression is quoted instead, which
- * ffmpeg accepts identically. Pair with `setptsForRate` to re-time the
- * selected frames.
+ * used to skip the head of a decode (`select=gte(n,START)`); here the
+ * whole expression is quoted instead, which ffmpeg accepts identically.
+ * Pair with `setptsForRate` to re-time the selected frames.
  *
  * @param expression - Selection expression over frame variables such as
  *   `n`, for example `gte(n,5)`.
@@ -711,8 +708,7 @@ const SETPARAMS_RANGES: readonly SetparamsRange[] = [
 
 /**
  * Builds a `setparams` filter stamping colour properties on the output
- * frames without converting pixels. Studio's kit encoder chain and
- * `export_ig.sh` run exactly
+ * frames without converting pixels. The encoder chain runs exactly
  * `setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv`
  * because ffmpeg 8 takes colour tags from frames, not output flags.
  *
@@ -806,8 +802,8 @@ export interface FadeOptions {
 }
 
 /**
- * Builds a video `fade` filter. The Demo2 story card fade runs this
- * twice with `alpha: true` so only the card image's alpha ramps.
+ * Builds a video `fade` filter. The story card fade runs this twice
+ * with `alpha: true` so only the card image's alpha ramps.
  *
  * @param options - Direction, window and colour/alpha choice.
  * @returns Filter text such as `fade=t=in:st=12.5:d=0.4:alpha=1`.
@@ -933,8 +929,7 @@ export interface AssOptions {
 
 /**
  * Builds an `ass` filter rendering an ASS script onto the video. This
- * is the Demo2 story form `ass=CAPTIONS:fontsdir=FONTS` with both
- * paths escaped.
+ * builds `ass=CAPTIONS:fontsdir=FONTS` with both paths escaped.
  *
  * @param options - ASS file, optional fonts directory and original size.
  * @returns Filter text such as `ass=/edit/captions.ass:fontsdir=/fonts`.

@@ -248,7 +248,7 @@ export function resolveLevelWindowSeconds(
 
 /**
  * Plans the measured edges of picked choices. With level windows
- * measured (the production path) it uses the `edges.py` walks on
+ * measured (the production path) it uses the level walks on
  * 20 ms RMS windows: the in edge walks back
  * from the pick start to the onset and keeps the lead, never
  * entering the previous spoken word. A separate breath can

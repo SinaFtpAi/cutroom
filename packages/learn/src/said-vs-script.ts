@@ -17,7 +17,7 @@ export const SAID_VS_SCRIPT_EVENT_KIND = 'script' as const;
 /** `response_diff.source` marker that tells a said-versus-script event apart. */
 export const SAID_VS_SCRIPT_SOURCE = 'said-vs-script' as const;
 
-/** Studio `voice-diff` pads picks by 0.05 s so edge-clipped words are not reported missing. */
+/** The voice-diff check pads picks by 0.05 s so edge-clipped words are not reported missing. */
 const PICK_EDGE_TOLERANCE_SECONDS = 0.05;
 
 /** Zero width non-joiner (نیم‌فاصله), part of Persian spelling. */

@@ -2,13 +2,12 @@
  * Persian letter normalisation for user-visible text (constitution C8).
  *
  * This module only folds the two Arabic letters Persian writes with its
- * own glyphs, the same fold the Studio ghost normaliser makes
- * (`system/tools/takepick/src/takepick/ghost.py`, `ARABIC_TO_PERSIAN`).
- * The ghost module also strips punctuation, diacritics and tatweel and
- * folds digits to ASCII, because it builds a comparison form for take
- * scoring. Caption text is shown to viewers, so none of that stripping
- * belongs here: punctuation stays, ZWNJ spelling stays, tatweel stays,
- * and digit systems are handled by `digits.ts` instead.
+ * own glyphs, the same fold a legacy take-picker normaliser makes
+ * (`ARABIC_TO_PERSIAN`). That module also strips punctuation, diacritics
+ * and tatweel and folds digits to ASCII, because it builds a comparison
+ * form for take scoring. Caption text is shown to viewers, so none of
+ * that stripping belongs here: punctuation stays, ZWNJ spelling stays,
+ * tatweel stays, and digit systems are handled by `digits.ts` instead.
  */
 
 /**

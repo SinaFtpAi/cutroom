@@ -1,8 +1,7 @@
 /**
  * The `tighten` node kind (task P4.04, feature F-32): the silence-cut
- * pass over an assembled cut reel, ported from the Studio series kit
- * `build.py audio` step. Every segment is shrunk to its real speech
- * frames measured on the assembled audio, the preset gaps are laid
+ * pass over an assembled cut reel. Every segment is shrunk to its real
+ * speech frames measured on the assembled audio, the preset gaps are laid
  * between the speech pieces (the act range inside segments and
  * between acts, the chapter range before a segment a marker in
  * `edit.yaml` opens), and a setup segment may run faster through

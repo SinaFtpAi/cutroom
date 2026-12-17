@@ -85,7 +85,7 @@ export function resolveSfxAnchorFrame(
 }
 
 /**
- * Tests whether a credits file credits one library sound. Studio banks
+ * Tests whether a credits file credits one library sound. Sound banks
  * list their sounds as plain tokens in free text (`click-soft: made
  * locally`), as comma lists, or as path tokens (`pop/hit-5.mp3`), so a
  * sound is credited when a whitespace-, comma- or colon-separated

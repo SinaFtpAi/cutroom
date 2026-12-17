@@ -61,7 +61,7 @@ export interface PutFileOptions {
 /**
  * One more place an original is mirrored to after the primary store
  * accepts it (P9.06: local disk only until P14.09 adds the storage
- * interface; Studio's S3 backup joins there). A mirror that fails does
+ * interface; a configured backup target joins there). A mirror that fails does
  * not lose the original: the store surfaces `CR-E9618`, keeps the
  * primary copy and leaves the staged file in place, so storing the same
  * bytes again re-mirrors the existing object without counting a second

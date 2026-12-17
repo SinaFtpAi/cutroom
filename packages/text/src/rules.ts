@@ -369,9 +369,9 @@ function dashFindings(text: string, baseLocation: Location | undefined): Finding
 
 /**
  * Warns about highlights that cover only part of a Latin run, which is
- * the shape that split runs into separate elements in Studio and let an
- * RTL line reorder them. A highlight covering a whole run, including one
- * extending past it, is fine and stays silent.
+ * the shape that splits runs into separate elements and lets an RTL line
+ * reorder them. A highlight covering a whole run, including one extending
+ * past it, is fine and stays silent.
  *
  * @param text - The linted text.
  * @param highlights - Highlight spans as supplied by the caller.

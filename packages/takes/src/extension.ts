@@ -33,30 +33,29 @@ const MAX_LATIN_STEPS_PER_SIDE = 1;
  * `match.ts` before any extension runs. The stop applies when the
  * walk reaches the claiming core's near edge (its last word walking
  * backward, its first word walking forward): inside a claiming core
- * the same speech may serve both lines (reel 15's whole line 17 take
- * and its part 17a overlap), while weak spurious cores (windows over
- * a neighbouring line's speech that barely pass the floor) claim
- * their words too weakly to stop a stronger take. Cores of this
- * same line are the exception to that coverage gate: a variant take
- * of the same line paraphrases the script, so its core can score
- * below this take's while still being a separate attempt (reel 15
- * line 11's second take), and the burst on the other side of a long
- * pause holding such a core is that attempt's utterance, never this
- * take's continuation, however closely its opening word resembles
- * a still-unmatched script token. A take can pause between its
- * first word and the rest (reel 15 line 1B words sit 1.87 s apart
- * inside one take), which is exactly the edge the best window misses,
- * so extension may cross a pause longer than the burst gap, but only
- * onto a word related to a still-unmatched script token (the same
- * word, a prefix variant such as «سایت» for «سایتم», or a digit word
- * for its Persian number word): an unrelated word across a long pause
- * is the previous attempt's tail, not this take's edge. A restart
- * stop needs the span to open with the line's first counted token, so
- * a repeated clause inside a variant take (reel 15 line 5 opens with
- * «داخل», then says «داخل نسخه» again) does not stop extension. A
+ * the same speech may serve both lines (a whole take and its
+ * overlapping part), while weak spurious cores (windows over a
+ * neighbouring line's speech that barely pass the floor) claim their
+ * words too weakly to stop a stronger take. Cores of this same line
+ * are the exception to that coverage gate: a variant take of the same
+ * line paraphrases the script, so its core can score below this take's
+ * while still being a separate attempt (a line's second take), and the
+ * burst on the other side of a long pause holding such a core is that
+ * attempt's utterance, never this take's continuation, however closely
+ * its opening word resembles a still-unmatched script token. A take
+ * can pause between its first word and the rest (words of one take can
+ * sit 1.87 s apart inside it), which is exactly the edge the best
+ * window misses, so extension may cross a pause longer than the burst
+ * gap, but only onto a word related to a still-unmatched script token
+ * (the same word, a prefix variant such as «سایت» for «سایتم», or a
+ * digit word for its Persian number word): an unrelated word across a
+ * long pause is the previous attempt's tail, not this take's edge. A
+ * restart stop needs the span to open with the line's first counted
+ * token, so a repeated clause inside a variant take (a take that opens
+ * with «داخل», then says «داخل نسخه» again) does not stop extension. A
  * window that already says every counted script token never extends,
- * so a merged breath (reel 15 lines 3 and 4 said in one breath) keeps
- * its boundary word.
+ * so a merged breath (lines 3 and 4 said in one breath) keeps its
+ * boundary word.
  *
  * Latin script tokens the Persian ASR transliterates can never match,
  * so once every counted token is said they may drive at most
@@ -161,7 +160,7 @@ export function extendCandidateSpan(
   // A restart replays the line from its first counted word: the span
   // opens with that word and the next word outward repeats it. (The
   // span's last word repeating proves nothing: common endings such as
-  // «میشه» close both a false start and the take itself on reel 15.)
+  // «میشه» close both a false start and the take itself.)
   const isRestart = (tokens: readonly string[]): boolean => {
     const { first } = boundaryTokens();
     return (

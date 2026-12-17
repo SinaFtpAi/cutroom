@@ -126,7 +126,7 @@ export function planSegmentEdges(
   // Speech selection: with a skip, only spans that start (head) or end
   // (tail) inside the window count, because speech already sounding at
   // the skip point is the count-in or tail material being skipped. A
-  // pinned side selects no span at all: PAIX7174 at -40 dB has no onset
+  // pinned side selects no span at all: a clip at -40 dB has no onset
   // after its skip (a tail blip would otherwise pose as one), so
   // without the pin this stops as no-speech (the recorded ruling in
   // PLAN.md) instead of inventing an edge. The stricter skip checks

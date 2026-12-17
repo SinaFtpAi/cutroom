@@ -62,7 +62,7 @@ export const LOCK_WAIT_MS = 5_000;
 /** Delay between lock attempts in milliseconds. */
 export const LOCK_RETRY_MS = 10;
 
-/** Valid note statuses from the Studio review notes vocabulary. */
+/** Valid note statuses from the review notes vocabulary. */
 export const NOTE_STATUSES = ['open', 'resolved', 'reopened'] as const;
 
 /** Valid stale reasons a reconciled note can carry. */

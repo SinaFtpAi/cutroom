@@ -24,7 +24,7 @@ import type {
  * skipped (found from the audio level, marked "words not timed"), and
  * build the `edit/takes.yaml` document the take picker loads.
  *
- * Discovery is a draft step on purpose (Studio's take-picker skill:
+ * Discovery is a draft step on purpose (the take-picker skill:
  * matching is edit judgment, then the owner picks by face and energy).
  * Windows over the aligned words are scored by word coverage, precision
  * and false-start repetition; the Python `score` operation then
@@ -42,18 +42,18 @@ import type {
  * bridge scores.
  */
 
-/** Default candidates kept per line. Reel 15's hand file has at most
- * seven takes per line; twelve leaves headroom for variant takes, a
- * few spurious windows from neighbouring lines' speech, and the
+/** Default candidates kept per line. A hand-fixed takes file has at
+ * most seven takes per line; twelve leaves headroom for variant takes,
+ * a few spurious windows from neighbouring lines' speech, and the
  * untimed ranges discovery cannot score, without offering the picker
  * a page of near-duplicates. */
 const DEFAULT_MAX_CANDIDATES_PER_LINE = 12;
 
 /**
- * Default discovery coverage floor. Reel 15 line 3 is never said in
+ * Default discovery coverage floor. A short line may never be said in
  * full (its best take says three of nine script words with the rest
- * said in line 2), so the floor must sit below a third; the cluster
- * rescue still applies its own floor for variant takes.
+ * said in another line), so the floor must sit below a third; the
+ * cluster rescue still applies its own floor for variant takes.
  */
 const DEFAULT_MIN_COVERAGE = 0.32;
 
@@ -98,8 +98,8 @@ export function matchScriptToWords(
   // neighbouring line said in the same breath) instead of swallowing it.
   // The claim carries the claiming core itself: discovery also accepts
   // weak spurious windows from neighbouring lines' speech (a line-3
-  // window over line 2's words on reel 15), and a word claimed only by
-  // such a window must not block a stronger take's extension; see
+  // window over line 2's words), and a word claimed only by such a
+  // window must not block a stronger take's extension; see
   // `extension.ts` for how the claiming core's edges are used.
   const claimedWordCores = new Map<number, WindowCandidate>();
   for (const cores of coresPerLine) {

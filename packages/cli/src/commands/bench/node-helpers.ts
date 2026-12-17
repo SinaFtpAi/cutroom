@@ -124,7 +124,7 @@ export async function readTranscriptWords(filePath: string): Promise<TranscriptW
 
 /**
  * Tests whether a Python tool env is synced in this checkout, the
- * cpu_bench.sh pre-check: bench never downloads or syncs anything.
+ * bench pre-check: bench never downloads or syncs anything.
  *
  * @param repoRoot - Repo root holding `py/tools`.
  * @param tool - Tool directory name under `py/tools`.

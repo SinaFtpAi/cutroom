@@ -1,18 +1,17 @@
 /**
  * The `base` node kind (task P4.07, feature F-35): renders
- * `base.mp4` from P4.06 camera rows, porting the Studio series kit
- * `build.py` `base` command. Per frame the node area-downscales the
- * source to the `work` share (kit WORK 0.6; reel 15 overrides to
- * 0.75 so zoom 1.30 stays a downscale), then warps sub-pixel onto
- * the output grid with that frame's camera row: bicubic (Keys,
- * A = -0.75, the OpenCV INTER_CUBIC kernel the kit uses), border
- * replicate for layouts `F` and `P`, black border for `S` (its top
- * band sits under the bench, above the source). When an alpha is
- * wired, the kit matte-split grade is applied on the warped frame:
- * the person carries the S-curve contrast, the background carries
- * desaturation and exposure, blended by the warped, feather-blurred
- * alpha mask (kit `person_contrast`, `bg_saturation`,
- * `bg_exposure_stops`, `bg_feather_px`). The output is a master
+ * `base.mp4` from P4.06 camera rows. Per frame the node area-downscales
+ * the source to the `work` share (default 0.6, which a preset may
+ * override to 0.75 so zoom 1.30 stays a downscale), then warps
+ * sub-pixel onto the output grid with that frame's camera row: bicubic
+ * (Keys, A = -0.75, the OpenCV INTER_CUBIC kernel), border replicate
+ * for layouts `F` and `P`, black border for `S` (its top band sits
+ * under the bench, above the source). When an alpha is wired, the
+ * matte-split grade is applied on the warped frame: the person carries
+ * the S-curve contrast, the background carries desaturation and
+ * exposure, blended by the warped, feather-blurred alpha mask
+ * (`person_contrast`, `bg_saturation`, `bg_exposure_stops`,
+ * `bg_feather_px`). The output is a master
  * encode (CRF 12, dense keyframes: one GOP per second, bt709 tv)
  * holding exactly one frame per camera row, so the frame count is
  * the timeline frame count by construction; a short input refuses

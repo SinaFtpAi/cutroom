@@ -10,10 +10,9 @@ import { z } from 'zod';
 export const PUNCH_MEMORY_MB = 2048;
 
 /**
- * Default preset unsharp of the punch node: the Demo2 story form
- * `unsharp=5:5:0.45:5:5:0.0` its build.py runs after the lanczos scale
- * (task P3.02), with the trailing zero written as `0`, which ffmpeg
- * reads identically.
+ * Default preset unsharp of the punch node: the standard story form
+ * `unsharp=5:5:0.45:5:5:0.0` runs after the lanczos scale (task P3.02),
+ * with the trailing zero written as `0`, which ffmpeg reads identically.
  */
 export const PUNCH_DEFAULT_UNSHARP = {
   lumaMatrixX: 5,
@@ -61,7 +60,7 @@ export const UnsharpAmountSchema = z.number().min(-2).max(5);
  * Preset `unsharp` settings of the punch node. Every field is optional
  * so a preset may override only the strength it cares about; the media
  * `unsharp` builder supplies the matrix defaults. When the whole
- * object is absent, the params default spells the build.py values.
+ * object is absent, the params default spells the generic values.
  */
 export const PunchUnsharpSchema = z.strictObject({
   lumaMatrixX: UnsharpMatrixSchema.optional(),

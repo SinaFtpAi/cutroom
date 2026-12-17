@@ -1,7 +1,6 @@
 /**
  * The `camera` node kind (task P4.06, feature F-35): one camera row
- * per reel frame, ported from the Studio series kit `build.py`
- * `camera` command. For every frame the row names its segment,
+ * per reel frame. For every frame the row names its segment,
  * layout (`F`, `S` or `P`), shot and shot start, the drifted zoom,
  * the source window (`x0`, `y0`, `scale`) that maps output pixels to
  * source pixels, the eye anchor in output pixels, and the head

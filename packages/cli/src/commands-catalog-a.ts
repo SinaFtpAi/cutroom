@@ -259,7 +259,7 @@ export const COMMANDS_EARLY: readonly CliCommand[] = [
   },
   {
     name: 'migrate',
-    description: 'Turn an old Studio edit folder into an edit spec',
+    description: 'Turn a legacy edit folder into an edit spec',
     args: '<old-edit-dir>',
     flags: [{ name: '--force', description: 'Overwrite an existing edit.yaml', takesValue: false }],
   },

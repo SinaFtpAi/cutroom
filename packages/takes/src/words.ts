@@ -124,8 +124,8 @@ export function effectiveTargetTokens(targetParts: readonly string[]): string[] 
  *
  * Order matters for discovery: a window straddling two takes can say
  * the same words as a clean take with fewer unmatched words inside it
- * (reel 15 line 2B: the window from «سرور» of one take to «سایتم» of the
- * next), and unordered multiset coverage scores that spanning window
+ * (the window from «سرور» of one take to «سایتم» of the next), and
+ * unordered multiset coverage scores that spanning window
  * above both clean takes, whose suppression then loses them. Counting
  * only in-order matches drops the wrapping word, so the clean takes
  * win. The Python bridge score keeps its unordered Ghost coverage as

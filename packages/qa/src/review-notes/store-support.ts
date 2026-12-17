@@ -175,7 +175,7 @@ export function segmentFingerprintsFor(
 
 /**
  * Finds the segment name and range containing one frame, matching the
- * Studio note defaults.
+ * note defaults.
  *
  * @param segments - Draft segments.
  * @param frameIndex - Frame to place.

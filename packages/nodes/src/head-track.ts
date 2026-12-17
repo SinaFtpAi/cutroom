@@ -35,8 +35,8 @@ import { PunchHeadTrackFrameSchema } from './punch.js';
  * `head` operation measures it.
  *
  * Both tools write the same document, `{fps, width, height, frames}` with
- * one `[top_y, center_x, shoulder_w]` row per frame (the producer order,
- * `matte/head.py` `as_list`). The node reads it against that layout
+ * one `[top_y, center_x, shoulder_w]` row per frame (the producer order).
+ * The node reads it against that layout
  * (P4.08), refuses a row count other than the probed input frame count
  * (`CR-E3501`), limits any head jump between neighbouring frames to
  * `maxJumpPx` unless the jump sits on a declared cut, and writes the
@@ -111,9 +111,9 @@ export type HeadTrackParams = z.infer<typeof HeadTrackParamsSchema>;
 /**
  * One measured row from either head tool: top of the head y, head
  * centre x and shoulder width in pixels, or three nulls when no person
- * is in the frame. The order is the producer's (`matte/head.py`,
- * `as_list`): `[top_y, center_x, shoulder_w]`, confirmed by the matte
- * tool's own contract test.
+ * is in the frame. The order is the producer's
+ * `[top_y, center_x, shoulder_w]`, confirmed by the matte tool's own
+ * contract test.
  */
 export const MatteHeadRowSchema = z.tuple([
   z.number().nullable().describe('Top of the head (y) in pixels'),

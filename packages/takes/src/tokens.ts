@@ -4,9 +4,9 @@
  * through, so a script token and a spoken token only meet when they
  * spell the same spoken word.
  *
- * The character rules mirror the Python Ghost tokenization the bridge
- * scoring uses (`ghost.py`): Arabic yeh/kaf fold to the Persian
- * letters, Persian and Arabic-Indic digits fold to ASCII, Latin is
+ * The character rules mirror the tokenization the bridge scoring
+ * uses: Arabic yeh/kaf fold to the Persian letters, Persian and
+ * Arabic-Indic digits fold to ASCII, Latin is
  * lowercased, Arabic diacritics and tatweel drop, punctuation,
  * symbols and controls drop, and letters, digits, whitespace, ZWNJ
  * and non-diacritic combining marks survive.
@@ -26,8 +26,8 @@ export const VERB_PREFIXES = ['نمی', 'می'] as const;
 
 /**
  * Code point ranges of Arabic combining diacritics normalization
- * drops, the same ranges `ghost.py` defines: vowel marks and Quranic
- * annotation marks that never change which word was said.
+ * drops, the same ranges the bridge tokenizer defines: vowel marks and
+ * Quranic annotation marks that never change which word was said.
  */
 const DIACRITIC_RANGES: readonly (readonly [number, number])[] = [
   [0x0610, 0x061a],
@@ -141,7 +141,7 @@ export function matchTargetTokens(text: string): string[] {
 
 /**
  * Persian words for whole numbers the ASR may write as digits instead
- * (reel 15 line 14b says «14» where the script writes «چهارده»): the
+ * (for example «14» where the script writes «چهارده»): the
  * closed small-number vocabulary, 0 to 20 and the round tens. Composite
  * numbers (21, 1400) are several spoken words and stay unmatched here;
  * they are related to their script words only through the tokens

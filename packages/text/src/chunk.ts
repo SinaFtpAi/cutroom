@@ -62,7 +62,7 @@ export interface CaptionSegmentInput {
  * One highlighted phrase inside a caption group: the display substring
  * to colour and, when known, its preset swatch name (bad, safe, blue or
  * brand). Highlight positions in the rendered line are found from the
- * substring, like Studio's `captions.yaml` pairs.
+ * substring, like legacy caption override pairs.
  */
 export interface CaptionHighlight {
   /** Highlighted display text, a substring of the group text. */

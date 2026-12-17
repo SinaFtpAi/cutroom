@@ -6,10 +6,10 @@
  * rectangle is cut from the full-resolution source around the shot
  * anchor at the shot zoom, then scaled to the output size with lanczos,
  * sharpened with the preset `unsharp`, and stamped with `format`, in
- * the order Studio's Demo2 `build.py` runs its punch
- * (`crop=iw/ZOOM:ih/ZOOM:(iw-ow)/2:(ih-oh)*0.42,scale=1080:1920:flags=lanczos,setsar=1,unsharp=5:5:0.45:5:5:0.0,format=yuv420p,fps=25` - the
+ * the order
+ * `crop=iw/ZOOM:ih/ZOOM:(iw-ow)/2:(ih-oh)*0.42,scale=1080:1920:flags=lanczos,setsar=1,unsharp=5:5:0.45:5:5:0.0,format=yuv420p,fps=25` - the
  * `setsar=1` stamp is this node's addition so concat accepts every
- * branch, see the shot chain below). Two deviations guard frame
+ * branch, see the shot chain below. Two deviations guard frame
  * identity and aspect (findings 5 and 6): each branch stamps
  * monotonic PTS from its joined frame index before its CFR `fps`
  * stamp (and the joined stream stamps monotonically again after
@@ -44,8 +44,8 @@
  * the geometry the encode actually uses. A head
  * anchor is resolved at the shot's first frame: the head track entries
  * are per-frame data, but a punch crop is static within a shot (the
- * build.py form above), and per-frame following belongs to the camera
- * rows of P4.06, which depend on the P4.08a head track.
+ * form above), and per-frame following belongs to the camera rows of
+ * P4.06, which depend on the P4.08a head track.
  * TODO(P4.06): follow the head track per frame inside a head-anchored
  * shot; fix when the P4.08a head-track node supplies the track this
  * node consumes and the P4.06 camera rows define per-frame crop

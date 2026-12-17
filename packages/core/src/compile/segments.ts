@@ -7,7 +7,10 @@ import { CutroomError } from '../findings.js';
 import { frameToSeconds, secondsToFrame, toFrame } from '../time.js';
 import type { Frame, Rate } from '../time.js';
 
-import { STORY_SHOT_FADE_IN_SECONDS, STORY_SHOT_FADE_OUT_SECONDS } from './constants.js';
+import {
+  AUDIO_CHAIN_DEFAULT_FADE_IN_SECONDS,
+  AUDIO_CHAIN_DEFAULT_FADE_OUT_SECONDS,
+} from './constants.js';
 import { compileError } from './errors.js';
 
 /**
@@ -472,9 +475,12 @@ export function declaredAudioShots(
       // (the fades would overlap on the same audio); refuse here at
       // the span's starting key path for the same reason.
       const spanSeconds = frameToSeconds(toFrame(spanEndFrame - spanStartFrame), rate);
-      if (STORY_SHOT_FADE_IN_SECONDS + STORY_SHOT_FADE_OUT_SECONDS > spanSeconds) {
+      if (
+        AUDIO_CHAIN_DEFAULT_FADE_IN_SECONDS + AUDIO_CHAIN_DEFAULT_FADE_OUT_SECONDS >
+        spanSeconds
+      ) {
         throw compileError(
-          `Shot span of ${String(spanEndFrame - spanStartFrame)} frames (${String(spanSeconds)} s) in segment "${segment.id}" cannot hold the ${String(STORY_SHOT_FADE_IN_SECONDS)} s fade in and ${String(STORY_SHOT_FADE_OUT_SECONDS)} s fade out.`,
+          `Shot span of ${String(spanEndFrame - spanStartFrame)} frames (${String(spanSeconds)} s) in segment "${segment.id}" cannot hold the ${String(AUDIO_CHAIN_DEFAULT_FADE_IN_SECONDS)} s fade in and ${String(AUDIO_CHAIN_DEFAULT_FADE_OUT_SECONDS)} s fade out.`,
           'Lengthen the shot, or remove the shot boundary that starts this span.',
           startBoundary.keyPath,
           {
@@ -482,8 +488,8 @@ export function declaredAudioShots(
             startFrame: startBoundary.frame,
             endFrame: endBoundary.frame,
             shotSeconds: spanSeconds,
-            fadeInSeconds: STORY_SHOT_FADE_IN_SECONDS,
-            fadeOutSeconds: STORY_SHOT_FADE_OUT_SECONDS,
+            fadeInSeconds: AUDIO_CHAIN_DEFAULT_FADE_IN_SECONDS,
+            fadeOutSeconds: AUDIO_CHAIN_DEFAULT_FADE_OUT_SECONDS,
           },
         );
       }

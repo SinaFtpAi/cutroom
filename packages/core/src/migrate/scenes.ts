@@ -40,8 +40,8 @@ export interface SceneMapEntry {
 
 /**
  * The series scene map from `blocks/series/SCENE-MAP.md` (task P5.07):
- * every reel 15 scene id, the anchor identifiers its body carries, and
- * the series block cues that express it. State changes the old scene
+ * every scene id, the anchor identifiers its body carries, and the
+ * series block cues that express it. State changes the old scene
  * animated mid-cue are not variables here; the map's final state is
  * used, and the scene map's named gaps stay documented there.
  */
@@ -537,7 +537,7 @@ interface ParsedScene {
   source: string;
 }
 
-/** Scene assignments as Studio scenes.js writes them: `S.L01 =` or `window.SCENES.L01 =`. */
+/** Scene assignments as legacy scenes.js files write them: `S.L01 =` or `window.SCENES.L01 =`. */
 const SCENE_ASSIGNMENT_PATTERN = /^[ \t]*(?:window\.SCENES|S)\.([A-Za-z0-9_]+)[ \t]*=[ \t]*/gm;
 
 /**

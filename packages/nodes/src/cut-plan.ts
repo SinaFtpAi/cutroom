@@ -14,7 +14,7 @@
  * Skip semantics: `skipBeforeFrames` discards speech already sounding
  * at the skip point (a spoken count-in merged into the phrase at the
  * preset noise floor has no later onset, so the plan stops instead of
- * inventing one — PLAN.md section 2, the PAIX7174 stop); the next
+ * inventing one — PLAN.md section 2); the next
  * measured onset after the skip point is the phrase onset. With no
  * skip, a speech span covering the window start is the phrase (its
  * true onset may sit a frame before the declared segment start).
@@ -26,9 +26,9 @@
  * in the finding data before any output is written, so the main model
  * decides the edge instead of the node choosing a new rule silently.
  *
- * Manual pins: the settled Demo2 story edges cannot all reproduce at
- * the preset single noise floor (PLAN.md: PAIX7174 at -40 dB has no
- * onset after its 1.30 s skip, so the run stops; PXHH0466 at -40 dB
+ * Manual pins: the settled story edges cannot all reproduce at the
+ * preset single noise floor (for example a clip at -40 dB has no onset
+ * after its 1.30 s skip, so the run stops, and another clip at -40 dB
  * measures speech to the file end, not the settled 3.92 s out). The
  * operator's settled decision is recorded per segment as
  * `pinFrames`: a pinned edge replaces the measured edge for that side

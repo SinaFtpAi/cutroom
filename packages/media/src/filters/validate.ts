@@ -255,7 +255,7 @@ export function formatRate(rate: Rate, label: string): string {
   const rateRecord = candidate as { num?: unknown; den?: unknown };
   const numText = formatPositiveInteger(rateRecord.num as number, `${label} num`);
   const denText = formatPositiveInteger(rateRecord.den as number, `${label} den`);
-  // A denominator of 1 is written bare, matching Studio's fps=30 form.
+  // A denominator of 1 is written bare, matching the usual fps=30 form.
   return rateRecord.den === 1 ? numText : `${numText}/${denText}`;
 }
 

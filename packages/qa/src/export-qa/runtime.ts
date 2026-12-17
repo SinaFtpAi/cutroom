@@ -57,7 +57,7 @@ export function runCommand(
 }
 
 /**
- * Resolves a partial delivery profile over the Studio defaults.
+ * Resolves a partial delivery profile over the default values.
  *
  * @param overrides - Profile values to replace.
  * @returns The complete target.

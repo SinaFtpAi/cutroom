@@ -147,9 +147,9 @@ export const TakesDocumentSchema = z
     source: requiredTextField('source'),
     proxy: requiredTextField('proxy'),
     transcript: requiredTextField('transcript'),
-    // The loader defaults these when absent (DEFAULT_HANDLES 0.4,
-    // DEFAULT_REGION_PAD 2.0 in config.py), so parsing applies the
-    // same defaults instead of rejecting a file that omits them.
+    // The loader defaults these when absent (0.4 handles and 2.0
+    // region padding), so parsing applies the same defaults instead of
+    // rejecting a file that omits them.
     handles: z.number().nonnegative().default(0.4),
     region_pad: z.number().nonnegative().default(2),
     intro: requiredTextField('intro'),

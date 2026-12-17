@@ -20,24 +20,33 @@ import { z } from 'zod';
 export const AUDIO_CHAIN_MEMORY_MB = 1024;
 
 /**
- * Story voice highpass cutoff in hertz (task P3.08): the Demo2 story
- * audio chain runs `highpass=f=80` on every shot. This is the voice
- * chain cutoff, not the preset music-bed highpass, so it lives here as
- * the node default rather than in `sound.bed.highpass_hz`.
+ * Default voice-chain highpass cutoff in hertz for the audio-chain
+ * node: every shot runs `highpass=f=80`. This is the chain cutoff, not
+ * the preset music-bed highpass, so it lives here as the node default
+ * rather than in `sound.bed.highpass_hz`.
  */
-export const STORY_AUDIO_HIGHPASS_HZ = 80;
+export const AUDIO_CHAIN_DEFAULT_HIGHPASS_HZ = 80;
 
 /**
- * Per-shot fade-in duration in seconds (task P3.08; the build.py
- * `afade=t=in:d=0.02` of every story shot).
+ * Default per-shot fade-in duration in seconds for the audio-chain node
+ * (`afade=t=in:d=0.02`).
  */
-export const STORY_FADE_IN_SECONDS = 0.02;
+export const AUDIO_CHAIN_DEFAULT_FADE_IN_SECONDS = 0.02;
 
 /**
- * Per-shot fade-out duration in seconds (task P3.08; the build.py
- * `afade=t=out:d=0.04` ending every story shot).
+ * Default per-shot fade-out duration in seconds for the audio-chain
+ * node (`afade=t=out:d=0.04`).
  */
-export const STORY_FADE_OUT_SECONDS = 0.04;
+export const AUDIO_CHAIN_DEFAULT_FADE_OUT_SECONDS = 0.04;
+
+/** Backward-compatible alias for {@link AUDIO_CHAIN_DEFAULT_HIGHPASS_HZ}. */
+export const STORY_AUDIO_HIGHPASS_HZ = AUDIO_CHAIN_DEFAULT_HIGHPASS_HZ;
+
+/** Backward-compatible alias for {@link AUDIO_CHAIN_DEFAULT_FADE_IN_SECONDS}. */
+export const STORY_FADE_IN_SECONDS = AUDIO_CHAIN_DEFAULT_FADE_IN_SECONDS;
+
+/** Backward-compatible alias for {@link AUDIO_CHAIN_DEFAULT_FADE_OUT_SECONDS}. */
+export const STORY_FADE_OUT_SECONDS = AUDIO_CHAIN_DEFAULT_FADE_OUT_SECONDS;
 
 /**
  * Version of this node kind; bumped when its output can change, and
@@ -85,9 +94,9 @@ export type AudioChainDeclaredShotParams = z.infer<typeof AudioChainDeclaredShot
 /**
  * Loudness master of the chain: the integrated loudness (LUFS), true
  * peak ceiling (dBTP) and loudness range (LU) two-pass loudnorm lands
- * on. The defaults spell the Studio master (-14 LUFS, -1.5 dBTP, LRA
- * 11) that the preset `sound.master` also carries; the compiler always
- * emits the preset values. The LUFS and true-peak bounds are the
+ * on. The defaults match the base preset master (-14 LUFS, -1.5 dBTP,
+ * LRA 11); the compiler always emits the preset values. The LUFS and
+ * true-peak bounds are the
  * exported `@cutroom/core` constants the compiler validates preset
  * masters against, imported here so node schema and compiler share
  * one spelling instead of two literals that can drift (task P3.08
@@ -106,8 +115,8 @@ export const LoudnessParamsSchema = z.strictObject({
 /**
  * Preset limiter of the chain: the linear output ceiling (0.89 in the
  * base preset master) with optional attack and release in milliseconds.
- * Auto-level stays disabled, the Studio `mix.py` form, so the limiter
- * only ceilings peaks and never pumps the level before loudnorm.
+ * Auto-level stays disabled, matching the generic default, so the
+ * limiter only ceilings peaks and never pumps the level before loudnorm.
  */
 export const LimiterParamsSchema = z.strictObject({
   // Bounds imported from `@cutroom/core` for the same single-source
@@ -120,14 +129,14 @@ export const LimiterParamsSchema = z.strictObject({
 /**
  * Params of the `audio-chain` node kind. Timing spans are frames
  * (constitution C3); the fade durations stay in seconds because they
- * are ffmpeg `afade` durations from the story build (0.02 s is below
- * one frame at 30 fps, so a frame count could not spell them).
+ * are ffmpeg `afade` durations (0.02 s is below one frame at 30 fps,
+ * so a frame count could not spell them).
  */
 export const AudioChainParamsSchema = z.strictObject({
   rate: RateSchema.optional(),
-  highpassHz: z.number().nonnegative().default(STORY_AUDIO_HIGHPASS_HZ),
-  fadeInSeconds: z.number().positive().default(STORY_FADE_IN_SECONDS),
-  fadeOutSeconds: z.number().positive().default(STORY_FADE_OUT_SECONDS),
+  highpassHz: z.number().nonnegative().default(AUDIO_CHAIN_DEFAULT_HIGHPASS_HZ),
+  fadeInSeconds: z.number().positive().default(AUDIO_CHAIN_DEFAULT_FADE_IN_SECONDS),
+  fadeOutSeconds: z.number().positive().default(AUDIO_CHAIN_DEFAULT_FADE_OUT_SECONDS),
   loudness: LoudnessParamsSchema.default({
     integratedLufs: -14,
     truePeakDb: -1.5,

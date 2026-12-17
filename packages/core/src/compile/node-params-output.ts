@@ -3,6 +3,10 @@ import { basename, join } from 'node:path';
 import { secondsToFrame } from '../time.js';
 
 import {
+  AUDIO_CHAIN_DEFAULT_FADE_IN_SECONDS,
+  AUDIO_CHAIN_DEFAULT_FADE_OUT_SECONDS,
+  AUDIO_CHAIN_DEFAULT_HIGHPASS_HZ,
+  AUDIO_CHAIN_DEFAULT_LOUDNESS_RANGE_LU,
   AUDIO_CHAIN_MAX_LIMITER,
   AUDIO_CHAIN_MAX_LUFS,
   AUDIO_CHAIN_MAX_TRUE_PEAK_DB,
@@ -14,10 +18,6 @@ import {
   MIX_MAX_HIGHPASS_HZ,
   MIX_MAX_UNDER_VOICE_LU,
   MIX_MIN_UNDER_VOICE_LU,
-  STORY_MASTER_LOUDNESS_RANGE_LU,
-  STORY_SHOT_FADE_IN_SECONDS,
-  STORY_SHOT_FADE_OUT_SECONDS,
-  STORY_VOICE_HIGHPASS_HZ,
 } from './constants.js';
 import { compileError } from './errors.js';
 import { resolveProfileEncodeParams } from './node-params-context.js';
@@ -110,10 +110,10 @@ export function outputNodeParams(
         })),
       };
     case 'audio-chain': {
-      // The story voice chain values of task P3.08 (highpass 80 Hz,
-      // per-shot fades 0.02 s in and 0.04 s out) are node defaults, not
-      // preset keys: the preset `sound.bed.highpass_hz` is the music
-      // bed EQ, a different filter. The loudness master and limiter
+      // The audio-chain defaults (highpass 80 Hz, per-shot fades 0.02 s
+      // in and 0.04 s out) are node defaults, not preset keys: the
+      // preset `sound.bed.highpass_hz` is the music bed EQ, a different
+      // filter. The loudness master and limiter
       // ceiling come from the preset. Shot spans are NOT tiled here:
       // the compiler emits the declared camera-shot blueprint and
       // the node recomputes spans from the measured cut-plan
@@ -172,13 +172,13 @@ export function outputNodeParams(
       declaredAudioShots(compiledSegments, rate);
       return {
         rate: rateParam,
-        highpassHz: STORY_VOICE_HIGHPASS_HZ,
-        fadeInSeconds: STORY_SHOT_FADE_IN_SECONDS,
-        fadeOutSeconds: STORY_SHOT_FADE_OUT_SECONDS,
+        highpassHz: AUDIO_CHAIN_DEFAULT_HIGHPASS_HZ,
+        fadeInSeconds: AUDIO_CHAIN_DEFAULT_FADE_IN_SECONDS,
+        fadeOutSeconds: AUDIO_CHAIN_DEFAULT_FADE_OUT_SECONDS,
         loudness: {
           integratedLufs: master.lufs,
           truePeakDb: master.true_peak,
-          loudnessRange: STORY_MASTER_LOUDNESS_RANGE_LU,
+          loudnessRange: AUDIO_CHAIN_DEFAULT_LOUDNESS_RANGE_LU,
         },
         limiter: { limit: master.limiter },
         declaredShots: declaredShotBlueprint(compiledSegments),
@@ -337,9 +337,9 @@ export function outputNodeParams(
           };
     }
     case 'export-qa':
-      // Flat real-node params (task P3.09), mirroring the Python
-      // export_qa request model: the delivery size and rate from the
-      // preset format, and the Studio gate tolerances above.
+      // Flat real-node params (task P3.09), mirroring the export-QA
+      // request model: the delivery size and rate from the preset
+      // format, and the generic gate tolerances above.
       return {
         width: format.width,
         height: format.height,

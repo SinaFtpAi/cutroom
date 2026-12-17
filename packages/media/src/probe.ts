@@ -72,8 +72,8 @@ export interface VideoStreamProbe {
   sampleAspectRatio?: Rate | null;
   /**
    * Stream frame rate as a reduced rational: `avg_frame_rate` first,
-   * then `r_frame_rate` (the preference order Studio tools use), or null
-   * when neither is a usable positive ratio.
+   * then `r_frame_rate` (the usual preference order), or null when
+   * neither is a usable positive ratio.
    */
   frameRate: Rate | null;
   /** Stream duration in seconds, or null when ffprobe omits it. */
@@ -385,7 +385,7 @@ function parseRate(raw: string | undefined, separator = '/'): Rate | null {
 
 /**
  * Picks the stream frame rate: average rate first, nominal rate as the
- * fallback, matching the Studio tools this probe replaces.
+ * fallback, matching the probe tools this replaces.
  *
  * @param stream - Parsed ffprobe stream.
  * @returns The chosen rate, or null when neither field is usable.
@@ -443,7 +443,7 @@ function hdrOf(color: ColorInfo): HdrKind {
 }
 
 /**
- * Detects Apple Log the way Studio's grade check does: an app metadata
+ * Detects Apple Log the way the grade check does: an app metadata
  * tag mentioning Apple Log proves it (`com.apple.proapps.imageFormat`
  * holds `Apple Log` on real captures); a log transfer or an S-Log/V-Log
  * tag is only a hint of some camera log curve, so the verdict stays

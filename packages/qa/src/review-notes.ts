@@ -1,6 +1,6 @@
 /**
- * Review notes (task P6.08): the TypeScript port of Studio's
- * `review_notes.py`, bound to each draft's frame map. A draft's frame
+ * Review notes (task P6.08): the TypeScript port of the legacy review
+ * notes module, bound to each draft's frame map. A draft's frame
  * map stores one content hash per decoded frame, so a review note at a
  * frame keeps pointing at that frame through a rebuild and is marked
  * stale when the frame's content hash changes or the frame disappears.

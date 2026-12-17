@@ -7,10 +7,10 @@ import type { X264PresetName } from './encode.js';
 
 /**
  * Memory cap for the picture decoder child, in megabytes. The
- * 2048 MB per-child cap is the value the reel 15 real check shipped
- * and measured at (a 4K decode area-scaled to the work share);
- * no smaller per-child measurement exists, so the cap stays and
- * the declared total below rises to the sum instead.
+ * 2048 MB per-child cap is the measured value for a 4K decode
+ * area-scaled to the work share; no smaller per-child measurement
+ * exists, so the cap stays and the declared total below rises to the
+ * sum instead.
  */
 export const BASE_DECODER_MEMORY_MB = 2048;
 

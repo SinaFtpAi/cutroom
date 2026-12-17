@@ -7,8 +7,8 @@ import { ZWNJ } from './normalize.js';
  * (Latin words, spaces, Latin digits and punctuation between Latin words)
  * must travel as one isolated LTR run. Splitting such a sequence around
  * a highlight or a space lets the RTL line reorder it, which is how
- * "hard code" used to read backwards in Studio. Highlights therefore
- * never break a run here: they are reported as spans inside the run that
+ * "hard code" could read backwards. Highlights therefore never break a
+ * run here: they are reported as spans inside the run that
  * contains them, for the caption block to colour in place.
  *
  * The one deliberate break inside a Latin sequence is a Latin word with

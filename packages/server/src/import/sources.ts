@@ -463,7 +463,7 @@ export async function loadFormatSources(
       findings.push(
         invalidImport(
           `The creator folder name '${creatorSlug}' is not a path-safe slug.`,
-          'Rename the creator folder to lowercase letters, digits and single hyphens, such as sina or demo-fa.',
+          'Rename the creator folder to lowercase letters, digits and single hyphens, such as demo or demo-fa.',
           creatorFolder,
           { creatorSlug },
         ),

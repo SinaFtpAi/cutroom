@@ -14,9 +14,9 @@ import type { LatinTokenSpan } from './bidi.js';
  * still converts as a Persian quantity: a thousands-grouped number is a
  * quantity, never a version. A thousands separator (a Latin comma or
  * the Persian separator U+066C) between two digits is dropped while
- * converting, because Persian numbers are written without one (the
- * separator reversed in Studio reel 15); a separator that is not between
- * digits is ordinary punctuation and stays.
+ * converting, because Persian numbers are written without one; a
+ * separator that is not between digits is ordinary punctuation and
+ * stays.
  */
 
 /**

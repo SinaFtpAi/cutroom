@@ -76,7 +76,7 @@ export interface BenchRunRequest {
 
 /**
  * What one bench run observed. A runner that cannot run its engine
- * reports `skipped` with a reason (mirroring cpu_bench.sh) instead
+ * reports `skipped` with a reason (mirroring the bench report) instead
  * of throwing; a throw becomes a `failed` run in the report.
  */
 export interface BenchRunOutcome {
@@ -364,7 +364,7 @@ async function executeOneRun(
  * sequentially, each under its machine locks, measured for wall and
  * CPU time and judged against its registry quality spec. A fixture
  * with no resolved media records a skipped run per engine (the
- * cpu_bench.sh pattern), and a runner failure records a failed run;
+ * skip pattern), and a runner failure records a failed run;
  * neither stops the bench. Unknown filters return usage findings
  * and an empty report. This stays one function past 50 lines on
  * purpose: spec and fixture selection, the per-combo skip rules

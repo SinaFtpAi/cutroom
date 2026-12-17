@@ -258,7 +258,7 @@ async function readLevelWindows(
 
 /**
  * Measures the whole-file RMS level windows of one media file on
- * its raw audio, the kit `levels()` array of `edges.py`: one
+ * its raw audio, the `levels()` array the edge planner reads: one
  * capped ffmpeg decode to mono 48 kHz samples (see
  * {@link buildLevelWindowsMeasureArgs}), then RMS per window in
  * memory. The decode lands in a scratch folder under the system
