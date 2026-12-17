@@ -567,7 +567,7 @@ export function scanGlossaryRepository(repoRoot) {
     findings.push(...scanGlossaryText(maskMarkdownCode(text), relativePath));
   }
   const packagesDirectory = join(repoRoot, 'packages');
-  let packageEntries = [];
+  let packageEntries;
   try {
     packageEntries = readdirSync(packagesDirectory, { withFileTypes: true });
   } catch {
@@ -588,7 +588,7 @@ export function scanGlossaryRepository(repoRoot) {
     }
   }
   const pythonToolsDirectory = join(repoRoot, 'py', 'tools');
-  let toolEntries = [];
+  let toolEntries;
   try {
     toolEntries = readdirSync(pythonToolsDirectory, { withFileTypes: true });
   } catch {

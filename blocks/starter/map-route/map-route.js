@@ -96,7 +96,7 @@
   function isolateLatinRuns(text) {
     return String(text)
       .replace(/[\u2068\u2069]/g, '')
-      .replace(/[A-Za-z][A-Za-z0-9._%+\/-]*/g, '\u2068$&\u2069');
+      .replace(/[A-Za-z][A-Za-z0-9._%+/-]*/g, '\u2068$&\u2069');
   }
   function prepareMap(rawConfig) {
     const config = rawConfig ?? {};
