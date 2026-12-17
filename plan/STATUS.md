@@ -2,15 +2,15 @@
 
 Owner: root. Updated after every merge, phase event and pause. Shape: `templates/status.md`.
 
-- **Updated:** 2026-12-17 19:30 (+03:30) — `train/50` (`P14.04` + `P14.08` + `R-26`/`R-27`) merging to `origin/integration` (**175 / 185 planned P0-P14 tasks merged = 94.6%**, Endgame Step 1 complete; starting `P15.01`)
-- **Phase:** P14 tail + P15 endgame (Phases 0-6, 8-9, 13 all agent tasks merged; P7, P10-P12, P14 finishing; P15 queued in order)
+- **Updated:** 2026-12-17 20:35 (+03:30) — **P15.01 DONE**: tagged `phase-4`, `phase-6`, `phase-9`, `phase-13`, fast-forwarded `main` to `integration` (`train/51`, **175 / 185 P0-P14 = 94.6%**, 50/50 green trains); starting **P15.02** (`P7.11` + <1k-line file splits)
+- **Phase:** P15 endgame (`P15.01` complete; starting `P15.02`)
 - **How to resume:** `ember/cr_task.py` on `OpenCode Go 2` (`opencode-go/deepseek-v4.1-flash#high`, cap <= 6 concurrent workers); root on `agy pink` (`gemini-4-neon-medium`); Codex/Opus on hold until Sina asks; `w1:pCB` notified after P15.01-P15.06.
 
 ## Setup
-- Repo remote: `https://github.com/SinaFtpAi/cutroom.git` (`origin/integration` = `c1ac3b1`, `main` = `a927be1` at `phase-3`)
+- Repo remote: `https://github.com/SinaFtpAi/cutroom.git` (`origin/integration` and `origin/main` synced at `train/51`; tags: `phase-0`..`phase-4`, `phase-6`, `phase-9`, `phase-13`)
 - Fixtures root: `/home/sina/projects/studio` (75/75 `fixtures.manifest.yaml` entries verified)
 - GPU: RTX 4070 Ti SUPER (16 GiB)
-- HyperFrames pin: `0.10.40` (`D-47`, P5.00)
+- HyperFrames pin: `0.10.42` (`D-47`, `updateAvailable: false`)
 
 ## Phase progress (P0-P14: 171 / 185 merged)
 | Phase | Merged | Remaining | Notes |
@@ -27,7 +27,7 @@ Owner: root. Updated after every merge, phase event and pause. Shape: `templates
 | P12 | 8/9 | 1 | Human tail `P12.07` |
 | P13 | 10/10 | 0 | All tasks merged |
 | P14 | 7/11 | 4 | `P14.04` (`R-26`), `P14.08` (`R-27`), and `P14.11` landed; only human tail `P14.03/05/06/07` remains |
-| P15 | 0/9 | 9 | Endgame hardening, local mode, `w1:pCB` review loop, Reel 16 proof, UI review (`D-48`..`D-56`) |
+| P15 | 1/9 | 8 | `P15.01` done (`plan/reviews/P4-P14-gates.md`); starting `P15.02` (`P7.11` + <1k-line splits) |
 
 ## Active workers (0 / 6 cap)
 - None (all P0-P14 agent tasks complete; executing `P15.01`..`P15.09` in order).
