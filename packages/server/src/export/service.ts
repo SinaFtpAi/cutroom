@@ -3,6 +3,8 @@ import { mkdir, readdir, rmdir, unlink } from 'node:fs/promises';
 import { CutroomError, finding } from '@cutroom/core';
 import { stringifyYamlValue } from '@cutroom/schema';
 
+import { compareText } from '../compare-text.js';
+import { isEmptyGoldenSet } from '../import/sources.js';
 import { EXPORT_IO_CODE } from '../versions/codes.js';
 import { filesystemErrorCode } from '../versions/fs-errors.js';
 import { kindFolderFor } from '../versions/slug.js';
@@ -18,6 +20,7 @@ import {
   presetRelativePath,
   readExistingNonEmptyText,
   resolveExportPath,
+  rubricRelativePath,
   WORKSPACE_FILE_NAME,
   writeTextFileAtomic,
 } from './layout.js';
@@ -82,24 +85,7 @@ interface EditExportEntry {
 const MANAGED_ROOTS = ['presets', 'formats', 'creators'];
 
 /** Format files the export writes and may prune when a format disappears. */
-const MANAGED_FORMAT_FILES = new Set(['playbook.md', 'golden.yaml']);
-
-/**
- * Compares two text values by UTF-16 code unit, for stable ordering.
- *
- * @param left - First text.
- * @param right - Second text.
- * @returns Comparator result.
- */
-function compareText(left: string, right: string): number {
-  if (left < right) {
-    return -1;
-  }
-  if (left > right) {
-    return 1;
-  }
-  return 0;
-}
+const MANAGED_FORMAT_FILES = new Set(['playbook.md', 'rubric.md', 'golden.yaml']);
 
 /**
  * Says whether a relative path under `formats/` is one of the files the
@@ -107,7 +93,7 @@ function compareText(left: string, right: string): number {
  * workspace and must not be pruned.
  *
  * @param relativePath - POSIX path relative to the export root.
- * @returns True for `formats/<creator>/<kind>/{playbook.md,golden.yaml}`.
+ * @returns True for `formats/<creator>/<kind>/{playbook.md,rubric.md,golden.yaml}`.
  */
 function isManagedFormatFile(relativePath: string): boolean {
   const segments = relativePath.split('/');
@@ -201,10 +187,10 @@ async function pruneStaleFiles(directory: string, expected: ReadonlySet<string>)
 
 /**
  * Plain-file export of every format and edit (`spec.md` section 1.1,
- * F-106): writes presets, format playbooks and golden files, edit specs
- * and the workspace file, then prunes stale files and optionally commits
- * and pushes to a configured git mirror. Media never enters the export
- * because only spec and format text is ever written.
+ * F-106): writes presets, format playbooks, rubrics and golden files,
+ * edit specs and the workspace file, then prunes stale files and
+ * optionally commits and pushes to a configured git mirror. Media never
+ * enters the export because only spec and format text is ever written.
  */
 export class ExportService {
   /** Version source. */
@@ -253,16 +239,27 @@ export class ExportService {
         stringifyYamlValue(version.preset),
       );
       fileMap.set(playbookRelativePath(format.creatorSlug, format.kind), version.playbook);
+      if (version.rubric.trim() !== '') {
+        fileMap.set(rubricRelativePath(format.creatorSlug, format.kind), version.rubric);
+      }
       const goldenPath = goldenRelativePath(format.creatorSlug, format.kind);
-      const existingGolden = await readExistingNonEmptyText(
-        resolveExportPath(options.dir, goldenPath),
-      );
-      if (existingGolden !== undefined) {
-        // Golden sets belong to the workspace; never replace a curated one.
-        fileMap.set(goldenPath, existingGolden);
-        preservedFiles.add(goldenPath);
+      const storedGolden = version.golden ?? '';
+      if (!isEmptyGoldenSet(storedGolden)) {
+        // A golden set imported into the version writes its exact text so
+        // export then import into a fresh service reproduces it.
+        fileMap.set(goldenPath, storedGolden);
       } else {
-        fileMap.set(goldenPath, stringifyYamlValue([]));
+        const existingGolden = await readExistingNonEmptyText(
+          resolveExportPath(options.dir, goldenPath),
+        );
+        if (existingGolden !== undefined && !isEmptyGoldenSet(existingGolden)) {
+          // Golden sets without a stored version belong to the workspace;
+          // never replace a curated one.
+          fileMap.set(goldenPath, existingGolden);
+          preservedFiles.add(goldenPath);
+        } else {
+          fileMap.set(goldenPath, stringifyYamlValue([]));
+        }
       }
     }
 

@@ -95,6 +95,7 @@ describe('@cutroom/cli command data (architecture section 7)', () => {
       'pull',
       'push',
       'export',
+      'import',
       'project new',
       'project list',
       'project members',

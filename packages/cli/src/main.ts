@@ -1807,6 +1807,29 @@ function buildProgram(io: CliIO, state: RunState): Command {
   });
   program.addCommand(exportCmd);
 
+  const importCmd = new Command('import')
+    .description('Import format files as creator and format versions')
+    .option('--formats <dir>', 'Workspace folder holding formats/, or the formats folder itself')
+    .option('--dry-run', 'Report what would be imported and write nothing');
+  addGlobalOptions(importCmd);
+  importCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const { importCommand } = await import('./commands/import.js');
+    recordOutcome(
+      command,
+      await importCommand(
+        {
+          ...(typeof globals.values.formats === 'string'
+            ? { formats: globals.values.formats }
+            : {}),
+          dryRun: globals.values.dryRun === true,
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  program.addCommand(importCmd);
+
   const projectCmd = new Command('project').description('Projects on a server');
   const projectNewCmd = new Command('new')
     .description('Create a project; you become its owner')

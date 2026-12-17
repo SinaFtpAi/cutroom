@@ -234,6 +234,8 @@ prefixes:
 - [`CR-E9634`](CR-E9634.md): Export or import folder could not be read or written (error)
 - [`CR-E9635`](CR-E9635.md): Git mirror export failed (error)
 - [`CR-E9636`](CR-E9636.md): Pulled edit folder not found or ambiguous (error)
+- [`CR-E9637`](CR-E9637.md): Format import file is invalid (error)
+- [`CR-E9638`](CR-E9638.md): Playbook shape is invalid (error)
 - [`CR-E9640`](CR-E9640.md): Project not found (error)
 - [`CR-E9641`](CR-E9641.md): Invalid project request (error)
 - [`CR-E9642`](CR-E9642.md): Project role too low (error)

@@ -1311,6 +1311,16 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Pulled edit folder not found or ambiguous',
     hint: 'Pull one edit with cutroom pull <edit-id> <dir>, then push that edit folder or workspace folder.',
   },
+  'CR-E9637': {
+    severity: 'error',
+    title: 'Format import file is invalid',
+    hint: 'Fix the named format file (preset, golden set or folder name) so it matches the layout in spec section 1.1, then run the import again.',
+  },
+  'CR-E9638': {
+    severity: 'error',
+    title: 'Playbook shape is invalid',
+    hint: 'Group the playbook rules under one heading per station on the format station line, cite (source: ...) on every rule, and give every station a rubric section, then run the import again.',
+  },
   // P9.11 projects, members, inbox and daily limits.
   'CR-E9640': {
     severity: 'error',

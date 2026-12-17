@@ -22,4 +22,5 @@ export {
   goldenRelativePath,
   playbookRelativePath,
   presetRelativePath,
+  rubricRelativePath,
 } from './layout.js';

@@ -8,6 +8,8 @@ import type { Finding } from '@cutroom/core';
 import { PresetSchema, STATION_NAMES, loadYaml, stringifyYamlValue } from '@cutroom/schema';
 import type { Note, StationName } from '@cutroom/schema';
 
+import { extractMarkdownSection } from '../markdown.js';
+
 /**
  * The station input bundle builder (P12.03; `plan/architecture.md`
  * section 14 and `plan/factory.md` section 4): for one station job,
@@ -468,42 +470,15 @@ export async function readStationSkillText(
  * inside the section). When the playbook has no such section, the
  * whole playbook comes back: an unsectioned playbook is short early
  * knowledge, and an agent with all of it beats an agent with none.
- * P11.14's playbook shape check owns the heading convention; this
- * extractor is the matching reader until that shape lands.
+ * Shares the heading parser with P11.14's playbook shape check so the
+ * two readers cannot drift.
  *
  * @param playbookText - Full format playbook text.
  * @param station - Station whose section to extract.
  * @returns The section text, ending with a newline when non-empty.
  */
 export function playbookSectionFor(playbookText: string, station: StationName): string {
-  const lines = playbookText.split('\n');
-  const headingPattern = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
-  let sectionStart = -1;
-  let sectionLevel = 0;
-  let sectionEnd = lines.length;
-  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
-    const line = lines[lineIndex] ?? '';
-    const match = headingPattern.exec(line);
-    if (match === null) {
-      continue;
-    }
-    const headingLevel = (match[1] ?? '').length;
-    const headingTitle = (match[2] ?? '').trim();
-    if (sectionStart < 0) {
-      if (headingTitle === station) {
-        sectionStart = lineIndex;
-        sectionLevel = headingLevel;
-      }
-    } else if (headingLevel <= sectionLevel) {
-      sectionEnd = lineIndex;
-      break;
-    }
-  }
-  if (sectionStart < 0) {
-    return playbookText;
-  }
-  const section = lines.slice(sectionStart, sectionEnd).join('\n');
-  return section.endsWith('\n') ? section : `${section}\n`;
+  return extractMarkdownSection(playbookText, station) ?? playbookText;
 }
 
 /** One worked example supplied to the bundle builder. */
