@@ -21,6 +21,8 @@ Preset file for one creator and kind (reel, story or youtube); a layer may set o
 - `language.ui` (string, optional): Language code for user-visible text of this preset, such as fa for Persian.
 - `language.digits` (persian | latin, optional): Digit system for numbers in captions and cards: persian digits or latin digits.
 - `language.latin_terms` (string, optional): How Latin terms inside other-language text are written, such as latin to keep them as-is.
+- `text` (object, optional): User-visible text rules, such as the dash ban.
+- `text.ban_dashes` (boolean, optional): Whether em and en dashes in user-visible text are findings; defaults on for fa and off otherwise.
 - `cut` (object, optional): Silence-cut settings in seconds and decibels.
 - `cut.gap_s` ([number, number], optional): Silence gap range in seconds that is cut between sentences; shorter silences are kept. Default: `[0.12,0.18]`.
 - `cut.chapter_gap_s` ([number, number], optional): Silence gap range in seconds that is cut at chapter boundaries. Default: `[0.3,0.4]`.

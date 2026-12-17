@@ -8,7 +8,7 @@ Edit spec (edit.yaml); times are source seconds at the edge and the compiler con
 
 - `version` (const 1, required): Schema version of this edit file; only version 1 exists.
 - `kind` (reel | story | youtube, required): Edit kind: reel, story or youtube (long-form 16:9 with chapters and a thumbnail).
-- `preset` (string, required): Preset path for this edit, such as sina/reel.
+- `preset` (string, required): Preset path for this edit, such as demo/reel.
 - `title` (string, required): Human-readable title of this edit.
 - `sources` (object[], required): Footage sources this edit cuts from.
 - `sources[].id` (string, required): Source id referenced by segments, such as A.
