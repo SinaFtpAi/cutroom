@@ -2,6 +2,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 import { buildAgentCommand, installSkillsForAgent, runFreshAgent } from './adapters.mjs';
@@ -307,7 +308,9 @@ async function main() {
           {
             mode: 'agent',
             ok,
-            rows: rows.map(({ checks, ...row }) => row),
+            rows: rows.map((row) =>
+              Object.fromEntries(Object.entries(row).filter(([key]) => key !== 'checks')),
+            ),
           },
           null,
           2,
@@ -326,10 +329,7 @@ async function main() {
 }
 
 const invokedPath = process.argv[1];
-if (
-  invokedPath !== undefined &&
-  resolve(invokedPath) === resolve(new URL(import.meta.url).pathname)
-) {
+if (invokedPath !== undefined && resolve(invokedPath) === resolve(fileURLToPath(import.meta.url))) {
   await main();
 }
 

@@ -613,7 +613,7 @@ function extractLiteralText(source, start) {
  */
 function collectConstLiterals(source) {
   const literals = new Map();
-  const pattern = /\b(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=\s*([\{\[])/gu;
+  const pattern = /\b(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=\s*([{[])/gu;
   for (const match of source.matchAll(pattern)) {
     const name = match[1];
     const openIndex = (match.index ?? 0) + match[0].length - 1;

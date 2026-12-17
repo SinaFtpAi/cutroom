@@ -208,7 +208,7 @@ function setupDebugText(workspace) {
 function setupDebugYoutube(workspace) {
   const file = `${DEMO_PATHS.enYoutube}/edit.yaml`;
   const existing = readText(workspace, file);
-  const withoutChapters = existing.replace(/^chapters:\n(?:  .*\n)+/mu, '');
+  const withoutChapters = existing.replace(/^chapters:\n(?: {2}.*\n)+/mu, '');
   writeWorkspaceFile(workspace, file, withoutChapters);
 }
 

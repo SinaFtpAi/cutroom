@@ -135,13 +135,13 @@ function solveStoryVersions(workspace) {
     {
       slug: '02-variant-a',
       reason: 'Opens on the morning routine and keeps the original segment order.',
-      from: /- id: L02\n    source: A\n    in: 3\.0\n    out: 5\.6/u,
+      from: /- id: L02\n {4}source: A\n {4}in: 3\.0\n {4}out: 5\.6/u,
       to: '- id: L02\n    source: A\n    in: 3.1\n    out: 5.5',
     },
     {
       slug: '02-variant-b',
       reason: 'Leads with the desk action then returns to the calm opening.',
-      from: /segments:\n  - id: L01\n    source: A\n    in: 0\.0\n    out: 2\.6\n  - id: L02\n    source: A\n    in: 3\.0\n    out: 5\.6/u,
+      from: /segments:\n {2}- id: L01\n {4}source: A\n {4}in: 0\.0\n {4}out: 2\.6\n {2}- id: L02\n {4}source: A\n {4}in: 3\.0\n {4}out: 5\.6/u,
       to: 'segments:\n  - id: L02\n    source: A\n    in: 3.0\n    out: 5.6\n  - id: L01\n    source: A\n    in: 0.0\n    out: 2.6',
     },
   ];
@@ -235,7 +235,7 @@ function solveNewFormat(workspace) {
   writeWorkspaceFile(
     workspace,
     'cutroom.workspace.yaml',
-    replaceOnce(workspaceText, /^  - demo-fa$/mu, '  - demo-fa\n  - acme'),
+    replaceOnce(workspaceText, /^ {2}- demo-fa$/mu, '  - demo-fa\n  - acme'),
   );
   writeWorkspaceFile(
     workspace,
