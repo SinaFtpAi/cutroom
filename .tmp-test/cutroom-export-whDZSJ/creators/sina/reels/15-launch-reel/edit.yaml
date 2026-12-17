@@ -1,0 +1,17 @@
+version: 1
+kind: reel
+preset: sina/reel
+title: Launch reel
+sources:
+  - id: A
+    path: footage/launch.mov
+segments:
+  - id: L01
+    source: A
+    in: 0
+    out: 2.5
+cues:
+  - block: card-intro
+    at:
+      seconds: 0
+    layer: front
