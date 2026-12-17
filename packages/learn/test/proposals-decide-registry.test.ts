@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,10 +22,11 @@ const decisionCodes = [
 
 describe('proposal decision finding codes (P13.08)', () => {
   it('registers and documents every code decision errors can raise', () => {
-    const registry = readFileSync(
-      join(repoRoot, 'packages', 'core', 'src', 'findings', 'registry.ts'),
-      'utf8',
-    );
+    const findingsDir = join(repoRoot, 'packages', 'core', 'src', 'findings');
+    const registry = readdirSync(findingsDir)
+      .filter((name) => name.startsWith('registry') && name.endsWith('.ts'))
+      .map((name) => readFileSync(join(findingsDir, name), 'utf8'))
+      .join('\n');
     const index = readFileSync(join(repoRoot, 'docs', 'findings', 'README.md'), 'utf8');
     for (const code of decisionCodes) {
       expect(registry, code).toContain(`'${code}':`);
