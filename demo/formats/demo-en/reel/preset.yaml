@@ -1,10 +1,21 @@
+# Demo creator preset for the English-speaking reel host (P11.15).
+# Every value that differs from base/reel has a comment saying why; any key
+# not written here is inherited from the base preset unchanged.
 version: 1
 extends: base/reel
+
 creator:
+  # Folder name under formats/ and the id the editor uses as demo-en/reel.
   id: demo-en
+  # Viewer-facing name, written in the creator's language.
   display_name: Demo English Host
+  # Social handle without the leading at sign.
   handle: demo_en
+
 language:
+  # Non-base overrides: base/reel is Persian-first, while this host writes
+  # English UI text and uses Latin digits in captions and cards.
   ui: en
   digits: latin
+  # Latin terms stay as written, matching the base preset.
   latin_terms: latin
