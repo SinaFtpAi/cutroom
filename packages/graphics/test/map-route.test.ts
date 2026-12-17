@@ -389,17 +389,104 @@ describe('map-route block (P5.15)', () => {
     expect(hexPoints.trim().split(/\s+/)).toHaveLength(6);
     expect(harness.elementsById.get('map-route-hex-2')?.style.opacity).toBe('0');
 
-    const carZeroAtStart = harness.elementsById.get('map-route-car-0')?.style.transform ?? '';
-    const carOneAtStart = harness.elementsById.get('map-route-car-1')?.style.transform ?? '';
+    // Pin both cars at 0/4/8s: with synthetic carFrom 5, carTo 95 and
+    // carOffset 16, each car travels 74 points in its own range
+    // (car 0: 5->79, car 1: 21->95), so the 16-point gap holds for the
+    // whole move instead of clamping both cars onto 95% at the end.
+    const carTransformsAt = (timeSeconds: number): [string, string] => {
+      harness.timeline.seek(timeSeconds);
+      const transforms: [string, string] = [
+        harness.elementsById.get('map-route-car-0')?.style.transform ?? '',
+        harness.elementsById.get('map-route-car-1')?.style.transform ?? '',
+      ];
+      expect(transforms[0]).not.toBe(transforms[1]);
+      const [first, second] = transforms.map((transform) => parsePointTransform(transform));
+      expect(
+        Math.hypot((second?.x ?? 0) - (first?.x ?? 0), (second?.y ?? 0) - (first?.y ?? 0)),
+      ).toBeGreaterThan(80);
+      return transforms;
+    };
+    expect(carTransformsAt(0)).toEqual([
+      'translate(287.27px, 733.18px) rotate(-38.66deg)',
+      'translate(358.55px, 676.16px) rotate(-38.66deg)',
+    ]);
     expect(harness.elementsById.get('map-route-car-2')?.style.opacity).toBe('0');
-    harness.timeline.seek(4);
-    const carZeroMid = harness.elementsById.get('map-route-car-0')?.style.transform ?? '';
-    expect(carZeroMid).not.toBe(carZeroAtStart);
-    expect(harness.elementsById.get('map-route-car-1')?.style.transform ?? '').not.toBe(
-      carOneAtStart,
+    expect(carTransformsAt(4)).toEqual([
+      'translate(463.59px, 601.98px) rotate(-34.99deg)',
+      'translate(534.94px, 545.05px) rotate(-38.66deg)',
+    ]);
+    expect(carTransformsAt(8)).toEqual([
+      'translate(612.75px, 466.43px) rotate(-48.81deg)',
+      'translate(668.42px, 394.21px) rotate(-54.46deg)',
+    ]);
+  });
+
+  it('shrinks each car travel range by the full offset span for three cars and reversed travel', () => {
+    const block = mapBlock();
+    // Three cars on the synthetic band (5->95, offset 16): the shared
+    // travel span shrinks by (3-1)*16, giving ranges 5->63, 21->79 and
+    // 37->95, so no car clamps onto another at either end.
+    const threeCarHarness = loadMapTimeline(block, {
+      ...manifestDefaultVars(block),
+      ...SYNTHETIC_ROUTE_VARS,
+      carCount: 3,
+    });
+    threeCarHarness.timeline.seek(0);
+    expect(threeCarHarness.elementsById.get('map-route-car-2')?.style.opacity).toBe('1');
+    expect(threeCarHarness.elementsById.get('map-route-car-2')?.style.transform).toBe(
+      'translate(433.02px, 623.39px) rotate(-34.99deg)',
     );
-    harness.timeline.seek(8);
-    expect(harness.elementsById.get('map-route-car-0')?.style.transform ?? '').not.toBe(carZeroMid);
+    threeCarHarness.timeline.seek(8);
+    expect(
+      [0, 1, 2].map(
+        (index) =>
+          threeCarHarness.elementsById.get(`map-route-car-${String(index)}`)?.style.transform ?? '',
+      ),
+    ).toEqual([
+      'translate(550.35px, 532.72px) rotate(-38.66deg)',
+      'translate(612.75px, 466.43px) rotate(-48.81deg)',
+      'translate(668.42px, 394.21px) rotate(-54.46deg)',
+    ]);
+
+    // Reversed travel (95->5) keeps the same in-band ranges traversed
+    // backwards: car 0 runs 79->5 and car 1 runs 95->21.
+    const reversedHarness = loadMapTimeline(block, {
+      ...manifestDefaultVars(block),
+      ...SYNTHETIC_ROUTE_VARS,
+      carFrom: 95,
+      carTo: 5,
+    });
+    reversedHarness.timeline.seek(0);
+    expect(reversedHarness.elementsById.get('map-route-car-0')?.style.transform).toBe(
+      'translate(612.75px, 466.43px) rotate(-48.81deg)',
+    );
+    expect(reversedHarness.elementsById.get('map-route-car-1')?.style.transform).toBe(
+      'translate(668.42px, 394.21px) rotate(-54.46deg)',
+    );
+    reversedHarness.timeline.seek(8);
+    expect(reversedHarness.elementsById.get('map-route-car-0')?.style.transform).toBe(
+      'translate(287.27px, 733.18px) rotate(-38.66deg)',
+    );
+    expect(reversedHarness.elementsById.get('map-route-car-1')?.style.transform).toBe(
+      'translate(358.55px, 676.16px) rotate(-38.66deg)',
+    );
+
+    // An offset span wider than the band caps at the band width, leaving
+    // stationary cars spread across the band instead of reversing travel.
+    const oversizedHarness = loadMapTimeline(block, {
+      ...manifestDefaultVars(block),
+      ...SYNTHETIC_ROUTE_VARS,
+      carOffset: 100,
+    });
+    for (const timeSeconds of [0, 8]) {
+      oversizedHarness.timeline.seek(timeSeconds);
+      expect(oversizedHarness.elementsById.get('map-route-car-0')?.style.transform).toBe(
+        'translate(287.27px, 733.18px) rotate(-38.66deg)',
+      );
+      expect(oversizedHarness.elementsById.get('map-route-car-1')?.style.transform).toBe(
+        'translate(668.42px, 394.21px) rotate(-54.46deg)',
+      );
+    }
   });
 
   it('eases the camera continuously with zero frame-to-frame velocity spikes', () => {

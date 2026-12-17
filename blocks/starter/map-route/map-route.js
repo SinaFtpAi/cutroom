@@ -255,6 +255,18 @@
     const carProgress = easeInOutCubic(clamp01((timeSeconds - 0.4) / CAR_SPAN_SECONDS));
     const minimumPercent = Math.min(scene.carFrom, scene.carTo);
     const maximumPercent = Math.max(scene.carFrom, scene.carTo);
+    const bandPercent = maximumPercent - minimumPercent;
+    // Give every car its own travel range inside the [carFrom, carTo]
+    // band so successive cars keep the carOffset gap for the whole move.
+    // Sharing one range and clamping the offset would park the lead car
+    // at the band end early and merge both cars onto one transform.
+    // The offset span is capped at the band width so an oversized gap
+    // spreads stationary cars across the band instead of reversing travel.
+    const requestedOffsetSpan = Math.max(0, scene.carCount - 1) * scene.carOffset;
+    const offsetSpan = Math.min(requestedOffsetSpan, bandPercent);
+    const effectiveOffset = scene.carCount > 1 ? offsetSpan / (scene.carCount - 1) : 0;
+    const travelPercent = bandPercent - offsetSpan;
+    const isForward = scene.carTo >= scene.carFrom;
     for (let index = 0; index < 3; index += 1) {
       const carElement = doc.getElementById('map-route-car-' + String(index));
       if (!carElement) {
@@ -265,8 +277,12 @@
         continue;
       }
       carElement.style.opacity = '1';
+      const startPercent = isForward
+        ? minimumPercent + index * effectiveOffset
+        : maximumPercent - offsetSpan + index * effectiveOffset;
+      const endPercent = isForward ? startPercent + travelPercent : startPercent - travelPercent;
       const routePercent = clamp(
-        lerp(scene.carFrom, scene.carTo, carProgress) + index * scene.carOffset,
+        lerp(startPercent, endPercent, carProgress),
         minimumPercent,
         maximumPercent,
       );
