@@ -7,10 +7,15 @@ import { DEV_WORKSPACE_ID } from '../projects/index.js';
 import type { VersionService } from '../versions/service.js';
 import type { FormatVersionRecord } from '../versions/types.js';
 import type { ImportedFormatSource } from './sources.js';
-import { loadFormatSources } from './sources.js';
+import { isEmptyGoldenSet, loadFormatSources } from './sources.js';
 
-export { loadFormatSources } from './sources.js';
-export type { ImportedFormatSource, LoadedFormatSources } from './sources.js';
+export { isEmptyGoldenSet, loadFormatSources } from './sources.js';
+export type {
+  ImportedFormatSource,
+  LoadedFormatContent,
+  LoadedFormatSources,
+  LoadFormatSourcesOptions,
+} from './sources.js';
 
 /** Options of {@link importFormats}. */
 export interface ImportFormatsOptions {
@@ -20,6 +25,8 @@ export interface ImportFormatsOptions {
   workspaceId?: string | undefined;
   /** Workspace name stamped on newly created formats; `cutroom` by default. */
   workspaceName?: string | undefined;
+  /** Run the playbook shape check on loaded formats; default true. */
+  validatePlaybookShape?: boolean | undefined;
 }
 
 /** One format outcome inside {@link FormatImportSummary}. */
@@ -101,11 +108,17 @@ async function actionForExisting(
     return 'updated';
   }
   const current: FormatVersionRecord = await versions.getFormatVersion(existing.currentVersionId);
+  const currentGolden = current.golden ?? '';
+  // Empty, whitespace-only and `[]` all mean no golden set, so an export
+  // writing its `[]` placeholder still counts as unchanged on re-import.
+  const goldenUnchanged =
+    (isEmptyGoldenSet(currentGolden) && isEmptyGoldenSet(source.goldenText)) ||
+    currentGolden === source.goldenText;
   const alreadyCurrent =
     canonicalJson(current.preset) === canonicalJson(source.preset) &&
     current.playbook === source.playbookText &&
     current.rubric === source.rubricText &&
-    (current.golden ?? '') === source.goldenText;
+    goldenUnchanged;
   return alreadyCurrent ? 'unchanged' : 'updated';
 }
 
@@ -177,7 +190,9 @@ export async function importFormats(
   options: ImportFormatsOptions = {},
 ): Promise<FormatImportSummary> {
   const dryRun = options.dryRun ?? false;
-  const loaded = await loadFormatSources(directory);
+  const loaded = await loadFormatSources(directory, {
+    validatePlaybookShape: options.validatePlaybookShape ?? true,
+  });
   const summary: FormatImportSummary = {
     creators: [],
     dryRun,

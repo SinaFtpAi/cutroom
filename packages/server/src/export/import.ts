@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
+import { CutroomError } from '@cutroom/core';
+
+import { importFormats } from '../import/formats.js';
 import type { VersionService } from '../versions/service.js';
 import { readExportDirectory } from './read.js';
 
@@ -12,15 +15,20 @@ export interface ImportSummary {
 }
 
 /**
- * Imports one plain-file export folder into a version service: every
- * preset becomes a format with its first version (author `import`),
- * every edit folder becomes an edit with its first version (author
- * `import`), keeping creator slugs, edit folder numbers, slugs and
- * specs so a later export is byte-identical.
+ * Imports one plain-file export folder into a version service: formats
+ * go through {@link importFormats} so an export and an authored format
+ * folder store the same preset, playbook, rubric and golden content
+ * (author `import`); every edit folder becomes an edit with its first
+ * version (author `import`), keeping creator slugs, edit folder numbers,
+ * slugs and specs so a later export is byte-identical. The playbook shape
+ * check is skipped for exported formats because workspaces exported
+ * before the shape check carry free-form playbooks.
  *
  * @param versions - Target version service.
  * @param directory - Export folder to read.
  * @returns How many formats and edits were imported.
+ * @throws {CutroomError} When the export folder is malformed or the
+ *   format importer reports an error finding.
  */
 export async function importExportDirectory(
   versions: VersionService,
@@ -28,33 +36,23 @@ export async function importExportDirectory(
 ): Promise<ImportSummary> {
   const parsed = await readExportDirectory(directory);
   const workspaceId = randomUUID();
-  const creatorIds = new Map<string, string>();
-  const creatorIdFor = (creatorSlug: string): string => {
-    const existing = creatorIds.get(creatorSlug);
-    if (existing !== undefined) {
-      return existing;
-    }
-    const created = randomUUID();
-    creatorIds.set(creatorSlug, created);
-    return created;
-  };
-
+  const formatSummary =
+    parsed.formats.length === 0
+      ? undefined
+      : await importFormats(versions, directory, {
+          workspaceId,
+          workspaceName: parsed.workspace.name,
+          validatePlaybookShape: false,
+        });
+  const formatError = formatSummary?.findings.find((item) => item.severity === 'error');
+  if (formatError !== undefined) {
+    throw new CutroomError(formatError);
+  }
   const formatIds = new Map<string, string>();
-  for (const format of parsed.formats) {
-    const record = await versions.createFormat({
-      workspaceId,
-      creatorId: creatorIdFor(format.creatorSlug),
-      kind: format.kind,
-      creatorSlug: format.creatorSlug,
-      workspaceName: parsed.workspace.name,
-    });
-    await versions.publishFormatVersion(record.id, {
-      preset: format.preset,
-      playbook: format.playbook,
-      reason: 'Imported from export directory.',
-      actor: 'import',
-    });
-    formatIds.set(`${format.creatorSlug}/${format.kind}`, record.id);
+  for (const outcome of formatSummary?.formats ?? []) {
+    if (outcome.formatId !== undefined) {
+      formatIds.set(`${outcome.creatorSlug}/${outcome.kind}`, outcome.formatId);
+    }
   }
 
   const projectId = randomUUID();
@@ -80,5 +78,5 @@ export async function importExportDirectory(
       number: edit.number,
     });
   }
-  return { formats: parsed.formats.length, edits: parsed.edits.length };
+  return { formats: formatSummary?.formats.length ?? 0, edits: parsed.edits.length };
 }

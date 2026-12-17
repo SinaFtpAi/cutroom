@@ -28,8 +28,24 @@ const RUBRIC_FILE_NAME = 'rubric.md';
 /** Worked examples folder inside one format folder. */
 const EXAMPLES_FOLDER_NAME = 'examples';
 
-/** One format read from a `formats/<creator>/<kind>/` folder. */
-export interface ImportedFormatSource {
+/**
+ * Says whether golden text means the same empty golden set: absent,
+ * whitespace-only, or the empty YAML list `[]` that the export writes
+ * when a format stores no golden set.
+ *
+ * @param text - Golden YAML text, or undefined when the file is absent.
+ * @returns True when the text holds no golden entries.
+ */
+export function isEmptyGoldenSet(text: string | undefined | null): boolean {
+  if (text === undefined || text === null) {
+    return true;
+  }
+  const trimmed = text.trim();
+  return trimmed === '' || /^\[\s*\]$/.test(trimmed);
+}
+
+/** Preset, playbook, rubric and golden content read from one format location. */
+export interface LoadedFormatContent {
   /** Creator slug from the folder name. */
   creatorSlug: string;
   /** Format kind from the folder name. */
@@ -44,10 +60,18 @@ export interface ImportedFormatSource {
   playbookText: string;
   /** Rubric text: `rubric.md`, else the playbook `rubric` section, else empty. */
   rubricText: string;
-  /** Exact `golden.yaml` text; empty when the file is absent. */
+  /** Whether a standalone `rubric.md` supplied the rubric. */
+  rubricFromFile: boolean;
+  /** Rubric file path for finding locations. */
+  rubricPath: string;
+  /** Exact `golden.yaml` text; empty when the file is absent or empty. */
   goldenText: string;
   /** Number of entries in `golden.yaml`; zero when the file is absent. */
   goldenEntries: number;
+}
+
+/** One format read from a `formats/<creator>/<kind>/` folder. */
+export interface ImportedFormatSource extends LoadedFormatContent {
   /** Example file ids as `<creator>/<kind>/<relative path>`, sorted. */
   exampleFiles: string[];
   /** Example file texts keyed by the same ids as `exampleFiles`. */
@@ -60,6 +84,12 @@ export interface LoadedFormatSources {
   sources: ImportedFormatSource[];
   /** Every finding found while reading, in folder order. */
   findings: Finding[];
+}
+
+/** Options of {@link loadFormatSources}. */
+export interface LoadFormatSourcesOptions {
+  /** Run the playbook shape check on each loaded format; default true. */
+  validatePlaybookShape?: boolean | undefined;
 }
 
 /**
@@ -210,13 +240,14 @@ interface LoadedGolden {
 }
 
 /**
- * Reads and validates `golden.yaml` as a YAML list when present.
+ * Reads and validates `golden.yaml` as a YAML list when present; absent,
+ * whitespace-only and empty-list files all store an empty golden text.
  *
  * @param creatorSlug - Creator slug from the folder name.
  * @param kind - Kind from the folder name.
  * @param folderPath - Absolute format folder path.
  * @param findings - Finding sink appended to on failure.
- * @returns The golden entry count and exact text.
+ * @returns The golden entry count and stored text.
  */
 async function loadGolden(
   creatorSlug: string,
@@ -227,8 +258,8 @@ async function loadGolden(
   const label = `${creatorSlug}/${kind}`;
   const goldenPath = join(folderPath, GOLDEN_FILE_NAME);
   const goldenText = await readOptionalText(goldenPath, findings);
-  if (goldenText === undefined || goldenText.trim() === '') {
-    return { entries: 0, text: goldenText ?? '' };
+  if (goldenText === undefined || isEmptyGoldenSet(goldenText)) {
+    return { entries: 0, text: '' };
   }
   const loadedGolden = loadYamlWithSchema(goldenText, z.array(z.unknown()), {
     file: goldenPath,
@@ -247,7 +278,10 @@ async function loadGolden(
     );
     return { entries: 0, text: goldenText };
   }
-  return { entries: loadedGolden.data.length, text: goldenText };
+  return {
+    entries: loadedGolden.data.length,
+    text: loadedGolden.data.length === 0 ? '' : goldenText,
+  };
 }
 
 /**
@@ -279,6 +313,49 @@ async function loadExamples(
 }
 
 /**
+ * Reads one format's preset, playbook, rubric and golden files, appending
+ * every problem found to `findings`. Both the format importer and the
+ * export-layout loader call this reader, so an export and an authored
+ * format folder always load the same four files with the same rules.
+ *
+ * @param creatorSlug - Creator slug from the folder name.
+ * @param kind - Kind from the folder name.
+ * @param folderPath - Absolute format folder path.
+ * @param workspaceRoot - Folder holding the export's `presets/` tree.
+ * @param findings - Finding sink appended to while loading.
+ * @returns The loaded content, or undefined when the preset is missing or invalid.
+ */
+export async function loadFormatContent(
+  creatorSlug: string,
+  kind: StationKind,
+  folderPath: string,
+  workspaceRoot: string,
+  findings: Finding[],
+): Promise<LoadedFormatContent | undefined> {
+  const loadedPreset = await loadPreset(creatorSlug, kind, folderPath, workspaceRoot, findings);
+  if (loadedPreset === undefined) {
+    return undefined;
+  }
+  const playbookPath = join(folderPath, PLAYBOOK_FILE_NAME);
+  const playbookText = (await readOptionalText(playbookPath, findings)) ?? '';
+  const rubric = await loadRubric(folderPath, playbookText, findings);
+  const golden = await loadGolden(creatorSlug, kind, folderPath, findings);
+  return {
+    creatorSlug,
+    kind,
+    preset: loadedPreset.preset,
+    presetText: loadedPreset.presetText,
+    folderPath,
+    playbookText,
+    rubricText: rubric.text,
+    rubricFromFile: rubric.fromFile,
+    rubricPath: rubric.path,
+    goldenText: golden.text,
+    goldenEntries: golden.entries,
+  };
+}
+
+/**
  * Loads one format folder, appending every problem found to `findings`.
  * Returns undefined only when the preset file is missing or unparsable,
  * since no format can be written from it; every other file degrades to
@@ -290,6 +367,7 @@ async function loadExamples(
  * @param kind - Kind from the folder name.
  * @param folderPath - Absolute format folder path.
  * @param workspaceRoot - Folder holding the export's `presets/` tree.
+ * @param validatePlaybookShape - Whether to run the playbook shape check.
  * @param findings - Finding sink appended to while loading.
  * @returns The loaded format source, or undefined.
  */
@@ -298,39 +376,31 @@ async function loadOneFormat(
   kind: StationKind,
   folderPath: string,
   workspaceRoot: string,
+  validatePlaybookShape: boolean,
   findings: Finding[],
 ): Promise<ImportedFormatSource | undefined> {
   const label = `${creatorSlug}/${kind}`;
-  const loadedPreset = await loadPreset(creatorSlug, kind, folderPath, workspaceRoot, findings);
-  if (loadedPreset === undefined) {
+  const content = await loadFormatContent(creatorSlug, kind, folderPath, workspaceRoot, findings);
+  if (content === undefined) {
     return undefined;
   }
-  const playbookPath = join(folderPath, PLAYBOOK_FILE_NAME);
-  const playbookText = (await readOptionalText(playbookPath, findings)) ?? '';
-  const rubric = await loadRubric(folderPath, playbookText, findings);
-  const golden = await loadGolden(creatorSlug, kind, folderPath, findings);
   const exampleTexts = await loadExamples(label, folderPath, findings);
-  findings.push(
-    ...checkPlaybookShape({
-      label,
-      stations: resolveStationNames(loadedPreset.preset.stations, kind),
-      playbookText,
-      playbookPath,
-      rubricText: rubric.text,
-      rubricFromFile: rubric.fromFile,
-      rubricPath: rubric.path,
-    }),
-  );
+  if (validatePlaybookShape) {
+    const playbookPath = join(folderPath, PLAYBOOK_FILE_NAME);
+    findings.push(
+      ...checkPlaybookShape({
+        label,
+        stations: resolveStationNames(content.preset.stations, kind),
+        playbookText: content.playbookText,
+        playbookPath,
+        rubricText: content.rubricText,
+        rubricFromFile: content.rubricFromFile,
+        rubricPath: content.rubricPath,
+      }),
+    );
+  }
   return {
-    creatorSlug,
-    kind,
-    preset: loadedPreset.preset,
-    presetText: loadedPreset.presetText,
-    folderPath,
-    playbookText,
-    rubricText: rubric.text,
-    goldenText: golden.text,
-    goldenEntries: golden.entries,
+    ...content,
     exampleFiles: Object.keys(exampleTexts).sort(compareText),
     exampleTexts,
   };
@@ -349,9 +419,14 @@ async function loadOneFormat(
  * folder is named in one run (C4).
  *
  * @param directory - Workspace folder or formats folder to read.
+ * @param options - Loader knobs, such as disabling the playbook shape check.
  * @returns Parsed formats and every finding found while reading.
  */
-export async function loadFormatSources(directory: string): Promise<LoadedFormatSources> {
+export async function loadFormatSources(
+  directory: string,
+  options: LoadFormatSourcesOptions = {},
+): Promise<LoadedFormatSources> {
+  const validatePlaybookShape = options.validatePlaybookShape ?? true;
   const findings: Finding[] = [];
   if (!(await isDirectory(directory))) {
     findings.push(
@@ -413,6 +488,7 @@ export async function loadFormatSources(directory: string): Promise<LoadedFormat
         kindName as StationKind,
         folderPath,
         workspaceRoot,
+        validatePlaybookShape,
         findings,
       );
       if (source !== undefined) {

@@ -4,6 +4,7 @@ import { CutroomError, finding } from '@cutroom/core';
 import { stringifyYamlValue } from '@cutroom/schema';
 
 import { compareText } from '../compare-text.js';
+import { isEmptyGoldenSet } from '../import/sources.js';
 import { EXPORT_IO_CODE } from '../versions/codes.js';
 import { filesystemErrorCode } from '../versions/fs-errors.js';
 import { kindFolderFor } from '../versions/slug.js';
@@ -243,7 +244,7 @@ export class ExportService {
       }
       const goldenPath = goldenRelativePath(format.creatorSlug, format.kind);
       const storedGolden = version.golden ?? '';
-      if (storedGolden.trim() !== '') {
+      if (!isEmptyGoldenSet(storedGolden)) {
         // A golden set imported into the version writes its exact text so
         // export then import into a fresh service reproduces it.
         fileMap.set(goldenPath, storedGolden);
@@ -251,7 +252,7 @@ export class ExportService {
         const existingGolden = await readExistingNonEmptyText(
           resolveExportPath(options.dir, goldenPath),
         );
-        if (existingGolden !== undefined) {
+        if (existingGolden !== undefined && !isEmptyGoldenSet(existingGolden)) {
           // Golden sets without a stored version belong to the workspace;
           // never replace a curated one.
           fileMap.set(goldenPath, existingGolden);

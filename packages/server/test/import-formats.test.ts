@@ -5,7 +5,15 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { ExportService, VersionService, importFormats } from '../src/index.js';
+import { stringifyYamlValue } from '@cutroom/schema';
+
+import {
+  ExportService,
+  VersionService,
+  importExportDirectory,
+  importFormats,
+  readExportDirectory,
+} from '../src/index.js';
 import type { FormatVersionRecord } from '../src/index.js';
 
 /** Temporary roots created by each test. */
@@ -515,5 +523,110 @@ describe('importFormats (P11.14)', () => {
     expect(secondVersion.playbook).toBe(firstVersion.playbook);
     expect(secondVersion.rubric).toBe(firstVersion.rubric);
     expect(secondVersion.golden).toBe(goldenText);
+  });
+
+  it('round-trips empty golden sets idempotently through export and re-import', async () => {
+    const versions = new VersionService();
+    const first = await importFormats(versions, demoDir);
+    expect(first.findings).toEqual([]);
+    const goldenBefore = new Map<string, string>();
+    const versionIdsBefore = new Map<string, string>();
+    for (const format of await versions.listFormats()) {
+      const key = `${format.creatorSlug}/${format.kind}`;
+      if (format.currentVersionId === null) {
+        throw new Error(`${key} has no current version`);
+      }
+      const version = await versions.getFormatVersion(format.currentVersionId);
+      goldenBefore.set(key, version.golden ?? '');
+      versionIdsBefore.set(key, format.currentVersionId);
+    }
+    expect([...goldenBefore.values()].every((value) => value === '')).toBe(true);
+
+    const exportDir = join(tempDir(), 'export');
+    await new ExportService({ versions }).exportAll({ dir: exportDir });
+    expect(readFileSync(join(exportDir, 'formats', 'demo-en', 'reel', 'golden.yaml'), 'utf8')).toBe(
+      stringifyYamlValue([]),
+    );
+
+    const second = await importFormats(versions, exportDir);
+    expect(second.findings).toEqual([]);
+    expect(second.created).toBe(0);
+    expect(second.updated).toBe(0);
+    expect(second.unchanged).toBe(6);
+
+    const goldenAfter = new Map<string, string>();
+    for (const format of await versions.listFormats()) {
+      const key = `${format.creatorSlug}/${format.kind}`;
+      if (format.currentVersionId === null) {
+        throw new Error(`${key} has no current version`);
+      }
+      const version = await versions.getFormatVersion(format.currentVersionId);
+      goldenAfter.set(key, version.golden ?? '');
+      expect(format.currentVersionId).toBe(versionIdsBefore.get(key));
+    }
+    expect(goldenAfter).toEqual(goldenBefore);
+  });
+
+  it('treats absent, whitespace-only and empty-list golden files as one empty set', async () => {
+    const root = tempDir();
+    writeFormatFixture(root, 'absent', 'reel');
+    writeFormatFixture(root, 'blank', 'reel', { goldenYaml: '  \n' });
+    writeFormatFixture(root, 'empty-list', 'reel', { goldenYaml: '[]\n' });
+    const versions = new VersionService();
+
+    const first = await importFormats(versions, root);
+    expect(first.findings).toEqual([]);
+    expect(first.created).toBe(3);
+    for (const format of await versions.listFormats()) {
+      if (format.currentVersionId === null) {
+        throw new Error(`${format.creatorSlug} has no current version`);
+      }
+      expect((await versions.getFormatVersion(format.currentVersionId)).golden).toBe('');
+    }
+    const second = await importFormats(versions, root);
+    expect(second.created).toBe(0);
+    expect(second.updated).toBe(0);
+    expect(second.unchanged).toBe(3);
+  });
+
+  it('stores the same format versions through importFormats and importExportDirectory', async () => {
+    const root = tempDir();
+    const playbookText = playbookWithStations(REEL_STATIONS);
+    const rubricText = rubricWithStations(REEL_STATIONS);
+    const goldenText = '- edit: one\n  why: sets the bar\n';
+    writeFormatFixture(root, 'fixture', 'reel', {
+      playbook: playbookText,
+      rubric: rubricText,
+      goldenYaml: goldenText,
+    });
+    const sourceService = new VersionService();
+    await importFormats(sourceService, root);
+    const exportDir = join(tempDir(), 'export');
+    await new ExportService({ versions: sourceService }).exportAll({ dir: exportDir });
+
+    const viaFormats = new VersionService();
+    const formatSummary = await importFormats(viaFormats, exportDir);
+    expect(formatSummary.findings).toEqual([]);
+
+    const viaExport = new VersionService();
+    const exportSummary = await importExportDirectory(viaExport, exportDir);
+    expect(exportSummary).toEqual({ formats: 1, edits: 0 });
+
+    const formatsVersion = await onlyFormatVersion(viaFormats);
+    const exportVersion = await onlyFormatVersion(viaExport);
+    expect(exportVersion.preset).toEqual(formatsVersion.preset);
+    expect(exportVersion.playbook).toBe(formatsVersion.playbook);
+    expect(exportVersion.rubric).toBe(formatsVersion.rubric);
+    expect(exportVersion.golden).toBe(formatsVersion.golden);
+    expect(exportVersion.author).toBe(formatsVersion.author);
+    expect(exportVersion.reason).toBe(formatsVersion.reason);
+    expect(exportVersion.stations).toEqual(formatsVersion.stations);
+    expect(exportVersion.rubric).toBe(rubricText);
+    expect(exportVersion.golden).toBe(goldenText);
+
+    const parsed = await readExportDirectory(exportDir);
+    expect(parsed.formats).toHaveLength(1);
+    expect(parsed.formats[0]?.rubric).toBe(rubricText);
+    expect(parsed.formats[0]?.golden).toBe(goldenText);
   });
 });

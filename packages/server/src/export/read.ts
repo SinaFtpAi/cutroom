@@ -2,12 +2,14 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { CutroomError, finding } from '@cutroom/core';
-import { EditSchema, PresetSchema, WorkspaceSchema, loadYamlWithSchema } from '@cutroom/schema';
+import type { Finding } from '@cutroom/core';
+import { EditSchema, WorkspaceSchema, loadYamlWithSchema } from '@cutroom/schema';
 import type { Edit, Preset, StationKind, Workspace } from '@cutroom/schema';
 
+import { loadFormatContent } from '../import/sources.js';
 import { EXPORT_IO_CODE } from '../versions/codes.js';
 import { parseEditFolderName } from '../versions/slug.js';
-import { WORKSPACE_FILE_NAME, exportIoError, playbookRelativePath } from './layout.js';
+import { WORKSPACE_FILE_NAME, exportIoError, formatFolderRelativePath } from './layout.js';
 
 /** One format read back from a plain-file export. */
 export interface ImportedFormat {
@@ -19,6 +21,10 @@ export interface ImportedFormat {
   preset: Preset;
   /** Playbook text; empty when the file is absent. */
   playbook: string;
+  /** Judge rubric text; empty when absent or not in the playbook. */
+  rubric: string;
+  /** Golden set YAML text; empty when absent or empty. */
+  golden: string;
   /** Exact preset file text, for byte comparisons. */
   presetText: string;
 }
@@ -123,9 +129,27 @@ function parseExportYaml<T>(
 }
 
 /**
+ * Throws one malformed-export finding (`CR-E9634`) built from a shared
+ * format-reader finding, keeping the export reader's single error code.
+ *
+ * @param sourceFinding - Finding raised by the shared format reader.
+ * @throws {CutroomError} Always, carrying the wrapped finding.
+ */
+function throwFormatReadFinding(sourceFinding: Finding): never {
+  throw new CutroomError(
+    finding(EXPORT_IO_CODE, {
+      message: sourceFinding.message,
+      hint: sourceFinding.hint,
+      ...(sourceFinding.location !== undefined ? { location: sourceFinding.location } : {}),
+      ...(sourceFinding.data !== undefined ? { data: sourceFinding.data } : {}),
+    }),
+  );
+}
+
+/**
  * Reads one plain-file export folder (`spec.md` section 1.1) back into
- * memory: workspace file, presets, format playbooks and edit specs. Only
- * text files are read; media folders are ignored.
+ * memory: workspace file, presets, format playbooks, rubrics, golden sets
+ * and edit specs. Only text files are read; media folders are ignored.
  *
  * @param directory - Export root directory.
  * @returns The parsed workspace, formats and edits.
@@ -157,12 +181,37 @@ export async function readExportDirectory(directory: string): Promise<ExportedWo
           }),
         );
       }
-      const presetPath = join(creatorDir, presetEntry.name);
-      const presetText = (await readText(presetPath, true)) ?? '';
-      const preset = parseExportYaml(presetPath, presetText, PresetSchema);
-      const playbookPath = join(directory, ...playbookRelativePath(creatorSlug, kind).split('/'));
-      const playbook = (await readText(playbookPath, false)) ?? '';
-      formats.push({ creatorSlug, kind, preset, playbook, presetText });
+      const folderPath = join(directory, ...formatFolderRelativePath(creatorSlug, kind).split('/'));
+      const contentFindings: Finding[] = [];
+      const content = await loadFormatContent(
+        creatorSlug,
+        kind,
+        folderPath,
+        directory,
+        contentFindings,
+      );
+      const failure = contentFindings.find((item) => item.severity === 'error');
+      if (failure !== undefined) {
+        throwFormatReadFinding(failure);
+      }
+      if (content === undefined) {
+        throwFormatReadFinding(
+          finding(EXPORT_IO_CODE, {
+            message: `Format ${creatorSlug}/${kind} could not be read from ${folderPath}.`,
+            hint: `Restore the format files for ${creatorSlug}/${kind}, then read the folder again.`,
+            data: { creatorSlug, kind },
+          }),
+        );
+      }
+      formats.push({
+        creatorSlug,
+        kind,
+        preset: content.preset,
+        playbook: content.playbookText,
+        rubric: content.rubricText,
+        golden: content.goldenText,
+        presetText: content.presetText,
+      });
     }
   }
 
