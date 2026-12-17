@@ -444,7 +444,7 @@ def track_clip(
         folder = Path(tmp)
         count = extract_frames(clip, folder)
         if not 0 <= frame < count:
-            msg = f"prompt frame {frame} is outside the clip (0 to {count - 1})"
+            msg = f"prompt frame {frame} is outside the video (0 to {count - 1})"
             raise RuntimeError(msg)
 
         directions = [False, True] if frame > 0 else [False]
@@ -514,9 +514,11 @@ def main(argv: list[str] | None = None) -> int:
         "--point",
         action="append",
         default=[],
-        help="positive click as X,Y in clip pixels (repeatable)",
+        help="positive click as X,Y in source pixels (repeatable)",
     )
-    parser.add_argument("--box", help="box as X1,Y1,X2,Y2 in clip pixels (top left, bottom right)")
+    parser.add_argument(
+        "--box", help="box as X1,Y1,X2,Y2 in source pixels (top left, bottom right)"
+    )
     parser.add_argument(
         "--frame", type=int, default=0, help="frame index that holds the click or box (default 0)"
     )
@@ -568,7 +570,7 @@ def main(argv: list[str] | None = None) -> int:
     except (ImportError, RuntimeError) as error:
         print(f"segment: {error}", file=sys.stderr)
         return 1
-    print(f"clip={args.clip} frames={report.frames} device={report.device}")
+    print(f"input={args.clip} frames={report.frames} device={report.device}")
     print(f"wrote {args.out}")
     return 0
 

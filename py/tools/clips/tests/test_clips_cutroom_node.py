@@ -93,6 +93,10 @@ def test_handler_refuses_a_missing_transcript_input(tmp_path: Path) -> None:
     result = clips_handler(ClipsRequest(), _request(tmp_path, None))
     assert result.outputs == {}
     assert [finding.code for finding in result.findings] == ["CR-E2110"]
+    assert (
+        result.findings[0].hint
+        == "Connect an aligned transcript asset to the transcript port of the find node."
+    )
 
 
 def test_handler_refuses_invalid_transcript_json(tmp_path: Path) -> None:
@@ -119,6 +123,10 @@ def test_handler_refuses_an_inverted_duration_window(tmp_path: Path) -> None:
     result = clips_handler(params, _request(tmp_path, transcript))
     assert result.outputs == {}
     assert [finding.code for finding in result.findings] == ["CR-E4307"]
+    assert (
+        result.findings[0].hint
+        == "Set minDurationSeconds below maxDurationSeconds in the node params."
+    )
 
 
 def test_run_find_round_trips_one_request_to_one_response(tmp_path: Path) -> None:

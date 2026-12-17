@@ -8,6 +8,9 @@
  *   - string and template literals under every `packages/<pkg>/src/**`
  *     TypeScript file: CLI text, finding messages and hints, schema
  *     descriptions, and other user-visible strings;
+ *   - string literals under every `py/tools/<tool>/src/**\/*.py` Python
+ *     file, except module, class, function and attribute docstrings:
+ *     finding messages and hints, CLI help, logs and error text;
  *   - technical identifiers, markup and interchange format names are
  *     exempt (bare tokens, file paths, reason codes, HTML class names,
  *     the FCPXML `clip` element and the EDL `FROM CLIP NAME` keyword).
@@ -44,8 +47,14 @@ const BANNED_SYNONYMS = [
  */
 function isAllowedCompound(text, matchIndex, matchedWord) {
   if (/^scenes?$/i.test(matchedWord)) {
+    const before = text.slice(0, matchIndex);
     const after = text.slice(matchIndex + matchedWord.length);
     if (/^-(?:change|threshold)\b/i.test(after)) {
+      return true;
+    }
+    // ffmpeg's scene score in a filter expression, such as
+    // `select='gt(scene,0.3)'`, is a filter argument, not a cue.
+    if (/\bgt\($/.test(before) && /^[,)]/.test(after)) {
       return true;
     }
   }
@@ -311,6 +320,201 @@ function scanExtractedPart(filePath, fullText, part) {
 }
 
 /**
+ * Tests whether a character can continue a Python identifier.
+ *
+ * @param {string | undefined} character - One source character.
+ * @returns {boolean} True for ASCII letters, digits and underscore.
+ */
+function isPythonIdentifierChar(character) {
+  return character !== undefined && /[A-Za-z0-9_]/.test(character);
+}
+
+/**
+ * Recognizes a Python string literal start, including raw, byte and
+ * f-string prefixes, at one source offset.
+ *
+ * @param {string} text - Python source text.
+ * @param {number} index - Source offset to test.
+ * @returns {{prefix: string, quote: string, contentStart: number} | null} Literal start, or null.
+ */
+function matchPythonStringStart(text, index) {
+  const first = text[index];
+  if (first === '"' || first === "'") {
+    const quote = text.startsWith(first.repeat(3), index) ? first.repeat(3) : first;
+    return { prefix: '', quote, contentStart: index + quote.length };
+  }
+  if (!/[rRbBuUfF]/.test(first) || isPythonIdentifierChar(text[index - 1])) {
+    return null;
+  }
+  let prefixLength = 1;
+  if (/[rRbBuUfF]/.test(text[index + 1] ?? '')) {
+    prefixLength = 2;
+  }
+  const quoteIndex = index + prefixLength;
+  const quoteChar = text[quoteIndex];
+  if (quoteChar !== '"' && quoteChar !== "'") {
+    return null;
+  }
+  const quote = text.startsWith(quoteChar.repeat(3), quoteIndex) ? quoteChar.repeat(3) : quoteChar;
+  return {
+    prefix: text.slice(index, quoteIndex),
+    quote,
+    contentStart: quoteIndex + quote.length,
+  };
+}
+
+/**
+ * Skips one `{...}` interpolation inside an f-string, including nested
+ * braces and quoted strings, so expression names are never scanned as
+ * user-visible text.
+ *
+ * @param {string} text - Python source text.
+ * @param {number} start - Offset just after the opening brace.
+ * @returns {number} Offset just after the matching closing brace.
+ */
+function skipPythonFStringExpression(text, start) {
+  let pos = start;
+  let depth = 1;
+  while (pos < text.length) {
+    const character = text[pos];
+    if (character === '"' || character === "'") {
+      const quote = text.startsWith(character.repeat(3), pos) ? character.repeat(3) : character;
+      pos += quote.length;
+      while (pos < text.length) {
+        if (text[pos] === '\\') {
+          pos += 2;
+        } else if (text.startsWith(quote, pos)) {
+          pos += quote.length;
+          break;
+        } else {
+          pos += 1;
+        }
+      }
+      continue;
+    }
+    if (character === '{') {
+      depth += 1;
+    } else if (character === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        return pos + 1;
+      }
+    }
+    pos += 1;
+  }
+  return pos;
+}
+
+/**
+ * Reads one Python string literal and returns its user-visible text
+ * parts with their source offsets. F-string interpolations are split
+ * out because their expression text is code, not visible copy.
+ *
+ * @param {string} text - Python source text.
+ * @param {number} contentStart - Offset just after the opening quote.
+ * @param {string} quote - Opening quote sequence, single or triple.
+ * @param {boolean} isFString - Whether the literal is an f-string.
+ * @returns {{parts: {text: string, start: number}[], end: number}} Text parts and offset after the closing quote.
+ */
+function readPythonString(text, contentStart, quote, isFString) {
+  const parts = [];
+  let pos = contentStart;
+  let segmentStart = contentStart;
+  const isTriple = quote.length === 3;
+  while (pos < text.length) {
+    if (text[pos] === '\\') {
+      pos += 2;
+      continue;
+    }
+    const closed = isTriple ? text.startsWith(quote, pos) : text[pos] === quote;
+    if (closed) {
+      if (pos > segmentStart) {
+        parts.push({ text: text.slice(segmentStart, pos), start: segmentStart });
+      }
+      return { parts, end: pos + quote.length };
+    }
+    if (isFString && text[pos] === '{') {
+      if (text[pos + 1] === '{') {
+        pos += 2;
+        continue;
+      }
+      if (pos > segmentStart) {
+        parts.push({ text: text.slice(segmentStart, pos), start: segmentStart });
+      }
+      pos = skipPythonFStringExpression(text, pos + 1);
+      segmentStart = pos;
+      continue;
+    }
+    if (isFString && text[pos] === '}' && text[pos + 1] === '}') {
+      pos += 2;
+      continue;
+    }
+    pos += 1;
+  }
+  if (pos > segmentStart) {
+    parts.push({ text: text.slice(segmentStart, pos), start: segmentStart });
+  }
+  return { parts, end: pos };
+}
+
+/**
+ * Extracts user-visible string literal parts from a Python source file.
+ * Module, class, function and attribute docstrings are skipped, as are
+ * bare technical tokens such as a node kind or flag name.
+ *
+ * @param {string} text - Python source text.
+ * @returns {{text: string, start: number}[]} Literal text with its source start offset.
+ */
+function pythonTextParts(text) {
+  const parts = [];
+  let index = 0;
+  let bracketDepth = 0;
+  while (index < text.length) {
+    const character = text[index];
+    if (character === '#') {
+      const newline = text.indexOf('\n', index);
+      index = newline === -1 ? text.length : newline;
+      continue;
+    }
+    if (character === '(' || character === '[' || character === '{') {
+      bracketDepth += 1;
+      index += 1;
+      continue;
+    }
+    if (character === ')' || character === ']' || character === '}') {
+      bracketDepth = Math.max(0, bracketDepth - 1);
+      index += 1;
+      continue;
+    }
+    const literalStart = matchPythonStringStart(text, index);
+    if (literalStart !== null) {
+      const { parts: stringParts, end } = readPythonString(
+        text,
+        literalStart.contentStart,
+        literalStart.quote,
+        /f/i.test(literalStart.prefix),
+      );
+      const lineStart = text.lastIndexOf('\n', index - 1) + 1;
+      const isDocstring =
+        literalStart.quote.length === 3 &&
+        bracketDepth === 0 &&
+        /^\s*$/.test(text.slice(lineStart, index));
+      if (!isDocstring) {
+        for (const part of stringParts) {
+          if (!isBareToken(part.text)) {
+            parts.push(part);
+          }
+        }
+      }
+      index = end;
+      continue;
+    }
+    index += 1;
+  }
+  return parts;
+}
+
+/**
  * Lists files below a folder, sorted, matching a suffix.
  *
  * @param {string} directory - Folder to walk.
@@ -345,8 +549,8 @@ function collectFiles(directory, suffix) {
 }
 
 /**
- * Scans the repository's docs and package TypeScript text for banned
- * synonyms.
+ * Scans the repository's docs, package TypeScript text and Python tool
+ * source strings for banned synonyms.
  *
  * @param {string} repoRoot - Cutroom checkout root.
  * @returns {{filePath: string, lineNumber: number, column: number, banned: string, canonical: string}[]} Findings sorted by file, line and column.
@@ -379,6 +583,27 @@ export function scanGlossaryRepository(repoRoot) {
       const relativePath = relative(repoRoot, filePath).split('\\').join('/');
       const text = readFileSync(filePath, 'utf8');
       for (const part of typescriptTextParts(filePath, text)) {
+        findings.push(...scanExtractedPart(relativePath, text, part));
+      }
+    }
+  }
+  const pythonToolsDirectory = join(repoRoot, 'py', 'tools');
+  let toolEntries = [];
+  try {
+    toolEntries = readdirSync(pythonToolsDirectory, { withFileTypes: true });
+  } catch {
+    // A repository without Python tools still runs the docs and package checks.
+    toolEntries = [];
+  }
+  for (const entry of toolEntries) {
+    if (!entry.isDirectory()) {
+      continue;
+    }
+    const sourceDirectory = join(pythonToolsDirectory, entry.name, 'src');
+    for (const filePath of collectFiles(sourceDirectory, '.py')) {
+      const relativePath = relative(repoRoot, filePath).split('\\').join('/');
+      const text = readFileSync(filePath, 'utf8');
+      for (const part of pythonTextParts(text)) {
         findings.push(...scanExtractedPart(relativePath, text, part));
       }
     }

@@ -91,16 +91,16 @@ class TakepickCli:
         )
 
         build = commands.add_parser(
-            "build", help="write the manifest and the page, and optionally the clips"
+            "build", help="write the manifest and the page, and optionally the segments"
         )
         build.add_argument("takes", type=Path, help="the reel's takes.yaml")
         build.add_argument(
-            "--clips", action="store_true", help="render every missing clip and poster"
+            "--clips", action="store_true", help="render every missing segment and poster"
         )
         build.add_argument(
             "--prune",
             action="store_true",
-            help="delete clip files that no manifest uses",
+            help="delete segment files that no manifest uses",
         )
 
         serve = commands.add_parser(

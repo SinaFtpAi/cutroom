@@ -3,9 +3,11 @@
 One word per concept in code, CLI text, findings, docs and skills (quality
 section 2 rule 8). The glossary check (`node scripts/check-glossary.mjs`,
 run in CI) fails when a banned synonym appears in user-visible package text
-(CLI strings, finding messages and hints, schema descriptions) or docs prose.
-It ignores code spans, fenced code blocks and technical identifiers such as
-paths, reason codes and the OTIO `Clip` model name.
+(CLI strings, finding messages and hints, schema descriptions), user-visible
+Python tool strings (finding messages and hints, CLI help, logs and error
+text) or docs prose. It ignores code spans, fenced code blocks, Python
+docstrings and technical identifiers such as paths, reason codes and the OTIO
+`Clip` model name.
 
 ## Core words
 
@@ -65,6 +67,6 @@ branch, so the table is all pass.
 | 5. Progress                    | pass    | Human progress repaints one updating line with frames done, total and ETA (P7.07, `run.ts`); `--json` streams progress events as JSON lines on stderr.                                                                                                  |
 | 6. Resumable and atomic        | pass    | Outputs publish by temp file plus rename (`publishFileAtomic` in `run.ts`); the executor cache and resume behaviour is pinned by core tests.                                                                                                            |
 | 7. Helpful defaults            | pass    | An edit created by `cutroom new` passes `lint` untouched (pinned in `packages/cli/test/new.test.ts`).                                                                                                                                                   |
-| 8. Same words everywhere       | pass    | This glossary and `scripts/check-glossary.mjs`, which scans docs and package text (CLI strings, finding messages and schema descriptions), wired into `scripts/ci.sh` (P7.07).                                                                          |
+| 8. Same words everywhere       | pass    | This glossary and `scripts/check-glossary.mjs`, which scans docs, package text and Python tool strings (CLI strings, finding messages and schema descriptions), wired into `scripts/ci.sh` (P7.07).                                                     |
 | 9. Performance budgets         | pass    | `bench/lint.bench.ts` (median under 1000 ms), `bench/plan.bench.ts` (under 2000 ms), `bench/cli-start.bench.ts` (under 300 ms) and `bench/check.bench.ts` (under 20 s) measure every budget of rule 9, and `scripts/ci.sh` runs them (P7.08).           |
 | 10. Doctor knows               | pass    | `cutroom doctor` prints the hint of every failing check (`doctor.ts`), and `setup.sh --check-only` lists the exact install hints.                                                                                                                       |

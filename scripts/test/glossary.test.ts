@@ -12,9 +12,9 @@ import { describe, expect, it } from 'vitest';
  * synonyms such as `clip` for segment and `scene` for cue with their file,
  * line and column, accept canonical words and technical cut-detection
  * compounds, the repository scanner must report docs prose, CLI literals,
- * package finding messages and registry hints while masking code and
- * technical identifiers, `scripts/ci.sh` must run the check, and the real
- * CLI must pass over the repository.
+ * package finding messages, registry hints and Python tool finding and CLI
+ * strings while masking code and technical identifiers, `scripts/ci.sh` must
+ * run the check, and the real CLI must pass over the repository.
  *
  * The checker module is loaded by URL and narrowed from `unknown` because
  * the strict TypeScript config cannot type a bare `.mjs` import (TS7016).
@@ -222,6 +222,39 @@ describe('scanGlossaryRepository (fixture repository)', () => {
         ['packages/nodes/src/failure.ts', 'clip', 'segment'],
       ]);
       expect(findings[0]?.lineNumber).toBe(2);
+    });
+  });
+
+  it('reports banned synonyms in Python finding and CLI strings but not docstrings', async () => {
+    const checker = await loadGlossaryCheckerModule();
+    withFixtureRepository((root) => {
+      mkdirSync(join(root, 'py/tools/segment/src/segment'), { recursive: true });
+      writeFileSync(
+        join(root, 'py/tools/segment/src/segment/cutroom_node.py'),
+        [
+          '"""A clip in a module docstring is ignored."""',
+          '',
+          'def handler(args: object) -> str:',
+          '    """A scene in a function docstring is ignored too."""',
+          '    # A clip in a comment is ignored.',
+          '    hint = "or drop the cue ranges to track the whole clip."',
+          '    help_text = "box in clip pixels"',
+          '    technical = "clips.json"',
+          '    flag = "--scene-threshold"',
+          '    filter_expr = f"select=\'gt(scene,0.3)\',showinfo"',
+          '    label = "clip"',
+          '    return f"{hint} {help_text} {label} {technical} {flag} {filter_expr} {args.clip}"',
+          '',
+        ].join('\n'),
+      );
+
+      const findings = checker.scanGlossaryRepository(root);
+      expect(
+        findings.map((item) => [item.filePath, item.lineNumber, item.banned, item.canonical]),
+      ).toEqual([
+        ['py/tools/segment/src/segment/cutroom_node.py', 6, 'clip', 'segment'],
+        ['py/tools/segment/src/segment/cutroom_node.py', 7, 'clip', 'segment'],
+      ]);
     });
   });
 });
