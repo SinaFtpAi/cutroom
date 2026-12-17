@@ -486,6 +486,9 @@ export function snapshotExpression(frame: number, pageLabel: string): string {
     var fps = cutroom && typeof cutroom.fps === 'number' && cutroom.fps > 0 ? cutroom.fps : 30;
     var timeSeconds = ${String(frame)} / fps;
     var player = window.__player || null;
+    if (player && typeof player.pause === 'function') {
+      player.pause();
+    }
     if (player && typeof player.renderSeek === 'function') {
       player.renderSeek(timeSeconds);
     } else if (player && typeof player.seek === 'function') {
