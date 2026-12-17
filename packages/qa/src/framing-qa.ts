@@ -915,7 +915,7 @@ export function auditLayersFollowPicture(lines: readonly LayerPictureLine[]): Fi
       findings.push(
         finding(LAYER_FOLLOWS_PICTURE_CODE, {
           message: `Layer ${layer.layer} on line ${line.lineId} runs ${String(layer.startFrame)}-${String(layer.endFrame)} outside its picture ${String(line.pictureStartFrame)}-${String(line.pictureEndFrame)}.`,
-          hint: `Clip layer ${layer.layer} to the picture window of line ${line.lineId}; let only front captions follow the audio lead or tail.`,
+          hint: `Clamp layer ${layer.layer} to the picture window of line ${line.lineId}; let only front captions follow the audio lead or tail.`,
           location: { file: line.lineId },
           data: {
             lineId: line.lineId,

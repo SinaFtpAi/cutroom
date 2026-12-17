@@ -216,7 +216,7 @@ Every code starts with `CR-`. The letter fixes severity (`E` error, `W` warning,
 - `CR-E7724` (error, [page](../findings/CR-E7724.md)): **Caption number is never spoken**. Speak the number in the line, or remove it from the caption text.
 - `CR-E7725` (error, [page](../findings/CR-E7725.md)): **Cue starts inside the last 150ms before a cut**. Move the cue to start at least 150ms before the cut, or anchor it after the cut.
 - `CR-E7726` (error, [page](../findings/CR-E7726.md)): **No caption highlights a word**. Highlight the keyword of at least one caption line with the preset highlight swatches.
-- `CR-E7727` (error, [page](../findings/CR-E7727.md)): **Picture layer follows audio outside its picture window**. Clip the picture layer to the picture window; let only front captions follow the audio lead or tail.
+- `CR-E7727` (error, [page](../findings/CR-E7727.md)): **Picture layer follows audio outside its picture window**. Clamp the picture layer to the picture window; let only front captions follow the audio lead or tail.
 - `CR-E7728` (error, [page](../findings/CR-E7728.md)): **Still differs from its video frame**. Re-capture the still from the rendered final at this frame, or fix the render so the video shows what the still promised.
 - `CR-E7729` (error, [page](../findings/CR-E7729.md)): **Check browser crashed during still capture**. Run bash setup.sh so HyperFrames has a working Chrome browser, then run cutroom check again; missing stills are never skipped silently.
 

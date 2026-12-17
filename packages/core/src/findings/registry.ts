@@ -1102,7 +1102,7 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   'CR-E7727': {
     severity: 'error',
     title: 'Picture layer follows audio outside its picture window',
-    hint: 'Clip the picture layer to the picture window; let only front captions follow the audio lead or tail.',
+    hint: 'Clamp the picture layer to the picture window; let only front captions follow the audio lead or tail.',
   },
   'CR-E7728': {
     severity: 'error',
