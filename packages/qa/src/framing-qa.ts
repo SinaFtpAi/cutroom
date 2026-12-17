@@ -170,6 +170,8 @@ export interface LabelBox {
   selector: string;
   /** Bounding box in composition pixels. */
   rect: CheckRect;
+  /** Selector of the panel ancestor this label sits on, when any. */
+  parentPanelSelector?: string;
 }
 
 /**
@@ -216,6 +218,11 @@ export function auditLabelOverlaps(input: LabelOverlapsInput): Finding[] {
       );
     }
     for (const shape of input.shapes) {
+      // A label chip inside a card is composed on that panel by design;
+      // only overlap with another panel or shape reads as a collision.
+      if (shape.selector === left.parentPanelSelector) {
+        continue;
+      }
       if (!rectsOverlap(left.rect, shape.rect)) {
         continue;
       }
@@ -600,6 +607,8 @@ export interface MotionSample {
   x: number;
   /** Vertical position in composition pixels. */
   y: number;
+  /** Contiguous shot key; acceleration resets when the key changes at a cut. */
+  run?: string;
 }
 
 /**
@@ -622,6 +631,18 @@ export function auditMotionJerk(samples: readonly MotionSample[]): Finding[] {
     const previous = samples[index - 1];
     const current = samples[index];
     if (beforePrevious === undefined || previous === undefined || current === undefined) {
+      continue;
+    }
+    // A cut resets the camera transport, so acceleration must not carry
+    // across a shot boundary or a missing frame into the next shot.
+    const contiguous =
+      current.frame === previous.frame + 1 &&
+      previous.frame === beforePrevious.frame + 1 &&
+      current.run === previous.run &&
+      previous.run === beforePrevious.run;
+    if (!contiguous) {
+      previousAcceleration = undefined;
+      previousSampleSpiked = false;
       continue;
     }
     const acceleration = {

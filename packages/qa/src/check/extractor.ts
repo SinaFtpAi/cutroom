@@ -218,7 +218,7 @@ export function pageExtractorSource(): string {
       if (hasClassToken(element, ['panel', 'card'])) {
         return 'panel';
       }
-      if (hasClassToken(element, ['band', 'shade', 'scrim', 'rule'])) {
+      if (hasClassToken(element, ['band', 'shade', 'scrim'])) {
         return 'band';
       }
       if (hasClassToken(element, ['shape'])) {
@@ -226,15 +226,28 @@ export function pageExtractorSource(): string {
       }
       return null;
     }
-    function insidePanel(element) {
+    function isLabelChip(element) {
+      var classes = element.classList;
+      for (var index = 0; index < classes.length; index += 1) {
+        var token = classes[index];
+        if (token === 'label' || /-label$/.test(token)) {
+          return true;
+        }
+      }
+      return false;
+    }
+    function panelAncestorSelector(element) {
       var current = element.parentElement;
       while (current && current !== document.body) {
         if (hasClassToken(current, ['panel', 'card'])) {
-          return true;
+          return selectorFor(current);
         }
         current = current.parentElement;
       }
-      return false;
+      return null;
+    }
+    function insidePanel(element) {
+      return panelAncestorSelector(element) !== null;
     }
     function collectRuns(line) {
       var runs = [];
@@ -403,9 +416,15 @@ export function pageExtractorSource(): string {
         // audit attributes. Derive the role from them so a real layer
         // page is audited without adding fixtures-only markup.
         if (classRole === 'panel') {
-          framingRole = text === '' ? 'shape' : 'panel';
+          // A card is always a panel even when its text lives in child
+          // spans, so directText is empty. A bare empty panel keeps its
+          // shape role so decorative panel boxes are not size-audited.
+          framingRole =
+            hasClassToken(element, ['card']) || text !== '' ? 'panel' : 'shape';
         } else if (classRole === 'band' || classRole === 'shape') {
           framingRole = classRole;
+        } else if (isLabelChip(element)) {
+          framingRole = 'label';
         } else if (
           text !== '' &&
           !isCaption &&
@@ -418,6 +437,12 @@ export function pageExtractorSource(): string {
       }
       if (framingRole !== null) {
         entry.framingRole = framingRole;
+        if (framingRole === 'label') {
+          var panelAncestor = panelAncestorSelector(element);
+          if (panelAncestor !== null) {
+            entry.parentPanelSelector = panelAncestor;
+          }
+        }
       }
       var matteAlphaAttr = element.getAttribute('data-matte-alpha');
       if (matteAlphaAttr !== null) {

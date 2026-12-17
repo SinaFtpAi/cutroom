@@ -212,6 +212,7 @@ function parseElement(value: unknown, label: string): PageElement {
     throw new Error(`${label}.framingRole must be label, panel, shape or band when present`);
   }
   const matteAlphaFraction = optionalNumber(record, 'matteAlphaFraction', label);
+  const parentPanelSelector = optionalString(record, 'parentPanelSelector', label);
   return {
     selector: stringField(record, 'selector', label),
     text: stringField(record, 'text', label),
@@ -231,6 +232,7 @@ function parseElement(value: unknown, label: string): PageElement {
     ...(captionBoxId === undefined ? {} : { captionBoxId }),
     ...(runs === undefined ? {} : { runs }),
     ...(framingRole === undefined ? {} : { framingRole }),
+    ...(parentPanelSelector === undefined ? {} : { parentPanelSelector }),
     ...(matteAlphaFraction === undefined ? {} : { matteAlphaFraction }),
   };
 }
@@ -282,10 +284,12 @@ function parseFraming(value: unknown, label: string): PageFramingFacts {
   const motionSamples = optionalArray(record, 'motionSamples', label)?.map((item, index) => {
     const itemLabel = `${label}.motionSamples[${String(index)}]`;
     const entry = recordOf(item, itemLabel);
+    const run = optionalString(entry, 'run', itemLabel);
     return {
       frame: numberField(entry, 'frame', itemLabel),
       x: numberField(entry, 'x', itemLabel),
       y: numberField(entry, 'y', itemLabel),
+      ...(run === undefined ? {} : { run }),
     };
   });
   let headTrack: PageFramingFacts['headTrack'];

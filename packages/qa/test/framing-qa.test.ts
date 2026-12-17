@@ -81,6 +81,32 @@ describe('auditLabelOverlaps (P7.13)', () => {
     ];
     expect(auditLabelOverlaps({ frame: 7, labels, shapes: [] })).toEqual([]);
   });
+
+  it('allows a label chip inside its own panel but flags another panel overlap', () => {
+    const labels = [
+      {
+        selector: '#chip',
+        rect: { x: 20, y: 20, width: 100, height: 40 },
+        parentPanelSelector: '#card',
+      },
+    ];
+    expect(
+      auditLabelOverlaps({
+        frame: 4,
+        labels,
+        shapes: [{ selector: '#card', rect: { x: 0, y: 0, width: 300, height: 200 } }],
+      }),
+    ).toEqual([]);
+    const findings = auditLabelOverlaps({
+      frame: 4,
+      labels,
+      shapes: [
+        { selector: '#card', rect: { x: 0, y: 0, width: 300, height: 200 } },
+        { selector: '#other-panel', rect: { x: 60, y: 10, width: 200, height: 100 } },
+      ],
+    });
+    expect(findings.map((item) => item.code)).toEqual([LABEL_PANEL_OVERLAP_CODE]);
+  });
 });
 
 describe('auditLabelSizes (P7.13)', () => {
@@ -219,6 +245,27 @@ describe('auditMotionJerk (P7.13)', () => {
     const findings = auditMotionJerk(spiked);
     expect(findings.map((item) => item.code)).toEqual([MOTION_JERK_CODE]);
     expect(findings[0]?.location?.frame).toBe(3);
+  });
+
+  it('restarts acceleration at a shot cut and across a frame gap', () => {
+    const cut = [
+      { frame: 0, x: 0, y: 0, run: 'L01\u00000' },
+      { frame: 1, x: 0, y: 0, run: 'L01\u00000' },
+      { frame: 2, x: 0, y: 0, run: 'L01\u00000' },
+      { frame: 3, x: 300, y: 0, run: 'L02\u00000' },
+      { frame: 4, x: 300, y: 0, run: 'L02\u00000' },
+      { frame: 5, x: 300, y: 0, run: 'L02\u00000' },
+    ];
+    expect(auditMotionJerk(cut)).toEqual([]);
+    const gap = [
+      { frame: 0, x: 0, y: 0 },
+      { frame: 1, x: 0, y: 0 },
+      { frame: 2, x: 0, y: 0 },
+      { frame: 10, x: 300, y: 0 },
+      { frame: 11, x: 300, y: 0 },
+      { frame: 12, x: 300, y: 0 },
+    ];
+    expect(auditMotionJerk(gap)).toEqual([]);
   });
 });
 

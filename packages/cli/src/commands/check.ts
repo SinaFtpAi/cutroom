@@ -681,18 +681,27 @@ function buildProductionFramingData(options: {
           lowerLipY: row.head_top + pageHeight * HEAD_TOP_TO_LOWER_LIP_SHARE,
         });
       }
-      motionSamples.push({ frame: row.f, x: row.x0, y: row.y0 });
+      motionSamples.push({
+        frame: row.f,
+        x: row.x0,
+        y: row.y0,
+        run: `${row.seg}\u0000${String(row.shot)}`,
+      });
     }
     const firstRow = camera.rows[0];
     if (firstRow !== undefined) {
       frameScales.push({ frame: 0, scale: firstRow.zoom });
     }
-    // Consecutive identical camera windows are a static picture hold.
+    // Consecutive identical camera windows within one shot are a static
+    // picture hold; a cut between shots ends the hold even with the same
+    // framing.
     let runStart = 0;
     const sameWindow = (
       left: CameraDocument['rows'][number],
       right: CameraDocument['rows'][number],
     ) =>
+      left.seg === right.seg &&
+      left.shot === right.shot &&
       left.layout === right.layout &&
       left.x0 === right.x0 &&
       left.y0 === right.y0 &&
@@ -1130,7 +1139,13 @@ function framingAuditFindings(
         );
       }
       if (element.framingRole === 'label') {
-        labels.push({ selector: element.selector, rect: element.rect });
+        labels.push({
+          selector: element.selector,
+          rect: element.rect,
+          ...(element.parentPanelSelector === undefined
+            ? {}
+            : { parentPanelSelector: element.parentPanelSelector }),
+        });
         sizes.push({
           selector: element.selector,
           kind: 'label',
@@ -1138,11 +1153,15 @@ function framingAuditFindings(
         });
       } else if (element.framingRole === 'panel') {
         shapes.push({ selector: element.selector, rect: element.rect });
-        sizes.push({
-          selector: element.selector,
-          kind: 'panel',
-          fontSizePx: element.style.fontSizePx,
-        });
+        // A panel container whose text lives in child labels has no direct
+        // text of its own, so its inherited font size is not panel text size.
+        if (element.text !== '') {
+          sizes.push({
+            selector: element.selector,
+            kind: 'panel',
+            fontSizePx: element.style.fontSizePx,
+          });
+        }
         const bottom = element.rect.y + element.rect.height;
         panelBottomY = panelBottomY === undefined ? bottom : Math.max(panelBottomY, bottom);
       } else if (element.framingRole === 'shape') {

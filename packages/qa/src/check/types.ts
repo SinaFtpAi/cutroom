@@ -106,6 +106,8 @@ export interface PageMotionSample {
   x: number;
   /** Vertical position in composition pixels. */
   y: number;
+  /** Contiguous shot key; acceleration restarts when the key changes at a cut. */
+  run?: string;
 }
 
 /** Per-frame head track values the lip and head gap guards read. */
@@ -179,6 +181,8 @@ export interface PageElement {
   runs?: readonly PageRun[];
   /** Framing role declared with `data-framing-role`, when present. */
   framingRole?: PageFramingRole;
+  /** Selector of the panel or card ancestor a nested label sits on. */
+  parentPanelSelector?: string;
   /** Matte alpha fraction declared with `data-matte-alpha`, 0 to 1. */
   matteAlphaFraction?: number;
 }

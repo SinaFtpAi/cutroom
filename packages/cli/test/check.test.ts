@@ -328,6 +328,62 @@ function writeCaptionFixtureBlock(editDir: string): void {
 }
 
 /**
+ * Builds steady camera rows for one shot: identical framing at every frame
+ * of the shot so the shot's hold and motion start from a known state.
+ *
+ * @param options - Shot segment, start frame, length and framing values.
+ * @returns One camera row per shot frame.
+ */
+function steadyCameraRows(options: {
+  seg: string;
+  shot: number;
+  startFrame: number;
+  frames: number;
+  layout: 'F' | 'S' | 'P';
+  zoom: number;
+  x0: number;
+  y0: number;
+  scale: number;
+}): Record<string, unknown>[] {
+  return Array.from({ length: options.frames }, (_, offset) => ({
+    f: options.startFrame + offset,
+    seg: options.seg,
+    line: options.seg,
+    layout: options.layout,
+    shot: options.shot,
+    shot_f0: options.startFrame,
+    zoom: options.zoom,
+    x0: options.x0,
+    y0: options.y0,
+    scale: options.scale,
+    eye: [540, 690],
+    head_top: 400,
+    head_cx: 540,
+    shoulder: 300,
+    personFree: false,
+  }));
+}
+
+/**
+ * Writes a persisted camera document and records it under the camera node
+ * in the fixture run state, so check derives framing facts from it.
+ *
+ * @param editDir - Fixture workspace root.
+ * @param rows - Valid camera rows spanning the fixture shots.
+ */
+function writeCameraDocument(editDir: string, rows: readonly Record<string, unknown>[]): void {
+  const cameraPath = join(editDir, 'camera.json');
+  writeFileSync(
+    cameraPath,
+    `${JSON.stringify({ fps: 30, frames: rows.length, rows }, null, 2)}\n`,
+    'utf8',
+  );
+  writeRunState(editDir, {
+    camera: { status: 'done', outputPaths: { camera: cameraPath } },
+  });
+}
+
+/**
  * Writes one persisted run state naming the current run's output paths,
  * the same file the runner saves under `.cutroom/runs/run-current/`.
  *
@@ -1410,8 +1466,118 @@ describe('cutroom check P7.13 seeded reel, framing and build faults', () => {
       expect(exitCode).toBe(1);
       const codes = envelope.findings.map((item) => item.code);
       expect(codes).toContain('CR-E7710');
-      expect(codes).toContain('CR-E7714');
+      expect(codes).toContain('CR-E7713');
+      expect(codes).not.toContain('CR-E7714');
       expect(codes).toContain('CR-E7721');
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
+  it('does not report CR-E7723 across a camera layout and zoom cut', async () => {
+    const dir = makeFramingWorkspace(FRAMING_PROBE);
+    try {
+      writeCameraDocument(dir, [
+        ...steadyCameraRows({
+          seg: 'L01',
+          shot: 0,
+          startFrame: 0,
+          frames: 60,
+          layout: 'F',
+          zoom: 1,
+          x0: 0,
+          y0: 0,
+          scale: 0.5,
+        }),
+        ...steadyCameraRows({
+          seg: 'L02',
+          shot: 0,
+          startFrame: 60,
+          frames: 60,
+          layout: 'S',
+          zoom: 1.5,
+          x0: 300,
+          y0: 0,
+          scale: 0.5,
+        }),
+      ]);
+      const { envelope } = await checkJson([dir], dir);
+      expect(envelope.findings.map((item) => item.code)).not.toContain('CR-E7723');
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
+  it('does not merge static holds across a cut with identical framing', async () => {
+    const dir = makeFramingWorkspace(FRAMING_PROBE);
+    try {
+      writeCameraDocument(dir, [
+        ...steadyCameraRows({
+          seg: 'L01',
+          shot: 0,
+          startFrame: 0,
+          frames: 60,
+          layout: 'F',
+          zoom: 1,
+          x0: 0,
+          y0: 0,
+          scale: 0.5,
+        }),
+        ...steadyCameraRows({
+          seg: 'L02',
+          shot: 0,
+          startFrame: 60,
+          frames: 60,
+          layout: 'F',
+          zoom: 1,
+          x0: 0,
+          y0: 0,
+          scale: 0.5,
+        }),
+      ]);
+      const { envelope } = await checkJson([dir], dir);
+      expect(envelope.findings.map((item) => item.code)).not.toContain('CR-E7722');
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
+  it('does not report CR-E7715 for a generated lower-third accent rule block', async () => {
+    const dir = makeWorkspace({
+      blocks: ['starter/lt-accent-rule'],
+      cueLines: [
+        '  - block: starter/lt-accent-rule',
+        '    at: { segment: L01 }',
+        '    layer: front',
+        '    vars: { name: "سارا رضایی", role: "مدیر محصول", accent: "#ff5a36" }',
+      ],
+    });
+    try {
+      const { envelope } = await checkJson([dir], dir);
+      expect(envelope.findings.map((item) => item.code)).not.toContain('CR-E7715');
+    } finally {
+      removeTempDir(dir);
+    }
+  }, 120_000);
+
+  it('classifies a generated card label chip as a label, not panel text', async () => {
+    const dir = makeWorkspace({
+      blocks: ['starter/callout-card'],
+      cueLines: [
+        '  - block: starter/callout-card',
+        '    at: { segment: L01 }',
+        '    layer: front',
+        '    vars: { label: "نکته", text: "جمله" }',
+      ],
+    });
+    try {
+      const { envelope } = await checkJson([dir], dir);
+      const codes = envelope.findings.map((item) => item.code);
+      expect(codes).toContain('CR-E7713');
+      expect(codes).not.toContain('CR-E7714');
+      expect(codes).not.toContain('CR-E7712');
+      const labelFinding = envelope.findings.find((item) => item.code === 'CR-E7713');
+      expect(String(labelFinding?.location?.selector)).toContain('label');
     } finally {
       removeTempDir(dir);
     }
