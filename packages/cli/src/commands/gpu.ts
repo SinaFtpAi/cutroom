@@ -316,9 +316,7 @@ function createBridgeExecutor(
     await mkdir(execution.outputDir, { recursive: true });
     await mkdir(tmpDir, { recursive: true });
     try {
-      // The bridge runner accepts a memory cap its spawn helper enforces;
-      // the CLI bridge shape omits it, so the option rides a subtype.
-      const bridgeOptions: ToolBridgeOptions & { memoryMb: number } = {
+      const bridgeOptions: ToolBridgeOptions = {
         tool: mapping.tool,
         operation: mapping.operation,
         params: execution.params,

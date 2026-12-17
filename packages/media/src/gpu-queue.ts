@@ -40,12 +40,33 @@ export const GPU_JOB_KINDS = ['matte', 'transcribe', 'depth', 'segment'] as cons
 export type GpuJobKind = (typeof GPU_JOB_KINDS)[number];
 
 /**
- * Default memory cap in megabytes for a queued GPU job that names none.
- * 4096 matches the media package frame-memory defaults; a job may name a
- * smaller (or larger) cap at submit time and the drain forwards it to the
- * executor, which applies it to the tool process.
+ * Default memory cap in megabytes for a queued `matte` job that names
+ * none. Each kind uses its own node cap (depth and segment 8192,
+ * transcribe 16384); this is the smallest per-kind default and the value
+ * the media package exported before per-kind caps existed. A job may name
+ * a smaller (or larger) cap at submit time and the drain forwards it to
+ * the executor, which applies it to the tool process.
  */
 export const DEFAULT_GPU_JOB_MEMORY_MB = 4096;
+
+/**
+ * Default memory cap in megabytes per allowlisted GPU kind when a
+ * submission omits `memoryMb`. Matte and transcribe equal their node caps
+ * (`MATTE_MEMORY_MB` 4096 in `packages/nodes/src/matte.ts` and
+ * `TRANSCRIBE_MEMORY_MB` 16384 in `packages/nodes/src/transcribe.ts`; the
+ * transcribe comment records 16 GB as the measured minimum for the torch
+ * runtime import under the cap). Depth and segment have no node yet; both
+ * tools load torch, and their READMEs document a 28.4M-parameter Small
+ * depth model (`py/tools/depth/README.md`) and a 0.9 GB SAM 2.1 hiera-large
+ * checkpoint with frames offloaded to CPU RAM (`py/tools/segment/README.md`),
+ * so 8 GB covers a beat run with headroom under the transcribe cap.
+ */
+const DEFAULT_MEMORY_MB_BY_KIND: Record<GpuJobKind, number> = {
+  matte: DEFAULT_GPU_JOB_MEMORY_MB,
+  transcribe: 16_384,
+  depth: 8192,
+  segment: 8192,
+};
 
 /** The one input port each allowlisted kind takes, per its tool contract. */
 const REQUIRED_INPUT_BY_KIND: Record<GpuJobKind, string> = {
@@ -119,7 +140,7 @@ export interface GpuJobSubmission {
   params: Record<string, unknown>;
   /** Workspace-relative output folder. */
   outputDir: string;
-  /** Memory cap in megabytes; {@link DEFAULT_GPU_JOB_MEMORY_MB} when omitted. */
+  /** Memory cap in megabytes; the kind's default cap when omitted. */
   memoryMb?: number;
   /** ISO submission timestamp; the current time when omitted. */
   createdAt?: string;
@@ -238,6 +259,23 @@ const GpuJobSubmissionSchema = z.strictObject({
   outputDir: z.string().min(1),
   memoryMb: z.number().int().positive().optional(),
   createdAt: z.string().min(1).optional(),
+});
+
+/**
+ * Boundary schema for one stored `submit` line. Unlike a submission, a
+ * stored job must already carry its id, timestamp and memory cap: a reader
+ * that generated fresh values would give a stored job a new id on every
+ * read, so its appended result would never match and every drain would run
+ * it again.
+ */
+const GpuJobStoredSchema = z.strictObject({
+  id: z.string().min(1).regex(JOB_ID_PATTERN),
+  kind: z.string().min(1),
+  inputs: z.record(z.string().min(1), z.string().min(1)),
+  params: z.record(z.string().min(1), z.unknown()),
+  outputDir: z.string().min(1),
+  memoryMb: z.number().int().positive(),
+  createdAt: z.string().min(1),
 });
 
 /** Boundary schema for one stored GPU job result. */
@@ -396,18 +434,33 @@ function unsafeParamProblem(
 }
 
 /**
- * Validates one untrusted job value (a submitter payload or a stored queue
- * line) into a {@link GpuJobRequest}, generating the id, timestamp and
- * default memory cap the submitter omitted. Every refusal is `CR-E9230`
- * with the exact problem named, and nothing is written by this function.
+ * The fields every GPU job value shares before semantic validation, for
+ * both an untrusted submission and a stored queue line.
+ */
+interface GpuJobFields {
+  kind: string;
+  inputs: Record<string, string>;
+  params: Record<string, unknown>;
+  outputDir: string;
+  createdAt?: string | undefined;
+}
+
+/**
+ * Parses one untrusted job value with its boundary schema, turning the
+ * first schema issue into a `CR-E9230` error with the issue path named.
  *
  * @param rawJob - The untrusted job value.
  * @param queuePath - Queue file the job targets, for finding data.
- * @returns The validated request.
- * @throws {CutroomError} `CR-E9230` when the job is invalid or unsafe.
+ * @param schema - The strict boundary schema the value must satisfy.
+ * @returns The schema-validated job fields.
+ * @throws {CutroomError} `CR-E9230` when the value does not match the schema.
  */
-function validateGpuJob(rawJob: unknown, queuePath: string): GpuJobRequest {
-  const parsed = GpuJobSubmissionSchema.safeParse(rawJob);
+function parseGpuJobPayload<T extends GpuJobFields>(
+  rawJob: unknown,
+  queuePath: string,
+  schema: z.ZodType<T>,
+): T {
+  const parsed = schema.safeParse(rawJob);
   if (!parsed.success) {
     const firstIssue = parsed.error.issues[0];
     const issuePath = firstIssue?.path.join('.') ?? 'request';
@@ -416,23 +469,37 @@ function validateGpuJob(rawJob: unknown, queuePath: string): GpuJobRequest {
       { queuePath, reason: 'schema-invalid', path: issuePath },
     );
   }
-  const submission = parsed.data;
-  if (!(GPU_JOB_KINDS as readonly string[]).includes(submission.kind)) {
+  return parsed.data;
+}
+
+/**
+ * Runs the semantic checks common to submissions and stored lines:
+ * allowlisted kind, the kind's one required input, workspace-relative
+ * paths, safe typed params and a parseable timestamp. Every refusal is
+ * `CR-E9230` naming the exact problem.
+ *
+ * @param job - Schema-validated job fields.
+ * @param queuePath - Queue file the job targets, for finding data.
+ * @returns The allowlisted job kind.
+ * @throws {CutroomError} `CR-E9230` when the job is unsafe or inconsistent.
+ */
+function validateGpuJobSemantics(job: GpuJobFields, queuePath: string): GpuJobKind {
+  if (!(GPU_JOB_KINDS as readonly string[]).includes(job.kind)) {
     throw invalidJobError(
-      `GPU job kind '${submission.kind}' is not allowlisted; allowed kinds are ${GPU_JOB_KINDS.join(', ')}.`,
-      { queuePath, reason: 'kind-not-allowlisted', kind: submission.kind },
+      `GPU job kind '${job.kind}' is not allowlisted; allowed kinds are ${GPU_JOB_KINDS.join(', ')}.`,
+      { queuePath, reason: 'kind-not-allowlisted', kind: job.kind },
     );
   }
-  const kind = submission.kind as GpuJobKind;
+  const kind = job.kind as GpuJobKind;
   const requiredInput = REQUIRED_INPUT_BY_KIND[kind];
-  const inputNames = Object.keys(submission.inputs);
+  const inputNames = Object.keys(job.inputs);
   if (inputNames.length !== 1 || inputNames[0] !== requiredInput) {
     throw invalidJobError(
       `A ${kind} GPU job takes exactly one '${requiredInput}' input; got ${inputNames.join(', ') || 'none'}.`,
       { queuePath, reason: 'inputs-do-not-match-kind', kind, inputs: inputNames },
     );
   }
-  for (const [inputName, inputPath] of Object.entries(submission.inputs)) {
+  for (const [inputName, inputPath] of Object.entries(job.inputs)) {
     const problem = workspacePathProblem(inputPath);
     if (problem !== undefined) {
       throw invalidJobError(`GPU job input ${inputName} ('${inputPath}') is refused: ${problem}.`, {
@@ -444,14 +511,14 @@ function validateGpuJob(rawJob: unknown, queuePath: string): GpuJobRequest {
       });
     }
   }
-  const outputProblem = workspacePathProblem(submission.outputDir);
+  const outputProblem = workspacePathProblem(job.outputDir);
   if (outputProblem !== undefined) {
     throw invalidJobError(
-      `GPU job output folder ('${submission.outputDir}') is refused: ${outputProblem}.`,
-      { queuePath, reason: 'unsafe-output-path', kind, outputDir: submission.outputDir },
+      `GPU job output folder ('${job.outputDir}') is refused: ${outputProblem}.`,
+      { queuePath, reason: 'unsafe-output-path', kind, outputDir: job.outputDir },
     );
   }
-  const paramsProblem = unsafeParamProblem(submission.params, '', 0, new Set());
+  const paramsProblem = unsafeParamProblem(job.params, '', 0, new Set());
   if (paramsProblem !== undefined) {
     throw invalidJobError(`GPU job params are refused: ${paramsProblem}.`, {
       queuePath,
@@ -459,22 +526,63 @@ function validateGpuJob(rawJob: unknown, queuePath: string): GpuJobRequest {
       kind,
     });
   }
-  if (submission.createdAt !== undefined && Number.isNaN(Date.parse(submission.createdAt))) {
-    throw invalidJobError(`GPU job timestamp '${submission.createdAt}' is not a valid date-time.`, {
+  if (job.createdAt !== undefined && Number.isNaN(Date.parse(job.createdAt))) {
+    throw invalidJobError(`GPU job timestamp '${job.createdAt}' is not a valid date-time.`, {
       queuePath,
       reason: 'invalid-created-at',
       kind,
-      createdAt: submission.createdAt,
+      createdAt: job.createdAt,
     });
   }
+  return kind;
+}
+
+/**
+ * Validates one untrusted submission into a {@link GpuJobRequest},
+ * generating the id, timestamp and kind default memory cap the submitter
+ * omitted. Every refusal is `CR-E9230` with the exact problem named, and
+ * nothing is written by this function.
+ *
+ * @param rawJob - The untrusted submission value.
+ * @param queuePath - Queue file the job targets, for finding data.
+ * @returns The validated request ready to store.
+ * @throws {CutroomError} `CR-E9230` when the job is invalid or unsafe.
+ */
+function validateGpuJobSubmission(rawJob: unknown, queuePath: string): GpuJobRequest {
+  const submission = parseGpuJobPayload(rawJob, queuePath, GpuJobSubmissionSchema);
+  const kind = validateGpuJobSemantics(submission, queuePath);
   return {
     id: submission.id ?? randomUUID(),
     kind,
     inputs: { ...submission.inputs },
     params: { ...submission.params },
     outputDir: submission.outputDir,
-    memoryMb: submission.memoryMb ?? DEFAULT_GPU_JOB_MEMORY_MB,
+    memoryMb: submission.memoryMb ?? DEFAULT_MEMORY_MB_BY_KIND[kind],
     createdAt: submission.createdAt ?? new Date().toISOString(),
+  };
+}
+
+/**
+ * Validates one stored `submit` line into a {@link GpuJobRequest} without
+ * filling any missing field: the id, timestamp and memory cap must already
+ * be present so the stored job keeps the same identity on every read.
+ *
+ * @param rawJob - The untrusted stored job value.
+ * @param queuePath - Queue file the line came from, for finding data.
+ * @returns The validated stored request.
+ * @throws {CutroomError} `CR-E9230` when the stored job is invalid or unsafe.
+ */
+function validateStoredGpuJob(rawJob: unknown, queuePath: string): GpuJobRequest {
+  const stored = parseGpuJobPayload(rawJob, queuePath, GpuJobStoredSchema);
+  const kind = validateGpuJobSemantics(stored, queuePath);
+  return {
+    id: stored.id,
+    kind,
+    inputs: { ...stored.inputs },
+    params: { ...stored.params },
+    outputDir: stored.outputDir,
+    memoryMb: stored.memoryMb,
+    createdAt: stored.createdAt,
   };
 }
 
@@ -559,17 +667,19 @@ export async function submitGpuJob(
   submission: unknown,
   options?: { signal?: AbortSignal | undefined },
 ): Promise<GpuJobRequest> {
-  const validatedRequest = validateGpuJob(submission, queuePath);
+  const validatedRequest = validateGpuJobSubmission(submission, queuePath);
   await appendQueueLine(queuePath, { type: 'submit', job: validatedRequest }, options?.signal);
   return validatedRequest;
 }
 
 /**
  * Reads the whole queue file into entries plus findings. A missing file is
- * an empty queue. Every line is re-validated: bad JSON, an unsafe stored
- * job, a duplicate job id, or a result for an unknown job becomes a
- * `CR-E9230` finding naming the line, and reading continues with the valid
- * lines, so one rogue line never blocks the honest jobs behind it.
+ * an empty queue. Every line is re-validated with the strict stored schema
+ * (id, createdAt and memoryMb are required, never generated on read): bad
+ * JSON, an unsafe stored job, a duplicate job id, or a result for an
+ * unknown job becomes a `CR-E9230` finding naming the line, and reading
+ * continues with the valid lines, so one rogue line never blocks the honest
+ * jobs behind it.
  *
  * @param queuePath - Queue file to read.
  * @param options - Optional abort signal checked before the read.
@@ -643,7 +753,7 @@ export async function readGpuQueue(
     if (lineRecord.type === 'submit') {
       let request: GpuJobRequest;
       try {
-        request = validateGpuJob(lineRecord.job, resolvedQueuePath);
+        request = validateStoredGpuJob(lineRecord.job, resolvedQueuePath);
       } catch (error) {
         if (error instanceof CutroomError) {
           findings.push(error.finding);
@@ -722,12 +832,14 @@ function jobFailedFinding(request: GpuJobRequest, cause: unknown): Finding {
 /**
  * Drains every pending job in the queue, strictly in submit order. Each job
  * runs only while the GPU lock is held (acquired per job, so a long queue
- * never holds the lock between jobs), through the supplied executor, and
- * its result is appended to the queue file before the next job starts, so
- * a drained job is never executed twice. Stored lines that fail validation
- * are reported and skipped, never executed. A job whose executor reports
- * failure findings, or throws, is recorded `failed` with those findings and
- * the drain continues with the next job.
+ * never holds the lock between jobs), through the supplied executor. After
+ * acquiring the lock the queue is re-read, so a job that another drain
+ * finished while this drain waited is skipped; the result is appended
+ * before the lock is released, so a drained job is never executed twice.
+ * Stored lines that fail validation are reported and skipped, never
+ * executed. A job whose executor reports failure findings, or throws, is
+ * recorded `failed` with those findings and the drain continues with the
+ * next job.
  *
  * @param queuePath - Queue file to drain.
  * @param options - Workspace, executor, locks and abort signal.
@@ -753,13 +865,22 @@ export async function drainGpuQueue(
       break;
     }
     const { request } = entry;
-    let execution: GpuJobExecution;
     const gpuLock = await locks.acquireGpu(signal ?? new AbortController().signal);
     try {
+      // Another drain may have finished this job while this drain waited for
+      // the GPU lock, so re-read the queue under the lock before running it.
+      const freshSnapshot = await readGpuQueue(queuePath, signal === undefined ? {} : { signal });
+      const freshEntry = freshSnapshot.entries.find(
+        (candidate) => candidate.request.id === request.id,
+      );
+      if (freshEntry?.status !== 'pending') {
+        continue;
+      }
       const absoluteInputs: Record<string, string> = {};
       for (const [inputName, inputPath] of Object.entries(request.inputs)) {
         absoluteInputs[inputName] = resolve(workspaceDir, inputPath);
       }
+      let execution: GpuJobExecution;
       try {
         execution = await options.executor({
           request,
@@ -779,24 +900,31 @@ export async function drainGpuQueue(
           ],
         };
       }
+      const executionFindings = execution.findings;
+      const resultFindings =
+        execution.ok || executionFindings.length > 0
+          ? executionFindings
+          : [
+              jobFailedFinding(
+                request,
+                new Error('the executor reported failure without a finding'),
+              ),
+            ];
+      const result: GpuJobResult = {
+        jobId: request.id,
+        status: execution.ok ? 'done' : 'failed',
+        outputs: { ...execution.outputs },
+        findings: resultFindings,
+        finishedAt: new Date().toISOString(),
+      };
+      // Append before releasing the GPU lock, so a waiting drain re-reads
+      // the finished entry and never executes the same job again.
+      await appendQueueLine(queuePath, { type: 'result', result }, signal);
+      results.push(result);
+      findings.push(...resultFindings);
     } finally {
       await gpuLock.release().catch(() => undefined);
     }
-    const executionFindings = execution.findings;
-    const resultFindings =
-      execution.ok || executionFindings.length > 0
-        ? executionFindings
-        : [jobFailedFinding(request, new Error('the executor reported failure without a finding'))];
-    const result: GpuJobResult = {
-      jobId: request.id,
-      status: execution.ok ? 'done' : 'failed',
-      outputs: { ...execution.outputs },
-      findings: resultFindings,
-      finishedAt: new Date().toISOString(),
-    };
-    await appendQueueLine(queuePath, { type: 'result', result }, signal);
-    results.push(result);
-    findings.push(...resultFindings);
   }
   return { results, findings };
 }

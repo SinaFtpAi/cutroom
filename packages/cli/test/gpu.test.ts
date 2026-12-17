@@ -233,6 +233,7 @@ describe('cutroom gpu drain', () => {
     expect(seenOptions[0]?.inputs).toEqual({ video: join(workspaceDir, 'footage/reel.mp4') });
     expect(seenOptions[0]?.params).toEqual({ device: 'auto' });
     expect(seenOptions[0]?.outDir).toBe(join(workspaceDir, 'gpu-out/matte'));
+    expect(seenOptions[0]?.memoryMb).toBe(4096);
     expect(heldDuringCalls).toEqual([true]);
     expect(locks.gpuHeld).toBe(false);
 
@@ -244,6 +245,37 @@ describe('cutroom gpu drain', () => {
     const status = await runGpuJson(['status']);
     const jobs = asArray(resultRecord(status.envelope).jobs, 'gpu status jobs');
     expect((jobs[0] as Record<string, unknown>).status).toBe('done');
+  });
+
+  it('forwards a --memory-mb override submitted through the CLI to the bridge runner', async () => {
+    const submitted = await runGpuJson([
+      'submit',
+      'matte',
+      '--input',
+      'video=footage/reel.mp4',
+      '--output-dir',
+      'gpu-out/matte',
+      '--memory-mb',
+      '6144',
+    ]);
+    expect(submitted.exitCode).toBe(0);
+    expect((resultRecord(submitted.envelope).job as Record<string, unknown>).memoryMb).toBe(6144);
+
+    const locks = new FakeLocks();
+    const seenOptions: ToolBridgeOptions[] = [];
+    const toolRunner = (options: ToolBridgeOptions): Promise<ToolBridgeResult> => {
+      seenOptions.push(options);
+      return Promise.resolve({ ok: true, outputs: {}, findings: [] });
+    };
+
+    const outcome = await gpuDrainCommand(
+      {},
+      { cwd: workspaceDir, env: {}, repoRoot: workspaceDir, locks, toolRunner },
+    );
+
+    expect(outcome.findings).toEqual([]);
+    expect(seenOptions).toHaveLength(1);
+    expect(seenOptions[0]?.memoryMb).toBe(6144);
   });
 
   it('records a failed result and surfaces the tool finding when the bridge call fails', async () => {

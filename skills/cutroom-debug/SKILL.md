@@ -23,7 +23,7 @@ Use this skill when a Cutroom command fails or a finding is unclear. Come back t
 3. Check the machine when the code starts with `E9`, `W9` or `I9`.
    - Run `cutroom doctor --json`; project-local fixes can use `cutroom doctor --fix`.
    - Treat a headless browser failure (`CR-E9117` or a Playwright/Chromium crash) as a hard stop with the exact error: never skip stills and continue blind (automated hard-stop enforcement in `cutroom check` is planned in `P7.13`).
-   - Do not work around sandboxed GPU access with ad-hoc shell commands; a typed, allowlisted host GPU queue under the existing GPU lock is planned in `P8.14`.
+   - Do not work around sandboxed GPU access with ad-hoc shell commands; submit a typed, allowlisted job with `cutroom gpu submit <matte|transcribe|depth|segment> --input <name>=<path> [--param name=value ...] [--memory-mb <n>]`, check it with `cutroom gpu status`, and let `cutroom gpu drain` run pending jobs on the host under the existing GPU lock.
    - System install commands in doctor findings are printed for a person to run; never install packages yourself.
    - Done when `cutroom doctor` exits 0 or every remaining error is outside your task and recorded in the report.
 
@@ -72,6 +72,9 @@ Node engine codes `CR-E1210` to `CR-E1214` live under `cutroom-presets`: fix the
 | `CR-E9125` | Lock directory cannot be created or written | Create the named lock directories writable, then `cutroom doctor`.                                                   |
 | `CR-E9220` | Bench fixture or report data is invalid     | Fix `bench/fixtures.yaml` or delete the invalid report, then rerun `cutroom bench`.                                  |
 | `CR-E9221` | Bench report could not be written           | Fix the `bench/` path and permissions, then rerun `cutroom bench`.                                                   |
+| `CR-E9230` | GPU queue job is invalid or unsafe          | Submit an allowlisted kind with typed params and workspace-relative paths; never put a shell command in a job.       |
+| `CR-E9231` | GPU queue file could not be read or written | Check the `.cutroom/gpu-queue.jsonl` path and permissions, then run the command again.                               |
+| `CR-E9232` | GPU queue job failed to run                 | Read the job failure finding in `cutroom gpu status`, fix the tool or its inputs, then resubmit.                     |
 | `CR-E9301` | Agent changed a file outside its station    | Change only station files: `edit.yaml`, `script.yaml`, `edit/choices.json`, `edit/segments.yaml`, caption overrides. |
 | `CR-E9350` | Unknown action                              | Run `cutroom action` with no name to list registry action names.                                                     |
 | `CR-E9351` | Invalid action input                        | Match the input to the action schema from `GET /api/actions`.                                                        |

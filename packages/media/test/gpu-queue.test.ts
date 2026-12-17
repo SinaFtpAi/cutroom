@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -78,6 +78,42 @@ async function refusalCode(promise: Promise<unknown>): Promise<string> {
 }
 
 /**
+ * Waits until a condition holds, failing after about 200 ms so a missing
+ * transition never hangs the test run.
+ *
+ * @param condition - Predicate polled between short timer ticks.
+ */
+async function waitFor(condition: () => boolean): Promise<void> {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    if (condition()) {
+      return;
+    }
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 1);
+    });
+  }
+  throw new Error('expected condition did not become true in time');
+}
+
+/**
+ * Builds a promise with an explicit resolver for gating concurrent tests.
+ *
+ * @returns The pending promise and its resolve function.
+ */
+function deferredVoid(): { promise: Promise<void>; resolve: () => void } {
+  let resolvePromise: (() => void) | undefined;
+  const promise = new Promise<void>((resolve) => {
+    resolvePromise = resolve;
+  });
+  return {
+    promise,
+    resolve: () => {
+      resolvePromise?.();
+    },
+  };
+}
+
+/**
  * Fake machine locks recording whether the GPU lock is held right now,
  * so a drain test can prove execution happens only inside the lock.
  */
@@ -86,6 +122,17 @@ class FakeLocks implements Locks {
   gpuHeld = false;
   /** Number of times the GPU lock was taken. */
   gpuAcquisitions = 0;
+  /** Pending acquirers waiting for the GPU lock to release. */
+  private readonly gpuWaiters: (() => void)[] = [];
+
+  /**
+   * Number of GPU lock acquirers currently waiting on the held lock.
+   *
+   * @returns Count of queued GPU lock requests.
+   */
+  waitingGpuAcquirers(): number {
+    return this.gpuWaiters.length;
+  }
 
   /**
    * Takes the fake heavy lock (never used by the queue drain).
@@ -97,19 +144,33 @@ class FakeLocks implements Locks {
   }
 
   /**
-   * Takes the fake GPU lock and marks it held until release.
+   * Takes the fake GPU lock, queueing behind an existing holder so
+   * overlapping drains serialize the way the real file lock does.
    *
    * @returns The held fake GPU lock.
    */
   acquireGpu(): Promise<LockHandle> {
-    this.gpuHeld = true;
     this.gpuAcquisitions += 1;
-    return Promise.resolve({
-      path: 'fake-gpu.lock',
-      release: (): Promise<void> => {
-        this.gpuHeld = false;
-        return Promise.resolve();
-      },
+    return new Promise((resolveLock) => {
+      const grant = (): void => {
+        this.gpuHeld = true;
+        resolveLock({
+          path: 'fake-gpu.lock',
+          release: (): Promise<void> => {
+            this.gpuHeld = false;
+            const next = this.gpuWaiters.shift();
+            if (next !== undefined) {
+              next();
+            }
+            return Promise.resolve();
+          },
+        });
+      };
+      if (this.gpuHeld) {
+        this.gpuWaiters.push(grant);
+      } else {
+        grant();
+      }
     });
   }
 
@@ -161,6 +222,25 @@ describe('gpu queue submit', () => {
     expect(request.id).toMatch(/^[0-9a-f-]{36}$/);
     expect(request.createdAt).not.toBe('');
   });
+
+  it.each([
+    { kind: 'matte', inputs: { video: 'footage/reel.mp4' }, memoryMb: 4096 },
+    { kind: 'transcribe', inputs: { audio: 'audio/take.wav' }, memoryMb: 16_384 },
+    { kind: 'depth', inputs: { video: 'footage/reel.mp4' }, memoryMb: 8192 },
+    { kind: 'segment', inputs: { video: 'footage/reel.mp4' }, memoryMb: 8192 },
+  ] as const)(
+    'uses the node default memory cap for a $kind job when memoryMb is omitted',
+    async (testCase) => {
+      const request = await submitGpuJob(queuePath, {
+        kind: testCase.kind,
+        inputs: testCase.inputs,
+        params: {},
+        outputDir: `gpu-out/${testCase.kind}`,
+      });
+
+      expect(request.memoryMb).toBe(testCase.memoryMb);
+    },
+  );
 
   it('refuses a kind outside the allowlist and writes nothing', async () => {
     const code = await refusalCode(
@@ -317,6 +397,34 @@ describe('gpu queue drain', () => {
     expect(seenMemoryMb).toEqual([2048]);
   });
 
+  it('executes a pending job once when two drains overlap', async () => {
+    await submitValidMatteJob();
+    const locks = new FakeLocks();
+    const firstExecutionStarted = deferredVoid();
+    const finishFirstExecution = deferredVoid();
+    let executions = 0;
+    const executor = async (): Promise<GpuJobExecution> => {
+      executions += 1;
+      if (executions === 1) {
+        firstExecutionStarted.resolve();
+        await finishFirstExecution.promise;
+      }
+      return { ok: true, outputs: {}, findings: [] };
+    };
+
+    const firstDrain = drainGpuQueue(queuePath, { workspaceDir, executor, locks });
+    await firstExecutionStarted.promise;
+    const secondDrain = drainGpuQueue(queuePath, { workspaceDir, executor, locks });
+    await waitFor(() => locks.waitingGpuAcquirers() === 1);
+    finishFirstExecution.resolve();
+    const [first, second] = await Promise.all([firstDrain, secondDrain]);
+
+    expect(executions).toBe(1);
+    expect(first.results.map((result) => result.jobId)).toEqual(['job-matte-1']);
+    expect(second.results).toEqual([]);
+    expect(locks.gpuHeld).toBe(false);
+  });
+
   it('writes a structured failed result when the executor reports failure findings', async () => {
     await submitValidMatteJob();
     const locks = new FakeLocks();
@@ -397,6 +505,28 @@ describe('gpu queue read', () => {
     expect(snapshot.entries.map((entry) => entry.request.id)).toEqual(['job-matte-1']);
     expect(snapshot.findings.map((item) => item.code)).toEqual([GPU_QUEUE_INVALID_CODE]);
     expect(snapshot.findings[0]?.data?.line).toBe(2);
+  });
+
+  it('refuses a stored submit line that omits id, createdAt or memoryMb', async () => {
+    mkdirSync(join(workspaceDir, '.cutroom'), { recursive: true });
+    const completeJob = {
+      id: 'job-stored-1',
+      kind: 'matte',
+      inputs: { video: 'footage/reel.mp4' },
+      params: {},
+      outputDir: 'gpu-out/matte',
+      memoryMb: 4096,
+      createdAt: '2026-12-17T00:00:00.000Z',
+    };
+    for (const field of ['id', 'createdAt', 'memoryMb'] as const) {
+      const job = Object.fromEntries(Object.entries(completeJob).filter(([key]) => key !== field));
+      writeFileSync(queuePath, `${JSON.stringify({ type: 'submit', job })}\n`);
+      const snapshot = await readGpuQueue(queuePath);
+
+      expect(snapshot.entries).toEqual([]);
+      expect(snapshot.findings.map((item) => item.code)).toEqual([GPU_QUEUE_INVALID_CODE]);
+      expect(snapshot.findings[0]?.data?.path).toBe(field);
+    }
   });
 
   it('exposes registered codes for invalid jobs, IO failures and failed jobs', () => {
