@@ -145,21 +145,9 @@ function stageDurationSeconds(stage: StageSpec, perEditUnits: number): number {
 }
 
 /**
- * Builds the deterministic memory peak for one job, inside its declared
- * cap. A seeded over-cap sample in the evaluator test proves the check
- * catches a violated cap.
- *
- * @param capMb - Declared memory cap.
- * @param ordinal - Stable job ordinal for variation.
- * @returns Peak megabytes.
- */
-function simulatedPeakMb(capMb: number, ordinal: number): number {
-  const fraction = 0.55 + (ordinal % 5) * 0.04;
-  return Math.min(capMb, Math.round(capMb * fraction));
-}
-
-/**
  * Creates one mutable simulation job record from stage and project facts.
+ * Its peak starts at zero and is replaced by a real child-process peak
+ * measured during the soak; the simulation never invents a clamped value.
  *
  * @param input - Identity, schedule and resource facts.
  * @returns The job ready for the tick loop.
@@ -177,7 +165,6 @@ export function makeSimJob(input: {
   durationSeconds: number;
   memoryCapMb: number;
   outputMb: number;
-  ordinal: number;
 }): SimJob {
   const nodeIds = Array.from({ length: NODES_PER_JOB }, (_value, index) => `n${String(index + 1)}`);
   return {
@@ -196,7 +183,7 @@ export function makeSimJob(input: {
     nodeIds,
     nodeExecutions: [],
     completions: 0,
-    peakMb: simulatedPeakMb(input.memoryCapMb, input.ordinal),
+    peakMb: 0,
     memoryCapMb: input.memoryCapMb,
     etaSeconds: null,
     killed: false,
@@ -235,8 +222,56 @@ export function queueView(job: SimJob, originMs: number): QueueJobView {
 }
 
 /**
- * Reads the rolling-hour slot seconds per project for one pool, counting
- * completed jobs and live running progress as the SQL claim does.
+ * One run row from the SQL window (`runs` joined to its job): the real
+ * `projectSlotSeconds` and the in-memory simulation share this shape.
+ */
+export interface SlotRunSample {
+  pool: JobPool;
+  projectId: string | null;
+  startedAtSeconds: number;
+  /** Null while the run is still open; `now` stands in for it, as in SQL. */
+  endedAtSeconds: number | null;
+}
+
+/**
+ * Mirrors `projectSlotSeconds` SQL exactly over run samples: the window
+ * starts at `currentSeconds - 3600` on `r.started_at`, the sum is
+ * `coalesce(ended_at, now) - started_at`, and projects with null ids are
+ * excluded. Kept beside the simulation so a differential test can compare
+ * it with the real database query.
+ *
+ * @param runs - Run samples of every pool.
+ * @param pool - Pool being claimed.
+ * @param currentSeconds - Logical now.
+ * @returns Slot seconds by project id.
+ */
+export function slotSecondsFromRuns(
+  runs: readonly SlotRunSample[],
+  pool: JobPool,
+  currentSeconds: number,
+): Map<string, number> {
+  const windowStart = currentSeconds - 3600;
+  const used = new Map<string, number>();
+  for (const run of runs) {
+    if (run.pool !== pool || run.projectId === null) {
+      continue;
+    }
+    if (run.startedAtSeconds < windowStart) {
+      continue;
+    }
+    const endedAt = run.endedAtSeconds ?? currentSeconds;
+    const elapsed = endedAt - run.startedAtSeconds;
+    used.set(run.projectId, (used.get(run.projectId) ?? 0) + elapsed);
+  }
+  return used;
+}
+
+/**
+ * Reads the rolling-hour slot seconds per project for one pool, exactly
+ * matching the SQL claim window: runs whose `started_at` is at or after
+ * `now - 1 hour`, summed as `ended_at - started_at` (or `now - started_at`
+ * while open), never a completed job's full duration after its finish
+ * left the window.
  *
  * @param jobs - All simulation jobs.
  * @param pool - Pool being claimed.
@@ -248,26 +283,28 @@ export function rollingSlotSeconds(
   pool: JobPool,
   currentSeconds: number,
 ): Map<string, number> {
-  const used = new Map<string, number>();
+  const runs: SlotRunSample[] = [];
   for (const job of jobs) {
-    if (job.pool !== pool || job.state === 'queued' || job.state === 'failed') {
+    if (job.pool !== pool || job.startedAtSeconds < 0) {
       continue;
     }
-    if (job.finishedAtSeconds !== null) {
-      if (job.finishedAtSeconds > currentSeconds - 3600) {
-        used.set(job.projectId, (used.get(job.projectId) ?? 0) + job.durationSeconds);
-      }
-      continue;
-    }
-    if (job.state === 'leased' && !job.dead && job.startedAtSeconds >= 0) {
-      const elapsed = Math.min(
-        job.durationSeconds,
-        Math.max(0, currentSeconds - job.startedAtSeconds),
-      );
-      used.set(job.projectId, (used.get(job.projectId) ?? 0) + elapsed);
+    if (job.state === 'done' && job.finishedAtSeconds !== null) {
+      runs.push({
+        pool: job.pool,
+        projectId: job.projectId,
+        startedAtSeconds: job.startedAtSeconds,
+        endedAtSeconds: job.finishedAtSeconds,
+      });
+    } else if (job.state === 'leased' && !job.dead) {
+      runs.push({
+        pool: job.pool,
+        projectId: job.projectId,
+        startedAtSeconds: job.startedAtSeconds,
+        endedAtSeconds: null,
+      });
     }
   }
-  return used;
+  return slotSecondsFromRuns(runs, pool, currentSeconds);
 }
 
 /** Seed result handed back to the scheduler simulation loop. */
@@ -291,7 +328,6 @@ export function buildScenarioJobs(drill: OperatorDrillResult): ScenarioJobs {
   const edits: SoakEditObservation[] = [];
   const jobs: SimJob[] = [];
   const editRecords: { id: string; project: SimProject; title: string }[] = [];
-  let jobOrdinal = 0;
 
   for (let index = 0; index < SOAK_CONSTANTS.editCount; index += 1) {
     const project = editProjects[index];
@@ -305,7 +341,6 @@ export function buildScenarioJobs(drill: OperatorDrillResult): ScenarioJobs {
   }
   for (const [editIndex, edit] of editRecords.entries()) {
     for (const stage of STAGES) {
-      jobOrdinal += 1;
       // Mark one early transcribe job per project urgent so the queue has
       // real contested urgent claims; edit order interleaves the projects.
       const priority = stage.name === 'transcribe' && editIndex < 3 ? 3 : 1;
@@ -323,7 +358,6 @@ export function buildScenarioJobs(drill: OperatorDrillResult): ScenarioJobs {
           durationSeconds: stageDurationSeconds(stage, edit.project.perEditUnits),
           memoryCapMb: stage.memoryCapMb,
           outputMb: stage.outputMb,
-          ordinal: jobOrdinal,
         }),
       );
     }
@@ -344,11 +378,28 @@ export function buildScenarioJobs(drill: OperatorDrillResult): ScenarioJobs {
       durationSeconds: 1200,
       memoryCapMb: 2048,
       outputMb: 120,
-      ordinal: STAGES.length * SOAK_CONSTANTS.editCount + 1,
+    }),
+  );
+  // Foreground light work arriving inside the pressure window so the
+  // pressure check sees allowed foreground claims alongside blocked heavy
+  // and background candidates instead of passing with an empty window.
+  jobs.push(
+    makeSimJob({
+      id: 'pressure-foreground-maintenance',
+      projectId: projects[0]?.id ?? DRILL_PROJECT_IDS[0],
+      editId: edits[0]?.id ?? 'edit-1',
+      pool: 'light',
+      kind: 'ingest',
+      stageName: 'ingest',
+      priority: 1,
+      background: false,
+      createdAtSeconds: pressureStartSeconds + 60,
+      durationSeconds: 300,
+      memoryCapMb: 512,
+      outputMb: 2,
     }),
   );
   for (const [index, project] of projects.entries()) {
-    jobOrdinal += 1;
     jobs.push(
       makeSimJob({
         id: `background-learning-${String(index + 1)}`,
@@ -363,7 +414,6 @@ export function buildScenarioJobs(drill: OperatorDrillResult): ScenarioJobs {
         durationSeconds: 600,
         memoryCapMb: 512,
         outputMb: 5,
-        ordinal: jobOrdinal,
       }),
     );
   }

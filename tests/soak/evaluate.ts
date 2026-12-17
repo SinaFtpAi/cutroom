@@ -70,9 +70,13 @@ export function evaluateSoakReport(observation: SoakObservation): SoakReport {
     ),
   );
 
-  // 2. Pressure backoff: no heavy or background claim while blocked.
-  const pressureViolations = observation.claims.filter(
-    (claim) => claim.pressureBlocked && (claim.pool === 'heavy' || claim.background),
+  // 2. Pressure backoff: pressure time comes from observed ticks, both
+  // blocked candidate kinds exist, claims during pressure are foreground
+  // non-heavy work, and no forbidden claim lands while pressure is on.
+  const observedPressureSeconds = observation.pressureTicks * observation.clockTickSeconds;
+  const pressureClaims = observation.claims.filter((claim) => claim.pressureBlocked);
+  const pressureViolations = pressureClaims.filter(
+    (claim) => claim.pool === 'heavy' || claim.background,
   );
   const blockedHeavy = observation.blockedCandidates.filter(
     (candidate) => candidate.pool === 'heavy',
@@ -84,11 +88,16 @@ export function evaluateSoakReport(observation: SoakObservation): SoakReport {
     check(
       'pressure-backoff',
       'No heavy or background claim during pressure',
-      observation.pressureSeconds >= SOAK_CONSTANTS.pressureHours * 3600 &&
-        pressureViolations.length === 0,
-      `${String(observation.pressureSeconds)} s pressure simulated, ${String(pressureViolations.length)} forbidden claims, ${String(blockedHeavy)} heavy and ${String(blockedBackground)} background candidates held back.`,
+      observedPressureSeconds >= SOAK_CONSTANTS.pressureHours * 3600 &&
+        pressureClaims.length > 0 &&
+        pressureViolations.length === 0 &&
+        blockedHeavy > 0 &&
+        blockedBackground > 0,
+      `${String(observedPressureSeconds)} s pressure observed over ${String(observation.pressureTicks)} ticks, ${String(pressureClaims.length)} allowed foreground claims, ${String(pressureViolations.length)} forbidden claims, ${String(blockedHeavy)} heavy and ${String(blockedBackground)} background candidates held back.`,
       {
-        pressureSeconds: observation.pressureSeconds,
+        pressureSeconds: observedPressureSeconds,
+        pressureTicks: observation.pressureTicks,
+        pressureClaims: pressureClaims.length,
         forbiddenClaims: pressureViolations.length,
         blockedHeavyCandidates: blockedHeavy,
         blockedBackgroundCandidates: blockedBackground,
@@ -140,10 +149,12 @@ export function evaluateSoakReport(observation: SoakObservation): SoakReport {
     ),
   );
 
-  // 4. Memory caps: no measured process peak above its declared cap.
+  // 4. Memory caps: real server, worker and child-process peaks stay
+  // under their caps; all three roles must have at least one sample.
   const memoryViolations = observation.memorySamples.filter(
     (sample) => sample.peakMb > sample.capMb,
   );
+  const memoryRoles = new Set(observation.memorySamples.map((sample) => sample.role));
   const maxPeakMb = observation.memorySamples.reduce(
     (maximum, sample) => Math.max(maximum, sample.peakMb),
     0,
@@ -152,59 +163,87 @@ export function evaluateSoakReport(observation: SoakObservation): SoakReport {
     check(
       'memory-caps',
       'No process over its memory cap',
-      observation.memorySamples.length > 0 && memoryViolations.length === 0,
-      `${String(observation.memorySamples.length)} process samples, ${String(memoryViolations.length)} over cap, highest peak ${String(maxPeakMb)} MB.`,
+      observation.memorySamples.length > 0 &&
+        memoryRoles.has('server') &&
+        memoryRoles.has('worker') &&
+        memoryRoles.has('child') &&
+        memoryViolations.length === 0,
+      `${String(observation.memorySamples.length)} real process samples across ${String(memoryRoles.size)} roles, ${String(memoryViolations.length)} over cap, highest peak ${String(maxPeakMb)} MB.`,
       {
         samples: observation.memorySamples.length,
+        roles: memoryRoles.size,
         overCap: memoryViolations.length,
         maxPeakMb,
       },
     ),
   );
 
-  // 5. Disk reserve: free disk never crossed the configured reserve.
+  // 5. Disk reserve: real sampled free space never crossed the configured
+  // reserve, real output bytes were written, and the server's admission
+  // path both admitted work and refused an oversized request.
+  const disk = observation.disk;
   checks.push(
     check(
       'disk-reserve',
       'Disk reserve never crossed',
-      observation.disk.initialFreeBytes >= observation.disk.reserveBytes &&
-        observation.disk.minFreeBytes >= observation.disk.reserveBytes,
-      `minimum free ${String(observation.disk.minFreeBytes)} bytes against reserve ${String(observation.disk.reserveBytes)} bytes after ${String(observation.disk.outputsWrittenBytes)} output bytes.`,
+      disk.samples > 0 &&
+        disk.initialFreeBytes >= disk.reserveBytes &&
+        disk.minFreeBytes >= disk.reserveBytes &&
+        disk.outputsWrittenBytes > 0 &&
+        disk.admissionChecks > 0 &&
+        disk.admissionRefusals > 0,
+      `${String(disk.samples)} free-space samples, minimum free ${String(disk.minFreeBytes)} bytes against reserve ${String(disk.reserveBytes)} bytes after ${String(disk.outputsWrittenBytes)} output bytes, ${String(disk.admissionChecks)} admissions checked and ${String(disk.admissionRefusals)} refused.`,
       {
-        minFreeBytes: observation.disk.minFreeBytes,
-        reserveBytes: observation.disk.reserveBytes,
-        outputsWrittenBytes: observation.disk.outputsWrittenBytes,
+        samples: disk.samples,
+        minFreeBytes: disk.minFreeBytes,
+        reserveBytes: disk.reserveBytes,
+        outputsWrittenBytes: disk.outputsWrittenBytes,
+        admissionChecks: disk.admissionChecks,
+        admissionRefusals: disk.admissionRefusals,
       },
     ),
   );
 
-  // 6. Fair share: the largest equal-priority project group stays within 20%.
+  // 6. Fair share: every equal-priority project group (two or more
+  // projects) stays within 20% of its own mean slot-time.
   const groups = new Map<string, typeof observation.projects>();
   for (const project of observation.projects) {
     const group = groups.get(project.priority) ?? [];
     group.push(project);
     groups.set(project.priority, group);
   }
-  const fairGroup =
-    [...groups.values()]
-      .filter((group) => group.length >= 2)
-      .sort((left, right) => right.length - left.length)[0] ?? [];
-  const fairTotal = fairGroup.reduce((sum, project) => sum + project.slotSeconds, 0);
-  const fairMean = fairGroup.length === 0 ? 0 : fairTotal / fairGroup.length;
-  const maxDeviation =
-    fairMean === 0
-      ? 1
-      : Math.max(
-          ...fairGroup.map((project) => Math.abs(project.slotSeconds - fairMean) / fairMean),
-        );
+  const fairGroups = [...groups.values()].filter((group) => group.length >= 2);
+  let fairProjects = 0;
+  let fairTotal = 0;
+  let maxDeviation = 0;
+  const groupEvidence: string[] = [];
+  let fairGroupsPass = fairGroups.length > 0;
+  for (const group of fairGroups) {
+    const total = group.reduce((sum, project) => sum + project.slotSeconds, 0);
+    const mean = total / group.length;
+    const deviation =
+      mean === 0
+        ? 1
+        : Math.max(...group.map((project) => Math.abs(project.slotSeconds - mean) / mean));
+    fairProjects += group.length;
+    fairTotal += total;
+    maxDeviation = Math.max(maxDeviation, deviation);
+    if (total <= 0 || deviation > SOAK_CONSTANTS.fairShareTolerance) {
+      fairGroupsPass = false;
+    }
+    groupEvidence.push(
+      `${group[0]?.priority ?? 'unknown'}: ${group.map((project) => `${project.name}=${String(project.slotSeconds)}s`).join(', ')} (${(deviation * 100).toFixed(1)}%)`,
+    );
+  }
   checks.push(
     check(
       'fair-share',
       'Equal-priority projects share slot-time within 20 percent',
-      fairGroup.length >= 2 && fairTotal > 0 && maxDeviation <= SOAK_CONSTANTS.fairShareTolerance,
-      `${String(fairGroup.length)} equal-priority projects, slot-second shares ${fairGroup.map((project) => `${project.name}=${String(project.slotSeconds)}s`).join(', ')}, max deviation ${(maxDeviation * 100).toFixed(1)}%.`,
+      fairGroupsPass,
+      `${String(fairGroups.length)} equal-priority groups, ${String(fairProjects)} projects: ${groupEvidence.join('; ')}; max deviation ${(maxDeviation * 100).toFixed(1)}%.`,
       {
-        projects: fairGroup.length,
+        groups: fairGroups.length,
+        projects: fairProjects,
         totalSlotSeconds: fairTotal,
         maxDeviationFraction: Number(maxDeviation.toFixed(4)),
       },
@@ -274,6 +313,7 @@ export function evaluateSoakReport(observation: SoakObservation): SoakReport {
       'event-stream-reconnect',
       'Event streams reconnect',
       observation.serverRestarts >= SOAK_CONSTANTS.serverRestarts &&
+        stream.restartProcessVerified &&
         stream.disconnects >= 1 &&
         stream.reconnects === stream.disconnects &&
         stream.missedEvents === 0 &&
@@ -282,6 +322,7 @@ export function evaluateSoakReport(observation: SoakObservation): SoakReport {
       `${String(stream.disconnects)} disconnects, ${String(stream.reconnects)} reconnects, ${String(stream.replayedEvents)} replayed, ${String(stream.missedEvents)} missed, ${String(stream.resyncs)} resyncs, ${String(observation.serverRestarts)} server restart.`,
       {
         serverRestarts: observation.serverRestarts,
+        restartProcessVerified: stream.restartProcessVerified,
         disconnects: stream.disconnects,
         reconnects: stream.reconnects,
         replayedEvents: stream.replayedEvents,
@@ -297,9 +338,12 @@ export function evaluateSoakReport(observation: SoakObservation): SoakReport {
     check(
       'api-p95',
       'API p95 under 300 ms during the soak',
-      observation.apiLatenciesMs.length > 0 && latencyP95 <= SOAK_CONSTANTS.apiP95LimitMs,
-      `${String(observation.apiLatenciesMs.length)} API requests, p95 ${latencyP95.toFixed(2)} ms (limit ${String(SOAK_CONSTANTS.apiP95LimitMs)} ms).`,
+      observation.apiMeasurement === 'during-soak' &&
+        observation.apiLatenciesMs.length > 0 &&
+        latencyP95 <= SOAK_CONSTANTS.apiP95LimitMs,
+      `${String(observation.apiLatenciesMs.length)} ${observation.apiMeasurement} API requests, p95 ${latencyP95.toFixed(2)} ms (limit ${String(SOAK_CONSTANTS.apiP95LimitMs)} ms).`,
       {
+        duringSoak: observation.apiMeasurement === 'during-soak',
         requests: observation.apiLatenciesMs.length,
         p95Ms: Number(latencyP95.toFixed(2)),
         limitMs: SOAK_CONSTANTS.apiP95LimitMs,
@@ -319,6 +363,7 @@ export function evaluateSoakReport(observation: SoakObservation): SoakReport {
     projects: observation.projects.length,
     operators: observation.operators.length,
     edits: observation.edits.length,
+    drafts: observation.drafts.length,
     jobs: observation.jobs.length,
     kills: observation.kills.length,
     serverRestarts: observation.serverRestarts,

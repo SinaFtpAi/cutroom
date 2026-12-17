@@ -1,195 +1,387 @@
-import {
-  BoundedEventLog,
-  EventHub,
-  StaticProjectMemberships,
-} from '../../packages/server/src/index.js';
-import type { EventViewer, Subscription } from '../../packages/server/src/index.js';
-
-import type { SimJob } from './scenario.js';
+import { loginOperator } from './http-client.js';
+import type { OperatorSession } from './http-client.js';
+import { SoakServerProcess } from './server-process.js';
 import type { SoakEventStreamObservation } from './types.js';
 
+const PROBE_PROJECT_ID = '0193b0c4-7a2e-7c3d-8f00-0000000000a1';
+
+/** One parsed SSE frame from the server events endpoint. */
+interface ParsedSseFrame {
+  id?: number;
+  event?: string;
+  data?: string;
+}
+
 /**
- * Event-stream side of the P14.04 soak simulation: one operator stays
- * subscribed across a server restart at hour 12, resumes with the last
- * received sequence number, replays events published while disconnected
- * and records any gap, resync or missed event for the row S check.
+ * Parses one `\n\n`-delimited SSE frame into its id, event and data lines.
+ *
+ * @param frame - Raw frame text.
+ * @returns The parsed fields.
+ */
+function parseSseFrame(frame: string): ParsedSseFrame {
+  const parsed: ParsedSseFrame = {};
+  for (const line of frame.split('\n')) {
+    if (line.startsWith('id: ')) {
+      const candidate = Number(line.slice(4).trim());
+      if (Number.isInteger(candidate)) {
+        parsed.id = candidate;
+      }
+    } else if (line.startsWith('event: ')) {
+      parsed.event = line.slice(7).trim();
+    } else if (line.startsWith('data: ')) {
+      parsed.data = line.slice(6).trim();
+    }
+  }
+  return parsed;
+}
+
+/**
+ * Real SSE client for the soak: it keeps one operator subscription open
+ * to the child server's `/api/events` route, aborts the HTTP stream at the
+ * restart point, reconnects with `Last-Event-ID` after the OS process is
+ * replaced, and counts replayed frames, missed events and resyncs.
  */
 export class SoakEventStream {
-  readonly #operatorId: string;
-  readonly #originMs: number;
-  readonly #restartSeconds: number;
-  readonly #log = new BoundedEventLog();
-  readonly #memberships: StaticProjectMemberships;
-  readonly #viewer: EventViewer;
-  #hub: EventHub;
-  #subscription: Subscription | null = null;
-  #currentSeconds = 0;
+  readonly #server: SoakServerProcess;
+  readonly #operatorName: string;
+  #session: OperatorSession | null = null;
+  #abort: AbortController | null = null;
+  #readerTask: Promise<void> | null = null;
+  #lastReceivedSeq = 0;
   #disconnects = 0;
   #reconnects = 0;
   #replayedEvents = 0;
   #missedEvents = 0;
   #resyncs = 0;
-  #serverRestarts = 0;
-  #restartTick = -1;
-  #pendingAfterSeq: number | null = null;
-  #disconnectedSeq = -1;
-  #restarted = false;
+  #restartProcessVerified = false;
+  #reconnectBaseline: number | null = null;
+  #reconnectSeqs = new Set<number>();
+  #publishedEvents = 0;
+  #latestPublishedSeq = 0;
 
   /**
-   * @param input - Operator viewer, project memberships, start instant and restart hour.
+   * @param input - Running server process, operator account and project ids.
    */
   constructor(input: {
+    server: SoakServerProcess;
+    operatorName: string;
     operatorId: string;
     projectIds: readonly string[];
-    originMs: number;
-    restartSeconds: number;
   }) {
-    this.#operatorId = input.operatorId;
-    this.#originMs = input.originMs;
-    this.#restartSeconds = input.restartSeconds;
-    this.#memberships = new StaticProjectMemberships(
-      new Map([[input.operatorId, [...input.projectIds]]]),
-    );
-    this.#viewer = { userId: input.operatorId, isAdmin: false };
-    this.#hub = this.#makeHub();
+    this.#server = input.server;
+    this.#operatorName = input.operatorName;
+  }
+
+  /** Latest sequence number the SSE client has actually received. */
+  get lastReceivedSeq(): number {
+    return this.#lastReceivedSeq;
+  }
+
+  /** True once at least one SSE frame arrived over the live connection. */
+  get receivedAny(): boolean {
+    return this.#lastReceivedSeq > 0;
   }
 
   /**
-   * Builds one hub over the shared bounded event log.
-   *
-   * @returns The new hub.
-   */
-  #makeHub(): EventHub {
-    return new EventHub({
-      log: this.#log,
-      memberships: this.#memberships,
-      now: (): number => this.#originMs + this.#currentSeconds * 1000,
-      membershipRefreshMs: 0,
-    });
-  }
-
-  /**
-   * Subscribes the operator before the simulation starts.
+   * Signs the operator in over HTTP and opens the live SSE stream.
    */
   async start(): Promise<void> {
-    this.#subscription = await this.#hub.subscribe(this.#viewer, (): void => undefined);
+    this.#session = await loginOperator(this.#server.baseUrl, this.#operatorName);
+    await this.#openStream();
   }
 
   /**
-   * Updates the logical clock read by the hub's event timestamps.
+   * Opens one real HTTP `GET /api/events` stream with an optional
+   * `Last-Event-ID` resume cursor.
    *
-   * @param seconds - Logical seconds since the run start.
+   * @param afterSeq - Last event id the client processed before reconnect.
    */
-  setTime(seconds: number): void {
-    this.#currentSeconds = seconds;
-  }
-
-  /**
-   * Performs the one restart and any pending reconnect for this tick.
-   * The client resumes from the sequence received before the restart,
-   * replaying events published while it was disconnected.
-   *
-   * @param tick - Logical tick index.
-   * @param currentSeconds - Logical seconds at the tick.
-   */
-  async handleTick(tick: number, currentSeconds: number): Promise<void> {
-    this.setTime(currentSeconds);
-    if (this.#pendingAfterSeq !== null && tick > this.#restartTick) {
-      const expectedBefore = this.#log.readAfter(this.#pendingAfterSeq).events.length;
-      this.#subscription = await this.#hub.subscribe(this.#viewer, (): void => undefined, {
-        afterSeq: this.#pendingAfterSeq,
-      });
-      this.#reconnects += 1;
-      this.#replayedEvents += this.#subscription.replayed;
-      this.#resyncs += this.#subscription.resync ? 1 : 0;
-      this.#missedEvents += Math.max(0, expectedBefore - this.#subscription.replayed);
-      this.#pendingAfterSeq = null;
+  async #openStream(afterSeq?: number): Promise<void> {
+    const session = this.#session;
+    if (session === null) {
+      throw new Error('soak event stream has no session');
     }
-    if (currentSeconds === this.#restartSeconds && !this.#restarted) {
-      this.#restarted = true;
-      this.#restartTick = tick;
-      this.#disconnects += 1;
-      this.#disconnectedSeq = this.#log.latestSeq;
-      this.#subscription?.unsubscribe();
-      this.#hub.close();
-      this.#hub = this.#makeHub();
-      this.#serverRestarts += 1;
-      this.#pendingAfterSeq = this.#disconnectedSeq;
+    const controller = new AbortController();
+    this.#abort = controller;
+    const headers: Record<string, string> = { cookie: session.cookie };
+    if (afterSeq !== undefined) {
+      headers['Last-Event-ID'] = String(afterSeq);
     }
-  }
-
-  /**
-   * Publishes one job state event to the project's members.
-   *
-   * @param job - Job whose state changed.
-   * @param state - New job state.
-   */
-  async publishJobState(
-    job: Pick<SoakJobObservationShape, 'id' | 'projectId' | 'editId' | 'pool'>,
-    state: 'queued' | 'leased' | 'done' | 'failed' | 'cancelled',
-  ): Promise<void> {
-    await this.#hub.publishJob(job.projectId, {
-      type: 'job',
-      job: job.id,
-      edit: job.editId,
-      pool: job.pool,
-      state,
+    const response = await fetch(`${this.#server.baseUrl}/api/events`, {
+      headers,
+      signal: controller.signal,
     });
+    if (response.status !== 200 || response.body === null) {
+      const text = await response.text().catch(() => '');
+      throw new Error(`SSE reconnect failed with ${String(response.status)}: ${text}`);
+    }
+    this.#readerTask = this.#readFrames(response.body, controller);
   }
 
   /**
-   * Guarantees at least one event was published while the operator was
-   * disconnected on the restart tick, so reconnect replay is real.
+   * Reads SSE frames from one response body until the abort closes it.
    *
-   * @param tick - Tick that just finished.
-   * @param sampleJob - Any job to carry a progress event.
+   * @param body - Response stream.
+   * @param controller - Abort controller for this connection.
    */
-  async finishTick(tick: number, sampleJob: SimJob | undefined): Promise<void> {
-    if (
-      tick !== this.#restartTick ||
-      this.#disconnectedSeq < 0 ||
-      this.#log.latestSeq !== this.#disconnectedSeq
-    ) {
+  async #readFrames(body: ReadableStream<Uint8Array>, controller: AbortController): Promise<void> {
+    const decoder = new TextDecoder();
+    let buffer = '';
+    const reader = body.getReader();
+    try {
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) {
+          break;
+        }
+        buffer += decoder.decode(chunk.value, { stream: true });
+        let separator = buffer.indexOf('\n\n');
+        while (separator >= 0) {
+          const frame = buffer.slice(0, separator);
+          buffer = buffer.slice(separator + 2);
+          this.#handleFrame(parseSseFrame(frame));
+          separator = buffer.indexOf('\n\n');
+        }
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        throw error;
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
+  /**
+   * Records one received SSE frame for replay accounting.
+   *
+   * @param frame - Parsed SSE frame.
+   */
+  #handleFrame(frame: ParsedSseFrame): void {
+    if (frame.event === 'stream.resync') {
+      this.#resyncs += 1;
       return;
     }
-    if (sampleJob === undefined) {
+    if (frame.id === undefined) {
       return;
     }
-    await this.#hub.publishProgress(sampleJob.projectId, {
-      type: 'progress',
-      job: sampleJob.id,
-      edit: sampleJob.editId,
-      node: sampleJob.nodeIds[0] ?? 'n1',
-      stage: 'running',
-      unit: 'frames',
-    });
+    this.#lastReceivedSeq = Math.max(this.#lastReceivedSeq, frame.id);
+    if (this.#reconnectBaseline !== null && frame.id > this.#reconnectBaseline) {
+      this.#reconnectSeqs.add(frame.id);
+    }
   }
 
   /**
-   * Closes the subscription and hub and returns the reconnect facts.
+   * Counts one event the server hub published, used by the restart step
+   * to ensure at least one event lands while the client is disconnected.
    *
-   * @returns Event-stream observation and restart count.
+   * @param seq - Stored event sequence returned by the server.
    */
-  finish(): { eventStream: SoakEventStreamObservation; serverRestarts: number } {
-    this.#subscription?.unsubscribe();
-    this.#hub.close();
+  notePublished(seq: number): void {
+    this.#publishedEvents += 1;
+    this.#latestPublishedSeq = Math.max(this.#latestPublishedSeq, seq);
+  }
+
+  /** Number of events published so far, for restart evidence. */
+  get publishedEvents(): number {
+    return this.#publishedEvents;
+  }
+
+  /** Newest event sequence the orchestrator published through the hub. */
+  get latestPublishedSeq(): number {
+    return this.#latestPublishedSeq;
+  }
+
+  /**
+   * Waits briefly for the live subscriber to receive a frame at or after
+   * a sequence, so the stream is proven live before it is aborted.
+   *
+   * @param seq - Sequence number to wait for.
+   * @param timeoutMs - Maximum wait.
+   * @returns True when the sequence arrived before the timeout.
+   */
+  async waitForSeq(seq: number, timeoutMs = 1000): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (this.#lastReceivedSeq >= seq) {
+        return true;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return this.#lastReceivedSeq >= seq;
+  }
+
+  /**
+   * Aborts the live HTTP SSE stream and records one disconnect.
+   *
+   * @returns The last sequence received before disconnecting.
+   */
+  async disconnect(): Promise<number> {
+    const baseline = this.#lastReceivedSeq;
+    this.#disconnects += 1;
+    this.#abort?.abort();
+    const task = this.#readerTask;
+    this.#abort = null;
+    this.#readerTask = null;
+    if (task !== null) {
+      await task.catch(() => undefined);
+    }
+    return baseline;
+  }
+
+  /**
+   * Re-opens the SSE stream with `Last-Event-ID` after a real process
+   * restart and counts what the persistent server log replayed.
+   *
+   * @param baseline - Last sequence the client received before disconnecting.
+   * @param expectedThroughSeq - Newest server log sequence expected on replay.
+   * @returns Replay counts for this reconnect.
+   */
+  async reconnect(
+    baseline: number,
+    expectedThroughSeq: number,
+  ): Promise<{ replayed: number; missed: number; resync: boolean }> {
+    this.#reconnectBaseline = baseline;
+    this.#reconnectSeqs = new Set<number>();
+    const resyncBefore = this.#resyncs;
+    await this.#openStream(baseline);
+    const deadline = Date.now() + 2000;
+    while (Date.now() < deadline && this.#lastReceivedSeq < expectedThroughSeq) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    // Give a resync frame a moment to arrive when the log lost the cursor.
+    if (expectedThroughSeq <= baseline) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    this.#reconnectBaseline = null;
+    const replayed = this.#reconnectSeqs.size;
+    this.#reconnectSeqs = new Set<number>();
+    const expectedCount = Math.max(0, expectedThroughSeq - baseline);
+    const missed = Math.max(0, expectedCount - replayed);
+    this.#reconnects += 1;
+    this.#replayedEvents += replayed;
+    this.#missedEvents += missed;
+    return { replayed, missed, resync: this.#resyncs > resyncBefore };
+  }
+
+  /**
+   * Marks whether the restart was verified to replace the OS process.
+   *
+   * @param verified - True when old and new pids are both set and differ.
+   */
+  setRestartVerified(verified: boolean): void {
+    this.#restartProcessVerified = verified;
+  }
+
+  /**
+   * Closes the stream without counting a disconnect and returns the
+   * event-stream observation.
+   *
+   * @returns Observation for the evaluator.
+   */
+  async finish(): Promise<SoakEventStreamObservation> {
+    this.#abort?.abort();
+    const task = this.#readerTask;
+    this.#abort = null;
+    this.#readerTask = null;
+    if (task !== null) {
+      await task.catch(() => undefined);
+    }
     return {
-      eventStream: {
-        disconnects: this.#disconnects,
-        reconnects: this.#reconnects,
-        replayedEvents: this.#replayedEvents,
-        missedEvents: this.#missedEvents,
-        resyncs: this.#resyncs,
-      },
-      serverRestarts: this.#serverRestarts,
+      disconnects: this.#disconnects,
+      reconnects: this.#reconnects,
+      replayedEvents: this.#replayedEvents,
+      missedEvents: this.#missedEvents,
+      resyncs: this.#resyncs,
+      restartProcessVerified: this.#restartProcessVerified,
     };
   }
 }
 
-/** Minimal job fields needed for publishing a job event. */
-interface SoakJobObservationShape {
-  id: string;
-  projectId: string;
-  editId: string;
-  pool: 'heavy' | 'render' | 'light' | 'agent';
+/**
+ * Runs a focused real-process SSE restart probe for regression tests:
+ * connects, publishes one event, restarts the OS server process and
+ * reconnects with `Last-Event-ID`, optionally removing the persistent log
+ * to prove replay failure is reported rather than hidden.
+ *
+ * @param options - Whether to keep the persistent event log across restart.
+ * @returns The event-stream observation from the probe.
+ */
+export async function runEventStreamRestartProbe(options: {
+  dataDir: string;
+  eventLogPath: string;
+  wipePersistentLog?: boolean;
+}): Promise<SoakEventStreamObservation> {
+  const { mkdirSync, rmSync } = await import('node:fs');
+  mkdirSync(options.dataDir, { recursive: true });
+  const server = new SoakServerProcess({
+    dataDir: options.dataDir,
+    eventLogPath: options.eventLogPath,
+  });
+  await server.start();
+  let stream: SoakEventStream | null = null;
+  try {
+    const setup = await server.setup({
+      operatorNames: ['operator-1'],
+      projects: [{ id: PROBE_PROJECT_ID, name: 'Probe', priority: 'normal' }],
+      edits: [],
+    });
+    const operator = setup.operators[0];
+    if (operator === undefined) {
+      throw new Error('SSE probe has no operator');
+    }
+    stream = new SoakEventStream({
+      server,
+      operatorName: 'operator-1',
+      operatorId: operator.id,
+      projectIds: [],
+    });
+    await stream.start();
+    const firstSeq = await server.publishProgress(PROBE_PROJECT_ID, {
+      type: 'progress',
+      job: 'probe-job',
+      edit: 'probe-edit',
+      node: 'n1',
+      stage: 'running',
+      unit: 'frames',
+    });
+    const secondSeq = await server.publishProgress(PROBE_PROJECT_ID, {
+      type: 'progress',
+      job: 'probe-job',
+      edit: 'probe-edit',
+      node: 'n2',
+      stage: 'running',
+      unit: 'frames',
+    });
+    stream.notePublished(firstSeq);
+    stream.notePublished(secondSeq);
+    await stream.waitForSeq(secondSeq, 1000);
+    const baseline = await stream.disconnect();
+    if (options.wipePersistentLog === true) {
+      rmSync(options.eventLogPath, { force: true });
+    }
+    const pids = await server.restart();
+    stream.setRestartVerified(pids.before > 0 && pids.after > 0 && pids.before !== pids.after);
+    await server.setup({
+      operatorNames: ['operator-1'],
+      projects: [{ id: PROBE_PROJECT_ID, name: 'Probe', priority: 'normal' }],
+      edits: [],
+    });
+    await server.publishProgress(PROBE_PROJECT_ID, {
+      type: 'progress',
+      job: 'probe-job',
+      edit: 'probe-edit',
+      node: 'n2',
+      stage: 'running',
+      unit: 'frames',
+    });
+    const latestSeq = await server.latestEventSeq();
+    await stream.reconnect(baseline, latestSeq);
+    return await stream.finish();
+  } finally {
+    if (stream !== null) {
+      await stream.finish().catch(() => undefined);
+    }
+    await server.stop();
+  }
 }

@@ -1,3 +1,8 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -5,7 +10,10 @@ import {
   collectLocalSoakObservation,
   evaluateSoakReport,
   renderSoakMarkdown,
+  runEventStreamRestartProbe,
 } from '../../tests/soak/index.js';
+import { stagingConfigFromEnv } from '../../tests/soak/staging.js';
+import { makeSimJob, rollingSlotSeconds, slotSecondsFromRuns } from '../../tests/soak/scenario.js';
 import type { SoakObservation } from '../../tests/soak/index.js';
 
 /**
@@ -76,6 +84,37 @@ describe('soak harness (P14.04)', () => {
       );
     }
     expect(observation.apiLatenciesMs.length).toBeGreaterThan(0);
+    expect(observation.apiMeasurement).toBe('during-soak');
+    expect(observation.pressureTicks).toBeGreaterThan(0);
+    expect(observation.pressureSeconds).toBe(
+      observation.pressureTicks * observation.clockTickSeconds,
+    );
+    expect(observation.disk.samples).toBeGreaterThan(0);
+    expect(observation.disk.admissionChecks).toBeGreaterThan(0);
+    expect(observation.disk.admissionRefusals).toBeGreaterThan(0);
+    expect(observation.disk.outputsWrittenBytes).toBeGreaterThan(0);
+    expect(observation.drafts).toHaveLength(20);
+    expect(observation.drafts.every((draft) => draft.adapter === 'fake')).toBe(true);
+    expect(observation.memorySamples.some((sample) => sample.role === 'server')).toBe(true);
+    expect(observation.memorySamples.some((sample) => sample.role === 'worker')).toBe(true);
+    expect(observation.memorySamples.filter((sample) => sample.role === 'child').length).toBe(
+      observation.jobs.length,
+    );
+    expect(observation.eventStream.restartProcessVerified).toBe(true);
+    const executedHours = new Set<number>();
+    let delayedActions = 0;
+    for (const operator of observation.operators) {
+      for (const action of operator.actions) {
+        expect(action.executedAtHour).toBeGreaterThanOrEqual(action.atHour);
+        expect(action.executedAtHour).toBeLessThan(action.atHour + 0.1);
+        executedHours.add(Math.floor(action.executedAtHour));
+        if (action.delayMs > 0) {
+          delayedActions += 1;
+        }
+      }
+    }
+    expect(executedHours.size).toBeGreaterThanOrEqual(10);
+    expect(delayedActions).toBe(80);
     expect(renderSoakMarkdown(report)).toContain('P14.04 soak');
   }, 60_000);
 
@@ -119,6 +158,24 @@ describe('soak harness (P14.04)', () => {
       jobId: 'bad-background-claim',
     });
     expect(checkById(evaluateSoakReport(background), 'pressure-backoff').pass).toBe(false);
+
+    const vacuous = cloneObservation(await getBaseline());
+    vacuous.claims = vacuous.claims
+      .filter((claim) => !claim.pressureBlocked)
+      .concat(
+        vacuous.claims
+          .filter((claim) => claim.pressureBlocked)
+          .map((claim) => ({ ...claim, pressureBlocked: false })),
+      );
+    expect(checkById(evaluateSoakReport(vacuous), 'pressure-backoff').pass).toBe(false);
+
+    const noCandidates = cloneObservation(await getBaseline());
+    noCandidates.blockedCandidates = [];
+    expect(checkById(evaluateSoakReport(noCandidates), 'pressure-backoff').pass).toBe(false);
+
+    const noTicks = cloneObservation(await getBaseline());
+    noTicks.pressureTicks = 0;
+    expect(checkById(evaluateSoakReport(noTicks), 'pressure-backoff').pass).toBe(false);
   });
 
   it('fails the resume check when a killed job redoes a finished node', async () => {
@@ -137,7 +194,12 @@ describe('soak harness (P14.04)', () => {
 
   it('fails the memory, disk, fairness and urgent checks on their violations', async () => {
     const memory = cloneObservation(await getBaseline());
-    memory.memorySamples.push({ processId: 'process-over', capMb: 512, peakMb: 513 });
+    memory.memorySamples.push({
+      processId: 'process-over',
+      role: 'child',
+      capMb: 512,
+      peakMb: 513,
+    });
     expect(checkById(evaluateSoakReport(memory), 'memory-caps').pass).toBe(false);
 
     const disk = cloneObservation(await getBaseline());
@@ -151,6 +213,35 @@ describe('soak harness (P14.04)', () => {
     }
     firstProject.slotSeconds *= 2;
     expect(checkById(evaluateSoakReport(fairness), 'fair-share').pass).toBe(false);
+
+    const secondGroup = cloneObservation(await getBaseline());
+    secondGroup.projects.push(
+      {
+        id: 'high-a',
+        name: 'High A',
+        priority: 'high',
+        edits: 1,
+        slotSeconds: 1000,
+      },
+      {
+        id: 'high-b',
+        name: 'High B',
+        priority: 'high',
+        edits: 1,
+        slotSeconds: 4000,
+      },
+    );
+    expect(checkById(evaluateSoakReport(secondGroup), 'fair-share').pass).toBe(false);
+
+    const missingRoles = cloneObservation(await getBaseline());
+    missingRoles.memorySamples = missingRoles.memorySamples.filter(
+      (sample) => sample.role === 'child',
+    );
+    expect(checkById(evaluateSoakReport(missingRoles), 'memory-caps').pass).toBe(false);
+
+    const noAdmission = cloneObservation(await getBaseline());
+    noAdmission.disk.admissionRefusals = 0;
+    expect(checkById(evaluateSoakReport(noAdmission), 'disk-reserve').pass).toBe(false);
 
     const urgent = cloneObservation(await getBaseline());
     urgent.urgentChecks.push({
@@ -176,11 +267,67 @@ describe('soak harness (P14.04)', () => {
     reconnect.eventStream.missedEvents = 1;
     expect(checkById(evaluateSoakReport(reconnect), 'event-stream-reconnect').pass).toBe(false);
 
+    const unverified = cloneObservation(await getBaseline());
+    unverified.eventStream.restartProcessVerified = false;
+    expect(checkById(evaluateSoakReport(unverified), 'event-stream-reconnect').pass).toBe(false);
+
+    const drillOnly = cloneObservation(await getBaseline());
+    drillOnly.apiMeasurement = 'drill-only';
+    expect(checkById(evaluateSoakReport(drillOnly), 'api-p95').pass).toBe(false);
+
     const latency = cloneObservation(await getBaseline());
-    for (let index = 0; index < 10; index += 1) {
-      latency.apiLatenciesMs.push(500);
-    }
+    latency.apiLatenciesMs = latency.apiLatenciesMs.map(() => 500);
     expect(checkById(evaluateSoakReport(latency), 'api-p95').pass).toBe(false);
+  });
+
+  it('replays across a real server process restart and fails when the persistent log is lost', async () => {
+    const persistentDir = await mkdtemp(join(tmpdir(), 'cutroom-soak-sse-'));
+    const wipedDir = await mkdtemp(join(tmpdir(), 'cutroom-soak-sse-wiped-'));
+    try {
+      const kept = await runEventStreamRestartProbe({
+        dataDir: persistentDir,
+        eventLogPath: join(persistentDir, 'events.jsonl'),
+      });
+      expect(kept.disconnects).toBe(1);
+      expect(kept.reconnects).toBe(1);
+      expect(kept.restartProcessVerified).toBe(true);
+      expect(kept.replayedEvents).toBeGreaterThan(0);
+      expect(kept.missedEvents).toBe(0);
+      expect(kept.resyncs).toBe(0);
+
+      const wiped = await runEventStreamRestartProbe({
+        dataDir: wipedDir,
+        eventLogPath: join(wipedDir, 'events.jsonl'),
+        wipePersistentLog: true,
+      });
+      expect(wiped.restartProcessVerified).toBe(true);
+      expect(wiped.replayedEvents).toBe(0);
+      expect(wiped.missedEvents + wiped.resyncs).toBeGreaterThan(0);
+    } finally {
+      await rm(persistentDir, { recursive: true, force: true });
+      await rm(wipedDir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('refuses the staging runner unless explicitly confirmed on the staging VM', () => {
+    expect(() =>
+      stagingConfigFromEnv({
+        NODE_ENV: 'test',
+      }),
+    ).toThrow(/CUTROOM_SOAK_STAGING=1/u);
+    expect(() =>
+      stagingConfigFromEnv({
+        CUTROOM_SOAK_STAGING: '1',
+      }),
+    ).toThrow(/CUTROOM_SOAK_FACTORY_CONFIG/u);
+    const config = stagingConfigFromEnv({
+      CUTROOM_SOAK_STAGING: '1',
+      CUTROOM_SOAK_FACTORY_CONFIG: '/etc/cutroom/factory.yaml',
+      CUTROOM_DATABASE_URL: 'postgres://cutroom@127.0.0.1:1/cutroom',
+      CUTROOM_SOAK_HOURS: '24',
+    });
+    expect(config.durationHours).toBe(24);
+    expect(config.stagingConfirmed).toBe(true);
   });
 
   it('renders every row S check and its numbers into the review markdown', async () => {
@@ -200,4 +347,203 @@ describe('soak harness (P14.04)', () => {
     const second = evaluateSoakReport(observation);
     expect(second).toEqual(first);
   });
+});
+
+/**
+ * Waits for a spawned throwaway PostgreSQL container to accept connections.
+ *
+ * @param name - Container name.
+ * @returns True when ready before the timeout.
+ */
+function waitForPostgres(name: string): boolean {
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    // The image entrypoint starts a temporary init server on the Unix
+    // socket before restarting on TCP; probe the final TCP server so the
+    // schema write never races the bootstrap shutdown.
+    const check = spawnSync(
+      'docker',
+      [
+        'exec',
+        '-e',
+        'PGPASSWORD=soak',
+        name,
+        'psql',
+        '-h',
+        '127.0.0.1',
+        '-U',
+        'postgres',
+        '-d',
+        'soak',
+        '-c',
+        'select 1',
+      ],
+      {
+        encoding: 'utf8',
+      },
+    );
+    if (check.status === 0) {
+      return true;
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+  }
+  return false;
+}
+
+describe('fair-share SQL differential (P14.04)', () => {
+  const dockerAvailable = spawnSync('docker', ['info'], { stdio: 'ignore' }).status === 0;
+
+  it.skipIf(!dockerAvailable)(
+    'matches projectSlotSeconds on real PostgreSQL run rows',
+    () => {
+      const container = `cutroom-soak-slot-${String(process.pid)}`;
+      const started = spawnSync(
+        'docker',
+        [
+          'run',
+          '--rm',
+          '-d',
+          '--name',
+          container,
+          '-e',
+          'POSTGRES_PASSWORD=soak',
+          '-e',
+          'POSTGRES_DB=soak',
+          '-p',
+          '127.0.0.1::5432',
+          'postgres:17-alpine',
+        ],
+        { encoding: 'utf8' },
+      );
+      expect(started.status, started.stderr).toBe(0);
+      try {
+        expect(waitForPostgres(container)).toBe(true);
+        const portResult = spawnSync('docker', ['port', container, '5432/tcp'], {
+          encoding: 'utf8',
+        });
+        const mapped = /:(\d+)\s*$/mu.exec(portResult.stdout.trim());
+        if (mapped?.[1] === undefined) {
+          throw new Error(`could not read mapped postgres port: ${portResult.stdout}`);
+        }
+        const databaseUrl = `postgres://postgres:soak@127.0.0.1:${mapped[1]}/soak`;
+        const nowIso = '2026-12-17T12:00:00.000Z';
+        const schemaSql = `
+          create table jobs (id text primary key, pool text not null, project_id text not null);
+          create table runs (id text primary key, job_id text not null, started_at timestamptz not null, ended_at timestamptz);
+          insert into jobs values ('j1','heavy','p1'),('j2','heavy','p1'),('j3','heavy','p2'),('j4','render','p3');
+          insert into runs values
+            ('r1','j1', '${nowIso}'::timestamptz - interval '2 hours', '${nowIso}'::timestamptz - interval '30 minutes'),
+            ('r2','j2', '${nowIso}'::timestamptz - interval '30 minutes', '${nowIso}'::timestamptz - interval '10 minutes'),
+            ('r3','j3', '${nowIso}'::timestamptz - interval '20 minutes', null),
+            ('r4','j4', '${nowIso}'::timestamptz - interval '5 minutes', '${nowIso}'::timestamptz - interval '4 minutes');
+        `;
+        const applied = spawnSync(
+          'docker',
+          [
+            'exec',
+            '-i',
+            container,
+            'psql',
+            '-U',
+            'postgres',
+            '-d',
+            'soak',
+            '-v',
+            'ON_ERROR_STOP=1',
+          ],
+          { input: schemaSql, encoding: 'utf8' },
+        );
+        expect(applied.status, applied.stderr).toBe(0);
+
+        const probe = spawnSync(
+          process.execPath,
+          [
+            '--experimental-transform-types',
+            '--no-warnings',
+            'tests/soak/child-bootstrap.mjs',
+            'slot-sql-probe.ts',
+            databaseUrl,
+            nowIso,
+            'heavy',
+          ],
+          { cwd: join(process.cwd()), encoding: 'utf8' },
+        );
+        expect(probe.status, probe.stderr).toBe(0);
+        const sqlSlots = JSON.parse(probe.stdout.trim()) as Record<string, number>;
+        expect(sqlSlots).toEqual({ p1: 1200, p2: 1200 });
+
+        const nowSeconds = Math.floor(Date.parse(nowIso) / 1000);
+        const pureSlots = slotSecondsFromRuns(
+          [
+            {
+              pool: 'heavy',
+              projectId: 'p1',
+              startedAtSeconds: nowSeconds - 7200,
+              endedAtSeconds: nowSeconds - 1800,
+            },
+            {
+              pool: 'heavy',
+              projectId: 'p1',
+              startedAtSeconds: nowSeconds - 1800,
+              endedAtSeconds: nowSeconds - 600,
+            },
+            {
+              pool: 'heavy',
+              projectId: 'p2',
+              startedAtSeconds: nowSeconds - 1200,
+              endedAtSeconds: null,
+            },
+            {
+              pool: 'render',
+              projectId: 'p3',
+              startedAtSeconds: nowSeconds - 300,
+              endedAtSeconds: nowSeconds - 240,
+            },
+          ],
+          'heavy',
+          nowSeconds,
+        );
+        expect(Object.fromEntries(pureSlots)).toEqual(sqlSlots);
+
+        const doneJob = makeSimJob({
+          id: 'sim-done',
+          projectId: 'p1',
+          editId: 'edit-1',
+          pool: 'heavy',
+          kind: 'transcribe',
+          stageName: 'transcribe',
+          priority: 1,
+          background: false,
+          createdAtSeconds: nowSeconds - 1800,
+          durationSeconds: 300,
+          memoryCapMb: 512,
+          outputMb: 1,
+        });
+        doneJob.state = 'done';
+        doneJob.startedAtSeconds = nowSeconds - 1800;
+        doneJob.finishedAtSeconds = nowSeconds - 600;
+        const leasedJob = makeSimJob({
+          id: 'sim-leased',
+          projectId: 'p2',
+          editId: 'edit-2',
+          pool: 'heavy',
+          kind: 'transcribe',
+          stageName: 'transcribe',
+          priority: 1,
+          background: false,
+          createdAtSeconds: nowSeconds - 1200,
+          durationSeconds: 300,
+          memoryCapMb: 512,
+          outputMb: 1,
+        });
+        leasedJob.state = 'leased';
+        leasedJob.startedAtSeconds = nowSeconds - 1200;
+        const simulated = rollingSlotSeconds([doneJob, leasedJob], 'heavy', nowSeconds);
+        expect(Object.fromEntries(simulated)).toEqual({ p1: 1200, p2: 1200 });
+      } finally {
+        spawnSync('docker', ['rm', '-f', container], { stdio: 'ignore' });
+      }
+    },
+    60_000,
+  );
 });

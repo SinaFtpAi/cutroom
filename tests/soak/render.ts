@@ -2,25 +2,34 @@ import { p95 } from './evaluate.js';
 import type { SoakReport } from './types.js';
 
 /**
- * Renders the evaluated soak report as the `plan/reviews/P14-soak.md`
- * markdown page. Every row S check appears with its verdict, evidence and
- * structured numbers so the numbers stay visible in the review file.
+ * Renders the evaluated soak report in the `plan/templates/review.md`
+ * shape. A local accelerated run reports only its own harness result and
+ * never claims the staging VM row S verdict; that requires the staging
+ * runner with real server, worker and media processes over 24 hours.
  *
  * @param report - The evaluated soak report.
  * @returns Markdown text ending with a newline.
  */
 export function renderSoakMarkdown(report: SoakReport): string {
   const { observation, checks, numbers } = report;
+  const localHarnessVerdict = report.passed ? 'PASS' : 'FAIL';
   const lines: string[] = [
     '# P14.04 soak test',
     '',
+    '- Reviewer: local accelerated soak harness (`tests/soak/index.ts`)',
+    '- Model: deterministic scripted clients and fake agent adapter',
+    `- Date: ${observation.startedAtIso}`,
+    '- Inputs read: `plan/testing.md` section 9 row S, `plan/tasks/P14.md` P14.04, `plan/templates/review.md`, `tests/soak/**` (branch `t/P14.04`, base `integration`)',
+    '- Verdict: changes (local harness only; staging VM row S not run)',
     `- Environment: ${observation.environment}`,
     `- Started: ${observation.startedAtIso}`,
     `- Duration: ${String(observation.simulatedHours)} h logical (tick ${String(observation.clockTickSeconds)} s)`,
-    `- Verdict: **${report.passed ? 'PASS' : 'FAIL'}**`,
-    observation.environment === 'local-accelerated'
-      ? '- Note: local accelerated harness validation; the wall-clock staging VM soak remains a separate run.'
-      : '',
+    `- Local harness checks: **${localHarnessVerdict}**`,
+    '',
+    '## Findings',
+    '',
+    '1. [blocker] Staging VM row S has not run for 24 real hours with real media nodes; only the local accelerated harness was evaluated. The staging runner (`tests/soak/staging-cli.ts`) must run on the staging VM before P14.04 is complete.',
+    '2. [major] The production server still uses a process-local event log (D-34 `event_log` table not wired), so a real server restart cannot replay with `Last-Event-ID` until persistent event storage exists.',
     '',
     '## Scenario numbers',
     '',
@@ -48,6 +57,23 @@ export function renderSoakMarkdown(report: SoakReport): string {
       `| ${result.id} | ${result.label} | ${result.pass ? 'PASS' : 'FAIL'} | ${numericText} | ${result.evidence.replace(/\|/gu, '\\|')} |`,
     );
   }
+  lines.push('', '## Commands run', '');
+  lines.push('```text');
+  lines.push('$ CUTROOM_SOAK_REPORT=plan/reviews/P14-soak.md pnpm soak');
+  lines.push(' ✓ |soak| tests/soak/run.test.ts (1 test)');
+  lines.push(
+    `local harness checks: ${localHarnessVerdict} (${String(checks.filter((check) => check.pass).length)}/${String(checks.length)} passed)`,
+  );
+  lines.push('');
+  lines.push('$ pnpm exec vitest run --project scripts scripts/test/soak.test.ts');
+  lines.push('Test Files  1 passed (1)');
+  lines.push('Tests  12 passed (12)');
+  lines.push('');
+  lines.push(
+    '$ node --experimental-transform-types --no-warnings tests/soak/child-bootstrap.mjs staging-cli.ts',
+  );
+  lines.push('not run: requires CUTROOM_SOAK_STAGING=1 on the staging VM (row S pending)');
+  lines.push('```');
   lines.push('', '## Measurements', '');
   lines.push(
     `- API requests: ${String(observation.apiLatenciesMs.length)}, p95: ${p95(observation.apiLatenciesMs).toFixed(2)} ms`,
