@@ -58,6 +58,12 @@ export interface CaptionsStationProps {
   chunks: readonly CaptionChunkView[];
   /** Caption style names the preset offers; the picker lists only these. */
   styles: readonly string[];
+  /**
+   * Whether em and en dashes are findings (`text.ban_dashes`, task
+   * P14.08); defaults true so callers without a resolved preset keep
+   * the strict constitution C8 default.
+   */
+  banDashes?: boolean | undefined;
   /** The captions API the direct changes call. */
   api: CaptionsApi;
   /** The edit's rational frame rate for the player. */
@@ -144,6 +150,7 @@ export function CaptionsStation(props: CaptionsStationProps) {
   const { api, language, onChangedRanges, onFrameChange, stationId, totalFrames } = props;
   const highlightTones = props.highlightTones ?? DEFAULT_CAPTION_HIGHLIGHT_TONES;
   const canEdit = props.canEdit ?? true;
+  const banDashes = props.banDashes ?? true;
   const [chunks, setChunks] = useState<CaptionChunkView[]>(() =>
     normalizeCaptionChunks(props.chunks, totalFrames),
   );
@@ -333,7 +340,9 @@ export function CaptionsStation(props: CaptionsStationProps) {
   }
 
   const draftLint =
-    editingId === undefined ? [] : lintCaptionText(draftText, draftHighlights, language);
+    editingId === undefined
+      ? []
+      : lintCaptionText(draftText, draftHighlights, language, { banDashes });
   const draftHasError = draftLint.some((finding) => finding.severity === 'error');
   const activeId = captionAtFrame(chunks, currentFrame)?.id;
 

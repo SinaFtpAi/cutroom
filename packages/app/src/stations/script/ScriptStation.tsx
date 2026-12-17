@@ -44,6 +44,12 @@ export interface ScriptStationProps {
   editId: string;
   /** The interface language. */
   language: AppLanguage;
+  /**
+   * Whether em and en dashes are findings (`text.ban_dashes`, task
+   * P14.08); defaults true so callers without a resolved preset keep
+   * the strict constitution C8 default.
+   */
+  banDashes?: boolean | undefined;
   /** The script API the station loads and saves through. */
   api: ScriptApi;
   /** Storage for the read sheet's offline cache. */
@@ -88,10 +94,16 @@ function FindingsAlert(props: {
  * already shows its issue and hint in the editor.
  *
  * @param lines - The script lines as edited.
+ * @param options - Rule switches; `banDashes` mirrors `text.ban_dashes`.
  * @returns True when a save must be refused locally.
  */
-function hasBlockingIssue(lines: readonly ScriptLine[]): boolean {
-  return lines.some((line) => line.text.trim() === '' || scriptTextIssues(line.text).length > 0);
+function hasBlockingIssue(
+  lines: readonly ScriptLine[],
+  options: { banDashes?: boolean } = {},
+): boolean {
+  return lines.some(
+    (line) => line.text.trim() === '' || scriptTextIssues(line.text, options).length > 0,
+  );
 }
 
 /**
@@ -102,6 +114,7 @@ function hasBlockingIssue(lines: readonly ScriptLine[]): boolean {
  */
 export function ScriptStation(props: ScriptStationProps) {
   const { api, editId, language, onLinesSaved, storage } = props;
+  const banDashes = props.banDashes ?? true;
   const [lines, setLines] = useState<ScriptLine[]>(() =>
     (props.initialLines ?? []).map((line) => ({ ...line })),
   );
@@ -239,7 +252,11 @@ export function ScriptStation(props: ScriptStationProps) {
     if (busy || !scriptReady) {
       return;
     }
-    if (lines.length === 0 || hasBlockingIssue(lines) || !scriptLinesAreValid(lines)) {
+    if (
+      lines.length === 0 ||
+      hasBlockingIssue(lines, { banDashes }) ||
+      !scriptLinesAreValid(lines)
+    ) {
       setShowInvalid(true);
       setSaved(false);
       return;
@@ -328,6 +345,7 @@ export function ScriptStation(props: ScriptStationProps) {
           <ScriptEditor
             lines={lines}
             language={language}
+            banDashes={banDashes}
             disabled={editorDisabled}
             onTextChange={(index, text) => {
               markEdited();

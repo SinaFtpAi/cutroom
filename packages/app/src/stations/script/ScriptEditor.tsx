@@ -21,6 +21,12 @@ export interface ScriptEditorProps {
   lines: readonly ScriptLine[];
   /** The interface language. */
   language: AppLanguage;
+  /**
+   * Whether em and en dashes are findings (`text.ban_dashes`, task
+   * P14.08); defaults true so callers without a resolved preset keep
+   * the strict constitution C8 default.
+   */
+  banDashes?: boolean | undefined;
   /** Whether edits are disabled (a save is in flight, or the first load is pending). */
   disabled?: boolean;
   /** Called with the new text of one line. */
@@ -41,6 +47,7 @@ export interface ScriptEditorProps {
  */
 export function ScriptEditor(props: ScriptEditorProps) {
   const { lines, language, disabled = false } = props;
+  const banDashes = props.banDashes ?? true;
   const t = (
     key: Parameters<typeof translateScript>[1],
     slots?: Readonly<Record<string, string>>,
@@ -59,7 +66,7 @@ export function ScriptEditor(props: ScriptEditorProps) {
         <ol className="script-editor-lines">
           {lines.map((line, index) => {
             const number = formatNumber(index + 1, language);
-            const issues = scriptTextIssues(line.text);
+            const issues = scriptTextIssues(line.text, { banDashes });
             const isEmpty = line.text.trim() === '';
             return (
               <li key={line.id} className="script-editor-line" data-line-id={line.id}>
