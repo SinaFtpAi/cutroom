@@ -39,9 +39,7 @@ describe('@cutroom/mcp skill resources (P11.20)', () => {
       const uris = listed.resources.map((resource) => resource.uri);
       expect(uris).toContain('cutroom://skills/INDEX.md');
       expect(uris).toContain('cutroom://skills/cutroom/SKILL.md');
-      expect(uris).toContain(
-        'cutroom://skills/cutroom-spec/references/generated/spec-keys.md',
-      );
+      expect(uris).toContain('cutroom://skills/cutroom-spec/references/generated/spec-keys.md');
       const entry = listed.resources.find(
         (resource) => resource.uri === 'cutroom://skills/cutroom/SKILL.md',
       );
@@ -52,7 +50,9 @@ describe('@cutroom/mcp skill resources (P11.20)', () => {
       if (first === undefined || !('text' in first)) {
         throw new Error('resource read returned no text content');
       }
-      expect(first.text).toBe(readFileSync(join(repoRoot, 'skills', 'cutroom', 'SKILL.md'), 'utf8'));
+      expect(first.text).toBe(
+        readFileSync(join(repoRoot, 'skills', 'cutroom', 'SKILL.md'), 'utf8'),
+      );
     } finally {
       await close();
     }

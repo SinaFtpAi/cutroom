@@ -217,7 +217,8 @@ function commandNameFromArgs(args: readonly string[]): string {
       first === 'cache' ||
       first === 'db' ||
       first === 'gpu' ||
-      first === 'project') &&
+      first === 'project' ||
+      first === 'skills') &&
     second !== undefined
   ) {
     return `${first} ${second}`;
@@ -1910,6 +1911,63 @@ function buildProgram(io: CliIO, state: RunState): Command {
   });
   projectCmd.addCommand(projectMembersCmd);
   program.addCommand(projectCmd);
+
+  const skillsCmd = new Command('skills').description(
+    'Install, check and list the Cutroom skill pack',
+  );
+  const skillsInstallCmd = new Command('install')
+    .description('Install the Cutroom skill pack for one or every agent')
+    .option('--agent <agent>', 'Agent: claude, codex, opencode, cursor, agy or all')
+    .option('--scope <scope>', 'Install scope: user or project')
+    .option('--with-hyperframes', 'Also install the pinned official HyperFrames skills', false);
+  addGlobalOptions(skillsInstallCmd);
+  skillsInstallCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const { skillsInstallCommand } = await import('./commands/skills.js');
+    recordOutcome(
+      command,
+      skillsInstallCommand(
+        {
+          ...(typeof globals.values.agent === 'string' ? { agent: globals.values.agent } : {}),
+          ...(typeof globals.values.scope === 'string' ? { scope: globals.values.scope } : {}),
+          withHyperframes: globals.values.withHyperframes === true,
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  skillsCmd.addCommand(skillsInstallCmd);
+
+  const skillsCheckCmd = new Command('check')
+    .description('Warn when installed skill versions differ from this CLI')
+    .option('--agent <agent>', 'Agent: claude, codex, opencode, cursor, agy or all')
+    .option('--scope <scope>', 'Install scope: user or project');
+  addGlobalOptions(skillsCheckCmd);
+  skillsCheckCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const { skillsCheckCommand } = await import('./commands/skills.js');
+    recordOutcome(
+      command,
+      skillsCheckCommand(
+        {
+          ...(typeof globals.values.agent === 'string' ? { agent: globals.values.agent } : {}),
+          ...(typeof globals.values.scope === 'string' ? { scope: globals.values.scope } : {}),
+        },
+        buildContext(io, globals),
+      ),
+    );
+  });
+  skillsCmd.addCommand(skillsCheckCmd);
+
+  const skillsListCmd = new Command('list').description('List every skill in the Cutroom pack');
+  addGlobalOptions(skillsListCmd);
+  skillsListCmd.action(async (_options: unknown, command: Command) => {
+    const globals = mergedOptions(command);
+    const { skillsListCommand } = await import('./commands/skills.js');
+    recordOutcome(command, skillsListCommand(buildContext(io, globals)));
+  });
+  skillsCmd.addCommand(skillsListCmd);
+  program.addCommand(skillsCmd);
 
   return program;
 }

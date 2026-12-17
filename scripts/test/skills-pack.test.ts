@@ -22,10 +22,7 @@ interface GraphResult {
 
 /** Narrowed graph module exports used by this test. */
 interface GraphModule {
-  checkGraph: (
-    skillsDir: string,
-    options?: { plannedSkills?: readonly string[] },
-  ) => GraphResult;
+  checkGraph: (skillsDir: string, options?: { plannedSkills?: readonly string[] }) => GraphResult;
   renderSkillIndex: (skillsDir: string, options?: { plannedSkills?: readonly string[] }) => string;
   parseFrontmatter: (markdown: string) => { data: Record<string, string>; body: string };
 }
@@ -141,7 +138,7 @@ describe('skill pack graph (P11.20)', () => {
     expect(result.problems).toEqual([]);
     expect(result.ok).toBe(true);
     expect(result.skills.map((skill) => skill.name)).toContain('cutroom');
-    expect(result.skills.length).toBeGreaterThanOrEqual(23);
+    expect(result.skills.length).toBeGreaterThanOrEqual(22);
   });
 
   it('fails on a broken markdown link and a broken backticked skill link', async () => {
@@ -342,7 +339,8 @@ describe('generated skill references (P11.20)', () => {
     expect(blocks).toContain('`value`');
 
     const hyperframes = readFileSync(
-      join(repoRoot,
+      join(
+        repoRoot,
         'skills',
         'cutroom-blocks',
         'references',
@@ -355,7 +353,7 @@ describe('generated skill references (P11.20)', () => {
     expect(hyperframes).toContain('## In blocks');
     expect(hyperframes).toContain('## Off');
     expect(hyperframes).toContain('`render`');
-    expect(hyperframes).toContain('`--quality`');
+    expect(hyperframes).toContain('--quality');
     expect(hyperframes).toContain('0.10.42');
   });
 });

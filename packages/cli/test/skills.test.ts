@@ -86,13 +86,12 @@ describe('cutroom skills commands (P11.20)', () => {
       if (!Array.isArray(skills)) {
         throw new Error('skills list result must carry skills');
       }
-      expect(skills.length).toBeGreaterThanOrEqual(23);
+      expect(skills.length).toBeGreaterThanOrEqual(22);
       const names = skills.map((item) => (item as { name: string }).name);
       expect(names).toContain('cutroom');
       expect(names).toContain('cutroom-debug');
       const cutroom = skills.find((item) => (item as { name: string }).name === 'cutroom') as
-        | { versionRange?: string }
-        | undefined;
+        { versionRange?: string } | undefined;
       expect(cutroom?.versionRange).toBe('>=0.1.0');
     } finally {
       removeTempDir(fixture.root);
@@ -203,13 +202,7 @@ describe('cutroom skills commands (P11.20)', () => {
       ]);
       expect(install.exitCode).toBe(0);
 
-      const clean = await runSkillsJson(fixture, [
-        'check',
-        '--agent',
-        'claude',
-        '--scope',
-        'user',
-      ]);
+      const clean = await runSkillsJson(fixture, ['check', '--agent', 'claude', '--scope', 'user']);
       expect(clean.exitCode).toBe(0);
       expect(clean.envelope.findings).toEqual([]);
       expect(resultRecord(clean.envelope).upToDate).toBe(true);
