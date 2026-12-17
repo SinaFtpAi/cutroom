@@ -290,7 +290,7 @@ describe('cutroom run (P3.09)', () => {
       editYaml: [
         'version: 1',
         'kind: reel',
-        'preset: sina/reel',
+        'preset: demo/reel',
         'title: CLI fixture reel',
         'sources:',
         '  - id: A',
@@ -336,7 +336,7 @@ describe('cutroom run (P3.09)', () => {
       editYaml: [
         'version: 1',
         'kind: reel',
-        'preset: sina/reel',
+        'preset: demo/reel',
         'title: CLI fixture reel',
         'sources:',
         '  - id: A',
@@ -373,7 +373,7 @@ describe('cutroom run (P3.09)', () => {
       editYaml: [
         'version: 1',
         'kind: reel',
-        'preset: sina/reel',
+        'preset: demo/reel',
         'title: External segment estimate',
         'sources:',
         '  - id: A',
@@ -2028,7 +2028,7 @@ describe('cutroom run (P3.09)', () => {
       editYaml: [
         'version: 1',
         'kind: reel',
-        'preset: sina/reel',
+        'preset: demo/reel',
         'title: Synthetic reel fixture',
         'sources:',
         '  - id: A',
@@ -2316,7 +2316,7 @@ describe('cutroom run (P3.09)', () => {
       editYaml: [
         'version: 1',
         'kind: reel',
-        'preset: sina/reel',
+        'preset: demo/reel',
         'title: Synthetic summary fixture',
         'sources:',
         '  - id: A',

@@ -168,7 +168,7 @@ function completeEditYaml(
   return [
     'version: 1',
     'kind: reel',
-    'preset: sina/reel',
+    'preset: demo/reel',
     'title: Check fixture',
     'sources:',
     '  - id: A',
@@ -226,7 +226,7 @@ function writeWordAnchoredReelEdit(dir: string): void {
     [
       'version: 1',
       'kind: reel',
-      'preset: sina/reel',
+      'preset: demo/reel',
       'title: Check fixture',
       'sources:',
       '  - id: A',
@@ -1037,7 +1037,7 @@ describe('cutroom check', () => {
         [
           'version: 1',
           'kind: reel',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Check fixture',
           'sources:',
           '  - id: A',
@@ -1315,7 +1315,7 @@ function writeJlcEdit(
     [
       'version: 1',
       'kind: reel',
-      'preset: sina/reel',
+      'preset: demo/reel',
       'title: Check fixture',
       'sources:',
       '  - id: A',
@@ -1428,7 +1428,7 @@ describe('cutroom check P7.13 seeded reel, framing and build faults', () => {
         [
           'version: 1',
           'kind: reel',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Check fixture',
           'sources:',
           '  - id: A',
@@ -1485,7 +1485,7 @@ describe('cutroom check P7.13 seeded reel, framing and build faults', () => {
           [
             'version: 1',
             'kind: reel',
-            'preset: sina/reel',
+            'preset: demo/reel',
             'title: Check fixture',
             'sources:',
             '  - id: A',
@@ -1915,7 +1915,7 @@ describe('cutroom check P7.13 seeded reel, framing and build faults', () => {
         [
           'version: 1',
           'kind: reel',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Check fixture',
           'sources:',
           '  - id: A',
@@ -2229,7 +2229,7 @@ describe('cutroom check P7.13 seeded reel, framing and build faults', () => {
         [
           'version: 1',
           'kind: reel',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: Check fixture',
           'sources:',
           '  - id: A',

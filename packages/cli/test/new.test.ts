@@ -123,12 +123,12 @@ describe('cutroom new (P3.09)', () => {
   });
 
   it('suggests the nearest workspace creator for an unknown creator', async () => {
-    const { exitCode, stdout } = await runNew(['new', '--json', 'story', 'sinna', 'ok-slug']);
+    const { exitCode, stdout } = await runNew(['new', '--json', 'story', 'demmo', 'ok-slug']);
     expect(exitCode).toBe(1);
     const finding = parseEnvelopeJson(stdout).findings[0];
     expect(finding?.code).toBe('CR-E1104');
-    expect(finding?.message).toContain('sinna');
-    expect(finding?.hint).toContain("Did you mean 'sina'?");
+    expect(finding?.message).toContain('demmo');
+    expect(finding?.hint).toContain("Did you mean 'demo'?");
     expect(finding?.location?.file).toContain('cutroom.workspace.yaml');
     expect(finding?.location?.keyPath).toBe('creators');
   });

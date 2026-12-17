@@ -166,7 +166,7 @@ describe('cutroom plan', () => {
         editYaml: [
           'version: 1',
           'kind: reel',
-          'preset: sina/reel',
+          'preset: demo/reel',
           'title: CLI fixture reel',
           'sources:',
           '  - id: A',
