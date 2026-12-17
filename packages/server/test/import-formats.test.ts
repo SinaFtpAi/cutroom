@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -526,8 +526,13 @@ describe('importFormats (P11.14)', () => {
   });
 
   it('round-trips empty golden sets idempotently through export and re-import', async () => {
+    const emptyDemoDir = tempDir();
+    cpSync(join(demoDir, 'formats'), join(emptyDemoDir, 'formats'), {
+      recursive: true,
+      filter: (source) => !source.endsWith('golden.yaml'),
+    });
     const versions = new VersionService();
-    const first = await importFormats(versions, demoDir);
+    const first = await importFormats(versions, emptyDemoDir);
     expect(first.findings).toEqual([]);
     const goldenBefore = new Map<string, string>();
     const versionIdsBefore = new Map<string, string>();
