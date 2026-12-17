@@ -55,7 +55,7 @@ CI when a command has no row here, so an upgrade cannot add a capability nobody 
 
 | Command | Cutroom home | Suite |
 |---|---|---|
-| `lint` (including Persian, Arabic and Urdu letters split into one element each; GSAP tweens past a clip's end; RTL word rows without dir or direction; `setTimeout`/`setInterval` in compositions) | `blocks lint` and every layer composition (P5.14, P5.09) | suite |
+| `lint` (including Persian, Arabic and Urdu letters split into one element each; GSAP tweens past a segment's end; RTL word rows without dir or direction; `setTimeout`/`setInterval` in compositions) | `blocks lint` and every layer composition (P5.14, P5.09) | suite |
 | `check` (lint, runtime, layout, contrast, `sweep_static`, unmounted compositions, final resting frame, edge-cropped text pills, SVG strokes across labels, text over faces) | `blocks check` and every generated layer composition, mapped to findings with the `Fix:` line (P5.14, P5.09); text over faces is part of caption QA (F-54) | suite |
 | `layout`, `inspect`, `validate` | Deprecated aliases of `check`; not used | |
 | `snapshot` (`--at`, `--range`, `--composition`, `--elements`, `--zoom`, `--angle`, `--against`, single HTML file) | Block golden stills and `blocks dev --snapshot` (P5.14); `--elements` feeds caption and cue QA with what is visible per frame (F-54) | suite |

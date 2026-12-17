@@ -4,7 +4,7 @@
     {
       "id": "compositions",
       "capability": "Compositions, sub-compositions, `class=\"clip\"` timing, paused timelines",
-      "home": "Blocks are plain HyperFrames compositions; the composition generator mounts them with clip timing (P5.04)",
+      "home": "Blocks are plain HyperFrames compositions; the composition generator mounts them with `class=\"clip\"` timing (P5.04)",
       "test": "composition.test.ts > renders a block with a timed sub-composition through Cutroom blocks dev",
       "fixture": "fixtures/blocks/parity/composition",
       "evidence": "measured pixel colour of a rendered still"
@@ -53,7 +53,7 @@
       "id": "shader-transition",
       "capability": "Shader transitions",
       "home": "HyperFrames shader transitions as blocks (F-48)",
-      "test": "transitions-snapshot.test.ts > renders a WebGL shader transition block and measures both scene colours",
+      "test": "transitions-snapshot.test.ts > renders a WebGL shader transition block and measures both endpoint colours",
       "fixture": "fixtures/blocks/parity/shader-transition",
       "evidence": "two rendered stills with measured channel swing"
     },
@@ -99,7 +99,7 @@
     },
     {
       "id": "lint",
-      "capability": "`lint` (including Persian, Arabic and Urdu letters split into one element each; GSAP tweens past a clip's end; RTL word rows without dir or direction; `setTimeout`/`setInterval` in compositions)",
+      "capability": "`lint` (including Persian, Arabic and Urdu letters split into one element each; GSAP tweens past a segment's end; RTL word rows without dir or direction; `setTimeout`/`setInterval` in compositions)",
       "home": "`blocks lint` refuses nondeterministic APIs and wraps HyperFrames lint (P5.02, P5.14)",
       "test": "checking.test.ts > maps cutroom blocks lint findings for nondeterministic code",
       "fixture": "fixtures/blocks/parity/lint-bad",

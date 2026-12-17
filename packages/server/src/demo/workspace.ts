@@ -186,8 +186,8 @@ function generateDemoClip(outputPath: string, kind: DemoFormatKind): void {
     rmSync(tempPath, { force: true });
     throw demoError(
       DEMO_INVALID_CODE,
-      `The generated demo clip is ${String(bytes)} bytes, outside the 1 byte to 50 MB limit.`,
-      'Keep demo footage synthetic and short so each clip stays under 50 MB.',
+      `The generated demo footage file is ${String(bytes)} bytes, outside the 1 byte to 50 MB limit.`,
+      'Keep demo footage synthetic and short so each footage file stays under 50 MB.',
       outputPath,
     );
   }

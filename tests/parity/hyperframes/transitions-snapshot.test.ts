@@ -56,7 +56,7 @@ describe('hyperframes parity: snapshot and visual capabilities', () => {
     });
   }, 300_000);
 
-  it('renders a WebGL shader transition block and measures both scene colours', async () => {
+  it('renders a WebGL shader transition block and measures both endpoint colours', async () => {
     await withTempDir(async (workspaceDir) => {
       const installed = prepareWorkspaceBlocks(workspaceDir, ['parity/shader-transition']);
       const discovered = discoverBlocks({ workspaceBlocksDir: join(workspaceDir, 'blocks') }, {});
