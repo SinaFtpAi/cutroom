@@ -187,7 +187,7 @@ Export the timeline in an interchange format
 
 ### `migrate` `<old-edit-dir>`
 
-Turn an old Studio edit folder into an edit spec
+Turn a legacy edit folder into an edit spec
 
 - `--force`: Overwrite an existing edit.yaml.
 

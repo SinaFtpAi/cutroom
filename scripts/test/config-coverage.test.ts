@@ -112,7 +112,18 @@ function collectPackageSourceFiles(root: string): string[] {
 function collectSourceTokens(filePaths: readonly string[]): Set<string> {
   const tokens = new Set<string>();
   for (const filePath of filePaths) {
-    const text = readFileSync(filePath, 'utf8');
+    if (filePath.includes('direction-fixture-')) {
+      continue;
+    }
+    let text: string;
+    try {
+      text = readFileSync(filePath, 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        continue;
+      }
+      throw error;
+    }
     const sourceFile = ts.createSourceFile(
       filePath,
       text,
