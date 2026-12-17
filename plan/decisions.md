@@ -179,6 +179,41 @@ the root during the run (leads' rulings stay in their ledgers). Format:
   release notes into `parity.md`, ADR); a version that fails stays unpinned with a ruling — newest features and
   fixes without surprise breakage — every HyperFrames command and capability is listed in `parity.md` and taught by
   the generated `hyperframes-features.md`, and CI fails when the pinned CLI has a command with no row.
+- D-48 (2026-12-17, Sina): Bring all project bookkeeping up to date after the active P14 runs finish: rewrite
+  `plan/STATUS.md` to the verified state, tag every phase that passes its gate (`phase-4` through `phase-14`, running
+  any unrun gate or recording why it cannot run), fast-forward `main` to the last gated point, and update `STATUS.md`
+  after every merge as `orchestration.md` requires.
+- D-49 (2026-12-17, Sina): No source file may exceed about 1,000 lines. Split the oversized source files by
+  responsibility (`packages/core/src/compile.ts`, `packages/qa/src/review-notes.ts`, `packages/cli/src/commands/check.ts`,
+  `packages/graphics/src/registry.ts`, `packages/server/src/app/build-app.ts`, and any other file above the limit)
+  without changing behavior, keep all tests green, and enforce the size limit in lint or CI (`pnpm structure`, C17, C18).
+- D-50 (2026-12-17, Sina): Every advertised configuration key (`deploy/*.example.yaml`, preset schemas, `CUTROOM_*`
+  environment variables, and docs) must be read by code and covered by a test, or removed from the examples and docs.
+  Add an automated test that fails when an example config holds a key no code reads (covering `machine.gpu_lock`,
+  `CUTROOM_FONTS_DIR` in check and doctor, and `banDashes` in the app).
+- D-51 (2026-12-17, Sina): Keep core generic. Move Siavash and Studio constants and "Studio build.py" provenance out of
+  `packages/*/src` (for example `STORY_VOICE_HIGHPASS_HZ` in `compile.ts`) into presets or Studio extensions; core keeps
+  only generic defaults (C17).
+- D-52 (2026-12-17, Sina): Reduce Python `type: ignore` suppressions (124 baseline on 2026-12-17) by fixing underlying
+  types wherever possible and requiring an explicit reason comment on every remaining suppression.
+- D-53 (2026-12-17, Sina): Cutroom runs one engine in two modes: **local mode** (`cutroom serve --local` and plain CLI:
+  single operator, no login, no database, files under the workspace, local GPU when present, same web app and stations,
+  default for fresh installs) and **server mode** (`factory.md`: PostgreSQL, scheduler, multiple operators, login). Only
+  the storage and auth layers differ behind one interface in `packages/db` and `packages/server`. Add a dependency test
+  enforcing that `core`, `nodes`, `media`, `render`, `graphics`, `text` and `schema` never import `server` or `db`, and
+  update `factory.md`, `architecture.md` and setup docs.
+- D-54 (2026-12-17, Sina): After endgame steps 1-7 (D-48 through D-53) are pushed and CI is green on `integration`,
+  notify the independent review pane (`w1:pCB`) with the verified SHA and pause new feature work while it runs its
+  fresh-reviewer loop (up to 10 rounds) and pushes confirmed fixes to `integration`.
+- D-55 (2026-12-17, Sina): After the independent review loop closes, run an end-to-end real-world edit of Reel 16
+  (`16-snapp-driver`, unposted) through Cutroom only (spec, preset, `cutroom` commands, web app, Openverse music, no
+  hand-written build script), using only Sina's saved take choices from the newest `reel-16-edit`/`reel-16-v6` worktree
+  and a line-by-line EDL with frame inspection. Fix every engine friction in Cutroom (not the reel) until the render in
+  `studio/creators/sina/reels/16-snapp-driver/renders/` (never overwriting an existing file) is good, then report the
+  render path and engine fixes to `w1:pCB`.
+- D-56 (2026-12-17, Sina): After Reel 16 passes, run the independent UI review in `w1:pCB` against the kit UI skills,
+  fix every confirmed UI finding, push to `integration`, and update the task records. Production machines and databases
+  remain untouched (C16), and Studio tasks stay deferred until Cutroom v1.0.0.
 
 ## Later (not in this build)
 - A Cutroom voiceover node (beyond HyperFrames `tts` in blocks); public release and the choice of Cutroom's own licence (all dependencies already permissive, C6); dubbing,
@@ -258,4 +293,4 @@ dependencies excluded. All direct dependencies are MIT (constitution C6).
 - **R-22 (2026-12-14, root, DAG decoupling):** `P12.03` (sandbox, input bundle and output check) no longer depends on `P11.18` (station skills). It tests the bundle with fixture station skills and a fixture skill manifest under `tests/fixtures/agents/`, so it can run while P11 writes the real skills; the test that the fake adapter loads each real station skill moves to `P12.07`, which now depends on `P11.18`. `plan/tasks/P12.md` and `plan/tasks/P11.md` are amended to match. Cost if wrong: a real skill whose shape differs from the fixture manifest is found at P12.07 instead of P12.03.
 - **R-23 (2026-12-14, root, DAG decoupling):** `P7.04` (MCP server) depends on `P7.01a` (the `check` runner and lint stage), not on all of `P7.01`. The MCP `check` tool mirrors the command through its runner, so the browser audits (`P7.01b`) and media audits (`P7.01c`) are not needed to build or test it; they reach MCP through the same runner when they merge. `plan/tasks/P7.md` is amended to match. Cost if wrong: the MCP `check` tool's tests see fewer audit codes until P7.01b and P7.01c merge.
 - **R-24 (2026-12-17, root, reel-lessons integration):** Integrate the 2026-12-16 reel edit lessons (`A1–A4`, `B1–B6`, `C1–C7`, `D1–D5`, `E1–E4`, `F1–F2`, `G1` from `reel-lessons.md`, gathered from reels 14, 16, 17, 18, 20, Sepehr 07 and Siavash story) directly into `plan/spec.md` (`F-02`, `F-03`, `F-04`, `F-12`, `F-23`, `F-31`, `F-33`, `F-37`, `F-40`, `F-42`, `F-43`, new `F-43b`, `F-44`, `F-45`, `F-46`, `F-47`, `F-49`, `F-60`, `F-62`) and add four implementation tasks to wire every missing guard and block into the edit system: `P5.15` (reusable OSM map block, `F-43b`), `P6.12` (preset-locked voice chain check and voice-quality QA, `F-33`/`F-50`/`F-54`), `P7.13` (per-line edit-list completeness, reel-local renderer ban, visual/matte/lip/unspoken-numbers/static-hold/jerk/still-vs-video/browser-crash/no-highlights guards, J/L-cut layer fixture and extra Persian corpus cases, `F-03`/`F-23`/`F-37`/`F-42`/`F-44`/`F-45`/`F-46`/`F-47`/`F-60`/`F-62`), and `P8.14` (host GPU queue command `cutroom gpu`, `F-12`). Studio's interim pre-Cutroom rule for `creators/**/reels/**` belongs in agent-kit (`packs/creator/`), not in Cutroom (C17). Cost if wrong: stricter `check` guards may flag older synthetic fixtures until those fixtures declare complete per-line fields and highlights.
-- **R-25 (2026-12-17, root, `train/37` `encode` collision follow-up):** `train/37` keeps `P8.08`'s `encodeNode` as the single `'encode'` registration in `packages/cli/src/commands/run.ts` so `compile.ts`'s `resolveProfileEncodeParams` (`draft`/`final` profiles) executes cleanly. However, `compile.ts:2914` still wires `inputs.windows` for non-9:16 reels (`needsReframeWindows`), which `encodeNode` does not yet declare (`optionalInputs: { windows: 'json' }`), and `P6.05`'s `exportNode` multi-preset crop/publishing behavior is not yet unified into `encodeNode`. Phase P6 and P8 gates remain pending until a dedicated follow-up unifies `encodeNode` and `exportNode` (preserving `draft`/`final` profiles while wiring `windows` and non-9:16 export presets with a non-9:16 reel test). Cost if wrong: non-9:16 reel exports drop reframe windows until the unification lands.
+- **R-25 (2026-12-17, root, `train/37` `encode` collision follow-up — RESOLVED in `train/46` `c1ac3b1`):** `train/37` kept `P8.08`'s `encodeNode` as the single `'encode'` registration in `packages/cli/src/commands/run.ts` so `compile.ts`'s `resolveProfileEncodeParams` (`draft`/`final` profiles) executes cleanly, while deferring `inputs.windows` and P6.05 export publishing. Resolved in `train/46` (`c1ac3b1`): `encodeNode` now declares `optionalInputs: { windows: 'json' }` and optional export preset/publishing fields (`format`, `exports`, `slug`, `rendersDir`, `presetsFile`), delegating final export runs to `exportNode` while preserving fast `draft` proxy scaling; `compile.ts` emits those fields on final edits with `export` entries and verified end-to-end with a non-9:16 (`reel` + `feed45`) test.
