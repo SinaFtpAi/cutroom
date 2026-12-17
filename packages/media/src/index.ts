@@ -173,6 +173,31 @@ export type {
   PlannedChoiceEdge,
 } from './edges.js';
 
+export {
+  DEFAULT_GPU_JOB_MEMORY_MB,
+  GPU_JOB_FAILED_CODE,
+  GPU_JOB_KINDS,
+  GPU_QUEUE_INVALID_CODE,
+  GPU_QUEUE_IO_CODE,
+  drainGpuQueue,
+  gpuQueuePath,
+  readGpuQueue,
+  submitGpuJob,
+} from './gpu-queue.js';
+export type {
+  GpuDrainOptions,
+  GpuDrainResult,
+  GpuJobExecution,
+  GpuJobExecutionRequest,
+  GpuJobExecutor,
+  GpuJobKind,
+  GpuJobRequest,
+  GpuJobResult,
+  GpuJobSubmission,
+  GpuQueueEntry,
+  GpuQueueSnapshot,
+} from './gpu-queue.js';
+
 export { parseProbeOutput, probeMedia, probeMediaDurationSeconds } from './probe.js';
 export type {
   AppleLogDetection,

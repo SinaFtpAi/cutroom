@@ -32,6 +32,8 @@ export interface SoundBridgeOptions {
   outDir: string;
   /** Scratch folder the tool writes outputs to while running. */
   tmpDir: string;
+  /** Node memory cap in megabytes, forwarded to the spawn helper. */
+  memoryMb?: number | undefined;
   /** Cancellation signal forwarded to the runner. */
   signal?: AbortSignal;
 }

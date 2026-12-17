@@ -1074,6 +1074,23 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Render profile output does not match the plan',
     hint: 'Re-run the render so it is encoded again at the profile size with the exact planned frame count.',
   },
+  // Host GPU queue codes (E923x, registered by P8.14 for
+  // `cutroom gpu submit|status|drain` in media/src/gpu-queue.ts).
+  'CR-E9230': {
+    severity: 'error',
+    title: 'GPU queue job is invalid or unsafe',
+    hint: 'Submit only an allowlisted GPU job kind (matte, transcribe, depth or segment) with typed params and workspace-relative paths; never put a shell command in a GPU job.',
+  },
+  'CR-E9231': {
+    severity: 'error',
+    title: 'GPU queue file could not be read or written',
+    hint: 'Check the queue file path at .cutroom/gpu-queue.jsonl and its permissions, then run the command again.',
+  },
+  'CR-E9232': {
+    severity: 'error',
+    title: 'GPU queue job failed to run',
+    hint: 'Read the job failure finding in cutroom gpu status, fix the tool or its inputs, then submit the job again.',
+  },
   // <<< P8 end.
 
   // >>> P9 begin: database, server API, accounts, scheduler, workers, media store, stations.
