@@ -683,7 +683,12 @@ export function createEncodeNode(): NodeKind<EncodeParams, { video: 'video' }> {
     outputs: { video: 'video' },
     resources: { heavy: true, memoryMb: ENCODE_MEMORY_MB, decoders4k: 1 },
     deterministic: true,
-    paramFilePaths: (params) => (params.presetsFile === undefined ? [] : [params.presetsFile]),
+    paramFilePaths: (params: unknown): string[] => {
+      const parsed = EncodeParamsSchema.safeParse(params);
+      return parsed.success && parsed.data.presetsFile !== undefined
+        ? [parsed.data.presetsFile]
+        : [];
+    },
     async execute(ctx: NodeContext<EncodeParams>): Promise<Record<'video', Asset>> {
       const video = ctx.inputs.video;
       if (video === undefined) {
