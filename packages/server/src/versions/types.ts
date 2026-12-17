@@ -56,6 +56,8 @@ export interface FormatVersionRecord {
   playbook: string;
   /** Judge rubric text. */
   rubric: string;
+  /** Golden set YAML text; absent or empty means no stored golden set. */
+  golden?: string | undefined;
   /** Station names of the line, in order. */
   stations: StationName[];
   /** Who wrote the version: person, agent run, server or import. */

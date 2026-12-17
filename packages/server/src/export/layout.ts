@@ -32,6 +32,11 @@ export function goldenRelativePath(creatorSlug: string, kind: StationKind): stri
   return `${formatFolderRelativePath(creatorSlug, kind)}/golden.yaml`;
 }
 
+/** Judge rubric file path for one creator and kind. */
+export function rubricRelativePath(creatorSlug: string, kind: StationKind): string {
+  return `${formatFolderRelativePath(creatorSlug, kind)}/rubric.md`;
+}
+
 /** Edit folder path for one edit in the workspace layout. */
 export function editFolderRelativePath(
   creatorSlug: string,

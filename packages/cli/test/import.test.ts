@@ -47,7 +47,10 @@ function writeValidFixture(root: string): void {
   const sections = stations
     .map((station) => `## ${station}\n\n- Follow the ${station} rule. (source: fixture notes)\n`)
     .join('\n');
-  const withRubric = `${sections}\n## rubric\n\n- Judge the reel work. (source: fixture notes)\n`;
+  const rubric = stations
+    .map((station) => `### ${station}\n\n- Judge the ${station} work. (source: fixture notes)\n`)
+    .join('\n');
+  const withRubric = `${sections}\n## rubric\n\n${rubric}`;
   writeTextFile(join(folder, 'playbook.md'), `# Fixture playbook\n\n${withRubric}`);
 }
 

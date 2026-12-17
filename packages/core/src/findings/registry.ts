@@ -1270,12 +1270,7 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   'CR-E9638': {
     severity: 'error',
     title: 'Playbook shape is invalid',
-    hint: 'Group the playbook rules under one heading per station on the format station line, with at least one rule each, then run the import again.',
-  },
-  'CR-W9638': {
-    severity: 'warning',
-    title: 'Playbook rule has no source',
-    hint: 'End the rule with (source: <where the rule came from>) so the next reader can trace why it exists.',
+    hint: 'Group the playbook rules under one heading per station on the format station line, cite (source: ...) on every rule, and give every station a rubric section, then run the import again.',
   },
   // P9.11 projects, members, inbox and daily limits.
   'CR-E9640': {

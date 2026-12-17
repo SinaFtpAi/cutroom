@@ -1,11 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { ExportService, VersionService, importFormats, readExportDirectory } from '../src/index.js';
+import { ExportService, VersionService, importFormats } from '../src/index.js';
+import type { FormatVersionRecord } from '../src/index.js';
 
 /** Temporary roots created by each test. */
 const tempDirs: string[] = [];
@@ -53,22 +54,29 @@ const REEL_STATIONS = [
 ];
 
 /**
- * Builds one playbook with a section per station; every rule carries a
+ * Builds one playbook with a section per station and a nested rubric
+ * section with one subsection per station; every rule carries a
  * `(source: ...)` citation unless `withSources` is false.
  *
- * @param stations - Station names to give sections.
+ * @param stations - Station names to give playbook sections.
  * @param withSources - Whether rules cite a source.
+ * @param rubricStations - Station names to give rubric subsections.
  * @returns Playbook markdown with a trailing newline.
  */
-function playbookWithStations(stations: readonly string[], withSources = true): string {
+function playbookWithStations(
+  stations: readonly string[],
+  withSources = true,
+  rubricStations: readonly string[] = stations,
+): string {
   const ruleFor = (subject: string): string =>
     withSources
       ? `- Follow the ${subject} rule. (source: fixture notes)\n`
       : `- Follow the ${subject} rule.\n`;
   const sections = stations.map((station) => `## ${station}\n\n${ruleFor(station)}`);
-  // A minimal valid playbook also carries the shared rubric section the
-  // judge reads when no standalone rubric.md exists.
-  sections.push(`## rubric\n\n${ruleFor('judge')}`);
+  const rubricSections = rubricStations.map(
+    (station) => `### ${station}\n\n${ruleFor(`judge ${station}`)}`,
+  );
+  sections.push(`## rubric\n\n${rubricSections.join('\n')}`);
   return `# Fixture playbook\n\n${sections.join('\n')}`;
 }
 
@@ -132,13 +140,28 @@ function rubricWithStations(stations: readonly string[]): string {
   return `# Fixture rubric\n\n${sections.join('\n')}`;
 }
 
+/**
+ * Reads the only current format version in a service.
+ *
+ * @param versions - Service holding exactly one format.
+ * @returns Its current version.
+ */
+async function onlyFormatVersion(versions: VersionService): Promise<FormatVersionRecord> {
+  const formats = await versions.listFormats();
+  expect(formats).toHaveLength(1);
+  const format = formats[0];
+  if (format === undefined || format.currentVersionId === null) {
+    throw new Error('fixture format missing');
+  }
+  return versions.getFormatVersion(format.currentVersionId);
+}
+
 describe('importFormats (P11.14)', () => {
-  it('imports the demo formats with zero error findings and creates six formats', async () => {
+  it('imports the demo formats with zero findings and creates six formats', async () => {
     const versions = new VersionService();
     const summary = await importFormats(versions, demoDir);
 
-    const errors = summary.findings.filter((finding) => finding.severity === 'error');
-    expect(errors, JSON.stringify(errors)).toEqual([]);
+    expect(summary.findings, JSON.stringify(summary.findings)).toEqual([]);
     expect(summary.created).toBe(6);
     expect(summary.updated).toBe(0);
     expect(summary.unchanged).toBe(0);
@@ -174,6 +197,7 @@ describe('importFormats (P11.14)', () => {
     await importFormats(versions, demoDir);
     const second = await importFormats(versions, demoDir);
 
+    expect(second.findings).toEqual([]);
     expect(second.created).toBe(0);
     expect(second.updated).toBe(0);
     expect(second.unchanged).toBe(6);
@@ -184,29 +208,40 @@ describe('importFormats (P11.14)', () => {
 
   it('publishes a new version only for the format whose files changed', async () => {
     const root = tempDir();
-    const changedFolder = writeFormatFixture(root, 'fixture', 'reel');
+    const changedFolder = writeFormatFixture(root, 'alpha', 'reel');
+    writeFormatFixture(root, 'beta', 'reel');
     const versions = new VersionService();
-    await importFormats(versions, root);
+    const first = await importFormats(versions, root);
+    expect(first.findings).toEqual([]);
+    expect(first.created).toBe(2);
 
-    writeTextFile(
-      join(changedFolder, 'playbook.md'),
-      `${playbookWithStations(REEL_STATIONS)}- Extra final rule. (source: fixture notes)\n`,
+    const changedPlaybook = playbookWithStations(REEL_STATIONS).replace(
+      '- Follow the final rule. (source: fixture notes)',
+      '- Follow the final rule. (source: fixture notes)\n- Extra final rule. (source: fixture notes)',
     );
+    writeTextFile(join(changedFolder, 'playbook.md'), changedPlaybook);
     const second = await importFormats(versions, root);
 
     expect(second.created).toBe(0);
     expect(second.updated).toBe(1);
-    expect(second.unchanged).toBe(0);
+    expect(second.unchanged).toBe(1);
+    const outcomes = new Map(
+      second.formats.map((format) => [`${format.creatorSlug}/${format.kind}`, format.action]),
+    );
+    expect(outcomes.get('alpha/reel')).toBe('updated');
+    expect(outcomes.get('beta/reel')).toBe('unchanged');
     const formats = await versions.listFormats();
-    expect(formats).toHaveLength(1);
-    const format = formats[0];
-    if (format === undefined) {
-      throw new Error('fixture format missing');
+    expect(formats).toHaveLength(2);
+    const alpha = formats.find((format) => format.creatorSlug === 'alpha');
+    const beta = formats.find((format) => format.creatorSlug === 'beta');
+    if (alpha === undefined || beta === undefined) {
+      throw new Error('fixture formats missing');
     }
-    const history = await versions.listFormatVersions(format.id);
-    expect(history).toHaveLength(2);
-    expect(history[1]?.parentId).toBe(history[0]?.id);
-    expect(history[1]?.author).toBe('import');
+    const alphaHistory = await versions.listFormatVersions(alpha.id);
+    expect(alphaHistory).toHaveLength(2);
+    expect(alphaHistory[1]?.parentId).toBe(alphaHistory[0]?.id);
+    expect(alphaHistory[1]?.author).toBe('import');
+    expect(await versions.listFormatVersions(beta.id)).toHaveLength(1);
   });
 
   it('dry run reports the plan and writes nothing', async () => {
@@ -236,7 +271,7 @@ describe('importFormats (P11.14)', () => {
     const versions = new VersionService();
 
     const summary = await importFormats(versions, join(root, 'formats'));
-    expect(summary.findings.filter((finding) => finding.severity === 'error')).toEqual([]);
+    expect(summary.findings).toEqual([]);
     expect(summary.created).toBe(1);
   });
 
@@ -258,7 +293,7 @@ describe('importFormats (P11.14)', () => {
     expect(await versions.listFormats()).toHaveLength(0);
   });
 
-  it('warns on rules without a source but still imports', async () => {
+  it('blocks the import when a station rule has no source', async () => {
     const root = tempDir();
     writeFormatFixture(root, 'fixture', 'reel', {
       playbook: playbookWithStations(REEL_STATIONS, false),
@@ -266,11 +301,56 @@ describe('importFormats (P11.14)', () => {
     const versions = new VersionService();
 
     const summary = await importFormats(versions, root);
-    expect(summary.findings.filter((finding) => finding.severity === 'error')).toEqual([]);
-    const warnings = summary.findings.filter((finding) => finding.code === 'CR-W9638');
-    // One warning per sourceless station rule (the rubric rule is not a station rule).
-    expect(warnings.length).toBe(REEL_STATIONS.length);
-    expect(summary.created).toBe(1);
+    const shapeErrors = summary.findings.filter((finding) => finding.code === 'CR-E9638');
+    expect(shapeErrors).toHaveLength(REEL_STATIONS.length);
+    expect(shapeErrors.every((finding) => finding.message.includes('has no source'))).toBe(true);
+    expect(summary.created).toBe(0);
+    expect(await versions.listFormats()).toHaveLength(0);
+  });
+
+  it('refuses a playbook rubric that misses a station section', async () => {
+    const root = tempDir();
+    writeFormatFixture(root, 'fixture', 'reel', {
+      playbook: playbookWithStations(
+        REEL_STATIONS,
+        true,
+        REEL_STATIONS.filter((station) => station !== 'final'),
+      ),
+    });
+    const versions = new VersionService();
+
+    const summary = await importFormats(versions, root);
+    const errors = summary.findings.filter(
+      (finding) => finding.code === 'CR-E9638' && finding.severity === 'error',
+    );
+    expect(errors.some((finding) => finding.message.includes('final'))).toBe(true);
+    expect(await versions.listFormats()).toHaveLength(0);
+  });
+
+  it('rejects duplicate and empty station sections in a playbook rubric', async () => {
+    const emptyRoot = tempDir();
+    const basePlaybook = playbookWithStations(REEL_STATIONS);
+    writeFormatFixture(emptyRoot, 'fixture', 'reel', {
+      playbook: basePlaybook.replace(
+        '### look\n\n- Follow the judge look rule. (source: fixture notes)\n',
+        '### look\n',
+      ),
+    });
+    const emptySummary = await importFormats(new VersionService(), emptyRoot);
+    const emptyError = emptySummary.findings.find(
+      (finding) => finding.code === 'CR-E9638' && finding.message.includes('empty'),
+    );
+    expect(emptyError?.message).toContain('look');
+
+    const duplicateRoot = tempDir();
+    writeFormatFixture(duplicateRoot, 'fixture', 'reel', {
+      playbook: `${basePlaybook}\n### script\n\n- Judge the script again.\n`,
+    });
+    const duplicateSummary = await importFormats(new VersionService(), duplicateRoot);
+    const duplicateError = duplicateSummary.findings.find(
+      (finding) => finding.code === 'CR-E9638' && finding.message.includes('repeats'),
+    );
+    expect(duplicateError?.message).toContain('script');
   });
 
   it('errors when rubric.md lacks a section for a station on the line', async () => {
@@ -288,6 +368,31 @@ describe('importFormats (P11.14)', () => {
     expect(await versions.listFormats()).toHaveLength(0);
   });
 
+  it('rejects duplicate and empty station sections in rubric.md', async () => {
+    const duplicateRoot = tempDir();
+    writeFormatFixture(duplicateRoot, 'fixture', 'reel', {
+      rubric: `${rubricWithStations(REEL_STATIONS)}\n## script\n\n- Judge the script again.\n`,
+    });
+    const duplicateSummary = await importFormats(new VersionService(), duplicateRoot);
+    const duplicateError = duplicateSummary.findings.find(
+      (finding) => finding.code === 'CR-E9638' && finding.message.includes('repeats'),
+    );
+    expect(duplicateError?.message).toContain('script');
+
+    const emptyRoot = tempDir();
+    writeFormatFixture(emptyRoot, 'fixture', 'reel', {
+      rubric: rubricWithStations(REEL_STATIONS).replace(
+        '## look\n\n- Judge the look work.\n',
+        '## look\n\n',
+      ),
+    });
+    const emptySummary = await importFormats(new VersionService(), emptyRoot);
+    const emptyError = emptySummary.findings.find(
+      (finding) => finding.code === 'CR-E9638' && finding.message.includes('empty'),
+    );
+    expect(emptyError?.message).toContain('look');
+  });
+
   it('stores rubric.md as the format version rubric', async () => {
     const root = tempDir();
     const rubricText = rubricWithStations(REEL_STATIONS);
@@ -295,13 +400,8 @@ describe('importFormats (P11.14)', () => {
     const versions = new VersionService();
 
     const summary = await importFormats(versions, root);
-    expect(summary.findings.filter((finding) => finding.severity === 'error')).toEqual([]);
-    const formats = await versions.listFormats();
-    const format = formats[0];
-    if (format === undefined || format.currentVersionId === null) {
-      throw new Error('fixture format missing');
-    }
-    const version = await versions.getFormatVersion(format.currentVersionId);
+    expect(summary.findings).toEqual([]);
+    const version = await onlyFormatVersion(versions);
     expect(version.rubric).toBe(rubricText);
   });
 
@@ -350,7 +450,7 @@ describe('importFormats (P11.14)', () => {
     const versions = new VersionService();
 
     const summary = await importFormats(versions, root);
-    expect(summary.findings.filter((finding) => finding.severity === 'error')).toEqual([]);
+    expect(summary.findings).toEqual([]);
     expect(summary.goldenEntries).toBe(2);
     expect(summary.exampleFiles).toEqual(['fixture/reel/opening.md']);
   });
@@ -378,37 +478,42 @@ describe('importFormats (P11.14)', () => {
     expect(summary.created).toBe(0);
   });
 
-  it('export reproduces the imported preset, playbook and golden files', async () => {
+  it('imports, exports, then re-imports preset, playbook, rubric and golden content', async () => {
     const root = tempDir();
+    const playbookText = playbookWithStations(REEL_STATIONS);
+    const rubricText = rubricWithStations(REEL_STATIONS);
     const goldenText = '- edit: one\n  why: sets the bar\n';
-    const folder = writeFormatFixture(root, 'fixture', 'reel', { goldenYaml: goldenText });
-    const versions = new VersionService();
-    const summary = await importFormats(versions, root);
-    expect(summary.findings.filter((finding) => finding.severity === 'error')).toEqual([]);
+    writeFormatFixture(root, 'fixture', 'reel', {
+      playbook: playbookText,
+      rubric: rubricText,
+      goldenYaml: goldenText,
+    });
+    const first = new VersionService();
+    const firstSummary = await importFormats(first, root);
+    expect(firstSummary.findings).toEqual([]);
+    const firstVersion = await onlyFormatVersion(first);
 
     const exportDir = join(tempDir(), 'export');
-    // Golden sets are workspace-owned files: the export preserves a
-    // golden.yaml already present in the target folder byte for byte.
-    writeTextFile(join(exportDir, 'formats', 'fixture', 'reel', 'golden.yaml'), goldenText);
-    const exporter = new ExportService({ versions });
-    await exporter.exportAll({ dir: exportDir });
+    await new ExportService({ versions: first }).exportAll({ dir: exportDir });
+    expect(readFileSync(join(exportDir, 'formats', 'fixture', 'reel', 'playbook.md'), 'utf8')).toBe(
+      playbookText,
+    );
+    expect(readFileSync(join(exportDir, 'formats', 'fixture', 'reel', 'rubric.md'), 'utf8')).toBe(
+      rubricText,
+    );
+    expect(readFileSync(join(exportDir, 'formats', 'fixture', 'reel', 'golden.yaml'), 'utf8')).toBe(
+      goldenText,
+    );
 
-    const exported = await readExportDirectory(exportDir);
-    const exportedFormat = exported.formats.find((format) => format.creatorSlug === 'fixture');
-    expect(exportedFormat).toBeDefined();
-    expect(exportedFormat?.kind).toBe('reel');
-    // The preset content round-trips through the export layout.
-    expect(JSON.stringify(exportedFormat?.preset)).toContain('"fixture"');
-    const exportedPlaybook = readFileSync(
-      join(exportDir, 'formats', 'fixture', 'reel', 'playbook.md'),
-      'utf8',
-    );
-    expect(exportedPlaybook).toBe(readFileSync(join(folder, 'playbook.md'), 'utf8'));
-    const exportedGolden = readFileSync(
-      join(exportDir, 'formats', 'fixture', 'reel', 'golden.yaml'),
-      'utf8',
-    );
-    expect(exportedGolden).toBe(goldenText);
-    expect(existsSync(join(exportDir, 'presets', 'fixture', 'reel.yaml'))).toBe(true);
+    const second = new VersionService();
+    const secondSummary = await importFormats(second, exportDir);
+    expect(secondSummary.findings).toEqual([]);
+    expect(secondSummary.created).toBe(1);
+    expect(secondSummary.goldenEntries).toBe(1);
+    const secondVersion = await onlyFormatVersion(second);
+    expect(secondVersion.preset).toEqual(firstVersion.preset);
+    expect(secondVersion.playbook).toBe(firstVersion.playbook);
+    expect(secondVersion.rubric).toBe(firstVersion.rubric);
+    expect(secondVersion.golden).toBe(goldenText);
   });
 });

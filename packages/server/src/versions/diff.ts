@@ -1,3 +1,4 @@
+import { compareText } from '../compare-text.js';
 import type { VersionChange } from './types.js';
 
 /**
@@ -8,23 +9,6 @@ import type { VersionChange } from './types.js';
  */
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/**
- * Compares two values by UTF-16 code unit for deterministic path order.
- *
- * @param left - First path.
- * @param right - Second path.
- * @returns Negative, zero or positive like a comparator.
- */
-function compareText(left: string, right: string): number {
-  if (left < right) {
-    return -1;
-  }
-  if (left > right) {
-    return 1;
-  }
-  return 0;
 }
 
 /**

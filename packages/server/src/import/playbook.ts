@@ -2,24 +2,19 @@ import { finding } from '@cutroom/core';
 import type { Finding } from '@cutroom/core';
 import type { StationName } from '@cutroom/schema';
 
-import { PLAYBOOK_RULE_SOURCE_CODE, PLAYBOOK_SHAPE_CODE } from './codes.js';
-
-/** Heading pattern shared with the agent bundle reader (`agents/bundle.ts`). */
-const HEADING_PATTERN = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
-
-/** Bullet rule inside a playbook section: `- rule`, `* rule` or `1. rule`. */
-const RULE_PATTERN = /^\s*(?:[-*+]|\d+[.)])\s+(.*\S)\s*$/;
+import {
+  extractMarkdownSection,
+  flattenMarkdownSections,
+  parseMarkdownSections,
+} from '../markdown.js';
+import type { MarkdownRule, MarkdownSection } from '../markdown.js';
+import { PLAYBOOK_SHAPE_CODE } from './codes.js';
 
 /** A rule source citation: `(source: <where the rule came from>)`. */
 const SOURCE_PATTERN = /\(source:\s*[^)]+\)/;
 
 /** One bullet rule found inside a markdown section. */
-export interface PlaybookRule {
-  /** Rule text after the bullet marker. */
-  text: string;
-  /** 1-based line number of the rule in its file. */
-  line: number;
-}
+export type PlaybookRule = MarkdownRule;
 
 /** One markdown section of a playbook or rubric, by heading title. */
 export interface PlaybookSection {
@@ -36,82 +31,25 @@ export interface PlaybookSection {
 }
 
 /**
- * Splits markdown into sections by heading, collecting the bullet rules
- * and body lines under each heading. Bullets before the first heading
- * belong to no section and are ignored here; the shape check reports
- * the groups it cannot find.
+ * Parses markdown into flat sections by heading, collecting the bullet
+ * rules and body lines under each heading. Built on the shared markdown
+ * parser so the shape checker and the bundle reader share one heading
+ * convention.
  *
- * @param text - Markdown text to split.
+ * @param text - Markdown text to parse.
  * @returns Sections in file order.
  */
 export function parsePlaybookSections(text: string): PlaybookSection[] {
-  const sections: PlaybookSection[] = [];
-  let current: PlaybookSection | undefined;
-  const lines = text.split('\n');
-  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
-    const line = lines[lineIndex] ?? '';
-    const heading = HEADING_PATTERN.exec(line);
-    if (heading !== null) {
-      current = {
-        title: (heading[2] ?? '').trim(),
-        level: (heading[1] ?? '').length,
-        line: lineIndex + 1,
-        rules: [],
-        bodyLines: [],
-      };
-      sections.push(current);
-      continue;
-    }
-    if (current === undefined) {
-      continue;
-    }
-    const rule = RULE_PATTERN.exec(line);
-    if (rule !== null) {
-      current.rules.push({ text: (rule[1] ?? '').trim(), line: lineIndex + 1 });
-    } else if (line.trim() !== '') {
-      current.bodyLines.push(line.trim());
-    }
-  }
-  return sections;
+  return flattenMarkdownSections(parseMarkdownSections(text)).map((section) => ({
+    title: section.title,
+    level: section.level,
+    line: section.line,
+    rules: section.rules,
+    bodyLines: section.bodyLines,
+  }));
 }
 
-/**
- * Extracts the raw text of the section titled `title` (heading line plus
- * body, up to the next heading of the same or a higher level), mirroring
- * `playbookSectionFor` in the agent bundle reader but returning
- * undefined when the section is absent instead of the whole text.
- *
- * @param text - Full markdown text.
- * @param title - Section heading title to extract.
- * @returns The section text with a trailing newline, or undefined.
- */
-export function extractMarkdownSection(text: string, title: string): string | undefined {
-  const lines = text.split('\n');
-  let sectionStart = -1;
-  let sectionLevel = 0;
-  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
-    const heading = HEADING_PATTERN.exec(lines[lineIndex] ?? '');
-    if (heading === null) {
-      continue;
-    }
-    const headingLevel = (heading[1] ?? '').length;
-    const headingTitle = (heading[2] ?? '').trim();
-    if (sectionStart < 0) {
-      if (headingTitle === title) {
-        sectionStart = lineIndex;
-        sectionLevel = headingLevel;
-      }
-    } else if (headingLevel <= sectionLevel) {
-      const section = lines.slice(sectionStart, lineIndex).join('\n');
-      return section.endsWith('\n') ? section : `${section}\n`;
-    }
-  }
-  if (sectionStart < 0) {
-    return undefined;
-  }
-  const section = lines.slice(sectionStart).join('\n');
-  return section.endsWith('\n') ? section : `${section}\n`;
-}
+export { extractMarkdownSection };
 
 /** Input of {@link checkPlaybookShape}. */
 export interface PlaybookShapeInput {
@@ -132,24 +70,52 @@ export interface PlaybookShapeInput {
 }
 
 /**
+ * Collects every section outside the playbook's `rubric` subtree, so
+ * nested station rubric headings never count as playbook station groups.
+ *
+ * @param roots - Root sections of the playbook.
+ * @returns Sections before the rubric subsection excluded.
+ */
+function collectRuleSections(roots: readonly MarkdownSection[]): MarkdownSection[] {
+  const collected: MarkdownSection[] = [];
+  const visit = (sections: readonly MarkdownSection[]): void => {
+    for (const section of sections) {
+      collected.push(section);
+      if (section.title !== 'rubric') {
+        visit(section.children);
+      }
+    }
+  };
+  visit(roots);
+  return collected;
+}
+
+/**
+ * Finds the playbook's `rubric` section anywhere in the heading tree.
+ *
+ * @param roots - Root sections of the playbook.
+ * @returns The first `rubric` section, or undefined.
+ */
+function findRubricSection(roots: readonly MarkdownSection[]): MarkdownSection | undefined {
+  return flattenMarkdownSections(roots).find((section) => section.title === 'rubric');
+}
+
+/**
  * Checks one playbook against the shape spec F-82/P11.14: rules grouped
  * under one heading per station on the format's station line (each
- * group holding at least one rule), a source citation on every rule,
- * and a rubric section per station. Structural breaks are errors
- * (`CR-E9638`) and block an import; a rule without a source is a
- * warning (`CR-W9638`) so the demo playbooks written before the shape
- * landed import cleanly of errors while P11.15 adds their citations.
- * A standalone `rubric.md` must carry a section per station; without
- * one, the playbook's single `rubric` section stands in, as the judge
- * reads the whole rubric text either way.
+ * group holding at least one rule), a source citation on every station
+ * rule, and one rubric section per station in either `rubric.md` or the
+ * playbook `rubric` section. Every shape break is an error (`CR-E9638`)
+ * and blocks the import; the demo playbooks carry citations and
+ * per-station rubric sections so they import with zero findings.
  *
  * @param input - Playbook and rubric texts with their station line.
- * @returns Shape findings in file order: errors first per station, then
- *   source warnings, then rubric findings.
+ * @returns Shape findings in file order.
  */
 export function checkPlaybookShape(input: PlaybookShapeInput): Finding[] {
   const findings: Finding[] = [];
-  const sections = parsePlaybookSections(input.playbookText);
+  const roots = parseMarkdownSections(input.playbookText);
+  const sections = collectRuleSections(roots);
   const stationSet = new Set<string>(input.stations);
 
   // Unknown level-2+ groups usually mean a mistyped station heading,
@@ -168,14 +134,150 @@ export function checkPlaybookShape(input: PlaybookShapeInput): Finding[] {
   }
 
   for (const station of input.stations) {
-    const matches = sections.filter((section) => section.title === station);
-    const [stationSection] = matches;
-    if (matches.length === 0 || stationSection === undefined) {
+    findings.push(...checkStationSection(input, sections, station));
+  }
+
+  findings.push(...checkRubricShape(input, roots));
+  return findings;
+}
+
+/**
+ * Checks one station group in the playbook: present once, non-empty and
+ * every rule carrying a source citation.
+ *
+ * @param input - Playbook shape input.
+ * @param sections - Playbook sections outside the rubric subtree.
+ * @param station - Station whose group is checked.
+ * @returns Findings for this station.
+ */
+function checkStationSection(
+  input: PlaybookShapeInput,
+  sections: readonly MarkdownSection[],
+  station: StationName,
+): Finding[] {
+  const matches = sections.filter((section) => section.title === station);
+  const stationSection = matches[0];
+  if (stationSection === undefined) {
+    return [
+      finding(PLAYBOOK_SHAPE_CODE, {
+        message: `The playbook for ${input.label} has no '${station}' section.`,
+        hint: `Add a '## ${station}' section with at least one rule to ${input.playbookPath}.`,
+        location: { file: input.playbookPath },
+        data: { station },
+      }),
+    ];
+  }
+  const findings: Finding[] = [];
+  if (matches.length > 1) {
+    findings.push(
+      finding(PLAYBOOK_SHAPE_CODE, {
+        message: `The playbook for ${input.label} repeats the '${station}' section.`,
+        hint: `Merge the repeated '${station}' sections in ${input.playbookPath} into one.`,
+        location: { file: input.playbookPath, line: stationSection.line },
+        data: { station },
+      }),
+    );
+  }
+  if (stationSection.rules.length === 0) {
+    findings.push(
+      finding(PLAYBOOK_SHAPE_CODE, {
+        message: `The '${station}' section of the ${input.label} playbook holds no rules.`,
+        hint: `Add at least one '- rule' line under the '${station}' heading in ${input.playbookPath}.`,
+        location: { file: input.playbookPath, line: stationSection.line },
+        data: { station },
+      }),
+    );
+    return findings;
+  }
+  for (const rule of stationSection.rules) {
+    if (!SOURCE_PATTERN.test(rule.text)) {
       findings.push(
         finding(PLAYBOOK_SHAPE_CODE, {
-          message: `The playbook for ${input.label} has no '${station}' section.`,
-          hint: `Add a '## ${station}' section with at least one rule to ${input.playbookPath}.`,
-          location: { file: input.playbookPath },
+          message: `The ${input.label} playbook rule '${rule.text}' has no source.`,
+          hint: `End the rule with (source: <where it came from>) in ${input.playbookPath}:${String(rule.line)}.`,
+          location: { file: input.playbookPath, line: rule.line },
+          data: { station, rule: rule.text },
+        }),
+      );
+    }
+  }
+  return findings;
+}
+
+/**
+ * Checks that every station on the line has one non-empty rubric section,
+ * in both `rubric.md` (when present) and the playbook `rubric` section
+ * (when present). The playbook rubric entries are nested headings under
+ * `## rubric`; a shared bullet list no longer satisfies the shape.
+ *
+ * @param input - Playbook shape input.
+ * @param roots - Root sections of the playbook.
+ * @returns Rubric findings (errors only).
+ */
+function checkRubricShape(input: PlaybookShapeInput, roots: MarkdownSection[]): Finding[] {
+  const findings: Finding[] = [];
+  const playbookRubric = findRubricSection(roots);
+  if (input.rubricFromFile) {
+    const rubricSections = flattenMarkdownSections(parseMarkdownSections(input.rubricText));
+    findings.push(...checkRubricStations(input, rubricSections, input.rubricPath, 'rubric.md'));
+    if (playbookRubric !== undefined) {
+      findings.push(
+        ...checkRubricStations(
+          input,
+          playbookRubric.children,
+          input.playbookPath,
+          `playbook 'rubric' section`,
+        ),
+      );
+    }
+    return findings;
+  }
+  if (playbookRubric === undefined) {
+    return [
+      finding(PLAYBOOK_SHAPE_CODE, {
+        message: `The playbook for ${input.label} has no rubric: neither a rubric.md nor a 'rubric' section.`,
+        hint: `Add a rubric.md with one section per station, or a '## rubric' section with a '### <station>' subsection per station, beside ${input.playbookPath}.`,
+        location: { file: input.playbookPath },
+        data: { format: input.label },
+      }),
+    ];
+  }
+  findings.push(
+    ...checkRubricStations(
+      input,
+      playbookRubric.children,
+      input.playbookPath,
+      `playbook 'rubric' section`,
+    ),
+  );
+  return findings;
+}
+
+/**
+ * Checks one rubric source for a single non-empty section per station.
+ *
+ * @param input - Playbook shape input with station line and label.
+ * @param sections - Candidate rubric sections from one rubric source.
+ * @param filePath - File holding the rubric, for finding locations.
+ * @param sourceName - Human name of the rubric source for messages.
+ * @returns Findings for missing, duplicate and empty station sections.
+ */
+function checkRubricStations(
+  input: PlaybookShapeInput,
+  sections: readonly MarkdownSection[],
+  filePath: string,
+  sourceName: string,
+): Finding[] {
+  const findings: Finding[] = [];
+  for (const station of input.stations) {
+    const matches = sections.filter((candidate) => candidate.title === station);
+    const section = matches[0];
+    if (section === undefined) {
+      findings.push(
+        finding(PLAYBOOK_SHAPE_CODE, {
+          message: `The ${sourceName} for ${input.label} has no '${station}' section.`,
+          hint: `Add a '${sourceName === 'rubric.md' ? '##' : '###'} ${station}' section to ${filePath}.`,
+          location: { file: filePath },
           data: { station },
         }),
       );
@@ -184,100 +286,24 @@ export function checkPlaybookShape(input: PlaybookShapeInput): Finding[] {
     if (matches.length > 1) {
       findings.push(
         finding(PLAYBOOK_SHAPE_CODE, {
-          message: `The playbook for ${input.label} repeats the '${station}' section.`,
-          hint: `Merge the repeated '${station}' sections in ${input.playbookPath} into one.`,
-          location: { file: input.playbookPath, line: stationSection.line },
-          data: { station },
-        }),
-      );
-    }
-    if (stationSection.rules.length === 0) {
-      findings.push(
-        finding(PLAYBOOK_SHAPE_CODE, {
-          message: `The '${station}' section of the ${input.label} playbook holds no rules.`,
-          hint: `Add at least one '- rule' line under the '${station}' heading in ${input.playbookPath}.`,
-          location: { file: input.playbookPath, line: stationSection.line },
+          message: `The ${sourceName} for ${input.label} repeats the '${station}' section.`,
+          hint: `Merge the repeated '${station}' rubric sections in ${filePath} into one.`,
+          location: { file: filePath, line: section.line },
           data: { station },
         }),
       );
       continue;
     }
-    for (const rule of stationSection.rules) {
-      if (!SOURCE_PATTERN.test(rule.text)) {
-        findings.push(
-          finding(PLAYBOOK_RULE_SOURCE_CODE, {
-            message: `The ${input.label} playbook rule '${rule.text}' has no source.`,
-            hint: `End the rule with (source: <where it came from>) in ${input.playbookPath}:${String(rule.line)}.`,
-            location: { file: input.playbookPath, line: rule.line },
-            data: { station, rule: rule.text },
-          }),
-        );
-      }
+    if (section.rules.length === 0 && section.bodyLines.length === 0) {
+      findings.push(
+        finding(PLAYBOOK_SHAPE_CODE, {
+          message: `The '${station}' rubric section for ${input.label} is empty.`,
+          hint: `Write what the judge checks at the '${station}' station in ${filePath}.`,
+          location: { file: filePath, line: section.line },
+          data: { station },
+        }),
+      );
     }
   }
-
-  findings.push(...checkRubricShape(input));
   return findings;
-}
-
-/**
- * Checks the rubric side of the shape: a standalone `rubric.md` needs a
- * section per station on the line; without one, the playbook must carry
- * a non-empty `rubric` section.
- *
- * @param input - Playbook shape input.
- * @returns Rubric findings (errors only).
- */
-function checkRubricShape(input: PlaybookShapeInput): Finding[] {
-  if (input.rubricFromFile) {
-    const rubricSections = parsePlaybookSections(input.rubricText);
-    const findings: Finding[] = [];
-    for (const station of input.stations) {
-      const section = rubricSections.find((candidate) => candidate.title === station);
-      if (section === undefined) {
-        findings.push(
-          finding(PLAYBOOK_SHAPE_CODE, {
-            message: `The rubric for ${input.label} has no '${station}' section.`,
-            hint: `Add a '## ${station}' section to ${input.rubricPath}.`,
-            location: { file: input.rubricPath },
-            data: { station },
-          }),
-        );
-      } else if (section.rules.length === 0 && section.bodyLines.length === 0) {
-        findings.push(
-          finding(PLAYBOOK_SHAPE_CODE, {
-            message: `The '${station}' rubric section for ${input.label} is empty.`,
-            hint: `Write what the judge checks at the '${station}' station in ${input.rubricPath}.`,
-            location: { file: input.rubricPath, line: section.line },
-            data: { station },
-          }),
-        );
-      }
-    }
-    return findings;
-  }
-
-  const playbookSections = parsePlaybookSections(input.playbookText);
-  const rubricSection = playbookSections.find((section) => section.title === 'rubric');
-  if (rubricSection === undefined) {
-    return [
-      finding(PLAYBOOK_SHAPE_CODE, {
-        message: `The playbook for ${input.label} has no rubric: neither a rubric.md nor a 'rubric' section.`,
-        hint: `Add a rubric.md with one section per station, or a '## rubric' section, beside ${input.playbookPath}.`,
-        location: { file: input.playbookPath },
-        data: { format: input.label },
-      }),
-    ];
-  }
-  if (rubricSection.rules.length === 0 && rubricSection.bodyLines.length === 0) {
-    return [
-      finding(PLAYBOOK_SHAPE_CODE, {
-        message: `The 'rubric' section of the ${input.label} playbook is empty.`,
-        hint: `Write what the judge checks in the 'rubric' section of ${input.playbookPath}.`,
-        location: { file: input.playbookPath, line: rubricSection.line },
-        data: { format: input.label },
-      }),
-    ];
-  }
-  return [];
 }

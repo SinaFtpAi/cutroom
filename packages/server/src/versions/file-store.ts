@@ -65,6 +65,7 @@ const FormatVersionSchema = z.strictObject({
   preset: PresetSchema,
   playbook: z.string(),
   rubric: z.string(),
+  golden: z.string().optional(),
   stations: z.array(StationNameSchema),
   author: ActorSchema,
   reason: z.string(),

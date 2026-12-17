@@ -90,6 +90,8 @@ export interface PublishFormatVersionInput {
   playbook?: string | undefined;
   /** Judge rubric text; defaults to empty. */
   rubric?: string | undefined;
+  /** Golden set YAML text; defaults to empty. */
+  golden?: string | undefined;
   /** Station line; defaults to the preset's list or the kind default. */
   stations?: readonly StationName[] | undefined;
 }
@@ -645,6 +647,7 @@ export class VersionService {
         preset: structuredClone(input.preset),
         playbook: input.playbook ?? '',
         rubric: input.rubric ?? '',
+        golden: input.golden ?? '',
         stations: [...(input.stations ?? resolveStationNames(input.preset.stations, format.kind))],
         author: input.actor,
         reason,
@@ -708,6 +711,7 @@ export class VersionService {
         preset: structuredClone(parent.preset),
         playbook: parent.playbook,
         rubric: parent.rubric,
+        ...(parent.golden === undefined ? {} : { golden: parent.golden }),
         stations: [...parent.stations],
         author: actor,
         reason: explicitReason !== '' ? explicitReason : `Undo to version ${parent.id}.`,

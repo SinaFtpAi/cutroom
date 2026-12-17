@@ -6,7 +6,5 @@
 
 /** A format import file is invalid: preset, golden set or folder name. */
 export const FORMAT_IMPORT_INVALID_CODE = 'CR-E9637';
-/** The playbook shape is invalid: station grouping or rubric sections. */
+/** The playbook shape is invalid: station grouping, rule sources or rubric sections. */
 export const PLAYBOOK_SHAPE_CODE = 'CR-E9638';
-/** A playbook rule carries no `(source: ...)` citation. */
-export const PLAYBOOK_RULE_SOURCE_CODE = 'CR-W9638';

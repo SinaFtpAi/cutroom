@@ -270,4 +270,3 @@ prefixes:
 - [`CR-W9121`](CR-W9121.md): Systemd user scopes are unavailable (warning)
 - [`CR-W9124`](CR-W9124.md): The Cutroom cache is over its size limit (warning)
 - [`CR-W9126`](CR-W9126.md): OPENROUTER_API_KEY is not set (warning)
-- [`CR-W9638`](CR-W9638.md): Playbook rule has no source (warning)

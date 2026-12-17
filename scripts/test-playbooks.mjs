@@ -5,13 +5,13 @@
  * Runs the format importer's playbook shape check against a folder
  * tree — the repository `demo/` by default — and fails when any
  * playbook breaks the shape: rules grouped under one heading per
- * station on the format's line, a rubric section per station. Rule
- * source warnings print but do not fail the check; they clear when
- * the demo playbooks gain their `(source: ...)` citations (P11.15).
+ * station on the format's line, every rule citing `(source: ...)`, and
+ * a rubric section per station in `rubric.md` or the playbook `rubric`
+ * section. Errors block the check, so `demo/` must report zero findings.
  *
  * Usage: node scripts/test-playbooks.mjs [--dir <path>]
  *
- * The checker logic lives in `packages/server/src/import/formats.ts`
+ * The checker logic lives in `packages/server/src/import/sources.ts`
  * so `cutroom import --formats` and CI judge one shape. This script
  * re-executes itself once with `--experimental-transform-types` and
  * the same `.js` to `.ts` loader the `cutroom` binary registers (see

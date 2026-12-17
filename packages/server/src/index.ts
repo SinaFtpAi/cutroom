@@ -353,6 +353,7 @@ export {
   pullEdit,
   pushEdit,
   readExportDirectory,
+  rubricRelativePath,
 } from './export/index.js';
 export type {
   ExportAllOptions,
@@ -368,7 +369,6 @@ export type {
 } from './export/index.js';
 export {
   FORMAT_IMPORT_INVALID_CODE,
-  PLAYBOOK_RULE_SOURCE_CODE,
   PLAYBOOK_SHAPE_CODE,
   checkPlaybookShape,
   extractMarkdownSection,
