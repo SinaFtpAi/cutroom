@@ -310,9 +310,10 @@ function findUnreadDeployEnvVars(
 }
 
 describe('configuration key coverage (P15.03 / D-50)', () => {
+  const parser = loadYamlParser();
+  const sourceTokens = collectSourceTokens(collectPackageSourceFiles(repoRoot));
+
   it('reads every example config key under deploy/ in production source', () => {
-    const parser = loadYamlParser();
-    const sourceTokens = collectSourceTokens(collectPackageSourceFiles(repoRoot));
     const examples = collectFiles(join(repoRoot, 'deploy'), (filePath) =>
       /\.example\.(?:ya?ml)$/u.test(filePath),
     );
@@ -328,7 +329,6 @@ describe('configuration key coverage (P15.03 / D-50)', () => {
   });
 
   it('reads every preset schema field in production source', () => {
-    const sourceTokens = collectSourceTokens(collectPackageSourceFiles(repoRoot));
     const schema = JSON.parse(
       readFileSync(join(repoRoot, 'schemas', 'preset.schema.json'), 'utf8'),
     ) as unknown;
@@ -336,7 +336,6 @@ describe('configuration key coverage (P15.03 / D-50)', () => {
   });
 
   it('reads every CUTROOM_* variable advertised under deploy/', () => {
-    const sourceTokens = collectSourceTokens(collectPackageSourceFiles(repoRoot));
     const deployFiles = collectFiles(join(repoRoot, 'deploy'), () => true);
     const deployText = deployFiles.map((filePath) => readFileSync(filePath, 'utf8')).join('\n');
     const pythonSourceText = collectPythonSourceText(repoRoot);
@@ -346,8 +345,6 @@ describe('configuration key coverage (P15.03 / D-50)', () => {
   });
 
   it('flags a fake unread example key and a fake unread deploy variable', () => {
-    const parser = loadYamlParser();
-    const sourceTokens = collectSourceTokens(collectPackageSourceFiles(repoRoot));
     const fakeConfig = ['version: 1', 'unread_fake_config_key: true', ''].join('\n');
     expect(findUnconsumedConfigKeys(fakeConfig, parser, sourceTokens)).toEqual([
       'unread_fake_config_key',
