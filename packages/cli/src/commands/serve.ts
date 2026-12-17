@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-import { finding } from '@cutroom/core';
+import { CutroomError, finding } from '@cutroom/core';
 import { createDatabase } from '@cutroom/db';
 import type { DatabaseConnection } from '@cutroom/db';
 import { loadYaml } from '@cutroom/schema';
@@ -10,6 +10,7 @@ import {
   HEALTH_PROBE_TIMEOUT_MS,
   backupDirectoryProbe,
   createServerApp,
+  parsePressureThresholds,
 } from '@cutroom/server';
 import type { HealthPoolReport, JobPoolKind, ServerApp } from '@cutroom/server';
 
@@ -104,6 +105,146 @@ function stringAt(record: Record<string, unknown>, key: string): string | undefi
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
+/** Validates one positive numeric key, returning an error sentence or undefined. */
+function positiveNumberAt(
+  record: Record<string, unknown>,
+  key: string,
+  keyPath: string,
+): string | undefined {
+  const value = record[key];
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    return `Factory config ${keyPath}.${key} must be a positive number.`;
+  }
+  return undefined;
+}
+
+/**
+ * Validates the optional `slice` block. `deploy/install.sh` renders the
+ * systemd slice from it; serving rejects a malformed block early so a
+ * typo fails at startup instead of at the next install.
+ *
+ * @param value - Parsed `slice` value.
+ * @returns An error sentence, or undefined when valid.
+ */
+function validateSliceConfig(value: unknown): string | undefined {
+  const slice = recordAt(value);
+  if (slice === undefined) {
+    return 'Factory config slice must be a mapping.';
+  }
+  const day = recordAt(slice.day);
+  if (day === undefined) {
+    return 'Factory config slice.day must be a mapping.';
+  }
+  for (const key of ['cpu', 'memory_gb'] as const) {
+    const error = positiveNumberAt(day, key, 'slice.day');
+    if (error !== undefined) {
+      return error;
+    }
+  }
+  if (slice.night !== undefined && slice.night !== null) {
+    const night = recordAt(slice.night);
+    if (night === undefined) {
+      return 'Factory config slice.night must be a mapping or null.';
+    }
+    for (const key of ['cpu', 'memory_gb'] as const) {
+      const error = positiveNumberAt(night, key, 'slice.night');
+      if (error !== undefined) {
+        return error;
+      }
+    }
+    for (const key of ['from', 'to'] as const) {
+      if (stringAt(night, key) === undefined) {
+        return `Factory config slice.night.${key} must be a HH:MM string.`;
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Validates the optional factory sections that are not consumed by the
+ * HTTP app itself: version, instance, database.listen, slice, pressure,
+ * export and backup retention. Every advertised key in
+ * deploy/factory.example.yaml is checked here so the production serve
+ * path fails loudly on a malformed value instead of ignoring it.
+ *
+ * @param root - Parsed factory.yaml root mapping.
+ * @param database - Parsed database block, already known to be a mapping
+ *   with a valid `url_env`.
+ * @param backup - Parsed backup block, or undefined when absent.
+ * @returns An error sentence, or undefined when all optional keys are valid.
+ */
+function validateOptionalFactorySections(
+  root: Record<string, unknown>,
+  database: Record<string, unknown> | undefined,
+  backup: Record<string, unknown> | undefined,
+): string | undefined {
+  if (root.version !== undefined && root.version !== 1) {
+    return 'Factory config version must be 1.';
+  }
+  if (root.instance !== undefined) {
+    const instance = recordAt(root.instance);
+    if (instance === undefined) {
+      return 'Factory config instance must be a mapping.';
+    }
+    for (const key of ['name', 'language', 'theme'] as const) {
+      if (stringAt(instance, key) === undefined) {
+        return `Factory config instance.${key} must be a non-empty string.`;
+      }
+    }
+  }
+  if (database?.listen !== undefined) {
+    const listen = stringAt(database, 'listen');
+    if (listen !== 'direct' && listen !== 'pooled') {
+      return 'Factory config database.listen must be direct or pooled.';
+    }
+  }
+  if (root.slice !== undefined) {
+    const error = validateSliceConfig(root.slice);
+    if (error !== undefined) {
+      return error;
+    }
+  }
+  if (root.pressure !== undefined) {
+    try {
+      parsePressureThresholds(root.pressure);
+    } catch (error) {
+      if (error instanceof CutroomError) {
+        return error.finding.message;
+      }
+      throw error;
+    }
+  }
+  if (root.export !== undefined) {
+    const exportBlock = recordAt(root.export);
+    if (exportBlock === undefined) {
+      return 'Factory config export must be a mapping.';
+    }
+    if (stringAt(exportBlock, 'dir') === undefined) {
+      return 'Factory config export.dir must be a non-empty string.';
+    }
+    const gitMirror = exportBlock.git_mirror;
+    if (
+      gitMirror !== undefined &&
+      gitMirror !== null &&
+      stringAt(exportBlock, 'git_mirror') === undefined
+    ) {
+      return 'Factory config export.git_mirror must be a non-empty string or null.';
+    }
+  }
+  if (backup?.retention_days !== undefined) {
+    const retentionDays = backup.retention_days;
+    if (
+      typeof retentionDays !== 'number' ||
+      !Number.isInteger(retentionDays) ||
+      retentionDays < 1
+    ) {
+      return 'Factory config backup.retention_days must be a positive whole number.';
+    }
+  }
+  return undefined;
+}
+
 /**
  * Reads the production settings out of parsed factory.yaml data. Only
  * the keys production serving needs are read; every other section
@@ -123,6 +264,10 @@ function parseFactoryServeConfig(data: unknown): FactoryServeConfig | string {
   const databaseUrlEnv = database === undefined ? undefined : stringAt(database, 'url_env');
   if (databaseUrlEnv === undefined) {
     return 'Factory config must set database.url_env to the name of the environment variable carrying the database connection string.';
+  }
+  const optionalError = validateOptionalFactorySections(root, database, recordAt(root.backup));
+  if (optionalError !== undefined) {
+    return optionalError;
   }
   let poolSize = 8;
   const rawPoolSize = database?.pool_size;

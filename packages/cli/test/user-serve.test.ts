@@ -310,6 +310,83 @@ describe('cutroom serve (P9.03)', () => {
     expect(envelope.findings[0]?.message).toContain('CUTROOM_TEST_DATABASE_URL');
   });
 
+  it('refuses production serving when an advertised factory config key has an invalid value', async () => {
+    const baseConfig = [
+      'version: 1',
+      'database:',
+      '  url_env: CUTROOM_TEST_DATABASE_URL',
+      '  listen: direct',
+      'instance: {name: demo, language: en, theme: default}',
+      'slice:',
+      '  day: {cpu: 8, memory_gb: 16}',
+      '  night: {cpu: 16, memory_gb: 32, from: "23:00", to: "07:00"}',
+      'pressure: {cpu_some_avg10: 40, memory_some_avg10: 10, io_some_avg10: 30}',
+      'export: {dir: /srv/cutroom/export, git_mirror: null}',
+      'backup:',
+      '  mode: pg_dump',
+      '  retention_days: 14',
+      'media_root: /srv/cutroom/media',
+      '',
+    ];
+    const cases: { name: string; replace: [string, string]; expected: string }[] = [
+      { name: 'version', replace: ['version: 1', 'version: 2'], expected: 'version' },
+      {
+        name: 'instance',
+        replace: [
+          'instance: {name: demo, language: en, theme: default}',
+          'instance: {name: demo, language: en, theme: 7}',
+        ],
+        expected: 'instance.theme',
+      },
+      {
+        name: 'database.listen',
+        replace: ['  listen: direct', '  listen: socket'],
+        expected: 'database.listen',
+      },
+      {
+        name: 'slice memory',
+        replace: ['  day: {cpu: 8, memory_gb: 16}', '  day: {cpu: 8, memory_gb: 0}'],
+        expected: 'slice.day.memory_gb',
+      },
+      {
+        name: 'pressure',
+        replace: [
+          'pressure: {cpu_some_avg10: 40, memory_some_avg10: 10, io_some_avg10: 30}',
+          'pressure: {cpu_some_avg10: -1, memory_some_avg10: 10, io_some_avg10: 30}',
+        ],
+        expected: 'pressure.cpu_some_avg10',
+      },
+      {
+        name: 'export',
+        replace: [
+          'export: {dir: /srv/cutroom/export, git_mirror: null}',
+          'export: {dir: /srv/cutroom/export, git_mirror: 7}',
+        ],
+        expected: 'export.git_mirror',
+      },
+      {
+        name: 'retention',
+        replace: ['  retention_days: 14', '  retention_days: 0'],
+        expected: 'backup.retention_days',
+      },
+    ];
+    for (const testCase of cases) {
+      const directory = tempDir();
+      const configPath = join(directory, 'factory.yaml');
+      const text = baseConfig.join('\n').replace(testCase.replace[0], testCase.replace[1]);
+      writeTextFile(configPath, text);
+      const capture = captureCli({
+        cwd: directory,
+        env: { CUTROOM_TEST_DATABASE_URL: 'postgres://127.0.0.1:1/cutroom' },
+      });
+      const exit = await runCli(['serve', '--config', configPath, '--json'], capture.io);
+      expect(exit, testCase.name).toBe(1);
+      const envelope = parseEnvelopeJson(capture.stdoutText());
+      expect(envelope.findings[0]?.code, testCase.name).toBe('CR-E9505');
+      expect(envelope.findings[0]?.message, testCase.name).toContain(testCase.expected);
+    }
+  });
+
   it('serves production health from factory.yaml: pools, disk reserve and backup probe are real', async () => {
     const directory = tempDir();
     const accountsFile = join(directory, '.cutroom', 'accounts.json');

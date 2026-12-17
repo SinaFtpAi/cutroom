@@ -332,8 +332,8 @@ Standalone improvement records (F-66, F-67), one JSON object per line, append-on
 ## 9. Machine guards
 
 - Heavy lock: `~/.cache/cutroom/heavy.lock` (one heavy node at a time across the machine).
-- GPU lock: path from config `machine.gpu_lock` (default `~/.cache/cutroom/gpu.lock`; an instance may point it at a
-  lock its other tools share, as the build machine does with the old Studio tools; P14.08 makes it configurable).
+- GPU lock: path from the `CUTROOM_GPU_LOCK_PATH` environment variable (default `~/.cache/cutroom/gpu.lock`; an
+  instance may point it at a lock its other tools share, as the build machine does with the old Studio tools).
 - Memory cap: each child process runs as `systemd-run --user --scope -p MemoryMax=<node.memoryMb>M
   -p MemorySwapMax=0`, falling back to `prlimit --as` when systemd user scopes are unavailable (doctor reports which).
 - Disk preflight: a node declares an output size estimate; the executor refuses to start under 2x that free.
@@ -489,7 +489,7 @@ version: 1
 instance: {name: demo, language: en, theme: default}   # D-42; an instance repo sets its own
 database: {url_env: CUTROOM_DATABASE_URL, migrator_url_env: CUTROOM_MIGRATOR_URL, pool_size: 8, listen: direct}   # external or bundled, D-34
 slice: {day: {cpu: 8, memory_gb: 16}, night: null}            # D-35; optional night: {cpu, memory_gb, from, to}
-machine: {gpu_lock: ~/.cache/cutroom/gpu.lock}
+# Shared GPU lock: CUTROOM_GPU_LOCK_PATH in the environment (default ~/.cache/cutroom/gpu.lock).
 extensions: [{package: "@cutroom/storage-s3", config: {bucket_env: CUTROOM_S3_BUCKET}}]   # D-43, optional
 pressure: {cpu_some_avg10: 40, memory_some_avg10: 10, io_some_avg10: 30}   # PSI thresholds above which heavy and background claims stop
 media_root: /srv/cutroom/media

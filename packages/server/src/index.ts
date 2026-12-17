@@ -171,6 +171,7 @@ export {
   isLeaseExpired,
   median,
   parsePressureSomeAvg10,
+  parsePressureThresholds,
   pressureBlockReason,
   queueEtaSeconds,
   readPressureSnapshot,

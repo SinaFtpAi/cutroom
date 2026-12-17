@@ -978,7 +978,7 @@ describe('deploy units, example config and runbook', () => {
     expect(services).toContain('cutroom-export.service');
     expect(entries).toContain('cutroom-export.timer');
     const exportService = await readFile(join(unitDir, 'cutroom-export.service'), 'utf8');
-    expect(exportService).toContain('cutroom export --dir /srv/cutroom/export');
+    expect(exportService).toContain('cutroom export --config /etc/cutroom/factory.yaml');
     const exportTimer = await readFile(join(unitDir, 'cutroom-export.timer'), 'utf8');
     expect(exportTimer).toContain('Unit=cutroom-export.service');
     expect(exportTimer).toContain('OnCalendar=');

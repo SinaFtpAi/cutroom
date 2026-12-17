@@ -3,6 +3,8 @@ import { join } from 'node:path';
 
 import type { JobPool } from '@cutroom/db';
 
+import { throwSchedulerConfigError } from './slots.js';
+
 /**
  * Host-pressure handling for the scheduler (P9.04,
  * `plan/architecture.md` section 13; `plan/factory.md` section 4a
@@ -31,6 +33,75 @@ export const DEFAULT_PRESSURE_THRESHOLDS: PressureThresholds = {
   memorySomeAvg10: 10,
   ioSomeAvg10: 30,
 };
+
+/** Allowed keys of the `pressure` block in `factory.yaml`. */
+const PRESSURE_CONFIG_KEYS = ['cpu_some_avg10', 'memory_some_avg10', 'io_some_avg10'] as const;
+
+/**
+ * Reads one non-negative numeric threshold from the `pressure` block.
+ *
+ * @param record - Parsed `pressure` block.
+ * @param key - YAML key name.
+ * @param fallback - Default when the key is absent.
+ * @returns The validated threshold.
+ */
+function pressureThreshold(
+  record: Record<string, unknown>,
+  key: (typeof PRESSURE_CONFIG_KEYS)[number],
+  fallback: number,
+): number {
+  const value = record[key];
+  if (value === undefined) {
+    return fallback;
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    throwSchedulerConfigError(`pressure.${key} must be a finite non-negative number.`);
+  }
+  return value;
+}
+
+/**
+ * Parses the `factory.yaml` `pressure` block into scheduler thresholds.
+ * Missing keys use {@link DEFAULT_PRESSURE_THRESHOLDS}; unknown keys and
+ * invalid values throw CR-E9602 so a typo cannot silently disable
+ * pressure back-off.
+ *
+ * @param value - Parsed `pressure` value, or undefined for defaults.
+ * @returns The validated thresholds.
+ */
+export function parsePressureThresholds(value?: unknown): PressureThresholds {
+  if (value === undefined) {
+    return { ...DEFAULT_PRESSURE_THRESHOLDS };
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throwSchedulerConfigError('pressure must be an object of threshold numbers.');
+  }
+  const record = value as Record<string, unknown>;
+  for (const key of Object.keys(record).sort()) {
+    if (!(PRESSURE_CONFIG_KEYS as readonly string[]).includes(key)) {
+      throwSchedulerConfigError(
+        `Unknown key '${key}' at pressure; use ${PRESSURE_CONFIG_KEYS.join(', ')}.`,
+      );
+    }
+  }
+  return {
+    cpuSomeAvg10: pressureThreshold(
+      record,
+      'cpu_some_avg10',
+      DEFAULT_PRESSURE_THRESHOLDS.cpuSomeAvg10,
+    ),
+    memorySomeAvg10: pressureThreshold(
+      record,
+      'memory_some_avg10',
+      DEFAULT_PRESSURE_THRESHOLDS.memorySomeAvg10,
+    ),
+    ioSomeAvg10: pressureThreshold(
+      record,
+      'io_some_avg10',
+      DEFAULT_PRESSURE_THRESHOLDS.ioSomeAvg10,
+    ),
+  };
+}
 
 /**
  * One PSI reading: each resource's `some avg10` stall percentage.

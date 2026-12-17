@@ -29,8 +29,8 @@ Copy `deploy/factory.example.yaml` to `/etc/cutroom/factory.yaml`. It holds:
   `listen` (`direct` for LISTEN/NOTIFY, `pooled` for a transaction pooler).
 - `slice`: `day` CPU and memory and optional `night` window with `from` and
   `to`; systemd renders `cutroom.slice` and day/night timers from it.
-- `machine.gpu_lock`, `extensions`, `pressure` thresholds, `media_root`,
-  `export.dir`, `backup.mode`/`dir`/`retention_days`, `pools`, `disk_reserve_gb`,
+- `extensions`, `pressure` thresholds, `media_root`, `export.dir`/`git_mirror`,
+  `backup.mode`/`dir`/`retention_days`, `pools`, `disk_reserve_gb`,
   `agents.ladders` and budgets, and `learning`.
 
 ## Env names
@@ -42,6 +42,7 @@ Copy `deploy/factory.example.yaml` to `/etc/cutroom/factory.yaml`. It holds:
 | `CUTROOM_MIGRATOR_DB_PASSWORD` | bundled migrator-role password (bundled way)       |
 | `CUTROOM_DATABASE_URL`         | app role connection string (both ways)             |
 | `CUTROOM_MIGRATOR_URL`         | migrator role connection string (migrations only)  |
+| `CUTROOM_GPU_LOCK_PATH`        | optional shared GPU lock path (default generic)    |
 
 Systemd reads `/etc/cutroom/env`; the migrator URL lives only in root-only
 `/etc/cutroom/migrator.env`. Compose reads `deploy/.env` beside the compose

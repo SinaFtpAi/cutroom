@@ -174,6 +174,33 @@ describe('cutroom pull, push and export (P9.13)', () => {
     expect(readFileSync(join(outDir, 'presets/demo2/story.yaml'), 'utf8')).toContain('version: 1');
   });
 
+  it('reads export.dir from --config and refuses a missing config file', async () => {
+    const root = tempDir();
+    const dataFile = join(root, 'datastore.json');
+    await seedStore(dataFile);
+    const configuredDir = join(root, 'configured-export');
+    const configPath = join(root, 'factory.yaml');
+    writeFileSync(
+      configPath,
+      [`version: 1`, 'export:', `  dir: ${configuredDir}`, '  git_mirror: null', ''].join('\n'),
+      'utf8',
+    );
+    const capture = captureCli({ cwd: root, env: { CUTROOM_DATA_FILE: dataFile } });
+    const exit = await runCli(['export', '--config', configPath, '--json'], capture.io);
+    expect(exit, capture.stdoutText()).toBe(0);
+    const result = resultRecord(parseEnvelopeJson(capture.stdoutText()));
+    expect(result.dir).toBe(configuredDir);
+    expect(existsSync(join(configuredDir, 'presets/demo2/story.yaml'))).toBe(true);
+
+    const missingCapture = captureCli({ cwd: root, env: { CUTROOM_DATA_FILE: dataFile } });
+    const missingExit = await runCli(
+      ['export', '--config', join(root, 'missing.yaml'), '--json'],
+      missingCapture.io,
+    );
+    expect(missingExit).toBe(1);
+    expect(parseEnvelopeJson(missingCapture.stdoutText()).findings[0]?.code).toBe('CR-E9505');
+  });
+
   it('reports a missing edit as a finding', async () => {
     const root = tempDir();
     const dataFile = join(root, 'datastore.json');

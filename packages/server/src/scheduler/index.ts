@@ -27,6 +27,7 @@ export {
   PressureGate,
   isClaimBlockedByPressure,
   parsePressureSomeAvg10,
+  parsePressureThresholds,
   pressureBlockReason,
   readPressureSnapshot,
 } from './pressure.js';

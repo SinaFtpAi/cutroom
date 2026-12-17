@@ -9,6 +9,7 @@ import {
   PressureGate,
   isClaimBlockedByPressure,
   parsePressureSomeAvg10,
+  parsePressureThresholds,
   pressureBlockReason,
   readPressureSnapshot,
 } from '../src/index.js';
@@ -51,6 +52,39 @@ describe('parsePressureSomeAvg10', () => {
     ).toBe(12.5);
     expect(parsePressureSomeAvg10('full avg10=99 total=9\n')).toBe(0);
     expect(parsePressureSomeAvg10('')).toBe(0);
+  });
+});
+
+describe('parsePressureThresholds (factory.yaml pressure block)', () => {
+  it('reads all three advertised keys and defaults omitted ones', () => {
+    expect(
+      parsePressureThresholds({
+        cpu_some_avg10: 55,
+        memory_some_avg10: 12,
+        io_some_avg10: 33,
+      }),
+    ).toEqual({ cpuSomeAvg10: 55, memorySomeAvg10: 12, ioSomeAvg10: 33 });
+    expect(parsePressureThresholds(undefined)).toEqual(DEFAULT_PRESSURE_THRESHOLDS);
+    expect(parsePressureThresholds({ cpu_some_avg10: 20 })).toEqual({
+      ...DEFAULT_PRESSURE_THRESHOLDS,
+      cpuSomeAvg10: 20,
+    });
+  });
+
+  it('rejects unknown keys and invalid threshold values', () => {
+    expect(() => parsePressureThresholds({ cpu_some_avg10: -1 })).toThrow(
+      /pressure\.cpu_some_avg10/,
+    );
+    expect(() => parsePressureThresholds({ memory_some_avg10: 'high' })).toThrow(
+      /pressure\.memory_some_avg10/,
+    );
+    expect(() => parsePressureThresholds({ io_some_avg10: Number.NaN })).toThrow(
+      /pressure\.io_some_avg10/,
+    );
+    expect(() => parsePressureThresholds({ cpu_some_avg10: 40, cpu_avg10: 1 })).toThrow(
+      /Unknown key 'cpu_avg10' at pressure/,
+    );
+    expect(() => parsePressureThresholds([])).toThrow(/pressure must be an object/);
   });
 });
 

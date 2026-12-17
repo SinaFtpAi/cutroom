@@ -278,6 +278,12 @@ export const COMMANDS_LATE: readonly CliCommand[] = [
         takesValue: true,
         valueName: '<path>',
       },
+      {
+        name: '--config',
+        description: 'Factory config file',
+        takesValue: true,
+        valueName: '<file>',
+      },
     ],
   },
   {

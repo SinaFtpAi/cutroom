@@ -307,7 +307,8 @@ export function registerContentCommands(
 
   const exportCmd = new Command('export')
     .description('Write every format and edit as plain files, never media')
-    .option('--dir <path>', 'Export folder (default ./export)');
+    .option('--dir <path>', 'Export folder (default ./export)')
+    .option('--config <file>', 'Factory config file');
   addGlobalOptions(exportCmd);
   exportCmd.action(async (_options: unknown, command: Command) => {
     const globals = mergedOptions(command);
@@ -317,6 +318,7 @@ export function registerContentCommands(
       await exportCommand(
         {
           ...(typeof globals.values.dir === 'string' ? { dir: globals.values.dir } : {}),
+          ...(typeof globals.values.config === 'string' ? { config: globals.values.config } : {}),
         },
         buildContext(io, globals),
       ),

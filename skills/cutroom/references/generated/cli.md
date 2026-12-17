@@ -388,6 +388,7 @@ No flags.
 Write every format and edit as plain files, never media
 
 - `--dir <path>`: Export folder (default ./export).
+- `--config <file>`: Factory config file.
 
 ### `import`
 
