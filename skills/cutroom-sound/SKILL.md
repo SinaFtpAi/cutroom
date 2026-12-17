@@ -29,7 +29,7 @@ These commands read schemas and example edits and change no files. Run them from
 cutroom schema edit
 cutroom schema preset
 cutroom lint reel-min
-cutroom preset explain sina/reel --key sound --workspace reel-min
+cutroom preset explain demo/reel --key sound --workspace reel-min
 ```
 
 ## Steps
