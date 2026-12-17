@@ -237,6 +237,7 @@ Every code starts with `CR-`. The letter fixes severity (`E` error, `W` warning,
 - `CR-W8302` (warning, [page](../findings/CR-W8302.md)): **Retiming is not in the cut-only export**. Re-apply the speed change in your editor after importing, or keep that work in Cutroom.
 - `CR-W8303` (warning, [page](../findings/CR-W8303.md)): **Adjustment segments are not in the cut-only export**. Re-apply the adjustment in your editor after importing, or keep that work in Cutroom.
 - `CR-W8304` (warning, [page](../findings/CR-W8304.md)): **Generators are not in the cut-only export**. Import the cut and re-add the graphic in your editor, or export the finished render from Cutroom.
+- `CR-W8401` (warning, [page](../findings/CR-W8401.md)): **Installed skill version differs from the CLI**. Run cutroom skills install for this agent and scope to update the installed Cutroom skills.
 
 ### `E9xxx`: Machine and doctor
 

@@ -310,6 +310,7 @@ prefixes:
 - [`CR-W8302`](CR-W8302.md): Retiming is not in the cut-only export (warning)
 - [`CR-W8303`](CR-W8303.md): Adjustment segments are not in the cut-only export (warning)
 - [`CR-W8304`](CR-W8304.md): Generators are not in the cut-only export (warning)
+- [`CR-W8401`](CR-W8401.md): Installed skill version differs from the CLI (warning)
 - [`CR-W9119`](CR-W9119.md): No NVIDIA GPU driver is available (warning)
 - [`CR-W9120`](CR-W9120.md): Torch CUDA is unavailable in the matte environment (warning)
 - [`CR-W9121`](CR-W9121.md): Systemd user scopes are unavailable (warning)

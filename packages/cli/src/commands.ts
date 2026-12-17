@@ -882,6 +882,56 @@ export const COMMANDS: readonly CliCommand[] = [
   //   Commands: none planned; the app is served by serve.
   // <<< P10 end.
 
+  // >>> P11 begin: knowledge: skills, docs, formats, demo workspace.
+  //   Commands: skills install, skills check, skills list.
+  {
+    name: 'skills install',
+    description: 'Install the Cutroom skill pack for one or every agent',
+    flags: [
+      {
+        name: '--agent',
+        description: 'Agent: claude, codex, opencode, cursor, agy or all',
+        takesValue: true,
+        valueName: '<agent>',
+        choices: ['claude', 'codex', 'opencode', 'cursor', 'agy', 'all'],
+      },
+      {
+        name: '--scope',
+        description: 'Install scope: user or project',
+        takesValue: true,
+        valueName: '<scope>',
+        choices: ['user', 'project'],
+      },
+      {
+        name: '--with-hyperframes',
+        description: 'Also install the pinned official HyperFrames skills',
+        takesValue: false,
+      },
+    ],
+  },
+  {
+    name: 'skills check',
+    description: 'Warn when installed skill versions differ from this CLI',
+    flags: [
+      {
+        name: '--agent',
+        description: 'Agent: claude, codex, opencode, cursor, agy or all',
+        takesValue: true,
+        valueName: '<agent>',
+        choices: ['claude', 'codex', 'opencode', 'cursor', 'agy', 'all'],
+      },
+      {
+        name: '--scope',
+        description: 'Install scope: user or project',
+        takesValue: true,
+        valueName: '<scope>',
+        choices: ['user', 'project'],
+      },
+    ],
+  },
+  { name: 'skills list', description: 'List every skill in the Cutroom pack', flags: [] },
+  // <<< P11 end.
+
   // >>> P12 begin: agents.
   //   Commands: agents; action runs the registry action by name.
   {

@@ -25,3 +25,5 @@ export { ACTION_MCP_TOOLS, findActionTool, findActionToolByAction } from './acti
 export type { McpActionToolSpec } from './actions.js';
 export { createMcpServer, startStdioServer } from './server.js';
 export type { McpServerOptions, McpToolResult } from './server.js';
+export { SKILL_PACK_URI_PREFIX, listSkillResources, registerSkillResources } from './skills.js';
+export type { SkillResourceFile, SkillResourceOptions } from './skills.js';

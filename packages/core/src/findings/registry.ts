@@ -448,6 +448,12 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'File cannot be read or written',
     hint: 'Check the file path and its permissions, then run the command again.',
   },
+  // Installed skill pack version warning (W84xx, registered by P11.20).
+  'CR-W8401': {
+    severity: 'warning',
+    title: 'Installed skill version differs from the CLI',
+    hint: 'Run cutroom skills install for this agent and scope to update the installed Cutroom skills.',
+  },
   // Machine and doctor errors (E9xxx).
   'CR-E9001': {
     severity: 'error',

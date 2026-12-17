@@ -10,6 +10,7 @@ import {
   stationToolWriteFinding,
 } from './scope.js';
 import { ACTION_MCP_TOOLS } from './actions.js';
+import { registerSkillResources } from './skills.js';
 import { MCP_TOOLS } from './tools.js';
 import type { McpToolSpec } from './tools.js';
 import { connectStdioTransport, refusalResult } from './transport.js';
@@ -141,6 +142,7 @@ export function createMcpServer(options: McpServerOptions): McpServer {
   for (const tool of [...MCP_TOOLS, ...ACTION_MCP_TOOLS]) {
     registerTool(server, tool, options);
   }
+  registerSkillResources(server);
   return server;
 }
 
