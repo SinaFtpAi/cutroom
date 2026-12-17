@@ -2,8 +2,8 @@
 
 Owner: root. Updated after every merge, phase event and pause. Shape: `templates/status.md`.
 
-- **Updated:** 2026-12-17 22:42 (+03:30) — **P15.03, P15.04, P15.05 DONE** (`train/53`): wired/tested all advertised config keys (`scripts/test/config-coverage.test.ts`), removed Studio/Siavash constants & provenance from `packages/*/src`, and reduced/documented Python `type: ignore` lines with `test_type_ignores.py`; starting **P15.06** (local mode)
-- **Phase:** P15 endgame (`P15.01`..`P15.05` complete; starting `P15.06` local mode)
+- **Updated:** 2026-12-18 00:01 (+03:30) — **P15.06 DONE** (`train/55`): added local mode (`cutroom serve --local`, file-backed stores, auto-auth, `engine-isolation.test.ts`, docs); next: **P15.06b** (mechanical rename Cutroom -> Cutwright, `D-57`) -> **P15.07** (`w1:pCB` review loop)
+- **Phase:** P15 endgame (`P15.01`..`P15.06` complete; next: `P15.06b` Cutwright rename)
 - **How to resume:** `ember/cr_task.py` on `OpenCode Go 2` (`opencode-go/deepseek-v4.1-flash#high`, cap <= 6 concurrent workers); root on `agy pink` (`gemini-4-neon-medium`); Codex/Opus on hold until Sina asks; `w1:pCB` notified after P15.01-P15.06.
 
 ## Setup
@@ -27,7 +27,7 @@ Owner: root. Updated after every merge, phase event and pause. Shape: `templates
 | P12 | 8/9 | 1 | Human tail `P12.07` |
 | P13 | 10/10 | 0 | All tasks merged |
 | P14 | 7/11 | 4 | `P14.04` (`R-26`), `P14.08` (`R-27`), and `P14.11` landed; only human tail `P14.03/05/06/07` remains |
-| P15 | 5/9 | 4 | `P15.01`..`P15.05` done; starting `P15.06` (local mode) -> `P15.07` (`w1:pCB` review loop) -> `P15.08` (Reel 16) -> `P15.09` (UI review) |
+| P15 | 6/11 | 5 | `P15.01`..`P15.06` done; next: `P15.06b` (Cutwright rename, `D-57`) -> `P15.07` (`w1:pCB` review loop) -> `P15.08` (Reel 16) -> `P15.09` (UI review) -> `P15.10` (GitHub page) |
 
 ## Active workers (0 / 6 cap)
 - None (all P0-P14 agent tasks complete; executing `P15.01`..`P15.09` in order).
