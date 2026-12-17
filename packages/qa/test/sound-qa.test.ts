@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { CutroomError } from '@cutroom/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -12,6 +13,7 @@ import {
 } from '../src/sound-qa.js';
 import type {
   SoundQaCheck,
+  SoundQaOptions,
   SoundQaResult,
   VoiceAudioSamples,
   VoiceChainAudit,
@@ -66,13 +68,15 @@ function stereo(left: Float32Array, right: Float32Array = left): VoiceAudioSampl
 }
 
 /**
- * Builds one synthetic voice signal: a 220 Hz tone during two speech
- * windows separated by one 0.4 s gap, so the gap-tail check has a
- * measured inner speech gap.
+ * Builds one synthetic voice signal: a tone during two speech windows
+ * separated by one 0.4 s gap, so the gap-tail check has a measured
+ * inner speech gap.
  *
+ * @param amplitude - Peak amplitude of the tone.
+ * @param frequency - Tone frequency in Hz.
  * @returns Mono samples at 16 kHz.
  */
-function speechSignal(): Float32Array {
+function speechSignal(amplitude = 0.25, frequency = 220): Float32Array {
   const durationSeconds = 1.2;
   const totalSamples = Math.round(SAMPLE_RATE * durationSeconds);
   const samples = new Float32Array(totalSamples);
@@ -80,10 +84,42 @@ function speechSignal(): Float32Array {
     const seconds = index / SAMPLE_RATE;
     const inSpeech = (seconds >= 0 && seconds < 0.4) || (seconds >= 0.8 && seconds < 1.2);
     if (inSpeech) {
-      samples[index] = 0.25 * Math.sin(2 * Math.PI * 220 * seconds);
+      samples[index] = amplitude * Math.sin(2 * Math.PI * frequency * seconds);
     }
   }
   return samples;
+}
+
+/**
+ * Adds a continuous music-bed tone over the whole signal, the artifact
+ * that plays through speech gaps in a final mix.
+ *
+ * @param signal - Dry mono samples.
+ * @param amplitude - Peak amplitude of the bed tone.
+ * @param frequency - Bed tone frequency in Hz.
+ * @returns Mixed mono samples.
+ */
+function addMusicBed(signal: Float32Array, amplitude = 0.08, frequency = 330): Float32Array {
+  const mixed = new Float32Array(signal.length);
+  for (let index = 0; index < signal.length; index += 1) {
+    const seconds = index / SAMPLE_RATE;
+    mixed[index] =
+      (signal[index] ?? 0) + amplitude * Math.sin(2 * Math.PI * frequency * seconds);
+  }
+  return mixed;
+}
+
+/**
+ * Applies one constant gain in dB to mono samples, matching the
+ * loudness master applied to a final mix.
+ *
+ * @param samples - Mono samples.
+ * @param gainDb - Gain in dB.
+ * @returns Scaled mono samples.
+ */
+function applyGainDb(samples: Float32Array, gainDb: number): Float32Array {
+  const gain = 10 ** (gainDb / 20);
+  return Float32Array.from(samples, (sample) => sample * gain);
 }
 
 /**
@@ -205,6 +241,36 @@ describe('voice chain audit (P6.12)', () => {
     expect(audit.report.ok).toBe(true);
     expect(audit.findings).toEqual([]);
   });
+
+  it('matches stage tokens after separator variants and treats off or disabled enhancer stages as inactive', () => {
+    const separatorAudit = auditVoiceChain({
+      declared: ['voice-clean:deepfilternet'],
+      applied: ['voice-clean: deepfilternet'],
+      rawMic: false,
+    });
+    expect(separatorAudit.findings).toEqual([]);
+    expect(separatorAudit.report.ok).toBe(true);
+
+    for (const stage of ['voice-enhance:off', 'voice-enhance:disabled', 'unenhanced']) {
+      const audit = auditVoiceChain({ declared: [stage], applied: [stage], rawMic: true });
+      expect(audit.findings, stage).toEqual([]);
+      expect(audit.report.ok, stage).toBe(true);
+    }
+  });
+
+  it('records the effective raw-mic rule and states the swap is subsumed by CR-E7009', () => {
+    const audit = auditVoiceChain({
+      declared: ['raw'],
+      applied: ['voice-enhance:mossformer2'],
+      rawMic: false,
+    });
+    expect(audit.findings.map((item) => item.code)).toEqual(['CR-E7009']);
+    expect(audit.report.rawMic).toBe(true);
+    expect(audit.report.ok).toBe(false);
+    const swapCheck = audit.checks.find((check) => check.name === 'voice_chain_swap');
+    expect(swapCheck?.detail).toContain('CR-E7009');
+    expect(swapCheck?.detail).toContain('subsumed');
+  });
 });
 
 describe('voice quality analysis (P6.12)', () => {
@@ -262,12 +328,81 @@ describe('voice quality analysis (P6.12)', () => {
 
   it('measures a processed signal far from raw on spectrogram delta', () => {
     const dry = speechSignal();
-    const scaled = Float32Array.from(dry, (sample) => sample * 0.1);
-    const metrics = analyzeVoiceQuality({ raw: stereo(dry), processed: stereo(scaled) });
+    const altered = speechSignal(0.25, 660);
+    const metrics = analyzeVoiceQuality({ raw: stereo(dry), processed: stereo(altered) });
     expect(metrics.spectralDeltaDb).not.toBeNull();
     expect(metrics.spectralDeltaDb ?? 0).toBeGreaterThan(
       DEFAULT_SOUND_QA_THRESHOLDS.maxSpectralDeltaDb,
     );
+  });
+
+  it('gain-aligns a 12 dB shift and excludes a steady bed from speech gaps', () => {
+    const dry = speechSignal(0.15);
+    const processed = addMusicBed(applyGainDb(dry, 12));
+    const metrics = analyzeVoiceQuality({ raw: stereo(dry), processed: stereo(processed) });
+    expect(metrics.gapTailEnergyDb).not.toBeNull();
+    expect(metrics.gapTailEnergyDb ?? 0).toBeLessThanOrEqual(
+      DEFAULT_SOUND_QA_THRESHOLDS.maxGapTailEnergyDb,
+    );
+    expect(metrics.gapTailExcessDb ?? 0).toBeLessThanOrEqual(
+      DEFAULT_SOUND_QA_THRESHOLDS.maxGapTailExcessDb,
+    );
+    expect(metrics.spectralDeltaDb).not.toBeNull();
+    expect(metrics.spectralDeltaDb ?? 100).toBeLessThanOrEqual(
+      DEFAULT_SOUND_QA_THRESHOLDS.maxSpectralDeltaDb,
+    );
+  });
+
+  it('rejects invalid threshold values with CR-E2001 instead of skipping checks', () => {
+    const audio = stereo(speechSignal());
+    for (const thresholds of [
+      { stftWindowSamples: 300 },
+      { frameSeconds: 0 },
+      { stftHopSamples: 0 },
+    ]) {
+      let caught: unknown;
+      try {
+        analyzeVoiceQuality({ raw: audio, processed: audio, thresholds });
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught, JSON.stringify(thresholds)).toBeInstanceOf(CutroomError);
+      expect((caught as CutroomError).finding.code, JSON.stringify(thresholds)).toBe('CR-E2001');
+      expect((caught as CutroomError).finding.data, JSON.stringify(thresholds)).toMatchObject({
+        reason: 'invalid-threshold',
+      });
+    }
+  });
+
+  it('bounds gap analysis to the shorter processed buffer instead of counting missing frames as silence', () => {
+    const dry = speechSignal();
+    const wet = addReverbTail(dry);
+    const truncated = wet.slice(0, Math.round(SAMPLE_RATE * 0.7));
+    const metrics = analyzeVoiceQuality({
+      raw: stereo(dry),
+      processed: stereo(truncated),
+    });
+    expect(metrics.speechGapSeconds).toBeLessThanOrEqual(0.31);
+    expect(metrics.speechGapSeconds).toBeGreaterThan(0.28);
+    expect(metrics.gapTailEnergyDb ?? 0).toBeGreaterThan(
+      DEFAULT_SOUND_QA_THRESHOLDS.maxGapTailEnergyDb,
+    );
+  });
+
+  it('rejects mismatched sample rates with CR-E2001', () => {
+    const dry = speechSignal();
+    const raw = { ...stereo(dry), sampleRate: 8_000 };
+    let caught: unknown;
+    try {
+      analyzeVoiceQuality({ raw, processed: stereo(dry) });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(CutroomError);
+    expect((caught as CutroomError).finding.code).toBe('CR-E2001');
+    expect((caught as CutroomError).finding.data).toMatchObject({
+      reason: 'sample-rate-mismatch',
+    });
   });
 });
 
@@ -340,16 +475,35 @@ describe('sound QA end to end on synthetic WAV fixtures (P6.12)', () => {
     expect(checkNamed(result, 'voice_stereo_correlation').ok).toBe(false);
   });
 
-  it('fails a silent chain swap with CR-E7012 when audio no longer matches raw', async () => {
+  it('emits CR-E7008 for a true chain swap through checkSoundQa', async () => {
     const dir = scratchDir();
     const dry = speechSignal();
-    const scaled = Float32Array.from(dry, (sample) => sample * 0.1);
     const rawPath = join(dir, 'raw.wav');
-    const scaledPath = join(dir, 'scaled.wav');
     writeWav(rawPath, dry);
-    writeWav(scaledPath, scaled);
     const result = await checkSoundQa({
-      processedPath: scaledPath,
+      processedPath: rawPath,
+      rawPath,
+      declaredVoiceChain: ['voice-clean:deepfilternet'],
+      appliedVoiceChain: ['raw'],
+      rawMic: false,
+      scratchDir: dir,
+    });
+    expect(result.report.ok).toBe(false);
+    expect(result.findings.map((item) => item.code)).toContain('CR-E7008');
+    expect(result.report.voiceChain.ok).toBe(false);
+    expect(checkNamed(result, 'voice_chain_swap').ok).toBe(false);
+  });
+
+  it('fails an altered voice spectrum with CR-E7012', async () => {
+    const dir = scratchDir();
+    const dry = speechSignal();
+    const altered = speechSignal(0.25, 660);
+    const rawPath = join(dir, 'raw.wav');
+    const alteredPath = join(dir, 'altered.wav');
+    writeWav(rawPath, dry);
+    writeWav(alteredPath, altered);
+    const result = await checkSoundQa({
+      processedPath: alteredPath,
       rawPath,
       declaredVoiceChain: ['raw'],
       appliedVoiceChain: ['raw'],
@@ -358,6 +512,99 @@ describe('sound QA end to end on synthetic WAV fixtures (P6.12)', () => {
     });
     expect(result.findings.map((item) => item.code)).toContain('CR-E7012');
     expect(checkNamed(result, 'voice_spectral_delta').ok).toBe(false);
+  });
+
+  it('passes a 12 dB gain shift with a bed in the gaps while a reverb tail still fails', async () => {
+    const dir = scratchDir();
+    const dry = speechSignal(0.15);
+    const cleanFinal = addMusicBed(applyGainDb(dry, 12));
+    const wetFinal = addMusicBed(applyGainDb(addReverbTail(dry), 12));
+    const rawPath = join(dir, 'raw.wav');
+    const cleanPath = join(dir, 'clean-final.wav');
+    const wetPath = join(dir, 'wet-final.wav');
+    writeWav(rawPath, dry);
+    writeWav(cleanPath, cleanFinal);
+    writeWav(wetPath, wetFinal);
+
+    const clean = await checkSoundQa({
+      processedPath: cleanPath,
+      rawPath,
+      declaredVoiceChain: ['raw'],
+      appliedVoiceChain: ['raw'],
+      rawMic: true,
+      scratchDir: dir,
+    });
+    expect(clean.findings).toEqual([]);
+    expect(clean.report.ok).toBe(true);
+    expect(checkNamed(clean, 'voice_gap_tail').ok).toBe(true);
+    expect(checkNamed(clean, 'voice_spectral_delta').ok).toBe(true);
+
+    const wet = await checkSoundQa({
+      processedPath: wetPath,
+      rawPath,
+      declaredVoiceChain: ['raw'],
+      appliedVoiceChain: ['raw'],
+      rawMic: true,
+      scratchDir: dir,
+    });
+    expect(wet.report.ok).toBe(false);
+    expect(wet.findings.map((item) => item.code)).toContain('CR-E7010');
+    expect(checkNamed(wet, 'voice_gap_tail').ok).toBe(false);
+  });
+
+  it('passes without a raw reference and reports the spectral check as unmeasured', async () => {
+    const dir = scratchDir();
+    const dry = speechSignal();
+    const processedPath = join(dir, 'final.wav');
+    writeWav(processedPath, dry);
+    const result = await checkSoundQa({
+      processedPath,
+      declaredVoiceChain: ['raw'],
+      appliedVoiceChain: ['raw'],
+      rawMic: true,
+      scratchDir: dir,
+    });
+    expect(result.report.ok).toBe(true);
+    expect(result.findings).toEqual([]);
+    expect(result.report.metrics.spectralDeltaDb).toBeNull();
+    expect(checkNamed(result, 'voice_spectral_delta').detail).toContain(
+      'raw reference not provided',
+    );
+  });
+
+  it('rejects an omitted applied voice chain with CR-E2001', async () => {
+    const dir = scratchDir();
+    const dry = speechSignal();
+    const rawPath = join(dir, 'raw.wav');
+    writeWav(rawPath, dry);
+    const options = {
+      processedPath: rawPath,
+      rawPath,
+      declaredVoiceChain: ['raw'],
+      rawMic: true,
+      scratchDir: dir,
+    } as unknown as SoundQaOptions;
+    await expect(checkSoundQa(options)).rejects.toMatchObject({
+      finding: { code: 'CR-E2001' },
+    });
+  });
+
+  it('rejects invalid thresholds through checkSoundQa before decoding', async () => {
+    const dir = scratchDir();
+    const dry = speechSignal();
+    const rawPath = join(dir, 'raw.wav');
+    writeWav(rawPath, dry);
+    await expect(
+      checkSoundQa({
+        processedPath: rawPath,
+        rawPath,
+        declaredVoiceChain: ['raw'],
+        appliedVoiceChain: ['raw'],
+        rawMic: true,
+        scratchDir: dir,
+        thresholds: { stftWindowSamples: 300 },
+      }),
+    ).rejects.toMatchObject({ finding: { code: 'CR-E2001' } });
   });
 
   it('passes a preset-approved chain and records its declaration', async () => {

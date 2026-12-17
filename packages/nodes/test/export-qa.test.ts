@@ -9,7 +9,13 @@ import { resolveExportQaTarget } from '@cutroom/qa';
 import type { ExportQaCheck, ExportQaResult, SoundQaOptions, SoundQaResult } from '@cutroom/qa';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { ExportQaParamsSchema, createExportQaNode, exportQaNode } from '../src/export-qa.js';
+import {
+  ExportQaParamsSchema,
+  VoiceChainParamsSchema,
+  createExportQaNode,
+  exportQaNode,
+  exportQaParamFilePaths,
+} from '../src/export-qa.js';
 import type { ExportQaChecker, ExportQaParams } from '../src/export-qa.js';
 
 /**
@@ -503,6 +509,49 @@ describe('export-qa node (P6.06)', () => {
         metrics: { gapTailEnergyDb: -20, gapTailExcessDb: 100 },
       },
     });
+  });
+
+  it('rejects a voice chain that omits applied (P6.12)', () => {
+    expect(
+      VoiceChainParamsSchema.safeParse({ declared: ['raw'], rawMic: true }).success,
+    ).toBe(false);
+    expect(
+      ExportQaParamsSchema.safeParse({
+        voiceChain: { declared: ['raw'], rawMic: true },
+      }).success,
+    ).toBe(false);
+    expect(
+      VoiceChainParamsSchema.safeParse({
+        declared: ['raw'],
+        applied: ['raw'],
+        rawMic: true,
+      }).success,
+    ).toBe(true);
+  });
+
+  it('rejects rawVoicePath without voiceChain and does not invent a chain record (P6.12)', async () => {
+    const rawPathOnly = { ...baseParams(), rawVoicePath: '/tmp/raw-voice.wav' };
+    expect(ExportQaParamsSchema.safeParse(rawPathOnly).success).toBe(false);
+
+    let soundCalls = 0;
+    const checker: ExportQaChecker = () => Promise.resolve(cannedResult(true));
+    const soundChecker = (): Promise<SoundQaResult> => {
+      soundCalls += 1;
+      return Promise.resolve(cannedSoundResult(['raw'], ['raw']));
+    };
+    const { ctx } = makeContext(rawPathOnly, { video: videoAsset() });
+    const result = await createExportQaNode(checker, soundChecker).execute(ctx);
+    expect(soundCalls).toBe(0);
+    const report: unknown = JSON.parse(readFileSync(result.report.path, 'utf8'));
+    expect(report).not.toHaveProperty('voiceChain');
+    expect(report).not.toHaveProperty('soundQa');
+  });
+
+  it('returns rawVoicePath for the cache key and ignores absent or empty values (P6.12)', () => {
+    expect(exportQaParamFilePaths({ rawVoicePath: '/tmp/raw.wav' })).toEqual(['/tmp/raw.wav']);
+    expect(exportQaParamFilePaths({})).toEqual([]);
+    expect(exportQaParamFilePaths({ rawVoicePath: '' })).toEqual([]);
+    expect(exportQaParamFilePaths(null)).toEqual([]);
   });
 
   it('fails a reverb-tail synthetic fixture with CR-E7010 and passes clean raw mic (P6.12)', async () => {
