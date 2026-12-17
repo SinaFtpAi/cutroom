@@ -6,10 +6,16 @@ import { join } from 'node:path';
 import type { Asset, Finding, NodeContext } from '@cutroom/core';
 import { CutroomError, FileLocks, NodeKindRegistry, buildPlan, executePlan } from '@cutroom/core';
 import { resolveExportQaTarget } from '@cutroom/qa';
-import type { ExportQaCheck, ExportQaResult } from '@cutroom/qa';
+import type { ExportQaCheck, ExportQaResult, SoundQaOptions, SoundQaResult } from '@cutroom/qa';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { ExportQaParamsSchema, createExportQaNode, exportQaNode } from '../src/export-qa.js';
+import {
+  ExportQaParamsSchema,
+  VoiceChainParamsSchema,
+  createExportQaNode,
+  exportQaNode,
+  exportQaParamFilePaths,
+} from '../src/export-qa.js';
 import type { ExportQaChecker, ExportQaParams } from '../src/export-qa.js';
 
 /**
@@ -140,6 +146,108 @@ function cannedResult(ok: boolean, findings: Finding[] = []): ExportQaResult {
   };
 }
 
+/**
+ * Builds one canned sound QA result carrying the declared and applied
+ * voice chain, so node report stamping and finding forwarding are
+ * pinned without decoding audio.
+ *
+ * @param declared - Preset-declared voice chain stages.
+ * @param applied - Applied voice chain stages.
+ * @param failure - Optional failed sound QA finding.
+ * @returns The canned sound QA result.
+ */
+function cannedSoundResult(
+  declared: string[],
+  applied: string[],
+  failure?: Finding,
+): SoundQaResult {
+  const failedName = failure?.code === 'CR-E7010' ? 'voice_gap_tail' : undefined;
+  return {
+    report: {
+      ok: failure === undefined,
+      voiceChain: {
+        declared,
+        applied,
+        rawMic: false,
+        ok: declared.join('|') === applied.join('|'),
+      },
+      metrics: {
+        gapTailEnergyDb: failedName === 'voice_gap_tail' ? -20 : -120,
+        rawGapTailEnergyDb: -120,
+        gapTailExcessDb: failedName === 'voice_gap_tail' ? 100 : 0,
+        leftRightCorrelation: 1,
+        spectralDeltaDb: 0,
+        speechGapSeconds: 0.4,
+        comparedSpectralFrames: 10,
+      },
+      checks: [
+        { name: 'voice_chain_swap', ok: true, detail: 'chains match', hard: true },
+        { name: 'voice_enhancer_forbidden', ok: true, detail: 'no enhancer', hard: true },
+        {
+          name: 'voice_gap_tail',
+          ok: failedName !== 'voice_gap_tail',
+          detail: failedName === 'voice_gap_tail' ? 'gap tail -20 dB' : 'gap tail -120 dB',
+          hard: true,
+        },
+        { name: 'voice_stereo_correlation', ok: true, detail: 'correlation 1', hard: true },
+        { name: 'voice_spectral_delta', ok: true, detail: 'delta 0 dB', hard: true },
+      ],
+      errors: failedName === undefined ? [] : [failedName],
+    },
+    findings: failure === undefined ? [] : [failure],
+  };
+}
+
+/**
+ * Builds a synthetic 16 kHz stereo speech WAV fixture with one 0.4 s
+ * gap, optionally with an artificial reverb tail.
+ *
+ * @param path - File path to write.
+ * @param withReverb - Whether to add the delayed reverb tap.
+ * @returns The written path.
+ */
+function writeSpeechWav(path: string, withReverb: boolean): string {
+  const sampleRate = 16_000;
+  const totalSamples = Math.round(sampleRate * 1.2);
+  const delaySamples = Math.round(sampleRate * 0.25);
+  const dry = new Float32Array(totalSamples);
+  for (let index = 0; index < totalSamples; index += 1) {
+    const seconds = index / sampleRate;
+    const inSpeech = (seconds >= 0 && seconds < 0.4) || (seconds >= 0.8 && seconds < 1.2);
+    if (inSpeech) {
+      dry[index] = 0.25 * Math.sin(2 * Math.PI * 220 * seconds);
+    }
+  }
+  const samples = new Float32Array(totalSamples);
+  for (let index = 0; index < totalSamples; index += 1) {
+    const delayed = index >= delaySamples ? (dry[index - delaySamples] ?? 0) : 0;
+    samples[index] = (dry[index] ?? 0) + (withReverb ? 0.4 * delayed : 0);
+  }
+  const dataBytes = totalSamples * 2 * 2;
+  const buffer = Buffer.alloc(44 + dataBytes);
+  buffer.write('RIFF', 0, 'ascii');
+  buffer.writeUInt32LE(36 + dataBytes, 4);
+  buffer.write('WAVE', 8, 'ascii');
+  buffer.write('fmt ', 12, 'ascii');
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20);
+  buffer.writeUInt16LE(2, 22);
+  buffer.writeUInt32LE(sampleRate, 24);
+  buffer.writeUInt32LE(sampleRate * 4, 28);
+  buffer.writeUInt16LE(4, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write('data', 36, 'ascii');
+  buffer.writeUInt32LE(dataBytes, 40);
+  for (let index = 0; index < totalSamples; index += 1) {
+    const value = Math.max(-1, Math.min(1, samples[index] ?? 0));
+    const pcm = Math.round(value * 32_767);
+    buffer.writeInt16LE(pcm, 44 + index * 4);
+    buffer.writeInt16LE(pcm, 46 + index * 4);
+  }
+  writeFileSync(path, buffer);
+  return path;
+}
+
 describe('export-qa node (P6.06)', () => {
   it('declares one 4K decoder and marks the kind heavy and deterministic', () => {
     const node = createExportQaNode();
@@ -187,7 +295,7 @@ describe('export-qa node (P6.06)', () => {
     expect(result.report.producedBy).toEqual({
       node: 'export-qa',
       kind: 'export-qa',
-      kindVersion: '2',
+      kindVersion: '3',
       inputs: ['video-key'],
     });
     expect(JSON.parse(readFileSync(result.report.path, 'utf8'))).toMatchObject({ ok: true });
@@ -352,4 +460,136 @@ describe('export-qa node (P6.06)', () => {
     expect(findings).toEqual([]);
     expect(JSON.parse(readFileSync(result.report.path, 'utf8'))).toMatchObject({ ok: true });
   }, 120_000);
+
+  it('records the preset-declared voice chain and forwards sound QA findings (P6.12)', async () => {
+    const failure: Finding = {
+      code: 'CR-E7010',
+      severity: 'error',
+      message: 'Sound QA check voice_gap_tail failed: gap tail -20 dB.',
+      hint: 'Remove reverb or room effect from the voice chain, then run again.',
+      data: { check: 'voice_gap_tail' },
+    };
+    let received: SoundQaOptions | undefined;
+    const checker: ExportQaChecker = () => Promise.resolve(cannedResult(true));
+    const soundChecker = (options: SoundQaOptions): Promise<SoundQaResult> => {
+      received = options;
+      return Promise.resolve(cannedSoundResult(['voice-clean:deepfilternet'], ['raw'], failure));
+    };
+    const video = videoAsset();
+    const params = ExportQaParamsSchema.parse({
+      ...baseParams(),
+      voiceChain: {
+        declared: ['voice-clean:deepfilternet'],
+        applied: ['raw'],
+        rawMic: false,
+      },
+      rawVoicePath: '/tmp/raw-voice.wav',
+    });
+    const { ctx, findings } = makeContext(params, { video });
+    const result = await createExportQaNode(checker, soundChecker).execute(ctx);
+    expect(received).toMatchObject({
+      processedPath: video.path,
+      rawPath: '/tmp/raw-voice.wav',
+      declaredVoiceChain: ['voice-clean:deepfilternet'],
+      appliedVoiceChain: ['raw'],
+      rawMic: false,
+    });
+    expect(findings).toEqual([failure]);
+    expect(JSON.parse(readFileSync(result.report.path, 'utf8'))).toMatchObject({
+      ok: false,
+      errors: ['voice_gap_tail'],
+      voiceChain: {
+        declared: ['voice-clean:deepfilternet'],
+        applied: ['raw'],
+        rawMic: false,
+        ok: false,
+      },
+      soundQa: {
+        ok: false,
+        metrics: { gapTailEnergyDb: -20, gapTailExcessDb: 100 },
+      },
+    });
+  });
+
+  it('rejects a voice chain that omits applied (P6.12)', () => {
+    expect(VoiceChainParamsSchema.safeParse({ declared: ['raw'], rawMic: true }).success).toBe(
+      false,
+    );
+    expect(
+      ExportQaParamsSchema.safeParse({
+        voiceChain: { declared: ['raw'], rawMic: true },
+      }).success,
+    ).toBe(false);
+    expect(
+      VoiceChainParamsSchema.safeParse({
+        declared: ['raw'],
+        applied: ['raw'],
+        rawMic: true,
+      }).success,
+    ).toBe(true);
+  });
+
+  it('rejects rawVoicePath without voiceChain and does not invent a chain record (P6.12)', async () => {
+    const rawPathOnly = { ...baseParams(), rawVoicePath: '/tmp/raw-voice.wav' };
+    expect(ExportQaParamsSchema.safeParse(rawPathOnly).success).toBe(false);
+
+    let soundCalls = 0;
+    const checker: ExportQaChecker = () => Promise.resolve(cannedResult(true));
+    const soundChecker = (): Promise<SoundQaResult> => {
+      soundCalls += 1;
+      return Promise.resolve(cannedSoundResult(['raw'], ['raw']));
+    };
+    const { ctx } = makeContext(rawPathOnly, { video: videoAsset() });
+    const result = await createExportQaNode(checker, soundChecker).execute(ctx);
+    expect(soundCalls).toBe(0);
+    const report: unknown = JSON.parse(readFileSync(result.report.path, 'utf8'));
+    expect(report).not.toHaveProperty('voiceChain');
+    expect(report).not.toHaveProperty('soundQa');
+  });
+
+  it('returns rawVoicePath for the cache key and ignores absent or empty values (P6.12)', () => {
+    expect(exportQaParamFilePaths({ rawVoicePath: '/tmp/raw.wav' })).toEqual(['/tmp/raw.wav']);
+    expect(exportQaParamFilePaths({})).toEqual([]);
+    expect(exportQaParamFilePaths({ rawVoicePath: '' })).toEqual([]);
+    expect(exportQaParamFilePaths(null)).toEqual([]);
+  });
+
+  it('fails a reverb-tail synthetic fixture with CR-E7010 and passes clean raw mic (P6.12)', async () => {
+    const dir = scratchDir();
+    const rawPath = writeSpeechWav(join(dir, 'raw.wav'), false);
+    const wetPath = writeSpeechWav(join(dir, 'wet.wav'), true);
+    const checker: ExportQaChecker = () => Promise.resolve(cannedResult(true));
+    const assetAt = (path: string): Asset => ({
+      key: 'video-key',
+      type: 'video',
+      path,
+      sha256: 'b'.repeat(64),
+      bytes: 10,
+      producedBy: { node: 'encode-final', kind: 'encode-final', kindVersion: '2', inputs: [] },
+    });
+    const paramsFor = (): ExportQaParams =>
+      ExportQaParamsSchema.parse({
+        ...baseParams(),
+        voiceChain: { declared: ['raw'], applied: ['raw'], rawMic: true },
+        rawVoicePath: rawPath,
+      });
+
+    const cleanContext = makeContext(paramsFor(), { video: assetAt(rawPath) });
+    const cleanResult = await createExportQaNode(checker).execute(cleanContext.ctx);
+    expect(cleanContext.findings).toEqual([]);
+    expect(JSON.parse(readFileSync(cleanResult.report.path, 'utf8'))).toMatchObject({
+      ok: true,
+      voiceChain: { declared: ['raw'], applied: ['raw'], rawMic: true, ok: true },
+      soundQa: { ok: true },
+    });
+
+    const wetContext = makeContext(paramsFor(), { video: assetAt(wetPath) });
+    const wetResult = await createExportQaNode(checker).execute(wetContext.ctx);
+    expect(wetContext.findings.map((item) => item.code)).toContain('CR-E7010');
+    expect(JSON.parse(readFileSync(wetResult.report.path, 'utf8'))).toMatchObject({
+      ok: false,
+      errors: ['voice_gap_tail'],
+      voiceChain: { declared: ['raw'], applied: ['raw'], rawMic: true, ok: true },
+    });
+  }, 60_000);
 });

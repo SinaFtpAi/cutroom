@@ -67,7 +67,7 @@ cutroom schema preset
 
 6. Run and finish the story.
    - Run `cutroom run <edit>`; cached nodes resume after a stop. Use `--until <node>` for a smaller step, `--from <node>` to resume after a change, and `--force <node>` to redo one node. The run writes temporary outputs and publishes the final only after checks pass. A `CR-E3201` stop does not print its silence lines in human output (only severity, code, location, message and hint); the lines live in the finding data, so rerun with `cutroom run <edit> --json` and read `silenceLines` to decide the segment edge.
-   - Run `cutroom qa <edit> --json` after the run. Export QA checks container, frame count, colour tags, head and tail, loudness and true peak (`CR-E7001` to `CR-E7005`); cue QA checks cue timing and safe areas.
+   - Run `cutroom qa <edit> --json` after the run. Export QA checks container, frame count, colour tags, head and tail, loudness and true peak (`CR-E7001` to `CR-E7005`), records the preset-declared and applied voice chain in the report, and fails a silent chain swap (`CR-E7008`), a forbidden voice enhancer (`CR-E7009`), speech-gap tail energy (`CR-E7010`), uncorrelated stereo voice (`CR-E7011`) and spectrogram delta against raw (`CR-E7012`); cue QA checks cue timing and safe areas.
    - The story master lands at -14 LUFS integrated and true peak at or below -1.5 dBTP from `sound.master` in the preset. Fix the cause of a loudness or peak finding in the mix or preset, not by moving the target.
    - Done when `cutroom run` and `cutroom qa <edit> --json` exit 0 and the final is published under the edit's renders folder.
 

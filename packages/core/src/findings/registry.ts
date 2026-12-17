@@ -857,6 +857,33 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
     title: 'Asset licence is not allowed by the preset',
     hint: 'Replace the asset with a CC0, CC BY or own-work asset, or add its licence to the allowedLicences list passed to the credits check.',
   },
+  // Voice chain lock and sound quality QA codes (E7008 to E7012,
+  // registered by P6.12).
+  'CR-E7008': {
+    severity: 'error',
+    title: 'Voice chain was swapped silently',
+    hint: 'Run the preset-declared voice chain unchanged, or update sound.voice.clean and nodes.voice-enhance in the preset to the chain that should run.',
+  },
+  'CR-E7009': {
+    severity: 'error',
+    title: 'Voice enhancer is enabled while the preset mandates the raw mic',
+    hint: 'Remove the voice-enhance engine from nodes.voice-enhance and run the raw mic chain, or change the preset if enhancement is intended.',
+  },
+  'CR-E7010': {
+    severity: 'error',
+    title: 'Speech-gap tail energy is too high',
+    hint: 'Remove reverb or room effect from the voice chain and recut the voice dry, then run again.',
+  },
+  'CR-E7011': {
+    severity: 'error',
+    title: 'Stereo voice channels are uncorrelated',
+    hint: 'Fix inverted or widened voice channels so the voice keeps a correlated stereo image, then run again.',
+  },
+  'CR-E7012': {
+    severity: 'error',
+    title: 'Voice spectrogram differs from the raw microphone',
+    hint: 'Run the preset-declared voice chain unchanged, or update the preset voice choice if the processing is intended.',
+  },
   // Review notes and review pack codes (E74xx, registered by P6.08).
   'CR-E7401': {
     severity: 'error',

@@ -100,10 +100,18 @@ export type {
 export {
   EXPORT_QA_MEMORY_MB,
   ExportQaParamsSchema,
+  VoiceChainParamsSchema,
   createExportQaNode,
   exportQaNode,
+  exportQaParamFilePaths,
 } from './export-qa.js';
-export type { ExportQaChecker, ExportQaParams, ExportQaTargetOverrides } from './export-qa.js';
+export type {
+  ExportQaChecker,
+  ExportQaParams,
+  ExportQaTargetOverrides,
+  SoundQaChecker,
+  VoiceChainParams,
+} from './export-qa.js';
 export {
   HEAD_TRACK_MAX_JUMP_PX,
   HEAD_TRACK_MEMORY_MB,

@@ -70,6 +70,33 @@ export type {
 } from './stills.js';
 
 export {
+  DEFAULT_SOUND_QA_THRESHOLDS,
+  SOUND_QA_CHECK_CODES,
+  SOUND_QA_MAX_ANALYSIS_SECONDS,
+  SOUND_QA_MAX_DECODED_BYTES,
+  SOUND_QA_MEMORY_MB,
+  SOUND_QA_SAMPLE_RATE,
+  analyzeVoiceQuality,
+  auditVoiceChain,
+  checkSoundQa,
+} from './sound-qa.js';
+export type {
+  AnalyzeVoiceQualityOptions,
+  SoundQaCheck,
+  SoundQaCheckName,
+  SoundQaCommandRunner,
+  SoundQaOptions,
+  SoundQaReport,
+  SoundQaResult,
+  SoundQaThresholds,
+  VoiceAudioSamples,
+  VoiceChainAudit,
+  VoiceChainAuditInput,
+  VoiceChainReport,
+  VoiceQualityMetrics,
+} from './sound-qa.js';
+
+export {
   CONTACT_SHEET_MEMORY_MB,
   DEFAULT_SHEET_BACKGROUND,
   DEFAULT_SHEET_COLUMNS,
