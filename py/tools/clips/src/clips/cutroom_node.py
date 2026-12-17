@@ -187,7 +187,7 @@ def clips_handler(params: ClipsRequest, request: BridgeRequest) -> ClipsResponse
                 f"minDurationSeconds ({params.min_duration_seconds}s) must be below "
                 f"maxDurationSeconds ({params.max_duration_seconds}s)."
             ),
-            "Set minDurationSeconds below maxDurationSeconds in the clips node params.",
+            "Set minDurationSeconds below maxDurationSeconds in the node params.",
         )
 
     transcript_path_value = request.inputs.get("transcript")
@@ -195,7 +195,7 @@ def clips_handler(params: ClipsRequest, request: BridgeRequest) -> ClipsResponse
         return _refusal(
             MISSING_INPUT_CODE,
             "The find operation has no transcript input.",
-            "Connect an aligned transcript asset to the transcript port of the clips node.",
+            "Connect an aligned transcript asset to the transcript port of the find node.",
         )
 
     try:
@@ -237,7 +237,7 @@ def clips_handler(params: ClipsRequest, request: BridgeRequest) -> ClipsResponse
     candidate_count = len(candidates_value) if isinstance(candidates_value, list) else 0
     log_stderr(
         "info",
-        f"Clip find produced {candidate_count} candidates.",
+        f"Find produced {candidate_count} candidates.",
         operation="find",
         engine="clips",
     )

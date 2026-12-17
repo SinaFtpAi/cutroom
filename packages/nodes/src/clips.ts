@@ -94,13 +94,13 @@ export const ClipsParamsSchema = z.strictObject({
     .number()
     .positive()
     .default(25)
-    .describe('Shortest accepted clip in seconds; the default window is 25 to 50 seconds.'),
+    .describe('Shortest accepted segment in seconds; the default window is 25 to 50 seconds.'),
   /** Longest accepted clip, in seconds; must exceed the minimum. */
   maxDurationSeconds: z
     .number()
     .positive()
     .default(50)
-    .describe('Longest accepted clip in seconds; must be above minDurationSeconds.'),
+    .describe('Longest accepted segment in seconds; must be above minDurationSeconds.'),
   /** Most non-overlapping candidates the finder may select. */
   topN: z
     .number()
@@ -266,7 +266,7 @@ function assertValidClipsWindow(params: ClipsParams): void {
     throw clipsFailure(
       'CR-E4307',
       `minDurationSeconds (${String(params.minDurationSeconds)}s) must be below maxDurationSeconds (${String(params.maxDurationSeconds)}s).`,
-      'Set minDurationSeconds below maxDurationSeconds in the clips node params.',
+      'Set minDurationSeconds below maxDurationSeconds in the node params.',
       {
         minDurationSeconds: params.minDurationSeconds,
         maxDurationSeconds: params.maxDurationSeconds,
@@ -311,8 +311,8 @@ export function createClipsNode(
       const transcript = ctx.inputs.transcript;
       if (transcript === undefined) {
         throw processFailure(
-          'The clips node has no transcript input.',
-          'Connect an aligned transcript asset to the transcript input of the clips node.',
+          'The candidate finder has no transcript input.',
+          'Connect an aligned transcript asset to the transcript input of the candidate finder.',
           { reason: 'missing-input', input: 'transcript' },
         );
       }
@@ -394,8 +394,8 @@ export function buildClipReelEdits(
     if (options[field].trim() === '') {
       throw clipsFailure(
         'CR-E4307',
-        `The ${field} for clip reel edits must not be empty.`,
-        `Set a non-empty ${field}, then build the clip reels again.`,
+        `The ${field} for candidate reel edits must not be empty.`,
+        `Set a non-empty ${field}, then build the candidate reels again.`,
         { field },
       );
     }
@@ -403,8 +403,8 @@ export function buildClipReelEdits(
   if (candidates.length === 0) {
     throw clipsFailure(
       'CR-E4307',
-      'No clip candidates were chosen to build reel edits from.',
-      'Choose at least one candidate from the clips manifest, then build the clip reels again.',
+      'No candidates were chosen to build reel edits from.',
+      'Choose at least one candidate from the finder manifest, then build the reels again.',
       { candidateCount: 0 },
     );
   }
@@ -416,24 +416,24 @@ export function buildClipReelEdits(
     if (candidate.startSeconds < 0 || candidate.endSeconds < 0) {
       throw clipsFailure(
         'CR-E4307',
-        `Clip candidate ${candidate.id} has a negative time (${String(candidate.startSeconds)}s to ${String(candidate.endSeconds)}s).`,
-        'Use nonnegative candidate times in the clips manifest, then build the clip reels again.',
+        `Candidate ${candidate.id} has a negative time (${String(candidate.startSeconds)}s to ${String(candidate.endSeconds)}s).`,
+        'Use nonnegative candidate times in the finder manifest, then build the reels again.',
         { candidateId: candidate.id },
       );
     }
     if (candidate.endSeconds <= candidate.startSeconds) {
       throw clipsFailure(
         'CR-E4307',
-        `Clip candidate ${candidate.id} ends at or before it starts (${String(candidate.startSeconds)}s to ${String(candidate.endSeconds)}s).`,
-        'Choose candidates whose end is after their start, then build the clip reels again.',
+        `Candidate ${candidate.id} ends at or before it starts (${String(candidate.startSeconds)}s to ${String(candidate.endSeconds)}s).`,
+        'Choose candidates whose end is after their start, then build the reels again.',
         { candidateId: candidate.id },
       );
     }
     if (seenIds.has(candidate.id)) {
       throw clipsFailure(
         'CR-E4307',
-        `Clip candidate id ${candidate.id} was chosen more than once.`,
-        'Choose each candidate once, then build the clip reels again.',
+        `Candidate id ${candidate.id} was chosen more than once.`,
+        'Choose each candidate once, then build the reels again.',
         { candidateId: candidate.id },
       );
     }
@@ -452,24 +452,24 @@ export function buildClipReelEdits(
       if (sentence.startSeconds < 0 || sentence.endSeconds < 0) {
         throw clipsFailure(
           'CR-E4307',
-          `Clip candidate ${candidate.id} has a sentence with a negative time (${String(sentence.startSeconds)}s to ${String(sentence.endSeconds)}s).`,
-          'Fix the sentence times in the clips manifest so they are nonnegative, then build the clip reels again.',
+          `Candidate ${candidate.id} has a sentence with a negative time (${String(sentence.startSeconds)}s to ${String(sentence.endSeconds)}s).`,
+          'Fix the sentence times in the finder manifest so they are nonnegative, then build the reels again.',
           { candidateId: candidate.id, sentenceIndex },
         );
       }
       if (sentence.endSeconds <= sentence.startSeconds) {
         throw clipsFailure(
           'CR-E4307',
-          `Clip candidate ${candidate.id} has a sentence that ends at or before it starts (${String(sentence.startSeconds)}s to ${String(sentence.endSeconds)}s).`,
-          'Fix the sentence range in the clips manifest, then build the clip reels again.',
+          `Candidate ${candidate.id} has a sentence that ends at or before it starts (${String(sentence.startSeconds)}s to ${String(sentence.endSeconds)}s).`,
+          'Fix the sentence range in the finder manifest, then build the reels again.',
           { candidateId: candidate.id, sentenceIndex },
         );
       }
       if (previousSentence !== undefined && sentence.startSeconds < previousSentence.endSeconds) {
         throw clipsFailure(
           'CR-E4307',
-          `Clip candidate ${candidate.id} has overlapping sentences around ${String(sentence.startSeconds)}s.`,
-          'Fix the sentence ranges in the clips manifest so they do not overlap, then build the clip reels again.',
+          `Candidate ${candidate.id} has overlapping sentences around ${String(sentence.startSeconds)}s.`,
+          'Fix the sentence ranges in the finder manifest so they do not overlap, then build the reels again.',
           { candidateId: candidate.id, sentenceIndex },
         );
       }
@@ -482,8 +482,8 @@ export function buildClipReelEdits(
       ) {
         throw clipsFailure(
           'CR-E4307',
-          `Clip candidate ${candidate.id} has a sentence outside the candidate range (${String(sentence.startSeconds)}s to ${String(sentence.endSeconds)}s outside ${String(candidate.startSeconds)}s to ${String(candidate.endSeconds)}s).`,
-          'Fix the sentence range in the clips manifest so it lies inside its candidate, then build the clip reels again.',
+          `Candidate ${candidate.id} has a sentence outside the candidate range (${String(sentence.startSeconds)}s to ${String(sentence.endSeconds)}s outside ${String(candidate.startSeconds)}s to ${String(candidate.endSeconds)}s).`,
+          'Fix the sentence range in the finder manifest so it lies inside its candidate, then build the reels again.',
           { candidateId: candidate.id, sentenceIndex },
         );
       }
@@ -502,8 +502,8 @@ export function buildClipReelEdits(
     ) {
       throw clipsFailure(
         'CR-E4307',
-        `Clip candidates ${previous.id} and ${current.id} overlap (${String(previous.startSeconds)}s-${String(previous.endSeconds)}s and ${String(current.startSeconds)}s-${String(current.endSeconds)}s).`,
-        'Choose non-overlapping candidates, then build the clip reels again.',
+        `Candidates ${previous.id} and ${current.id} overlap (${String(previous.startSeconds)}s-${String(previous.endSeconds)}s and ${String(current.startSeconds)}s-${String(current.endSeconds)}s).`,
+        'Choose non-overlapping candidates, then build the reels again.',
         { candidateIds: [previous.id, current.id] },
       );
     }
@@ -533,8 +533,8 @@ function assertSchemaValidReelEdit(edit: Edit, candidateId: string): Edit {
   if (!parsed.success) {
     throw clipsFailure(
       'CR-E4307',
-      `Clip candidate ${candidateId} produced a reel edit the edit schema rejects.`,
-      'Fix the candidate, preset or source fields named in the schema issues, then build the clip reels again.',
+      `Candidate ${candidateId} produced a reel edit the edit schema rejects.`,
+      'Fix the candidate, preset or source fields named in the schema issues, then build the reels again.',
       {
         candidateId,
         issues: parsed.error.issues.slice(0, 5).map((issue) => ({
@@ -583,7 +583,7 @@ function reelEditForCandidate(candidate: ClipCandidate, options: BuildClipReelEd
     version: 1,
     kind: 'reel',
     preset: options.preset,
-    title: openingText === '' ? `Clip ${candidate.id}` : openingText,
+    title: openingText === '' ? `Reel ${candidate.id}` : openingText,
     sources: [{ id: options.sourceId, path: options.sourcePath }],
     segments,
   };

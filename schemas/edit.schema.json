@@ -429,7 +429,7 @@
               "additionalProperties": false,
               "description": "One registry component applied to this cue as an effect."
             },
-            "description": "Registry components merged into this cue scene as effects."
+            "description": "Registry components merged into this cue as effects."
           }
         },
         "required": ["block", "at", "layer"],

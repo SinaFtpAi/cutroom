@@ -199,7 +199,7 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   'CR-E2114': {
     severity: 'error',
     title: 'Track prompt frame is not inside every cue range',
-    hint: 'Move the prompt frame so every cue range holds it, or drop the cue ranges to track the whole clip.',
+    hint: 'Move the prompt frame so every cue range holds it, or drop the cue ranges to track the whole segment.',
   },
   'CR-W2110': {
     severity: 'warning',
@@ -774,7 +774,7 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   'CR-W6202': {
     severity: 'warning',
     title: 'Render cache cleanup is incomplete',
-    hint: 'Delete the cache folder named in the finding by hand; it is a temp cache and holds no project files.',
+    hint: 'Delete the cache folder named in the finding by hand; it is a temp cache and holds no edit files.',
   },
   'CR-W6201': {
     severity: 'warning',
@@ -1008,8 +1008,8 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   },
   'CR-W8201': {
     severity: 'warning',
-    title: 'Scene has no series block mapping',
-    hint: 'Add cues for the scene in the edit, or keep the old stage render for this scene.',
+    title: 'Legacy placement has no series block mapping',
+    hint: 'Add cues for the legacy placement in the edit, or keep the old stage render for it.',
   },
   // MCP server and scoped tools (E81xx, registered by P7.04).
   'CR-E8101': {
@@ -1051,7 +1051,7 @@ export const FINDINGS: Record<string, FindingRegistryEntry> = {
   },
   'CR-W8303': {
     severity: 'warning',
-    title: 'Adjustment clips are not in the cut-only export',
+    title: 'Adjustment segments are not in the cut-only export',
     hint: 'Re-apply the adjustment in your editor after importing, or keep that work in Cutroom.',
   },
   'CR-W8304': {

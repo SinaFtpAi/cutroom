@@ -124,8 +124,8 @@ function validateClip(clip: Clip, trackName: string, findings: Finding[]): void 
     findings.push(
       timelineFinding(
         TIMELINE_INVALID_CODE,
-        `Clip "${clip.name}" in track "${trackName}" has an invalid or empty source range.`,
-        'Give the clip a source range that starts at a whole frame and ends after it.',
+        `Segment "${clip.name}" in track "${trackName}" has an invalid or empty source range.`,
+        'Give the segment a source range that starts at a whole frame and ends after it.',
         { track: trackName, child: clip.name },
       ),
     );
@@ -135,8 +135,8 @@ function validateClip(clip: Clip, trackName: string, findings: Finding[]): void 
     findings.push(
       timelineFinding(
         TIMELINE_INVALID_CODE,
-        `Clip "${clip.name}" in track "${trackName}" has unknown kind "${kindValue}."`,
-        'Use kind "media" for a footage clip or "adjustment" for an adjustment clip.',
+        `Segment "${clip.name}" in track "${trackName}" has unknown kind "${kindValue}."`,
+        'Use kind "media" for a footage segment or "adjustment" for an adjustment segment.',
         { track: trackName, child: clip.name },
       ),
     );
@@ -191,7 +191,7 @@ function validateTransitionFit(
       timelineFinding(
         TIMELINE_TRANSITION_FIT_CODE,
         `Transition "${transition.name}" in track "${track.name}" must sit between two children.`,
-        'Move the transition between the two clips it blends, with a clip or gap on each side.',
+        'Move the transition between the two segments it blends, with a segment or gap on each side.',
         data,
       ),
     );
@@ -202,7 +202,7 @@ function validateTransitionFit(
       timelineFinding(
         TIMELINE_TRANSITION_FIT_CODE,
         `Transition "${transition.name}" in track "${track.name}" must not sit next to another transition.`,
-        'Place a clip or gap between transitions so each blend overlaps only its own neighbours.',
+        'Place a segment or gap between transitions so each blend overlaps only its own neighbours.',
         data,
       ),
     );
@@ -220,7 +220,7 @@ function validateTransitionFit(
       timelineFinding(
         TIMELINE_TRANSITION_FIT_CODE,
         `Transition "${transition.name}" in track "${track.name}" overlaps the previous child by more than its ${String(previousDuration)} frames.`,
-        'Shorten the transition in-offset so it fits inside the previous clip or gap.',
+        'Shorten the transition in-offset so it fits inside the previous segment or gap.',
         data,
       ),
     );
@@ -231,7 +231,7 @@ function validateTransitionFit(
       timelineFinding(
         TIMELINE_TRANSITION_FIT_CODE,
         `Transition "${transition.name}" in track "${track.name}" overlaps the next child by more than its ${String(nextDuration)} frames.`,
-        'Shorten the transition out-offset so it fits inside the next clip or gap.',
+        'Shorten the transition out-offset so it fits inside the next segment or gap.',
         data,
       ),
     );
@@ -337,7 +337,7 @@ function collectTrackFindings(track: Track, findings: Finding[]): void {
             timelineFinding(
               TIMELINE_INVALID_CODE,
               `Track "${track.name}" has a child of unknown kind "${String((child as { type?: unknown }).type)}" at position ${String(index)}.`,
-              'Use clips, gaps, transitions and nested stacks as track children.',
+              'Use segments, gaps, transitions and nested stacks as track children.',
               { track: track.name },
             ),
           );

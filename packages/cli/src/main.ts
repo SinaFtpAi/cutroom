@@ -55,10 +55,17 @@ interface RunState {
   outcome?: CommandOutcome;
   /**
    * Commander output captured during parsing in JSON mode (help and
-   * version text), so those responses can ride the envelope instead
-   * of breaking it with plain text (R5b P1 major 10).
+   * version text) so those responses can ride the envelope instead of
+   * breaking it with plain text (R5b P1 major 10). Usage-error text is
+   * captured separately in every mode, see {@link commanderErrorText}.
    */
   commanderText?: string;
+  /**
+   * Commander usage-error text captured for both modes, so handleRunError
+   * renders it once with the finding code and hint instead of commander's
+   * raw duplicate line.
+   */
+  commanderErrorText?: string;
 }
 
 /**
@@ -280,8 +287,9 @@ async function finishOutcome(
 /**
  * Turns a thrown value keyed to one matched (or unmatched) command into a
  * rendered outcome and exit code: commander help/version pass through at
- * their own codes, usage errors become `CR-E8001` envelopes in JSON mode
- * (commander already printed them in human mode), `CutroomError`s render
+ * their own codes, usage errors render once as a `CR-E8001` finding with
+ * its registered hint in both JSON and human mode (commander's raw error
+ * text is only captured to quote the mistake), `CutroomError`s render
  * their finding, and anything else becomes `CR-E0003`, with the stack
  * shown on stderr only under `--debug`.
  *
@@ -323,30 +331,45 @@ async function handleRunError(
       }
       return error.exitCode;
     }
+    const errorText = error.message === '' ? (state.commanderErrorText ?? '') : error.message;
+    const rawFirstLine = (errorText.split('\n')[0] ?? 'Invalid command line.').replace(
+      /^error: /,
+      '',
+    );
+    // A missing subcommand surfaces from commander as the bare internal
+    // marker `(outputHelp)`; say what the user actually did wrong. A bare
+    // root argument arrives as excess arguments on the root command, which
+    // means the user typed an unknown command name.
+    const firstLine = rawFirstLine.startsWith('(')
+      ? 'No subcommand given.'
+      : (() => {
+          const excessRoot = /^too many arguments\. Expected 0 arguments but got 1: (.+)\.$/.exec(
+            rawFirstLine,
+          );
+          return excessRoot === null ? rawFirstLine : `Unknown command '${excessRoot[1] ?? ''}'.`;
+        })();
+    // Build the finding once so JSON and human output share the exact
+    // registered hint from the findings registry (quality section 2 rule 2).
+    // Loaded here, as in the JSON branch this replaces, so help and
+    // version paths never import the core module graph (CLI start budget).
+    const { finding } = await import('@cutroom/core');
+    const usageFinding = finding('CR-E8001', { message: firstLine });
     if (fallbackGlobals.json) {
-      const rawFirstLine = (error.message.split('\n')[0] ?? 'Invalid command line.').replace(
-        /^error: /,
-        '',
-      );
-      // A missing subcommand surfaces from commander as the bare internal
-      // marker `(outputHelp)`; say what the user actually did wrong.
-      const firstLine = rawFirstLine.startsWith('(') ? 'No subcommand given.' : rawFirstLine;
-      const { finding } = await import('@cutroom/core');
-      return await finishOutcome(
+      return finishOutcome(
         {
           command: commandNameFromArgs(args),
-          findings: [
-            finding('CR-E8001', {
-              message: firstLine,
-              hint: 'Run cutroom <command> --help for the exact arguments and flags.',
-            }),
-          ],
+          findings: [usageFinding],
         },
         fallbackGlobals,
         io,
         startedAtMs,
       );
     }
+    // Human mode prints the same typed finding with its hint, never just
+    // commander's raw line, then exits 2 (architecture section 7).
+    io.writeErr(
+      `error ${usageFinding.code}: ${usageFinding.message}\nHint: ${usageFinding.hint}\n`,
+    );
     // Commander exits 1 for its own usage errors; the frozen table
     // (architecture section 7) gives usage errors code 2, so translate.
     const { EXIT_CODES } = await import('./commands.js');
@@ -387,13 +410,15 @@ async function handleRunError(
 /**
  * Points one command (and, recursively, its subcommands) at the injected
  * IO and makes commander throw instead of exiting, so `runCli` owns every
- * exit code. In JSON mode commander's own error text is swallowed because
- * the envelope is the whole stdout story.
+ * exit code. Usage errors are captured in every mode so `handleRunError`
+ * can render one finding with its hint; help and version text is captured
+ * in JSON mode so the envelope is the whole stdout story.
  *
  * @param command - Command to configure.
  * @param io - Host IO to write through.
  * @param jsonMode - Whether `--json` appears anywhere in the arguments.
- * @param state - Hand-off slot capturing commander text in JSON mode.
+ * @param state - Hand-off slot capturing commander help/version in JSON
+ *   mode and commander usage-error text in every mode.
  */
 function configureCommand(command: Command, io: CliIO, jsonMode: boolean, state: RunState): void {
   command.configureOutput({
@@ -407,9 +432,10 @@ function configureCommand(command: Command, io: CliIO, jsonMode: boolean, state:
       }
     },
     writeErr: (text: string): void => {
-      if (!jsonMode) {
-        io.writeErr(text);
-      }
+      // Usage errors are rendered once by handleRunError with a finding
+      // code and hint; capturing commander's text keeps that one path
+      // able to quote the exact mistake without printing a duplicate.
+      state.commanderErrorText = `${state.commanderErrorText ?? ''}${text}`;
     },
   });
   command.exitOverride();

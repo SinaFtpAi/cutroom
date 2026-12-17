@@ -413,8 +413,8 @@ export function derivePunchShotsFromTimeline(
   if (clipNames.size === 0) {
     throw punchFailure(
       'CR-E3003',
-      'The measured timeline carries no video clips to derive punch shots from.',
-      'Wire the cut-plan timeline asset, which carries one clip per measured segment.',
+      'The measured timeline carries no video segments to derive punch shots from.',
+      'Wire the cut-plan timeline asset, which carries one named segment per edit segment.',
       { reason: 'timeline-no-clips' },
     );
   }
@@ -422,8 +422,8 @@ export function derivePunchShotsFromTimeline(
     if (!clipNames.has(declaredShot.segmentId)) {
       throw punchFailure(
         'CR-E3003',
-        `Declared punch shot names segment "${declaredShot.segmentId}", which the measured timeline has no clip for.`,
-        'Declare shots only for segments in the edit, so the measured timeline carries their clips.',
+        `Declared punch shot names segment "${declaredShot.segmentId}", which the measured timeline has no segment for.`,
+        'Declare shots only for segments in the edit, so the measured timeline carries their segments.',
         { segmentId: declaredShot.segmentId, reason: 'timeline-unknown-segment' },
       );
     }

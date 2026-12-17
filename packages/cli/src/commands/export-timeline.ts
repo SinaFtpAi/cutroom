@@ -55,7 +55,7 @@ const DROP_WARNING_CODES: Readonly<Record<DroppedFeatureKind, string>> = {
 const DROP_WORDS: Readonly<Record<DroppedFeatureKind, string>> = {
   effects: 'effect',
   retiming: 'retiming',
-  'adjustment-clips': 'adjustment clip',
+  'adjustment-clips': 'adjustment segment',
   generators: 'generator',
 };
 
@@ -432,6 +432,6 @@ export async function exportTimelineCommand(
     command,
     result,
     findings: warned.findings,
-    humanLines: [`Wrote ${outputPath} (${String(frames)} frames, ${String(clips)} clips).`],
+    humanLines: [`Wrote ${outputPath} (${String(frames)} frames, ${String(clips)} segments).`],
   };
 }

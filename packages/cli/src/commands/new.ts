@@ -3,12 +3,15 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join, resolve } from 'node:path';
 
 import { finding } from '@cutroom/core';
+import { suggest } from '@cutroom/schema';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { findWorkspace } from './preset.js';
 
 /** Finding code for a malformed command line (the frozen usage code). */
 const USAGE_FINDING_CODE = 'CR-E8001';
+/** Finding code for a value the command refuses (for example an unknown creator). */
+const INVALID_VALUE_CODE = 'CR-E1104';
 /** Finding code for an edit folder that already exists. */
 const EDIT_EXISTS_CODE = 'CR-E8003';
 /** Finding code for a file that cannot be read or written. */
@@ -89,9 +92,13 @@ function writeFileAtomic(path: string, content: string): void {
  * `edit.yaml` from the kind template that passes `lint`, a starter
  * `script.yaml`, and the creator preset from the template when the
  * workspace has none yet. An existing edit folder is never
- * overwritten. This function runs long on purpose: validation, the
- * atomic temp-folder build and the preset rollback share one flow,
- * so splitting them would thread the same cleanup state through
+ * overwritten. The workspace `creators` list is the declared roster: a
+ * non-empty list refuses an unlisted creator with a did-you-mean hint
+ * before anything is written, while an empty list means no roster is
+ * declared yet and accepts any valid creator; this command never
+ * rewrites `cutroom.workspace.yaml`. This function runs long on purpose:
+ * validation, the atomic temp-folder build and the preset rollback share
+ * one flow, so splitting them would thread the same cleanup state through
  * every helper.
  *
  * @param args - Kind, creator and slug as given.
@@ -147,6 +154,29 @@ export function newCommand(
     return { command, findings: workspaceLoad.findings };
   }
   const workspace = workspaceLoad.workspace;
+
+  // A non-empty workspace creator list is the declared roster. Refuse an
+  // unlisted creator before scaffolding so a typo gets a did-you-mean hint
+  // instead of creating an orphan preset folder (quality section 2 rule 3).
+  if (workspace.data.creators.length > 0 && !workspace.data.creators.includes(args.creator)) {
+    const suggestions = suggest(args.creator, workspace.data.creators);
+    const [firstSuggestion] = suggestions;
+    const roster = workspace.data.creators.join(', ');
+    return {
+      command,
+      findings: [
+        finding(INVALID_VALUE_CODE, {
+          message: `Creator '${args.creator}' is not listed in this workspace.`,
+          hint:
+            firstSuggestion !== undefined
+              ? `Did you mean '${firstSuggestion}'? Use one of: ${roster}; or add '${args.creator}' to creators in ${workspace.file}.`
+              : `Use one of: ${roster}; or add '${args.creator}' to creators in ${workspace.file}.`,
+          location: { file: workspace.file, keyPath: 'creators' },
+          data: { creator: args.creator, suggestions },
+        }),
+      ],
+    };
+  }
 
   const kindFolder = args.kind === 'reel' ? 'reels' : 'stories';
   const editDir = join(workspace.dir, 'creators', args.creator, kindFolder, args.slug);

@@ -335,6 +335,10 @@ def test_handler_refuses_a_prompt_outside_every_cue_range(
 
     assert result.outputs == {}
     assert [finding.code for finding in result.findings] == [PROMPT_OUTSIDE_RANGES_CODE]
+    assert result.findings[0].hint == (
+        "Move the prompt frame so every cue range holds it, "
+        "or drop the cue ranges to track the whole segment."
+    )
 
 
 def test_handler_refuses_a_prompt_missing_from_one_of_several_ranges(

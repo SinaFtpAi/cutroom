@@ -511,7 +511,7 @@ class ConfigLoader:
         if len(items) > MAXIMUM_TAKES_PER_LINE:
             raise ConfigError(
                 f"{path} has more than {MAXIMUM_TAKES_PER_LINE} entries, "
-                "the most the clip names allow"
+                "the most the segment names allow"
             )
         takes: list[Take] = []
         for index, item in enumerate(items):

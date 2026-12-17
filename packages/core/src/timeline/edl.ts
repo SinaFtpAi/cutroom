@@ -279,7 +279,7 @@ export function writeEdl(timeline: Timeline): string {
   const events = collectEdlEvents(timeline);
   if (events.length > 999) {
     throw interchangeWriteError(
-      `The timeline has ${String(events.length)} clip events, but a CMX 3600 EDL numbers at most 999.`,
+      `The timeline has ${String(events.length)} segment events, but a CMX 3600 EDL numbers at most 999.`,
       'Split the cut into reels, or export FCPXML or OTIO instead of EDL.',
       { format: 'edl', events: events.length, limit: 999 },
     );

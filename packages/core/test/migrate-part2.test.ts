@@ -468,7 +468,7 @@ describe('readOldScenes (P7.06)', () => {
       key: 'X99',
       code: 'CR-W8201',
       frames: [500, 560],
-      reason: 'Scene has no series block mapping.',
+      reason: 'Legacy placement has no series block mapping.',
     });
     expect(result.migration.findings).toHaveLength(1);
     expect(result.migration.findings[0]?.code).toBe('CR-W8201');
@@ -502,7 +502,8 @@ describe('readOldScenes (P7.06)', () => {
     expect(result.migration.report).toContainEqual({
       file: 'stage/scenes.js',
       key: 'L02',
-      reason: 'Scene belongs to a segment outside the chosen cut; its cues were dropped.',
+      reason:
+        'Legacy placement belongs to a segment outside the chosen cut; its cues were dropped.',
     });
     expect(result.migration.findings.map((item) => item.data)).not.toContainEqual({
       scene: 'L02',
@@ -520,7 +521,8 @@ describe('readOldScenes (P7.06)', () => {
     expect(result.migration.report).toContainEqual({
       file: 'stage/scenes.js',
       key: 'X99',
-      reason: 'Scene belongs to a segment outside the chosen cut; its cues were dropped.',
+      reason:
+        'Legacy placement belongs to a segment outside the chosen cut; its cues were dropped.',
     });
     expect(result.migration.report.find((entry) => entry.key === 'X99')?.code).toBeUndefined();
   });

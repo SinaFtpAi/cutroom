@@ -132,7 +132,7 @@ export const CueSchema = z
       .optional(),
     effects: z
       .array(CueEffectSchema.describe('One registry component applied to this cue as an effect.'))
-      .describe('Registry components merged into this cue scene as effects.')
+      .describe('Registry components merged into this cue as effects.')
       .optional(),
   })
   .describe('One graphics cue placed by an edit: block, anchor, layer and block variables.');

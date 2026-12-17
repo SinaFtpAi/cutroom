@@ -215,21 +215,21 @@ async function assertCompositeInputsAligned(
     const matteFrames = Number(matte.durationFrames);
     if (matte.frameRate === null || !compositeRatesMatch(matte.frameRate, plannedRate)) {
       throw processFailure(
-        `The matte clip frame rate does not match the planned matte range rate of ${String(plannedRate.num)}/${String(plannedRate.den)}.`,
-        'Stitch the matte ranges into one full-length alpha clip at the timeline rate, aligned with the base video.',
+        `The matte video frame rate does not match the planned matte range rate of ${String(plannedRate.num)}/${String(plannedRate.den)}.`,
+        'Stitch the matte ranges into one full-length alpha video at the timeline rate, aligned with the base video.',
         { reason: 'matte-rate-mismatch', path: options.matte.path },
       );
     }
     if (matteFrames !== baseFrames) {
       throw processFailure(
-        `The matte clip covers ${String(matteFrames)} frames but the base video has ${String(baseFrames)} frames.`,
-        'Stitch the per-range mattes into one full-length alpha clip aligned with the base video.',
+        `The matte video covers ${String(matteFrames)} frames but the base video has ${String(baseFrames)} frames.`,
+        'Stitch the per-range mattes into one full-length alpha video aligned with the base video.',
         { reason: 'matte-length-mismatch', expectedFrames: baseFrames, actualFrames: matteFrames },
       );
     }
     if (matte.width !== base.width || matte.height !== base.height) {
       throw processFailure(
-        'The matte clip size does not match the base video size.',
+        'The matte video size does not match the base video size.',
         'Matte the base stream at its own size so the alpha aligns pixel for pixel.',
         { reason: 'matte-size-mismatch', path: options.matte.path },
       );

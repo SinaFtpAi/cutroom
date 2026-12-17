@@ -19,7 +19,7 @@ import {
 import type { Asset, NodeContext, RunOutcome } from '@cutroom/core';
 import { buildCutTimeline, finishNode } from '@cutroom/nodes';
 import type { PlannedSegment } from '@cutroom/nodes';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildRunRegistry, runCommand } from '../src/commands/run.js';
 import { resolveFinalGeneration } from '../src/render.js';
@@ -261,6 +261,9 @@ describe('cutroom run (P3.09)', () => {
       memoryBudgetMb: expect.any(Number) as number,
       heavySteps: expect.any(Array) as unknown[],
     });
+    // Inline fixture segments total 8.7 s: one node (2 s) plus 8.7 s at
+    // 0.5 s/s (4.35 s), rounded to 6 s.
+    expect(asRecord(result.summary, 'summary').estimatedSeconds).toBe(6);
     // Finding 14: the summary is a structured stderr event emitted
     // before execution, never part of the final human lines.
     expect(summarySeenBeforeExecutor).toBe(true);
@@ -268,6 +271,7 @@ describe('cutroom run (P3.09)', () => {
     expect(summaryEvent.type).toBe('plan-summary');
     expect(summaryEvent.nodesToRun).toEqual(['ingest:source-A']);
     expect(summaryEvent.memoryBudgetMb).toBe(summaryEvent.estimatedMemoryMb);
+    expect(summaryEvent.estimatedSeconds).toBe(6);
     expect(outcome.humanLines?.join('\n')).not.toContain('Plan summary');
     expect(outcome.humanLines?.join('\n')).toContain('ingest:source-A done');
     // Fix round, finding 16: an `--until ingest` partial run must not
@@ -364,6 +368,76 @@ describe('cutroom run (P3.09)', () => {
     expect(executed).toBe(true);
   });
 
+  it('estimates exact run time from an external segments file', async () => {
+    writeWorkspaceFixture(editDir, {
+      editYaml: [
+        'version: 1',
+        'kind: reel',
+        'preset: sina/reel',
+        'title: External segment estimate',
+        'sources:',
+        '  - id: A',
+        '    path: footage/fixture.mov',
+        'script: script.yaml',
+        'segments: segments.yaml',
+        'export:',
+        '  - reel',
+        '',
+      ].join('\n'),
+      extraFiles: {
+        'segments.yaml':
+          '- id: L01\n  source: A\n  in: 0.0\n  out: 2.0\n- id: L02\n  source: A\n  in: 2.0\n  out: 4.0\n',
+      },
+    });
+    const stderrLines: string[] = [];
+    const context = runContext(() => {
+      const outcome: RunOutcome = { exitCode: 0, state: { nodes: {} }, assets: {}, findings: [] };
+      return Promise.resolve(outcome);
+    }, stderrLines);
+    const outcome = await runCommand({ path: editDir, until: 'ingest:source-A' }, context);
+    expect(outcome.findings).toEqual([]);
+    const summary = asRecord(asRecord(outcome.result, 'run result').summary, 'summary');
+    // External segments total 4 s: one node (2 s) plus 4 s at 0.5 s/s
+    // (2 s) is exactly 4 s.
+    expect(summary.estimatedSeconds).toBe(4);
+    const summaryEvent = JSON.parse(
+      stderrLines.find((line) => line.includes('plan-summary')) ?? '{}',
+    ) as Record<string, unknown>;
+    expect(summaryEvent.estimatedSeconds).toBe(4);
+  });
+
+  it('reports zero estimated time when every selected node is cached', async () => {
+    const generated = stubVideoPath();
+    const { copyFileSync } = await import('node:fs');
+    copyFileSync(generated, join(workspaceDir, 'footage/fixture.mov'));
+    const stderrLines: string[] = [];
+    const context: CommandContext = {
+      cwd: workspaceDir,
+      env: {},
+      repoRoot: new URL('../../../', import.meta.url).pathname,
+      json: true,
+      writeErr: (text: string): void => {
+        stderrLines.push(text);
+      },
+    };
+    const first = await runCommand({ path: editDir, until: 'ingest:source-A' }, context);
+    expect(first.findings.filter((item) => item.severity === 'error')).toEqual([]);
+    expect(asRecord(asRecord(first.result, 'run result').summary, 'summary').estimatedSeconds).toBe(
+      6,
+    );
+    stderrLines.length = 0;
+    const second = await runCommand({ path: editDir, until: 'ingest:source-A' }, context);
+    expect(second.findings.filter((item) => item.severity === 'error')).toEqual([]);
+    const secondSummary = asRecord(asRecord(second.result, 'run result').summary, 'summary');
+    expect(secondSummary.nodesToRun).toEqual([]);
+    expect(secondSummary.cached).toContain('ingest:source-A');
+    expect(secondSummary.estimatedSeconds).toBe(0);
+    const summaryEvent = JSON.parse(
+      stderrLines.find((line) => line.includes('plan-summary')) ?? '{}',
+    ) as Record<string, unknown>;
+    expect(summaryEvent.estimatedSeconds).toBe(0);
+  }, 120_000);
+
   it('publishes renders/final.mp4 only for an encode target', async () => {
     const videoPath = stubVideoPath();
     const context = runContext((plan) => {
@@ -414,36 +488,202 @@ describe('cutroom run (P3.09)', () => {
   }, 120_000);
 
   it('streams a throttled progress line in human mode', async () => {
-    const stderrLines: string[] = [];
-    const context = runContext(
-      (_plan, options) => {
-        options.progress?.emit({ type: 'node-start', nodeId: 'ingest:source-A' });
-        options.progress?.emit({
-          type: 'node-progress',
-          nodeId: 'ingest:source-A',
-          framesDone: 10,
-          framesTotal: 100,
-        });
-        options.progress?.emit({
-          type: 'node-progress',
-          nodeId: 'ingest:source-A',
-          framesDone: 20,
-          framesTotal: 100,
-        });
-        options.progress?.emit({ type: 'node-end', nodeId: 'ingest:source-A' });
-        const outcome: RunOutcome = { exitCode: 0, state: { nodes: {} }, assets: {}, findings: [] };
-        return Promise.resolve(outcome);
-      },
-      stderrLines,
-      false,
-    );
-    const outcome = await runCommand({ path: editDir, until: 'ingest:source-A' }, context);
-    expect(outcome.findings).toEqual([]);
-    const streamed = stderrLines.join('');
-    expect(streamed).toContain('ingest:source-A running');
-    expect(streamed).toContain('ingest:source-A 10/100 frames');
-    expect(streamed).not.toContain('20/100');
-    expect(streamed).toContain('ingest:source-A done');
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+      const stderrLines: string[] = [];
+      const context = runContext(
+        (_plan, options) => {
+          options.progress?.emit({ type: 'node-start', nodeId: 'ingest:source-A' });
+          // Zero elapsed time must say unknown instead of a misleading ETA 0s.
+          options.progress?.emit({
+            type: 'node-progress',
+            nodeId: 'ingest:source-A',
+            framesDone: 10,
+            framesTotal: 100,
+          });
+          vi.advanceTimersByTime(100);
+          options.progress?.emit({
+            type: 'node-progress',
+            nodeId: 'ingest:source-A',
+            framesDone: 20,
+            framesTotal: 100,
+          });
+          options.progress?.emit({ type: 'node-end', nodeId: 'ingest:source-A' });
+          const outcome: RunOutcome = {
+            exitCode: 0,
+            state: { nodes: {} },
+            assets: {},
+            findings: [],
+          };
+          return Promise.resolve(outcome);
+        },
+        stderrLines,
+        false,
+      );
+      const outcome = await runCommand({ path: editDir, until: 'ingest:source-A' }, context);
+      expect(outcome.findings).toEqual([]);
+      const streamed = stderrLines.join('');
+      expect(streamed).toContain('ingest:source-A running');
+      expect(streamed).toContain('Plan summary:');
+      expect(streamed).toContain('estimated time');
+      expect(streamed).toContain('\ringest:source-A 10/100 frames, ETA unknown');
+      expect(streamed).not.toContain('ETA 0s');
+      expect(streamed).not.toContain('20/100');
+      expect(streamed).toContain('\ringest:source-A done\n');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('estimates ETA from elapsed time on the updating progress line', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+      const stderrLines: string[] = [];
+      const context = runContext(
+        (_plan, options) => {
+          options.progress?.emit({ type: 'node-start', nodeId: 'ingest:source-A' });
+          vi.advanceTimersByTime(2_000);
+          options.progress?.emit({
+            type: 'node-progress',
+            nodeId: 'ingest:source-A',
+            framesDone: 10,
+            framesTotal: 50,
+          });
+          const outcome: RunOutcome = {
+            exitCode: 0,
+            state: { nodes: {} },
+            assets: {},
+            findings: [],
+          };
+          return Promise.resolve(outcome);
+        },
+        stderrLines,
+        false,
+      );
+      const outcome = await runCommand({ path: editDir, until: 'ingest:source-A' }, context);
+      expect(outcome.findings).toEqual([]);
+      expect(stderrLines.join('')).toContain('ingest:source-A 10/50 frames, ETA 8s');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('terminates an open progress line when a node fails without node-end', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+      const stderrLines: string[] = [];
+      const context = runContext(
+        (_plan, options) => {
+          options.progress?.emit({ type: 'node-start', nodeId: 'ingest:source-A' });
+          options.progress?.emit({
+            type: 'node-progress',
+            nodeId: 'ingest:source-A',
+            framesDone: 5,
+            framesTotal: 10,
+          });
+          return Promise.reject(
+            new CutroomError(
+              finding('CR-E4304', {
+                message: 'Node "ingest:source-A" failed.',
+                hint: 'Fix the failed node and run again.',
+              }),
+            ),
+          );
+        },
+        stderrLines,
+        false,
+      );
+      const outcome = await runCommand({ path: editDir, until: 'ingest:source-A' }, context);
+      expect(outcome.findings[0]?.code).toBe('CR-E4304');
+      const streamed = stderrLines.join('');
+      expect(streamed).toContain('ingest:source-A 5/10 frames');
+      // The failed node emitted no node-end, so the command must close the
+      // carriage-returned line before the outcome renders.
+      expect(streamed.endsWith('\n')).toBe(true);
+      const progressLine = streamed.split('\n').find((line) => line.includes('5/10 frames')) ?? '';
+      expect(progressLine.replace(/^\r/, '')).toBe('ingest:source-A 5/10 frames, ETA unknown');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps concurrent node progress lines separate with --jobs greater than 1', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+      const stderrLines: string[] = [];
+      const context = runContext(
+        (_plan, options) => {
+          options.progress?.emit({ type: 'node-start', nodeId: 'ingest:source-A' });
+          options.progress?.emit({
+            type: 'node-progress',
+            nodeId: 'ingest:source-A',
+            framesDone: 1,
+            framesTotal: 10,
+          });
+          vi.advanceTimersByTime(1_000);
+          options.progress?.emit({ type: 'node-start', nodeId: 'transcribe:source-A' });
+          options.progress?.emit({
+            type: 'node-progress',
+            nodeId: 'transcribe:source-A',
+            framesDone: 2,
+            framesTotal: 20,
+          });
+          vi.advanceTimersByTime(1_000);
+          options.progress?.emit({
+            type: 'node-progress',
+            nodeId: 'ingest:source-A',
+            framesDone: 5,
+            framesTotal: 10,
+          });
+          options.progress?.emit({
+            type: 'node-progress',
+            nodeId: 'transcribe:source-A',
+            framesDone: 4,
+            framesTotal: 20,
+          });
+          options.progress?.emit({ type: 'node-end', nodeId: 'ingest:source-A' });
+          options.progress?.emit({ type: 'node-end', nodeId: 'transcribe:source-A' });
+          const outcome: RunOutcome = {
+            exitCode: 0,
+            state: { nodes: {} },
+            assets: {},
+            findings: [],
+          };
+          return Promise.resolve(outcome);
+        },
+        stderrLines,
+        false,
+      );
+      const outcome = await runCommand(
+        { path: editDir, until: 'transcribe:source-A', jobs: 2 },
+        context,
+      );
+      expect(outcome.findings).toEqual([]);
+      const streamed = stderrLines.join('');
+      const lines = streamed.split('\n').map((line) => line.replace(/^\r/, ''));
+      const progressLines = lines.filter((line) => line.includes('frames,'));
+      expect(progressLines).toHaveLength(4);
+      for (const line of progressLines) {
+        const nodeIds = ['ingest:source-A', 'transcribe:source-A'].filter((nodeId) =>
+          line.includes(nodeId),
+        );
+        expect(nodeIds).toHaveLength(1);
+        expect(line).not.toContain('running');
+        expect(line).not.toContain('done');
+      }
+      expect(streamed).toContain('ingest:source-A 1/10 frames');
+      expect(streamed).toContain('ingest:source-A 5/10 frames');
+      expect(streamed).toContain('transcribe:source-A 2/20 frames');
+      expect(streamed).toContain('transcribe:source-A 4/20 frames');
+      expect(streamed).toContain('\ringest:source-A done\n');
+      expect(streamed).toContain('\rtranscribe:source-A done\n');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('exits 3 with the exact next command at a human gate', async () => {

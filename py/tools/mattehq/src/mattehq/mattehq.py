@@ -1014,9 +1014,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("input", help="input video")
     parser.add_argument("output", help="output alpha video")
-    parser.add_argument("--start", type=float, default=0.0, help="seconds to skip before the clip")
     parser.add_argument(
-        "--duration", type=float, default=None, help="seconds of clip to matte"
+        "--start", type=float, default=0.0, help="seconds to skip before the segment"
+    )
+    parser.add_argument(
+        "--duration", type=float, default=None, help="seconds of segment to matte"
     )
     parser.add_argument(
         "--device",

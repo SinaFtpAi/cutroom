@@ -573,7 +573,7 @@ def track_handler(params: TrackRequest, request: BridgeRequest) -> TrackResponse
                         severity=Severity.ERROR,
                         message="The track prompt frame is not inside every cue range.",
                         hint="Move the prompt frame so every cue range holds it, "
-                        "or drop the cue ranges to track the whole clip.",
+                        "or drop the cue ranges to track the whole segment.",
                         data={
                             "frame": params.frame,
                             "startFrame": cue_range.start_frame,

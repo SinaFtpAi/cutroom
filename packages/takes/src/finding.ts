@@ -147,10 +147,10 @@ export function runnerFailureError(
         : PICKS_PROCESS_CODE;
   const action =
     kind === 'timeout'
-      ? 'timed out while rendering picks clips'
+      ? 'timed out while rendering picks previews'
       : kind === 'interrupted'
-        ? 'was interrupted while rendering picks clips'
-        : 'failed while rendering picks clips';
+        ? 'was interrupted while rendering picks previews'
+        : 'failed while rendering picks previews';
   const built = finding(code, {
     message:
       detail.length > 0
@@ -159,7 +159,7 @@ export function runnerFailureError(
     hint:
       kind === 'failed'
         ? `${FFMPEG_INSTALL_HINT}, then run cutroom picks --open again.`
-        : 'Run cutroom picks --open again; finished clips are reused.',
+        : 'Run cutroom picks --open again; finished previews are reused.',
     data: { program, kind, ...(detail.length > 0 ? { detail } : {}) },
   });
   return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
