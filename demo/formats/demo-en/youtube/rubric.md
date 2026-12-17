@@ -1,7 +1,9 @@
 # demo-en youtube rubric
 
-Score each station from 0 to 10. Report every problem with a time range and
-the playbook rule it breaks; a station with no problems scores 10.
+Extends the generic Cutroom judge rubric (the `cutroom-judge` skill's
+`rubric.md`): the generic criteria apply to every station, and the rules
+below add or tighten this format's own taste. Score each station from 0 to 10. Report every problem with a time range and the playbook rule it breaks;
+a station with no problems scores 10.
 
 ## script
 
