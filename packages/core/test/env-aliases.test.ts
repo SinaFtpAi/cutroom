@@ -14,7 +14,7 @@ describe('applyDeprecatedEnvAliases', () => {
     const warnings: string[] = [];
     const first = applyDeprecatedEnvAliases(env, (msg) => warnings.push(msg));
     expect(first).toEqual(['CUTROOM_FONTS_DIR']);
-    expect(env['CUTWRIGHT_FONTS_DIR']).toBe('/tmp/fonts');
+    expect(env.CUTWRIGHT_FONTS_DIR).toBe('/tmp/fonts');
     expect(warnings).toEqual([
       'warning: CUTROOM_FONTS_DIR is deprecated; use CUTWRIGHT_FONTS_DIR instead.\n',
     ]);
@@ -32,7 +32,7 @@ describe('applyDeprecatedEnvAliases', () => {
     const warnings: string[] = [];
     const aliased = applyDeprecatedEnvAliases(env, (msg) => warnings.push(msg));
     expect(aliased).toEqual([]);
-    expect(env['CUTWRIGHT_FONTS_DIR']).toBe('/new/fonts');
+    expect(env.CUTWRIGHT_FONTS_DIR).toBe('/new/fonts');
     expect(warnings).toHaveLength(1);
   });
 });
