@@ -1,5 +1,8 @@
 # Cutroom glossary
 
+See [docs/README.md](README.md) for the documentation index and
+[reference/README.md](reference/README.md) for the generated references.
+
 One word per concept in code, CLI text, findings, docs and skills (quality
 section 2 rule 8). The glossary check (`node scripts/check-glossary.mjs`,
 run in CI) fails when a banned synonym appears in user-visible package text
