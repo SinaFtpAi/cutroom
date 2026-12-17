@@ -156,7 +156,9 @@ function loadDemoFormats(demoDir: string): DemoFormatSource[] {
       const preset = parseDemoYaml(presetPath, presetText, PresetSchema);
       const playbookPath = join(folder, 'playbook.md');
       const playbookText = existsSync(playbookPath) ? readDemoText(playbookPath) : '';
-      formats.push({ creator, kind, preset, presetText, playbookText });
+      const rubricPath = join(folder, 'rubric.md');
+      const rubricText = existsSync(rubricPath) ? readDemoText(rubricPath) : '';
+      formats.push({ creator, kind, preset, presetText, playbookText, rubricText });
     }
   }
   formats.sort((left, right) => {

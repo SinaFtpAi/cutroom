@@ -238,6 +238,12 @@ function writeDemoTextFiles(source: DemoSource, targetDir: string, workspaceName
         format.playbookText,
       );
     }
+    if (format.rubricText !== '') {
+      writeTextAtomic(
+        join(targetDir, 'formats', format.creator, format.kind, 'rubric.md'),
+        format.rubricText,
+      );
+    }
   }
   for (const edit of source.edits) {
     const editDir = join(targetDir, 'creators', edit.creator, demoKindFolder(edit.kind), edit.slug);

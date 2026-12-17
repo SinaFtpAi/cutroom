@@ -1,7 +1,7 @@
 ---
 name: cutroom-triage
 description: Triage new Cutroom engine issues before the weekly audit: group related issues, suggest near-duplicate merges and draft one fix task per fix candidate in the Cutroom task shape. Use when a triage agent job runs or the owner prepares the weekly issues audit.
-version: ">=0.1.0 <1.0.0"
+cutroom-version: ">=0.1.0 <1.0.0"
 ---
 
 # Issue triage

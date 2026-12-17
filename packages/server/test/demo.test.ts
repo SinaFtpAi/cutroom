@@ -406,6 +406,7 @@ describe('demo workspace (P11.13)', () => {
     for (const format of source.formats) {
       expect(format.preset.creator?.id).toBe(format.creator);
       expect(format.playbookText).toContain(`# ${format.creator} ${format.kind} playbook`);
+      expect(format.rubricText.trim().length).toBeGreaterThan(0);
     }
   });
 
@@ -430,6 +431,10 @@ describe('demo workspace (P11.13)', () => {
     const projectsText = await readFile(join(targetDir, '.cutroom', 'demo-projects.yaml'), 'utf8');
     expect(projectsText).toContain('demo-reels');
     expect(await readFile(join(targetDir, 'SOURCES.md'), 'utf8')).toContain('CC0 1.0');
+    expect(
+      (await readFile(join(targetDir, 'formats', 'demo-en', 'reel', 'rubric.md'), 'utf8')).trim()
+        .length,
+    ).toBeGreaterThan(0);
   });
 
   it('seeds a clean instance with two creators, six formats, three projects and one edit per station', async () => {
@@ -448,6 +453,7 @@ describe('demo workspace (P11.13)', () => {
       const versions = await app.versionService.listFormatVersions(format.id);
       expect(versions).toHaveLength(1);
       expect(versions[0]?.playbook).toContain('playbook');
+      expect((versions[0]?.rubric ?? '').trim().length).toBeGreaterThan(0);
     }
     const projects = await app.projectService.listProjectsForUser(OWNER_ID);
     expect(projects.map((project) => project.name)).toEqual([

@@ -151,6 +151,7 @@ export async function seedDemoInstance(
     const version = await services.versionService.publishFormatVersion(created.id, {
       preset: format.preset,
       playbook: format.playbookText,
+      rubric: format.rubricText,
       reason: 'Demo format loaded from the demo workspace.',
       actor: 'import',
     });

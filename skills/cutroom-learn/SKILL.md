@@ -1,7 +1,7 @@
 ---
 name: cutroom-learn
 description: Run the Cutroom learning pass for one format: group its open feedback events and write evidence-backed proposals for preset, playbook, golden, skill, judge-rubric, block-request or engine-issue changes. Use when a learning agent job runs or an owner reviews why a proposal exists.
-version: ">=0.1.0 <1.0.0"
+cutroom-version: ">=0.1.0 <1.0.0"
 ---
 
 # Format learning pass

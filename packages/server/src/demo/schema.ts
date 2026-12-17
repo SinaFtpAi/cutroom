@@ -77,6 +77,8 @@ export interface DemoFormatSource {
   presetText: string;
   /** Playbook text from `playbook.md`, empty when the file is absent. */
   playbookText: string;
+  /** Judge rubric text from `rubric.md`, empty when the file is absent. */
+  rubricText: string;
 }
 
 /** One edit source loaded from `demo/creators/<creator>/<kindFolder>/<slug>/`. */
