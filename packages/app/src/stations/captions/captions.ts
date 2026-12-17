@@ -178,12 +178,16 @@ function isPersianSideDigit(char: string): boolean {
  * @param text - The caption text being edited.
  * @param highlights - The highlights being edited with it.
  * @param language - The interface language.
+ * @param options - Rule switches; `banDashes` mirrors the preset key
+ *   `text.ban_dashes` (task P14.08) and defaults to true, so callers
+ *   without a resolved preset keep the strict constitution C8 default.
  * @returns Findings in rule order, each in text order within its rule.
  */
 export function lintCaptionText(
   text: string,
   highlights: readonly CaptionHighlightView[],
   language: AppLanguage,
+  options: { banDashes?: boolean } = {},
 ): CaptionTextFinding[] {
   const findings: CaptionTextFinding[] = [];
 
@@ -245,8 +249,13 @@ export function lintCaptionText(
     }
   }
 
-  // Dashes: one finding per em or en dash, in text order.
-  for (let dashOffset = 0; dashOffset < text.length; dashOffset += 1) {
+  // Dashes: one finding per em or en dash, in text order, unless the
+  // resolved preset allows dashes (`text.ban_dashes: false`, P14.08).
+  for (
+    let dashOffset = options.banDashes === false ? text.length : 0;
+    dashOffset < text.length;
+    dashOffset += 1
+  ) {
     const char = text[dashOffset];
     if (char !== EM_DASH && char !== EN_DASH) {
       continue;
