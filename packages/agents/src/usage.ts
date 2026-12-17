@@ -1,4 +1,4 @@
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 import { AGENT_ROLES, USAGE_WINDOW_KINDS } from './adapter.js';
 import type {
@@ -79,11 +79,11 @@ export interface UsageSampleResult {
  * times) would corrupt every later ladder decision silently.
  *
  * @param window - The window about to be stored.
- * @throws {CutroomError} `CR-E1104` naming the offending field.
+ * @throws {CutwrightError} `CR-E1104` naming the offending field.
  */
 export function validateUsageWindow(window: UsageWindow): void {
-  const invalid = (message: string): CutroomError =>
-    new CutroomError(
+  const invalid = (message: string): CutwrightError =>
+    new CutwrightError(
       finding('CR-E1104', {
         message,
         hint: 'Fix the adapter usage sample named in the finding.',
@@ -295,14 +295,14 @@ export function usageSourcesForLadders(
 
 /**
  * Describes one sampling failure in one sentence: an adapter's own
- * message, or a finding code with its message for a CutroomError, so the
+ * message, or a finding code with its message for a CutwrightError, so the
  * stored failure entry is actionable either way.
  *
  * @param error - The error the adapter or store threw.
  * @returns One-sentence failure reason.
  */
 function failureReasonOf(error: unknown): string {
-  if (error instanceof CutroomError) {
+  if (error instanceof CutwrightError) {
     return `${error.finding.code}: ${error.finding.message}`;
   }
   if (error instanceof Error) {

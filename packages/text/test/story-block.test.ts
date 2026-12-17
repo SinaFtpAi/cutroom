@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 
-import { BlockManifestSchema } from '@cutroom/schema';
+import { BlockManifestSchema } from '@cutwright/schema';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
@@ -71,13 +71,13 @@ describe('story caption block manifest', () => {
   it('mounts rtl caption lines and reads native HyperFrames variables', () => {
     // Task P5.14: lines_html arrives through the host mount's
     // data-variable-values and is read back with getVariables(); the
-    // removed Cutroom vars path must not appear anywhere in the block.
+    // removed Cutwright vars path must not appear anywhere in the block.
     const indexHtml = readBlockFile('index.html');
     expect(indexHtml).toContain('id="caption-root"');
     expect(indexHtml).toContain('dir="rtl"');
     expect(indexHtml).toContain('getVariables');
     expect(indexHtml).toContain('lines_html');
-    expect(indexHtml).not.toContain('__CUTROOM__.vars');
+    expect(indexHtml).not.toContain('__CUTWRIGHT__.vars');
   });
 
   it('styles caption lines, bdi runs and highlight tones', () => {

@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { probeMedia } from '@cutroom/media';
+import { CutwrightError } from '@cutwright/core';
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
+import { probeMedia } from '@cutwright/media';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -40,7 +40,7 @@ const scratchDirs: string[] = [];
 
 /** Creates one empty scratch folder for node inputs and outputs. */
 function scratchDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'cutroom-tighten-'));
+  const dir = mkdtempSync(join(tmpdir(), 'cutwright-tighten-'));
   scratchDirs.push(dir);
   return dir;
 }
@@ -354,7 +354,7 @@ describe('tighten planner (task P4.04)', () => {
       try {
         run();
       } catch (error) {
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           return error.finding.code;
         }
         throw error;
@@ -518,7 +518,7 @@ describe('tighten ffmpeg argument builders', () => {
   });
 
   it('renders a sped-up piece to exactly its planned sample count', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'cutroom-tighten-length-'));
+    const dir = mkdtempSync(join(tmpdir(), 'cutwright-tighten-length-'));
     scratchDirs.push(dir);
     const sourcePath = join(dir, 'source.wav');
     const made = spawnSync(

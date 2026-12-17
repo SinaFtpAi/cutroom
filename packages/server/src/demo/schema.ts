@@ -1,5 +1,5 @@
-import { ProjectPrioritySchema, StationNameSchema } from '@cutroom/schema';
-import type { Edit, Preset, Workspace } from '@cutroom/schema';
+import { ProjectPrioritySchema, StationNameSchema } from '@cutwright/schema';
+import type { Edit, Preset, Workspace } from '@cutwright/schema';
 import { z } from 'zod';
 
 /** Formats every demo creator ships (the three edit kinds of the product). */
@@ -103,7 +103,7 @@ export interface DemoEditSource {
 export interface DemoSource {
   /** Absolute folder the demo source was read from. */
   directory: string;
-  /** Parsed workspace file from `demo/cutroom.workspace.yaml`. */
+  /** Parsed workspace file from `demo/cutwright.workspace.yaml`. */
   workspace: Workspace;
   /** Creator ids of the demo workspace, in workspace order. */
   creators: string[];

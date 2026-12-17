@@ -10,7 +10,7 @@
  * 3).
  *
  * FFprobe and FFmpeg run as separate capped programs through
- * `@cutroom/media`'s `run` (C6, C9), with only local protocols open.
+ * `@cutwright/media`'s `run` (C6, C9), with only local protocols open.
  * Every comparison failure becomes a registered `CR-E3002` finding
  * (or `CR-E3001` for a missing file), never a raw process error.
  *

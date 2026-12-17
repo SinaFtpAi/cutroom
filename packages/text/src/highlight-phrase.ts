@@ -1,4 +1,4 @@
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 import type { HighlightSpan } from './bidi.js';
 
@@ -57,8 +57,8 @@ export interface HighlightPhraseContext {
  * @param data - Structured detail for the finding.
  * @returns The error to throw.
  */
-function phraseError(message: string, hint: string, data: Record<string, unknown>): CutroomError {
-  return new CutroomError(finding('CR-E1001', { message, hint, data }));
+function phraseError(message: string, hint: string, data: Record<string, unknown>): CutwrightError {
+  return new CutwrightError(finding('CR-E1001', { message, hint, data }));
 }
 
 /**
@@ -68,7 +68,7 @@ function phraseError(message: string, hint: string, data: Record<string, unknown
  * @param highlights - Phrase highlights from the caller, in order.
  * @param context - Error place, finding detail and optional validation.
  * @returns One span per highlight, in highlight order.
- * @throws {CutroomError} CR-E1001 when a phrase is empty or has no
+ * @throws {CutwrightError} CR-E1001 when a phrase is empty or has no
  *   unconsumed occurrence in `text`, or when `context.validate` throws.
  */
 export function resolveHighlightPhrases(

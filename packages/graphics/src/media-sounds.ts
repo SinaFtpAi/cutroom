@@ -1,6 +1,6 @@
-import { finding, frameToSeconds, toFrame } from '@cutroom/core';
-import type { Finding, Rate } from '@cutroom/core';
-import type { BlockManifest } from '@cutroom/schema';
+import { finding, frameToSeconds, toFrame } from '@cutwright/core';
+import type { Finding, Rate } from '@cutwright/core';
+import type { BlockManifest } from '@cutwright/schema';
 
 import { INVALID_VALUE_CODE, UNKNOWN_BLOCK_CODE, lineAtOffset } from './media-shared.js';
 
@@ -305,7 +305,7 @@ export function placeBlockSounds(
       findings.push(
         finding(UNKNOWN_BLOCK_CODE, {
           message: `Cue ${String(cueIndex)} names unknown block '${cue.block}', so its sounds cannot be placed.`,
-          hint: `Run cutroom blocks list and use a block name it prints in cues[${String(cueIndex)}].block.`,
+          hint: `Run cutwright blocks list and use a block name it prints in cues[${String(cueIndex)}].block.`,
           location: { keyPath: `cues[${String(cueIndex)}].block` },
           data: { block: cue.block, cueIndex },
         }),

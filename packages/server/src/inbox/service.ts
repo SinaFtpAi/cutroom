@@ -1,6 +1,6 @@
-import { PROJECT_PRIORITY_RANK, sortQueueJobs } from '@cutroom/db';
-import type { JobPool, QueueJobView } from '@cutroom/db';
-import type { ProjectPriority } from '@cutroom/schema';
+import { PROJECT_PRIORITY_RANK, sortQueueJobs } from '@cutwright/db';
+import type { JobPool, QueueJobView } from '@cutwright/db';
+import type { ProjectPriority } from '@cutwright/schema';
 
 import type { AppNotification } from '../events/types.js';
 import type { NotifyInput } from '../notifications/service.js';

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { CutroomError } from '@cutroom/core';
-import { EditSchema } from '@cutroom/schema';
+import { CutwrightError } from '@cutwright/core';
+import { EditSchema } from '@cutwright/schema';
 
 import {
   DIRECT_CHANGE_CONFLICT_CODE,
@@ -163,7 +163,7 @@ async function findingCodeOf(promise: Promise<unknown>): Promise<string> {
   try {
     await promise;
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error.finding.code;
     }
     throw error;
@@ -447,7 +447,7 @@ describe('holds with presence and expiry (P9.09b)', () => {
     try {
       await service.acquireHold(script.id, 'omid-2');
     } catch (error) {
-      if (error instanceof CutroomError) {
+      if (error instanceof CutwrightError) {
         holderId = error.finding.data?.holderId;
         expect(error.finding.code).toBe('CR-E9622');
       }
@@ -489,8 +489,8 @@ describe('holds with presence and expiry (P9.09b)', () => {
     expect(fulfilled).toHaveLength(1);
     expect(rejected).toHaveLength(1);
     const reason: unknown = rejected[0]?.status === 'rejected' ? rejected[0].reason : undefined;
-    expect(reason).toBeInstanceOf(CutroomError);
-    if (reason instanceof CutroomError) {
+    expect(reason).toBeInstanceOf(CutwrightError);
+    if (reason instanceof CutwrightError) {
       expect(reason.finding.code).toBe('CR-E9622');
     }
     const winner = fulfilled[0]?.status === 'fulfilled' ? fulfilled[0].value.userId : undefined;
@@ -838,7 +838,7 @@ describe('direct-change conflict on one target (P9.09c)', () => {
       text: 'first wording',
     });
 
-    let conflict: CutroomError | undefined;
+    let conflict: CutwrightError | undefined;
     try {
       await service.applyDirectChange(captions.id, 'omid-2', {
         kind: 'caption-text',
@@ -846,7 +846,7 @@ describe('direct-change conflict on one target (P9.09c)', () => {
         text: 'second wording',
       });
     } catch (error) {
-      if (error instanceof CutroomError) {
+      if (error instanceof CutwrightError) {
         conflict = error;
       }
     }
@@ -912,8 +912,8 @@ describe('direct-change conflict on one target (P9.09c)', () => {
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
     const rejected = results.find((result) => result.status === 'rejected');
     const reason: unknown = rejected?.status === 'rejected' ? rejected.reason : undefined;
-    expect(reason).toBeInstanceOf(CutroomError);
-    if (reason instanceof CutroomError) {
+    expect(reason).toBeInstanceOf(CutwrightError);
+    if (reason instanceof CutwrightError) {
       expect(reason.finding.code).toBe(DIRECT_CHANGE_CONFLICT_CODE);
     }
     expect(await service.listVersions(EDIT_ID)).toHaveLength(before.length + 1);
@@ -1013,8 +1013,8 @@ describe('applyDirectChangeToSpec (pure)', () => {
     } catch (error) {
       thrown = error;
     }
-    expect(thrown).toBeInstanceOf(CutroomError);
-    if (thrown instanceof CutroomError) {
+    expect(thrown).toBeInstanceOf(CutwrightError);
+    if (thrown instanceof CutwrightError) {
       expect(thrown.finding.code).toBe(DIRECT_CHANGE_INVALID_CODE);
     }
   });
@@ -1032,8 +1032,8 @@ describe('applyDirectChangeToSpec (pure)', () => {
       } catch (error) {
         thrown = error;
       }
-      expect(thrown).toBeInstanceOf(CutroomError);
-      if (thrown instanceof CutroomError) {
+      expect(thrown).toBeInstanceOf(CutwrightError);
+      if (thrown instanceof CutwrightError) {
         expect(thrown.finding.code).toBe(DIRECT_CHANGE_INVALID_CODE);
       }
     }
@@ -1050,8 +1050,8 @@ describe('applyDirectChangeToSpec (pure)', () => {
     } catch (error) {
       thrown = error;
     }
-    expect(thrown).toBeInstanceOf(CutroomError);
-    if (thrown instanceof CutroomError) {
+    expect(thrown).toBeInstanceOf(CutwrightError);
+    if (thrown instanceof CutwrightError) {
       expect(thrown.finding.code).toBe(DIRECT_CHANGE_INVALID_CODE);
     }
   });
@@ -1066,8 +1066,8 @@ describe('station output hashes use the core canonical JSON (fix round)', () => 
     } catch (error) {
       thrown = error;
     }
-    expect(thrown).toBeInstanceOf(CutroomError);
-    if (thrown instanceof CutroomError) {
+    expect(thrown).toBeInstanceOf(CutwrightError);
+    if (thrown instanceof CutwrightError) {
       expect(thrown.finding.code).toBe('CR-E4501');
     }
     // The same refusal reaches a station hash over a NaN-bearing spec.
@@ -1077,8 +1077,8 @@ describe('station output hashes use the core canonical JSON (fix round)', () => 
     } catch (error) {
       hashThrown = error;
     }
-    expect(hashThrown).toBeInstanceOf(CutroomError);
-    if (hashThrown instanceof CutroomError) {
+    expect(hashThrown).toBeInstanceOf(CutwrightError);
+    if (hashThrown instanceof CutwrightError) {
       expect(hashThrown.finding.code).toBe('CR-E4501');
     }
   });
@@ -1094,8 +1094,8 @@ describe('station output hashes use the core canonical JSON (fix round)', () => 
     } catch (error) {
       thrown = error;
     }
-    expect(thrown).toBeInstanceOf(CutroomError);
-    if (thrown instanceof CutroomError) {
+    expect(thrown).toBeInstanceOf(CutwrightError);
+    if (thrown instanceof CutwrightError) {
       expect(thrown.finding.code).toBe('CR-E4501');
     }
   });
@@ -1317,7 +1317,7 @@ describe('state machine property walk (seeded random)', () => {
         }
       } catch (error) {
         // Refusals are legal outcomes of the walk; a finding must carry a code.
-        expect(error).toBeInstanceOf(CutroomError);
+        expect(error).toBeInstanceOf(CutwrightError);
       }
 
       const after = await service.getStation(station.id);

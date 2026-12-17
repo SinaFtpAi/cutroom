@@ -1,4 +1,4 @@
-import type { ProjectRole } from '@cutroom/schema';
+import type { ProjectRole } from '@cutwright/schema';
 
 import { ACTION_REGISTRY } from './definitions.js';
 import type { ActionDefinition } from './types.js';

@@ -1,4 +1,4 @@
-import { CutroomError } from './findings.js';
+import { CutwrightError } from './findings.js';
 
 /**
  * An integer frame number on a timeline, never seconds (constitution C3).
@@ -90,7 +90,7 @@ export function normalizedRateKey(rate: Rate): string {
  * @param round - How a fractional frame rounds: `floor`, `ceil`, or
  *   `nearest` with ties to even.
  * @returns The frame number for `seconds` at `rate`.
- * @throws {CutroomError} CR-E1001 when `seconds` is negative, NaN or
+ * @throws {CutwrightError} CR-E1001 when `seconds` is negative, NaN or
  *   infinite, when `rate` is not a positive-integer rational, when
  *   `round` is none of the three modes, or when the result is not a
  *   finite frame. CR-E1001 is registered by task P1.03.
@@ -141,7 +141,7 @@ export function secondsToFrame(
  * @param frame - Frame number to convert.
  * @param rate - Rational frame rate of the timeline.
  * @returns `frame` expressed in seconds.
- * @throws {CutroomError} CR-E1001 when `frame` is negative, fractional,
+ * @throws {CutwrightError} CR-E1001 when `frame` is negative, fractional,
  *   NaN or infinite, when `rate` is not a positive-integer rational, or
  *   when the result would not be finite. CR-E1001 is registered by P1.03.
  */
@@ -165,7 +165,7 @@ export function frameToSeconds(frame: Frame, rate: Rate): number {
  *
  * @param value - Whole frame number, greater than or equal to 0.
  * @returns The same count branded as a {@link Frame}.
- * @throws {CutroomError} CR-E1001 when `value` is negative, fractional,
+ * @throws {CutwrightError} CR-E1001 when `value` is negative, fractional,
  *   NaN or infinite.
  */
 export function toFrame(value: number): Frame {
@@ -180,7 +180,7 @@ export function toFrame(value: number): Frame {
  * @param end - Frame after the last frame of the range; equal to `start`
  *   for an empty range.
  * @returns The frozen range from `start` to `end`.
- * @throws {CutroomError} CR-E1001 when either frame is invalid or `end`
+ * @throws {CutwrightError} CR-E1001 when either frame is invalid or `end`
  *   is before `start`.
  */
 export function frameRange(start: Frame, end: Frame): FrameRange {
@@ -193,7 +193,7 @@ export function frameRange(start: Frame, end: Frame): FrameRange {
  *
  * @param range - Range to measure.
  * @returns Number of frames in `range`.
- * @throws {CutroomError} CR-E1001 when `range` is not a valid range.
+ * @throws {CutwrightError} CR-E1001 when `range` is not a valid range.
  */
 export function rangeLength(range: FrameRange): number {
   const validRange = validatedRange(range, 'Frame range');
@@ -207,7 +207,7 @@ export function rangeLength(range: FrameRange): number {
  * @param range - Range to test against.
  * @param frame - Frame to test.
  * @returns True when `start <= frame < end`.
- * @throws {CutroomError} CR-E1001 when `range` or `frame` is invalid.
+ * @throws {CutwrightError} CR-E1001 when `range` or `frame` is invalid.
  */
 export function rangeContains(range: FrameRange, frame: Frame): boolean {
   const validRange = validatedRange(range, 'Frame range');
@@ -222,7 +222,7 @@ export function rangeContains(range: FrameRange, frame: Frame): boolean {
  * @param first - First range.
  * @param second - Second range.
  * @returns True when the ranges share a frame.
- * @throws {CutroomError} CR-E1001 when either range is invalid.
+ * @throws {CutwrightError} CR-E1001 when either range is invalid.
  */
 export function rangesOverlap(first: FrameRange, second: FrameRange): boolean {
   const firstValid = validatedRange(first, 'First frame range');
@@ -239,7 +239,7 @@ export function rangesOverlap(first: FrameRange, second: FrameRange): boolean {
  * @param second - Second range.
  * @returns The frozen intersection, or null when the ranges share no
  *   frame (disjoint, touching, or either range empty).
- * @throws {CutroomError} CR-E1001 when either range is invalid.
+ * @throws {CutwrightError} CR-E1001 when either range is invalid.
  */
 export function intersectRanges(first: FrameRange, second: FrameRange): FrameRange | null {
   const firstValid = validatedRange(first, 'First frame range');
@@ -259,7 +259,7 @@ export function intersectRanges(first: FrameRange, second: FrameRange): FrameRan
  * @param range - Range to move.
  * @param deltaFrames - Whole frames to move by; negative moves earlier.
  * @returns The frozen shifted range.
- * @throws {CutroomError} CR-E1001 when `range` is invalid, when
+ * @throws {CutwrightError} CR-E1001 when `range` is invalid, when
  *   `deltaFrames` is not a whole number, or when the shifted range would
  *   start before frame 0 or overflow to a non-finite frame.
  */
@@ -300,8 +300,8 @@ const INVALID_TIME_CODE = 'CR-E1001';
  * @param hint - The exact fix.
  * @returns The error to throw.
  */
-function invalidTimeError(message: string, hint: string): CutroomError {
-  return new CutroomError({
+function invalidTimeError(message: string, hint: string): CutwrightError {
+  return new CutwrightError({
     code: INVALID_TIME_CODE,
     severity: 'error',
     message,
@@ -336,7 +336,7 @@ function isNonNegativeInteger(value: unknown): boolean {
  * than divide by zero or silently scale time (task P1.02).
  *
  * @param rate - Rate to validate.
- * @throws {CutroomError} CR-E1001 when the rate or either part is invalid.
+ * @throws {CutwrightError} CR-E1001 when the rate or either part is invalid.
  */
 function assertValidRate(rate: Rate): void {
   const candidate: unknown = rate;
@@ -365,7 +365,7 @@ function assertValidRate(rate: Rate): void {
  * Validates a time in seconds before conversion.
  *
  * @param seconds - Seconds to validate.
- * @throws {CutroomError} CR-E1001 when `seconds` is not a finite number
+ * @throws {CutwrightError} CR-E1001 when `seconds` is not a finite number
  *   greater than or equal to 0 (negative zero counts as zero).
  */
 function assertValidSeconds(seconds: unknown): void {
@@ -383,7 +383,7 @@ function assertValidSeconds(seconds: unknown): void {
  *
  * @param value - Frame count to validate.
  * @param label - Argument name for the message, for example `Frame`.
- * @throws {CutroomError} CR-E1001 when `value` is not a whole frame
+ * @throws {CutwrightError} CR-E1001 when `value` is not a whole frame
  *   number greater than or equal to 0.
  */
 function assertValidFrameValue(value: unknown, label: string): void {
@@ -400,7 +400,7 @@ function assertValidFrameValue(value: unknown, label: string): void {
  * it must still be a whole number of frames.
  *
  * @param deltaFrames - Shift to validate.
- * @throws {CutroomError} CR-E1001 when `deltaFrames` is not a whole number.
+ * @throws {CutwrightError} CR-E1001 when `deltaFrames` is not a whole number.
  */
 function assertValidShiftDelta(deltaFrames: unknown): void {
   if (typeof deltaFrames !== 'number' || !Number.isInteger(deltaFrames)) {
@@ -419,7 +419,7 @@ function assertValidShiftDelta(deltaFrames: unknown): void {
  * @param range - Range to validate.
  * @param label - Argument name for messages, for example `Frame range`.
  * @returns The validated range as a plain (unfrozen) object.
- * @throws {CutroomError} CR-E1001 when the range, either frame, or the
+ * @throws {CutwrightError} CR-E1001 when the range, either frame, or the
  *   start-to-end ordering is invalid.
  */
 function validatedRange(range: FrameRange, label: string): FrameRange {

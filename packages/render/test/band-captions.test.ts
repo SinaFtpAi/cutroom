@@ -33,7 +33,7 @@ import { parse as parseYaml } from '../../text/node_modules/yaml/dist/index.js';
  * Studio stage engine, reading generator-shaped timeline data and
  * throwing coded `CR-E6104` lookup failures. The `@real` parity suite against the reel 15
  * variant B final lives in `tests/band-captions.real.test.ts`.
- * Regenerate goldens with `CUTROOM_UPDATE_GOLDEN=1` on the test command.
+ * Regenerate goldens with `CUTWRIGHT_UPDATE_GOLDEN=1` on the test command.
  */
 
 /** Repository root, from `packages/render/test/`. */
@@ -53,7 +53,7 @@ const PAPER_GOLDEN_ID = 'paper-mount';
  * wrapper-offset regression this golden pins).
  */
 const MULTILINE_HOOK_GOLDEN_ID = 'multiline-hook-mount';
-/** The pinned HyperFrames CLI entry point inside `@cutroom/render`. */
+/** The pinned HyperFrames CLI entry point inside `@cutwright/render`. */
 const HYPERFRAMES_BIN = join(
   REPO_ROOT,
   'packages',
@@ -254,7 +254,7 @@ function captureGoldenStills(): Map<string, string> {
     );
   }
 
-  scratchRoot = mkdtempSync(join(tmpdir(), 'cutroom-band-captions-'));
+  scratchRoot = mkdtempSync(join(tmpdir(), 'cutwright-band-captions-'));
   const projectDir = join(scratchRoot, 'project');
   const projectBlockDir = join(projectDir, 'blocks', 'captions', 'band');
   mkdirSync(projectBlockDir, { recursive: true });
@@ -498,10 +498,10 @@ function expectStillMatchesGolden(caseId: string, rendered: string, update: bool
 /**
  * Whether this run should regenerate goldens instead of comparing them.
  *
- * @returns True when CUTROOM_UPDATE_GOLDEN=1 or --update-golden was passed.
+ * @returns True when CUTWRIGHT_UPDATE_GOLDEN=1 or --update-golden was passed.
  */
 function updateGoldensRequested(): boolean {
-  return process.env.CUTROOM_UPDATE_GOLDEN === '1' || process.argv.includes('--update-golden');
+  return process.env.CUTWRIGHT_UPDATE_GOLDEN === '1' || process.argv.includes('--update-golden');
 }
 
 /**
@@ -521,7 +521,7 @@ interface LibSegment {
 }
 
 /**
- * One aligned word in the generator/runtime shape (`CutroomWord`):
+ * One aligned word in the generator/runtime shape (`CutwrightWord`):
  * frames, not seconds.
  */
 interface LibWord {
@@ -538,7 +538,7 @@ interface LibWord {
 /**
  * The coded error a failed library lookup throws: a plain `Error`
  * carrying the registered `CR-E6104` finding shape, the same record
- * the `@cutroom/graphics` runtime bundle throws (no imports needed).
+ * the `@cutwright/graphics` runtime bundle throws (no imports needed).
  */
 interface CodedLookupError extends Error {
   /** Registered finding code, always `CR-E6104` for a failed lookup. */
@@ -779,7 +779,7 @@ describe('series engine library (blocks/series/_lib)', () => {
     expect(lib.camAt(camera, 500).layout).toBe('P');
     expect(lib.camAt(camera, -4).layout).toBe('F');
 
-    // Generator-shaped words (`CutroomWord`): frames already, under
+    // Generator-shaped words (`CutwrightWord`): frames already, under
     // segmentId/startFrame/endFrame, so no seconds conversion happens.
     const words: LibWord[] = [
       { segmentId: 'L01', text: 'سلام', startFrame: 15, endFrame: 24 },
@@ -799,7 +799,7 @@ describe('series engine library (blocks/series/_lib)', () => {
     // pin the name and message instead of a host-realm instanceof.
     expect(thrown).toBeTypeOf('object');
     const coded = thrown as CodedLookupError;
-    expect(coded.name).toBe('CutroomRuntimeError');
+    expect(coded.name).toBe('CutwrightRuntimeError');
     expect(coded.message).toBeTypeOf('string');
     expect(coded.code).toBe('CR-E6104');
     expect(coded.finding).toMatchObject({

@@ -1,6 +1,6 @@
 import { getActionDefinition, requiresPersonConfirmation } from './registry.js';
 import type { ActionCommandContext, ActionCommandEdit, ProposedAction } from './types.js';
-import type { ProjectPriority } from '@cutroom/schema';
+import type { ProjectPriority } from '@cutwright/schema';
 
 /**
  * Command-box proposal parser (P12.08; `plan/architecture.md` section 12

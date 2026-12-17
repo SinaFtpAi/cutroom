@@ -1,4 +1,4 @@
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 import { HOLD_IDLE_TIMEOUT_SECONDS } from '../contracts/stations.js';
 import type { StationHold } from '../contracts/stations.js';
@@ -87,7 +87,7 @@ export class StationServiceHolds extends StationServiceBase {
    * @param stationId - Station to hold.
    * @param userId - Holding account id.
    * @returns The hold record.
-   * @throws {CutroomError} `CR-E9622` while another person holds it.
+   * @throws {CutwrightError} `CR-E9622` while another person holds it.
    */
   async #acquireHoldLocked(stationId: string, userId: string): Promise<StationHold> {
     const station = await this.requireStation(stationId);
@@ -95,7 +95,7 @@ export class StationServiceHolds extends StationServiceBase {
     const current = await this.store.getHold(stationId);
     if (current !== undefined) {
       if (current.userId !== userId) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding(STATION_HOLD_CONFLICT_CODE, {
             message: `Station ${station.name} is held by ${current.userId} until ${current.expiresAt}.`,
             hint: 'Wait for the holder to release it, or take it over after it expires (10 idle minutes).',
@@ -199,7 +199,7 @@ export class StationServiceHolds extends StationServiceBase {
    * @param stationId - Station to release.
    * @param userId - Releasing account id.
    * @returns The station record.
-   * @throws {CutroomError} `CR-E9622` when another person holds it live.
+   * @throws {CutwrightError} `CR-E9622` when another person holds it live.
    */
   async #releaseHoldLocked(stationId: string, userId: string): Promise<StationRecord> {
     const station = await this.requireStation(stationId);
@@ -209,7 +209,7 @@ export class StationServiceHolds extends StationServiceBase {
       return station;
     }
     if (current.userId !== userId) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(STATION_HOLD_CONFLICT_CODE, {
           message: `Station ${station.name} is held by ${current.userId}, not by you.`,
           hint: 'Only the holder can release a live hold.',
@@ -250,7 +250,7 @@ export class StationServiceHolds extends StationServiceBase {
    *
    * @param stationId - Station to inspect.
    * @returns The live hold, or undefined.
-   * @throws {CutroomError} `CR-E9620` for an unknown station.
+   * @throws {CutwrightError} `CR-E9620` for an unknown station.
    */
   async getHold(stationId: string): Promise<StationHold | undefined> {
     await this.requireStation(stationId);

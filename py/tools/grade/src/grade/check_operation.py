@@ -1,6 +1,6 @@
 """The ``check`` bridge operation: the Studio grade_check port.
 
-Split out of ``cutroom_node`` so each operation lives in its own
+Split out of ``cutwright_node`` so each operation lives in its own
 module (the one-operation-per-file shape the other bridge tools
 keep). ``check`` compares preview and final regional luma at caller
 timestamps, writes the grade_check JSON report, flags deltas over
@@ -15,8 +15,8 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from cutroom_py.node import node
-from cutroom_py.protocol import BridgeRequest, Finding, Location, Severity
+from cutwright_py.node import node
+from cutwright_py.protocol import BridgeRequest, Finding, Location, Severity
 from grade.findings import REGION_DELTA_CODE, TOOL_VERSION
 from grade.probe import (
     crop_pixels,

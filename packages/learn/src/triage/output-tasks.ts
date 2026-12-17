@@ -15,7 +15,7 @@ import type {
 
 /**
  * Task draft validation for triage output (P13.04, F-132): every field
- * of Cutroom's task shape, one draft per fix candidate, none for any
+ * of Cutwright's task shape, one draft per fix candidate, none for any
  * other issue, and a failing edit available for the regression fixture.
  */
 

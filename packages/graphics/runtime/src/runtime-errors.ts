@@ -1,6 +1,6 @@
 /**
  * Finding code for a runtime helper called with an invalid argument:
- * registered in `@cutroom/core` as `CR-E6103` (task P5.02 review
+ * registered in `@cutwright/core` as `CR-E6103` (task P5.02 review
  * finding 2). The literal lives here too because the single-file
  * browser bundle cannot import the core registry.
  */
@@ -9,17 +9,17 @@ export const RUNTIME_INVALID_ARGUMENT_CODE = 'CR-E6103' as const;
 /**
  * Finding code for a runtime lookup that found nothing (a word, a
  * marker, a camera frame, or no installed context at all): registered
- * in `@cutroom/core` as `CR-E6104` (task P5.02 review finding 2).
+ * in `@cutwright/core` as `CR-E6104` (task P5.02 review finding 2).
  */
 export const RUNTIME_LOOKUP_FAILED_CODE = 'CR-E6104' as const;
 
 /**
- * The finding-shaped record a {@link CutroomRuntimeError} carries. It
+ * The finding-shaped record a {@link CutwrightRuntimeError} carries. It
  * mirrors the core `Finding` shape (code, severity, message, hint,
  * docs page) so a Node host can render a browser runtime failure
  * without importing browser code into the finding pipeline.
  */
-export interface CutroomRuntimeFinding {
+export interface CutwrightRuntimeFinding {
   /** Registered finding code, such as `CR-E6103`. */
   code: string;
   /** Always `error`: a thrown runtime failure stops the draw. */
@@ -37,14 +37,14 @@ export interface CutroomRuntimeFinding {
  * `TypeError` so plain-JavaScript callers that probe argument types
  * keep working, and it carries its registered finding code and
  * finding-shaped record for hosts that render findings. It exists
- * here, rather than importing `CutroomError` from `@cutroom/core`,
+ * here, rather than importing `CutwrightError` from `@cutwright/core`,
  * because the bundle must run alone in a layer page with no imports.
  */
-export class CutroomRuntimeError extends TypeError {
+export class CutwrightRuntimeError extends TypeError {
   /** Registered finding code for this failure. */
   readonly code: string;
   /** Finding-shaped record for this failure. */
-  readonly finding: CutroomRuntimeFinding;
+  readonly finding: CutwrightRuntimeFinding;
 
   /**
    * Builds one coded runtime failure.
@@ -55,7 +55,7 @@ export class CutroomRuntimeError extends TypeError {
    */
   constructor(code: string, message: string, hint: string) {
     super(message);
-    this.name = 'CutroomRuntimeError';
+    this.name = 'CutwrightRuntimeError';
     this.code = code;
     this.finding = {
       code,
@@ -72,7 +72,7 @@ const INVALID_ARGUMENT_HINT =
   'Fix the argument named in the message to a finite, in-range value, then call the helper again.';
 /** Default hint for {@link RUNTIME_LOOKUP_FAILED_CODE} failures. */
 const LOOKUP_FAILED_HINT =
-  'Check the data installed with installCutroomRuntime (words, markers, camera) and fix the segment id, marker name, or frame named in the message.';
+  'Check the data installed with installCutwrightRuntime (words, markers, camera) and fix the segment id, marker name, or frame named in the message.';
 
 /**
  * Builds an invalid-argument runtime error (`CR-E6103`).
@@ -84,8 +84,8 @@ const LOOKUP_FAILED_HINT =
 export function invalidArgumentError(
   message: string,
   hint: string = INVALID_ARGUMENT_HINT,
-): CutroomRuntimeError {
-  return new CutroomRuntimeError(RUNTIME_INVALID_ARGUMENT_CODE, message, hint);
+): CutwrightRuntimeError {
+  return new CutwrightRuntimeError(RUNTIME_INVALID_ARGUMENT_CODE, message, hint);
 }
 
 /**
@@ -98,8 +98,8 @@ export function invalidArgumentError(
 export function lookupFailedError(
   message: string,
   hint: string = LOOKUP_FAILED_HINT,
-): CutroomRuntimeError {
-  return new CutroomRuntimeError(RUNTIME_LOOKUP_FAILED_CODE, message, hint);
+): CutwrightRuntimeError {
+  return new CutwrightRuntimeError(RUNTIME_LOOKUP_FAILED_CODE, message, hint);
 }
 
 /**
@@ -107,7 +107,7 @@ export function lookupFailedError(
  *
  * @param value - Value to check.
  * @param label - Argument name for the message, such as `fps`.
- * @throws {CutroomRuntimeError} When the value is not a finite number.
+ * @throws {CutwrightRuntimeError} When the value is not a finite number.
  */
 export function assertFiniteNumber(value: number, label: string): void {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -120,7 +120,7 @@ export function assertFiniteNumber(value: number, label: string): void {
  *
  * @param value - Value to check.
  * @param label - Argument name for the message, such as `width`.
- * @throws {CutroomRuntimeError} When the value is not finite or not above zero.
+ * @throws {CutwrightRuntimeError} When the value is not finite or not above zero.
  */
 export function assertPositiveNumber(value: number, label: string): void {
   assertFiniteNumber(value, label);

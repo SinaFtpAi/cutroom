@@ -1,6 +1,6 @@
-import { finding, toFrame } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import { bidiRuns } from '@cutroom/text';
+import { finding, toFrame } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import { bidiRuns } from '@cutwright/text';
 
 import { compositeOver, contrastRatio, minimumContrastRatio, parseCssColor } from './color.js';
 import { rectInsideSafeZone, safeZoneInSnapshotSpace } from './safe-zones.js';

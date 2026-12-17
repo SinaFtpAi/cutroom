@@ -3,10 +3,16 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { CutroomError, FileLocks, NodeKindRegistry, buildPlan, executePlan } from '@cutroom/core';
-import { resolveExportQaTarget } from '@cutroom/qa';
-import type { ExportQaCheck, ExportQaResult, SoundQaOptions, SoundQaResult } from '@cutroom/qa';
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
+import {
+  CutwrightError,
+  FileLocks,
+  NodeKindRegistry,
+  buildPlan,
+  executePlan,
+} from '@cutwright/core';
+import { resolveExportQaTarget } from '@cutwright/qa';
+import type { ExportQaCheck, ExportQaResult, SoundQaOptions, SoundQaResult } from '@cutwright/qa';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -36,7 +42,7 @@ const scratchDirs: string[] = [];
  * @returns The folder path.
  */
 function scratchDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'cutroom-export-qa-node-'));
+  const dir = mkdtempSync(join(tmpdir(), 'cutwright-export-qa-node-'));
   scratchDirs.push(dir);
   return dir;
 }
@@ -336,8 +342,8 @@ describe('export-qa node (P6.06)', () => {
     const failure = await createExportQaNode(checker)
       .execute(ctx)
       .catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(CutroomError);
-    expect((failure as CutroomError).finding.code).toBe('CR-E8004');
+    expect(failure).toBeInstanceOf(CutwrightError);
+    expect((failure as CutwrightError).finding.code).toBe('CR-E8004');
   });
 
   it('publishes a failed QA report through the executor and fails the run findings', async () => {

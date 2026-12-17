@@ -1,4 +1,4 @@
-import type { StationName, StationState } from '@cutroom/schema';
+import type { StationName, StationState } from '@cutwright/schema';
 
 import type { EditState, FormatKind, FormatSummary, StationSummary } from '../api/client.js';
 import { formatNumber, translate } from '../i18n/messages.js';

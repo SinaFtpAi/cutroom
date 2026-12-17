@@ -1,12 +1,12 @@
 /**
- * Stable name of the `@cutroom/server` package: the factory's HTTP API,
+ * Stable name of the `@cutwright/server` package: the factory's HTTP API,
  * accounts and roles, scheduler and pools, workers, event stream, media
  * store, and export and import (P9; `plan/architecture.md` sections 12,
  * 13, 17 and 18).
  *
  * Exported so workspace wiring and smoke tests can verify this package loaded.
  */
-export const packageName = '@cutroom/server' as const;
+export const packageName = '@cutwright/server' as const;
 
 export { createServerApp } from './app/index.js';
 export type { ServerApp, ServerAppOptions } from './app/index.js';

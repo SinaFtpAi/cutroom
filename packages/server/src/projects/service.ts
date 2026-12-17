@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
-import { CutroomError, finding } from '@cutroom/core';
-import type { DailyLimitSnapshot } from '@cutroom/db';
-import type { ProjectPriority, ProjectRole } from '@cutroom/schema';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { DailyLimitSnapshot } from '@cutwright/db';
+import type { ProjectPriority, ProjectRole } from '@cutwright/schema';
 
 import type { ProjectMembershipProvider } from '../events/membership.js';
 import { roleAtLeast } from '../roles/roles.js';
@@ -165,15 +165,15 @@ export class ProjectService implements ProjectMembershipProvider {
    *
    * @param projectId - Project id to load.
    * @returns The project record.
-   * @throws {CutroomError} `CR-E9640` when the id is unknown.
+   * @throws {CutwrightError} `CR-E9640` when the id is unknown.
    */
   async requireProject(projectId: string): Promise<ProjectRecord> {
     const project = await this.#store.getProject(projectId);
     if (project === undefined) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(PROJECT_NOT_FOUND_CODE, {
           message: `No project with id ${projectId} exists.`,
-          hint: 'Run cutroom project list --server <url> to see the project ids you belong to, then retry.',
+          hint: 'Run cutwright project list --server <url> to see the project ids you belong to, then retry.',
           data: { projectId },
         }),
       );
@@ -186,12 +186,12 @@ export class ProjectService implements ProjectMembershipProvider {
    *
    * @param editId - Edit id to load.
    * @returns The project edit record.
-   * @throws {CutroomError} `CR-E9643` when the id is unknown.
+   * @throws {CutwrightError} `CR-E9643` when the id is unknown.
    */
   async requireEdit(editId: string): Promise<ProjectEditRecord> {
     const edit = await this.#store.getEdit(editId);
     if (edit === undefined) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(PROJECT_EDIT_NOT_FOUND_CODE, {
           message: `No edit with id ${editId} exists in any project.`,
           hint: 'Check the edit id against the edit list, then retry with a known edit id.',
@@ -210,7 +210,7 @@ export class ProjectService implements ProjectMembershipProvider {
    * @param data - Finding data (the offending ids).
    */
   #invalid(message: string, hint: string, data: Record<string, unknown>): never {
-    throw new CutroomError(finding(PROJECT_INVALID_CODE, { message, hint, data }));
+    throw new CutwrightError(finding(PROJECT_INVALID_CODE, { message, hint, data }));
   }
 
   /**
@@ -221,7 +221,7 @@ export class ProjectService implements ProjectMembershipProvider {
    *
    * @param input - Name, priority, daily limit and creator.
    * @returns The created project record.
-   * @throws {CutroomError} `CR-E9641` for a blank name, a non-positive
+   * @throws {CutwrightError} `CR-E9641` for a blank name, a non-positive
    *   limit or a duplicate id.
    */
   async createProject(input: CreateProjectInput): Promise<ProjectRecord> {
@@ -272,7 +272,7 @@ export class ProjectService implements ProjectMembershipProvider {
    *
    * @param projectId - Project id to read.
    * @returns The project record.
-   * @throws {CutroomError} `CR-E9640` when the id is unknown.
+   * @throws {CutwrightError} `CR-E9640` when the id is unknown.
    */
   async getProject(projectId: string): Promise<ProjectRecord> {
     return this.requireProject(projectId);
@@ -301,7 +301,7 @@ export class ProjectService implements ProjectMembershipProvider {
    *
    * @param projectId - Project whose members to list.
    * @returns The membership records.
-   * @throws {CutroomError} `CR-E9640` when the project is unknown.
+   * @throws {CutwrightError} `CR-E9640` when the project is unknown.
    */
   async listMembers(projectId: string): Promise<ProjectMemberRecord[]> {
     await this.requireProject(projectId);
@@ -340,7 +340,7 @@ export class ProjectService implements ProjectMembershipProvider {
    * @param userId - Account id to check.
    * @param minimumRole - The least role that may act.
    * @param isAdmin - True for instance admins.
-   * @throws {CutroomError} `CR-E9640` for an unknown project, `CR-E9642`
+   * @throws {CutwrightError} `CR-E9640` for an unknown project, `CR-E9642`
    *   when the role is missing or too low.
    */
   async requireProjectRole(
@@ -355,7 +355,7 @@ export class ProjectService implements ProjectMembershipProvider {
     }
     const role = await this.roleOf(projectId, userId);
     if (role === undefined || !roleAtLeast(role, minimumRole)) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(PROJECT_ROLE_CODE, {
           message:
             role === undefined
@@ -379,7 +379,7 @@ export class ProjectService implements ProjectMembershipProvider {
    * @param targetUserId - Account id being added or re-roled.
    * @param role - The role to grant.
    * @returns The stored membership.
-   * @throws {CutroomError} `CR-E9640` for an unknown project, `CR-E9642`
+   * @throws {CutwrightError} `CR-E9640` for an unknown project, `CR-E9642`
    *   when the caller is not an owner.
    */
   async addMember(
@@ -410,7 +410,7 @@ export class ProjectService implements ProjectMembershipProvider {
    * @param actorIsAdmin - True when the caller is an instance admin.
    * @param priority - The new priority.
    * @returns The updated project record.
-   * @throws {CutroomError} `CR-E9642` when the caller is not an owner.
+   * @throws {CutwrightError} `CR-E9642` when the caller is not an owner.
    */
   async setPriority(
     projectId: string,
@@ -433,7 +433,7 @@ export class ProjectService implements ProjectMembershipProvider {
    * @param actorIsAdmin - True when the caller is an instance admin.
    * @param dailySlotSeconds - New limit in slot-seconds, or null.
    * @returns The updated project record.
-   * @throws {CutroomError} `CR-E9641` for a non-positive limit,
+   * @throws {CutwrightError} `CR-E9641` for a non-positive limit,
    *   `CR-E9642` when the caller is not an owner.
    */
   async setDailySlotLimit(
@@ -464,7 +464,7 @@ export class ProjectService implements ProjectMembershipProvider {
    *
    * @param input - Project, title, optional format and deadline.
    * @returns The created edit record.
-   * @throws {CutroomError} `CR-E9640` for an unknown project, `CR-E9641`
+   * @throws {CutwrightError} `CR-E9640` for an unknown project, `CR-E9641`
    *   for a blank title or duplicate id.
    */
   async createEdit(input: CreateProjectEditInput): Promise<ProjectEditRecord> {
@@ -501,7 +501,7 @@ export class ProjectService implements ProjectMembershipProvider {
    *
    * @param projectId - Project whose edits to list.
    * @returns The edit records.
-   * @throws {CutroomError} `CR-E9640` when the project is unknown.
+   * @throws {CutwrightError} `CR-E9640` when the project is unknown.
    */
   async listEditsForProject(projectId: string): Promise<ProjectEditRecord[]> {
     await this.requireProject(projectId);
@@ -533,7 +533,7 @@ export class ProjectService implements ProjectMembershipProvider {
    * @param projectId - Project that used the slots.
    * @param slotSeconds - Slot-seconds to add to today's (UTC) use.
    * @returns The new today total for the project.
-   * @throws {CutroomError} `CR-E9640` for an unknown project, `CR-E9641`
+   * @throws {CutwrightError} `CR-E9640` for an unknown project, `CR-E9641`
    *   for a negative amount.
    */
   async recordSlotUsage(projectId: string, slotSeconds: number): Promise<number> {
@@ -553,7 +553,7 @@ export class ProjectService implements ProjectMembershipProvider {
    *
    * @param projectId - Project to read.
    * @returns Today's used slot-seconds.
-   * @throws {CutroomError} `CR-E9640` when the project is unknown.
+   * @throws {CutwrightError} `CR-E9640` when the project is unknown.
    */
   async dailyUsageSeconds(projectId: string): Promise<number> {
     await this.requireProject(projectId);
@@ -566,7 +566,7 @@ export class ProjectService implements ProjectMembershipProvider {
    *
    * @param projectId - Project to read.
    * @returns The standing, with the reason line a UI shows verbatim.
-   * @throws {CutroomError} `CR-E9640` when the project is unknown.
+   * @throws {CutwrightError} `CR-E9640` when the project is unknown.
    */
   async dailyLimitStatus(projectId: string): Promise<DailyLimitStatus> {
     const project = await this.requireProject(projectId);
@@ -617,7 +617,7 @@ export class ProjectService implements ProjectMembershipProvider {
    * @param assigneeUserId - Account id to assign, or null to clear.
    * @param actor - The caller assigning.
    * @returns The updated station record.
-   * @throws {CutroomError} `CR-E9620` for an unknown station, `CR-E9641`
+   * @throws {CutwrightError} `CR-E9620` for an unknown station, `CR-E9641`
    *   when the assignee cannot approve in the project or no station
    *   store is wired, `CR-E9642` when the caller is not an owner.
    */
@@ -636,10 +636,10 @@ export class ProjectService implements ProjectMembershipProvider {
     }
     const station = await stationStore.getStation(stationId);
     if (station === undefined) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(STATION_NOT_FOUND_CODE, {
           message: `No station with id ${stationId} exists.`,
-          hint: 'Run cutroom station status <edit> --server <url> to list the station ids of the edit.',
+          hint: 'Run cutwright station status <edit> --server <url> to list the station ids of the edit.',
           data: { stationId },
         }),
       );

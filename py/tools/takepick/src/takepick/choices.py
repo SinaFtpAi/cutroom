@@ -139,9 +139,7 @@ class ChoicesValidator:
             self._check_line(str(line_id), choice)
         answers = data["answers"]
         if not isinstance(answers, dict) or set(answers) != set(self._questions):
-            raise ChoicesError(
-                "answers must have exactly one entry for each question id"
-            )
+            raise ChoicesError("answers must have exactly one entry for each question id")
         for question_id, answer in answers.items():
             self._check_answer(str(question_id), answer)
         return data
@@ -171,9 +169,7 @@ class ChoicesValidator:
         else:
             raise ChoicesError(f"{where}.choice must be take, other or skip")
 
-    def _check_take(
-        self, where: str, line: ManifestLine, choice: dict[str, object]
-    ) -> None:
+    def _check_take(self, where: str, line: ManifestLine, choice: dict[str, object]) -> None:
         """Check a choice that picks one of the takes of a line.
 
         Args:
@@ -234,24 +230,18 @@ class ChoicesValidator:
         if not isinstance(answer["note"], str):
             raise ChoicesError(f"{where}.note must be a string")
         options = answer["options"]
-        if not isinstance(options, list) or not all(
-            isinstance(option, str) for option in options
-        ):
+        if not isinstance(options, list) or not all(isinstance(option, str) for option in options):
             raise ChoicesError(f"{where}.options must be a list of option ids")
         valid = {option.id for option in question.options}
         for option in options:
             if option not in valid:
-                raise ChoicesError(
-                    f"{where}.options has the unknown option id {option}"
-                )
+                raise ChoicesError(f"{where}.options has the unknown option id {option}")
         if len(set(options)) != len(options):
             raise ChoicesError(f"{where}.options lists the same option twice")
         if not options:
             raise ChoicesError(f"{where}.options needs at least one option")
         if not question.multi and len(options) != 1:
-            raise ChoicesError(
-                f"{where}.options must hold exactly one option, multi is false"
-            )
+            raise ChoicesError(f"{where}.options must hold exactly one option, multi is false")
 
     @staticmethod
     def _check_keys(where: str, value: dict[str, object], keys: frozenset[str]) -> None:
@@ -266,9 +256,7 @@ class ChoicesValidator:
             ChoicesError: If a key is missing or extra.
         """
         if set(value) != keys:
-            raise ChoicesError(
-                f"{where} must have exactly the keys {', '.join(sorted(keys))}"
-            )
+            raise ChoicesError(f"{where} must have exactly the keys {', '.join(sorted(keys))}")
 
 
 class ChoicesStore:
@@ -382,9 +370,7 @@ class ChoicesTable:
         """
         lines = JsonFields.mapping(saved, "lines")
         answers = JsonFields.mapping(saved, "answers")
-        line_rows = [
-            self._line_row(line.id, lines.get(line.id)) for line in self._config.lines
-        ]
+        line_rows = [self._line_row(line.id, lines.get(line.id)) for line in self._config.lines]
         blocks = [self._table(LINE_HEADER, line_rows)]
         if self._config.questions:
             question_rows = [
@@ -467,9 +453,7 @@ class ChoicesTable:
             The header line and the row lines.
         """
         all_rows = [list(header), *rows]
-        widths = [
-            max(len(row[column]) for row in all_rows) for column in range(len(header))
-        ]
+        widths = [max(len(row[column]) for row in all_rows) for column in range(len(header))]
 
         def format_row(row: list[str]) -> str:
             cells = [cell.ljust(width) for cell, width in zip(row, widths, strict=True)]

@@ -1,5 +1,5 @@
 /**
- * The job queue primitives of `@cutroom/db` (P9.04, section 13):
+ * The job queue primitives of `@cutwright/db` (P9.04, section 13):
  * enqueue, atomic claim, lease renew/complete/cancel, retry with
  * backoff, expired-lease reclaim, fair-share slot-seconds and the
  * pure ordering rules they all share.

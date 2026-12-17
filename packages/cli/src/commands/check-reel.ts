@@ -1,8 +1,12 @@
-import { CutroomError } from '@cutroom/core';
-import { resolveCueAnchor } from '@cutroom/graphics';
-import type { CueResolutionContext, LayerBlockSource, ResolvedCueAnchor } from '@cutroom/graphics';
-import type { ReelLineRecord, ZoomSpliceLine } from '@cutroom/qa';
-import type { Edit } from '@cutroom/schema';
+import { CutwrightError } from '@cutwright/core';
+import { resolveCueAnchor } from '@cutwright/graphics';
+import type {
+  CueResolutionContext,
+  LayerBlockSource,
+  ResolvedCueAnchor,
+} from '@cutwright/graphics';
+import type { ReelLineRecord, ZoomSpliceLine } from '@cutwright/qa';
+import type { Edit } from '@cutwright/schema';
 
 import type { LineAudioWindow } from './check-framing-audit.js';
 import type { DeclaredSegmentSpan } from './stills.js';
@@ -156,7 +160,7 @@ export function reelLinesForEdit(
       try {
         anchor = resolveCueAnchor(effect.at, resolutionContext, effectIndex);
       } catch (error) {
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           return false;
         }
         throw error;

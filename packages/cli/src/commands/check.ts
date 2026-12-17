@@ -4,17 +4,17 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs
 import { dirname, join, resolve } from 'node:path';
 
 import {
-  CutroomError,
+  CutwrightError,
   finding,
   rateFromFps,
   resolveFontsDir,
   secondsToFrame,
   toFrame,
-} from '@cutroom/core';
-import type { Finding, Rate } from '@cutroom/core';
-import { generateLayerPage, resolveCues } from '@cutroom/graphics';
-import type { CueResolutionContext, LayerBlockSource } from '@cutroom/graphics';
-import { discoverBlockSources } from '@cutroom/nodes';
+} from '@cutwright/core';
+import type { Finding, Rate } from '@cutwright/core';
+import { generateLayerPage, resolveCues } from '@cutwright/graphics';
+import type { CueResolutionContext, LayerBlockSource } from '@cutwright/graphics';
+import { discoverBlockSources } from '@cutwright/nodes';
 import {
   CHECK_BROWSER_FAILED_CODE,
   REVIEW_NOTES_FILENAME,
@@ -34,14 +34,14 @@ import {
   resolveChromeExecutable,
   resolveExportSafeZones,
   runPageAudits,
-} from '@cutroom/qa';
+} from '@cutwright/qa';
 import type {
   ExportEntryLike,
   RunPageAuditsResult,
   ScopedTranscriptWord,
   UnspokenNumberLine,
-} from '@cutroom/qa';
-import type { Edit, Preset } from '@cutroom/schema';
+} from '@cutwright/qa';
+import type { Edit, Preset } from '@cutwright/schema';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { resolveFinalGeneration, sortFindings } from '../render.js';
@@ -71,7 +71,7 @@ import { findWorkspace, resolveNamedPreset } from './preset.js';
 import { declaredSegmentSpans } from './stills.js';
 
 /**
- * `cutroom check` (task P7.01, feature F-60): runs the static lint
+ * `cutwright check` (task P7.01, feature F-60): runs the static lint
  * stage, then one browser session over generated layer pages at cue
  * start and end frames (plus `--at` frames) for the text overflow,
  * safe-zone, caption contrast, Persian run order, caption overlap and
@@ -91,7 +91,7 @@ import { declaredSegmentSpans } from './stills.js';
  * mount their blocks by `data-composition-src`; the check browser needs
  * this script to fetch and render those mounts before auditing a frame.
  *
- * @param repoRoot - Cutroom checkout root.
+ * @param repoRoot - Cutwright checkout root.
  * @returns Absolute runtime script path, or undefined when unavailable.
  */
 function resolveHyperframesRuntimeScript(repoRoot: string): string | undefined {
@@ -150,7 +150,7 @@ function parseAtFrame(value: string, rate: Rate): number | undefined {
  *
  * @param preset - Resolved preset.
  * @param workspaceBlocksDir - Workspace blocks folder when a workspace was found.
- * @param repoRoot - Cutroom checkout root holding built-in blocks.
+ * @param repoRoot - Cutwright checkout root holding built-in blocks.
  * @param env - Environment for block manifest ${VAR} expansion.
  * @returns Block sources by manifest name.
  */
@@ -170,7 +170,7 @@ function discoverPresetBlocks(
 /**
  * Lists every file under the edit folder for the reel-local
  * renderer scan, skipping version control, installed packages and
- * Cutroom run state where a stray `render.mjs` is not reel code the
+ * Cutwright run state where a stray `render.mjs` is not reel code the
  * author shipped. The list is sorted so findings are deterministic.
  *
  * @param editDir - Edit folder to walk.
@@ -195,7 +195,7 @@ function collectEditFiles(editDir: string): { files: string[]; findings: Finding
       findings.push(
         finding(FILE_IO_CODE, {
           message: `Check could not read the edit folder ${currentDir}: ${detail}`,
-          hint: 'Check the folder and file permissions, then run cutroom check again.',
+          hint: 'Check the folder and file permissions, then run cutwright check again.',
           location: { file: currentDir },
           data: { path: currentDir, reason: 'edit-scan-unreadable' },
         }),
@@ -205,7 +205,7 @@ function collectEditFiles(editDir: string): { files: string[]; findings: Finding
     for (const entry of entries) {
       const entryPath = join(currentDir, entry.name);
       if (entry.isDirectory()) {
-        if (entry.name !== '.git' && entry.name !== 'node_modules' && entry.name !== '.cutroom') {
+        if (entry.name !== '.git' && entry.name !== 'node_modules' && entry.name !== '.cutwright') {
           pendingDirs.push(entryPath);
         }
       } else if (entry.isFile()) {
@@ -216,7 +216,7 @@ function collectEditFiles(editDir: string): { files: string[]; findings: Finding
   return { files: files.sort(), findings };
 }
 /**
- * Runs `cutroom check [path] [--at <t>...] [--snapshots]`.
+ * Runs `cutwright check [path] [--at <t>...] [--snapshots]`.
  *
  * @param args - Target path, optional frames and snapshot switch.
  * @param context - Run context.
@@ -486,7 +486,7 @@ export async function checkCommand(
     return { command, findings: sortFindings([...findings, ...requestedFindings]) };
   }
 
-  const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-check-'));
+  const scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-check-'));
   const safeZones = resolveExportSafeZones(exportEntriesForCheck(edit, preset));
   let pageAuditResult: RunPageAuditsResult = {
     findings: [],
@@ -570,7 +570,7 @@ export async function checkCommand(
         findings.push(
           finding(CHECK_BROWSER_FAILED_CODE, {
             message: 'No Chrome browser was found for the check page audit.',
-            hint: 'Run bash setup.sh so HyperFrames has a Chrome browser, then run cutroom check again.',
+            hint: 'Run bash setup.sh so HyperFrames has a Chrome browser, then run cutwright check again.',
             data: { reason: 'no-browser' },
           }),
         );
@@ -579,7 +579,7 @@ export async function checkCommand(
           finding(CHECK_BROWSER_FAILED_CODE, {
             message:
               'The pinned HyperFrames browser runtime was not found for the check page audit.',
-            hint: 'Run pnpm install --frozen-lockfile so the pinned HyperFrames package is present, then run cutroom check again.',
+            hint: 'Run pnpm install --frozen-lockfile so the pinned HyperFrames package is present, then run cutwright check again.',
             data: { reason: 'no-hyperframes-runtime' },
           }),
         );
@@ -604,7 +604,7 @@ export async function checkCommand(
           });
           findings.push(...pageAuditResult.findings);
         } catch (error) {
-          if (error instanceof CutroomError) {
+          if (error instanceof CutwrightError) {
             findings.push(error.finding);
           } else if (snapshotDir === undefined || context.signal?.aborted === true) {
             throw error;
@@ -754,7 +754,7 @@ export async function checkCommand(
           }
         }
       } catch (error) {
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           findings.push(error.finding);
         } else {
           throw error;

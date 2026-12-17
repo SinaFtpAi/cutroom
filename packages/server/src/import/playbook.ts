@@ -1,6 +1,6 @@
-import { finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import type { StationName } from '@cutroom/schema';
+import { finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import type { StationName } from '@cutwright/schema';
 
 import {
   extractMarkdownSection,

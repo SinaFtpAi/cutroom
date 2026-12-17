@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { BridgeCommand, BridgeLogLine, RunBridgeOptions } from '../src/index.js';
@@ -47,7 +47,7 @@ interface FakeToolSpec {
 let tempDirectory = '';
 
 beforeEach(() => {
-  tempDirectory = mkdtempSync(join(tmpdir(), 'cutroom-bridge-runner-'));
+  tempDirectory = mkdtempSync(join(tmpdir(), 'cutwright-bridge-runner-'));
 });
 
 afterEach(() => {
@@ -120,21 +120,21 @@ function fakeOptions(
 }
 
 /**
- * Runs a promise expected to reject and returns its CutroomError.
+ * Runs a promise expected to reject and returns its CutwrightError.
  *
- * @param promise - Runner promise expected to reject with a CutroomError.
- * @returns The CutroomError the runner threw.
+ * @param promise - Runner promise expected to reject with a CutwrightError.
+ * @returns The CutwrightError the runner threw.
  */
-async function captureCutroomError(promise: Promise<unknown>): Promise<CutroomError> {
+async function captureCutwrightError(promise: Promise<unknown>): Promise<CutwrightError> {
   let caught: unknown = null;
   try {
     await promise;
   } catch (error) {
     caught = error;
   }
-  expect(caught).toBeInstanceOf(CutroomError);
-  if (!(caught instanceof CutroomError)) {
-    throw new Error('Expected runBridgeNode to throw a CutroomError.');
+  expect(caught).toBeInstanceOf(CutwrightError);
+  if (!(caught instanceof CutwrightError)) {
+    throw new Error('Expected runBridgeNode to throw a CutwrightError.');
   }
   return caught;
 }
@@ -150,7 +150,7 @@ describe('bridgeToolCommand (architecture section 6)', () => {
         'py/tools/echo',
         'python',
         '-m',
-        'echo.cutroom_node',
+        'echo.cutwright_node',
         'echo',
       ],
     });
@@ -166,7 +166,7 @@ describe('bridgeToolCommand (architecture section 6)', () => {
         'py/tools/voice-clean',
         'python',
         '-m',
-        'voice_clean.cutroom_node',
+        'voice_clean.cutwright_node',
         'clean',
       ],
     });
@@ -188,7 +188,7 @@ describe('runBridgeNode with the echo tool', () => {
       tmpDir,
       cwd: repoRoot,
       timeoutMs: 180_000,
-      env: { CUTROOM_BRIDGE_TEST: '1' },
+      env: { CUTWRIGHT_BRIDGE_TEST: '1' },
       onLog: (line) => {
         logs.push(line);
       },
@@ -275,7 +275,7 @@ describe('runBridgeNode with fake tools', () => {
       stderrTailText: 'boom-no-newline',
     });
 
-    const error = await captureCutroomError(runBridgeNode(fakeOptions(command)));
+    const error = await captureCutwrightError(runBridgeNode(fakeOptions(command)));
 
     expect(error.finding.code).toBe('CR-E2001');
     expect(error.finding.data?.exitCode).toBe(3);
@@ -389,13 +389,13 @@ describe('runBridgeNode with fake tools', () => {
       exitCode: 3,
       stderrLines: [`failed password=${secret}`],
     });
-    const crashError = await captureCutroomError(runBridgeNode(fakeOptions(crash)));
+    const crashError = await captureCutwrightError(runBridgeNode(fakeOptions(crash)));
     expect(JSON.stringify(crashError.finding)).not.toContain(secret);
 
     const badJson = writeFakeTool('bad-json-secret', {
       stdoutText: `not json password=${secret}\n`,
     });
-    const jsonError = await captureCutroomError(runBridgeNode(fakeOptions(badJson)));
+    const jsonError = await captureCutwrightError(runBridgeNode(fakeOptions(badJson)));
     expect(JSON.stringify(jsonError.finding)).not.toContain(secret);
     expect(jsonError.finding.data?.reason).toBe('invalid-json');
   });
@@ -403,7 +403,7 @@ describe('runBridgeNode with fake tools', () => {
   it('maps a missing executable to CR-E2001', async () => {
     const missing = join(tempDirectory, 'missing-tool-binary');
 
-    const error = await captureCutroomError(
+    const error = await captureCutwrightError(
       runBridgeNode(fakeOptions({ executable: missing, args: [] })),
     );
 
@@ -415,7 +415,7 @@ describe('runBridgeNode with fake tools', () => {
   it('maps non-JSON stdout on exit 0 to CR-E2001', async () => {
     const command = writeFakeTool('bad-json', { stdoutText: 'not json\n' });
 
-    const error = await captureCutroomError(runBridgeNode(fakeOptions(command)));
+    const error = await captureCutwrightError(runBridgeNode(fakeOptions(command)));
 
     expect(error.finding.code).toBe('CR-E2001');
     expect(error.finding.data?.reason).toBe('invalid-json');
@@ -432,7 +432,7 @@ describe('runBridgeNode with fake tools', () => {
     });
     const command = writeFakeTool('extra-stdout', { stdoutText: `${valid}\nextra output\n` });
 
-    const error = await captureCutroomError(runBridgeNode(fakeOptions(command)));
+    const error = await captureCutwrightError(runBridgeNode(fakeOptions(command)));
 
     expect(error.finding.code).toBe('CR-E2001');
     expect(error.finding.data?.reason).toBe('invalid-json');
@@ -443,7 +443,7 @@ describe('runBridgeNode with fake tools', () => {
       response: { protocol: 1, ok: true, outputs: {}, findings: [] },
     });
 
-    const error = await captureCutroomError(runBridgeNode(fakeOptions(command)));
+    const error = await captureCutwrightError(runBridgeNode(fakeOptions(command)));
 
     expect(error.finding.code).toBe('CR-E2001');
     expect(error.finding.data?.reason).toBe('invalid-response');
@@ -461,7 +461,7 @@ describe('runBridgeNode with fake tools', () => {
       },
     });
 
-    const error = await captureCutroomError(runBridgeNode(fakeOptions(command)));
+    const error = await captureCutwrightError(runBridgeNode(fakeOptions(command)));
 
     expect(error.finding.code).toBe('CR-E2001');
     expect(error.finding.data?.reason).toBe('exit-mismatch');
@@ -474,7 +474,7 @@ describe('runBridgeNode with fake tools', () => {
       response: { protocol: 1, ok: true, outputs: {}, findings: [], tool_version: '9.9.9' },
     });
 
-    const error = await captureCutroomError(runBridgeNode(fakeOptions(command)));
+    const error = await captureCutwrightError(runBridgeNode(fakeOptions(command)));
 
     expect(error.finding.code).toBe('CR-E2001');
     expect(error.finding.data?.reason).toBe('exit-mismatch');
@@ -495,7 +495,7 @@ describe('runBridgeNode with fake tools', () => {
       },
     });
 
-    const error = await captureCutroomError(runBridgeNode(fakeOptions(command)));
+    const error = await captureCutwrightError(runBridgeNode(fakeOptions(command)));
 
     expect(error.finding.code).toBe('CR-E2001');
     expect(error.finding.data?.reason).toBe('exit-mismatch');
@@ -504,7 +504,7 @@ describe('runBridgeNode with fake tools', () => {
   it('maps a timeout to CR-E2002', async () => {
     const command = writeFakeTool('hang', { hang: true, stderrLines: ['still running'] });
 
-    const error = await captureCutroomError(
+    const error = await captureCutwrightError(
       runBridgeNode(fakeOptions(command, { timeoutMs: 120, killGraceMs: 60 })),
     );
 
@@ -516,7 +516,7 @@ describe('runBridgeNode with fake tools', () => {
   it('escalates to SIGKILL when a timed-out tool ignores SIGTERM', async () => {
     const command = writeFakeTool('stubborn', { hang: true, ignoreSigterm: true });
 
-    const error = await captureCutroomError(
+    const error = await captureCutwrightError(
       runBridgeNode(fakeOptions(command, { timeoutMs: 120, killGraceMs: 60 })),
     );
 
@@ -530,7 +530,7 @@ describe('runBridgeNode with fake tools', () => {
       controller.abort();
     }, 80);
 
-    const error = await captureCutroomError(
+    const error = await captureCutwrightError(
       runBridgeNode(
         fakeOptions(command, { signal: controller.signal, timeoutMs: 5000, killGraceMs: 60 }),
       ),
@@ -549,7 +549,7 @@ describe('runBridgeNode with fake tools', () => {
       response: { protocol: 1, ok: true, outputs: {}, findings: [], tool_version: '9.9.9' },
     });
 
-    const error = await captureCutroomError(
+    const error = await captureCutwrightError(
       runBridgeNode(fakeOptions(command, { signal: controller.signal })),
     );
 
@@ -567,7 +567,7 @@ describe('runBridgeNode with fake tools', () => {
     const params: Record<string, unknown> = {};
     params.self = params;
 
-    const error = await captureCutroomError(runBridgeNode(fakeOptions(command, { params })));
+    const error = await captureCutwrightError(runBridgeNode(fakeOptions(command, { params })));
 
     expect(error.finding.code).toBe('CR-E2001');
     expect(error.finding.data?.reason).toBe('unserializable-request');
@@ -579,7 +579,7 @@ describe('runBridgeNode with fake tools', () => {
       stdoutText: 'x'.repeat(100_000),
     });
 
-    const error = await captureCutroomError(
+    const error = await captureCutwrightError(
       runBridgeNode(fakeOptions(command, { stdoutMaxBytes: 1024, timeoutMs: 10_000 })),
     );
 

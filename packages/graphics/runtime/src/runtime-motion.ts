@@ -21,7 +21,7 @@ export type FrameFunction<T> = (frame: number) => T;
  * @param frameFunction - Function to shift.
  * @param delayFrames - Frames to shift by; may be negative.
  * @returns The shifted frame function.
- * @throws {CutroomRuntimeError} When delayFrames is not a finite number.
+ * @throws {CutwrightRuntimeError} When delayFrames is not a finite number.
  */
 export function delay<T>(frameFunction: FrameFunction<T>, delayFrames: number): FrameFunction<T> {
   assertFiniteNumber(delayFrames, 'delay frames');
@@ -67,7 +67,7 @@ export interface SequenceStep<T> {
  *
  * @param steps - Ordered steps with their spans.
  * @returns A frame function returning the active step's value.
- * @throws {CutroomRuntimeError} When a step duration is not a positive finite
+ * @throws {CutwrightRuntimeError} When a step duration is not a positive finite
  *   number of frames.
  */
 export function sequence<T>(steps: readonly SequenceStep<T>[]): FrameFunction<T | undefined> {
@@ -106,7 +106,7 @@ export function sequence<T>(steps: readonly SequenceStep<T>[]): FrameFunction<T 
  * @param periodFrames - Frames per loop; must be above 0.
  * @param iterations - Loop count, or Infinity (the default).
  * @returns The looping frame function.
- * @throws {CutroomRuntimeError} When the period is not positive and finite,
+ * @throws {CutwrightRuntimeError} When the period is not positive and finite,
  *   or iterations is neither Infinity nor a positive whole number.
  */
 export function loop<T>(
@@ -148,7 +148,7 @@ export type RandomSeed = number | string;
  *
  * @param seed - Numeric or string seed.
  * @returns Unsigned 32-bit starting state.
- * @throws {CutroomRuntimeError} When a numeric seed is not finite.
+ * @throws {CutwrightRuntimeError} When a numeric seed is not finite.
  */
 function seedState(seed: RandomSeed): number {
   if (typeof seed === 'string') {
@@ -177,12 +177,12 @@ function seedState(seed: RandomSeed): number {
  * create the stream once (`const nextValue = random('L04')`) and
  * call it per value. For one frame-pure value inside a draw, seed
  * from the frame and take the first draw: `random(frame)()`. Block
- * scripts reach this as `window.__CUTROOM_RUNTIME__.random(...)`
- * after install (see {@link CutroomRuntimeHelpers}).
+ * scripts reach this as `window.__CUTWRIGHT_RUNTIME__.random(...)`
+ * after install (see {@link CutwrightRuntimeHelpers}).
  *
  * @param seed - Numeric or string seed for the stream.
  * @returns A function returning the next value in [0, 1) per call.
- * @throws {CutroomRuntimeError} When a numeric seed is not finite.
+ * @throws {CutwrightRuntimeError} When a numeric seed is not finite.
  */
 export function random(seed: RandomSeed): () => number {
   let state = seedState(seed);

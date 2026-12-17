@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Set up the depth tool (Video Depth Anything, SMALL model only) for Cutroom (task P2.10).
+# Set up the depth tool (Video Depth Anything, SMALL model only) for Cutwright (task P2.10).
 # What: monocular video depth for 2.5D parallax (a depth video next to the source video).
-# Where: everything it fetches lives in ~/.cache/cutroom/models/depth (a rebuildable cache):
+# Where: everything it fetches lives in ~/.cache/cutwright/models/depth (a rebuildable cache):
 #   vda/          github.com/DepthAnything/Video-Depth-Anything, checked out at the pinned commit below
 #   checkpoints/  video_depth_anything_vits.pth (Video-Depth-Anything-Small, about 116 MB)
 # Licence: Apache-2.0 for the Small model (checked on the Hugging Face API before download).
@@ -9,7 +9,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="${HERE}/../../.."
-CACHE="${HOME}/.cache/cutroom/models/depth"
+CACHE="${HOME}/.cache/cutwright/models/depth"
 VDA="${CACHE}/vda"
 CKPT="${CACHE}/checkpoints"
 VDA_REPO="https://github.com/DepthAnything/Video-Depth-Anything"
@@ -59,7 +59,7 @@ if [ "${GOT}" != "${CKPT_SHA256}" ]; then
 fi
 
 # 3. Python env (the ml extra uses the pinned CPU torch index).
-export UV_CACHE_DIR="${UV_CACHE_DIR:-$HOME/.cache/cutroom/uv-cache}"
+export UV_CACHE_DIR="${UV_CACHE_DIR:-$HOME/.cache/cutwright/uv-cache}"
 cd "${HERE}"
 uv sync --project "${ROOT}/py" --package depth --extra ml
 

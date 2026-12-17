@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 import { z } from 'zod';
 
 import type { CameraEyeTable, CameraParams } from './camera-types.js';
@@ -52,7 +52,7 @@ export const CameraTakesDocumentSchema = z.looseObject({
  * @param path - Input asset path.
  * @param label - Document name for messages, such as `timeline`.
  * @returns The parsed JSON value.
- * @throws {CutroomError} CR-E4303 when the file cannot be read;
+ * @throws {CutwrightError} CR-E4303 when the file cannot be read;
  *   CR-E3502 when it is not valid JSON.
  */
 export async function readJsonDocument(path: string, label: string): Promise<unknown> {
@@ -60,7 +60,7 @@ export async function readJsonDocument(path: string, label: string): Promise<unk
   try {
     text = await readFile(path, 'utf8');
   } catch (error) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E4303', {
         message: `Could not read the ${label} file: ${path}.`,
         hint: `Check that the ${label} asset exists and is readable, then run again.`,
@@ -89,7 +89,7 @@ export async function readJsonDocument(path: string, label: string): Promise<unk
  * @param params - Parsed camera params.
  * @param layout - Layout whose table is resolved (`F` group or `S`).
  * @returns The eye table to plan with.
- * @throws {CutroomError} CR-E3502 when a preset layout eye entry is
+ * @throws {CutwrightError} CR-E3502 when a preset layout eye entry is
  *   neither a number nor a numeric zoom map.
  */
 export function executionEyeTable(params: CameraParams, layout: 'F' | 'S'): CameraEyeTable {

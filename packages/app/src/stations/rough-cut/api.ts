@@ -20,7 +20,7 @@ import type { StationFrameRange } from '../../station/types.js';
  *
  * The {@link StationDirectChange} union mirrors the frozen contract
  * in `packages/server/src/contracts/stations.ts` because the app
- * may import only `@cutroom/schema` among Cutroom packages, and the
+ * may import only `@cutwright/schema` among Cutwright packages, and the
  * contract lives in the server package. The P9 route is not built
  * yet, so the result parsing is tolerant: a bare result, a
  * `{change}` wrapper and either range spelling (`{start, end}` of

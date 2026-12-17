@@ -16,7 +16,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const ENGINE_PACKAGES = ['core', 'nodes', 'media', 'render', 'graphics', 'text', 'schema'] as const;
 
 /** Package specifiers these engine packages must never import or depend on. */
-const FORBIDDEN_PACKAGES = ['@cutroom/server', '@cutroom/db'] as const;
+const FORBIDDEN_PACKAGES = ['@cutwright/server', '@cutwright/db'] as const;
 
 /** Dependency blocks checked in every package.json under an engine package. */
 const DEPENDENCY_FIELDS = [
@@ -142,7 +142,7 @@ function sourcePathsFor(packageName: string): string[] {
 
 describe('engine package isolation (D-53)', () => {
   it.each(ENGINE_PACKAGES)(
-    'packages/%s declares no dependency on @cutroom/server or @cutroom/db',
+    'packages/%s declares no dependency on @cutwright/server or @cutwright/db',
     (packageName) => {
       const packageJsonPaths = packageJsonPathsFor(packageName);
       expect(packageJsonPaths.length, `packages/${packageName}/package.json`).toBeGreaterThan(0);
@@ -166,7 +166,7 @@ describe('engine package isolation (D-53)', () => {
   );
 
   it.each(ENGINE_PACKAGES)(
-    'packages/%s sources never import or export @cutroom/server or @cutroom/db',
+    'packages/%s sources never import or export @cutwright/server or @cutwright/db',
     (packageName) => {
       const sourcePaths = sourcePathsFor(packageName);
       const offenders: string[] = [];

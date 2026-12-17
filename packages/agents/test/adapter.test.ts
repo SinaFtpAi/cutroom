@@ -4,7 +4,7 @@ import type {
   AgentAdapter as CoreAgentAdapter,
   AgentJob as CoreAgentJob,
   AgentResult as CoreAgentResult,
-} from '@cutroom/core';
+} from '@cutwright/core';
 
 import {
   AGENT_ADAPTER_NAMES,
@@ -24,7 +24,7 @@ import type {
 /**
  * Contract-freeze tests for `src/adapter.ts` (`plan/architecture.md`
  * section 14). The adapter types are the extension point's own, so an
- * adapter written against `@cutroom/extension-api` fits the runner.
+ * adapter written against `@cutwright/extension-api` fits the runner.
  */
 describe('agent adapter contract (P12.01)', () => {
   it('is the same contract the agent extension point publishes', () => {

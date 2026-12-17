@@ -1,4 +1,4 @@
-import type { ProjectPriority, ProjectRole } from '@cutroom/schema';
+import type { ProjectPriority, ProjectRole } from '@cutwright/schema';
 
 import type { ProjectSummary, ProjectUpdateResult } from '../api/client.js';
 import type { MessageKey } from '../i18n/messages.js';

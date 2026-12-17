@@ -15,10 +15,10 @@ import {
   elapsedMinutes,
 } from './metrics.mjs';
 import { applyReferenceSolution } from './reference.mjs';
-import { CUTROOM_BIN, prepareTaskWorkspace, REPO_ROOT } from './setup.mjs';
+import { CUTWRIGHT_BIN, prepareTaskWorkspace, REPO_ROOT } from './setup.mjs';
 
 /**
- * Command-line entry point for the Cutroom skill evals (P14.11).
+ * Command-line entry point for the Cutwright skill evals (P14.11).
  *
  * Modes:
  * - `--list`: print the task catalogue.
@@ -55,14 +55,14 @@ export function loadTasks() {
 export function materializeBaseWorkspace(root) {
   const base = join(root, 'base-workspace');
   rmSync(base, { recursive: true, force: true });
-  const result = spawnSync(CUTROOM_BIN, ['--json', 'init', '--demo', base], {
+  const result = spawnSync(CUTWRIGHT_BIN, ['--json', 'init', '--demo', base], {
     cwd: REPO_ROOT,
     encoding: 'utf8',
     timeout: 180_000,
     maxBuffer: 16 * 1024 * 1024,
   });
   if (result.status !== 0) {
-    throw new Error(`cutroom init --demo failed: ${result.stdout}${result.stderr}`);
+    throw new Error(`cutwright init --demo failed: ${result.stdout}${result.stderr}`);
   }
   return base;
 }
@@ -198,7 +198,7 @@ async function runAgentMode(tasks, root, options) {
       const workspace = join(root, `${cli}-${task.id}`);
       prepareTaskWorkspace(base, workspace, task.setup);
       const timeoutMs = Number(options.timeoutMin) * 60_000;
-      const install = installSkillsForAgent(CUTROOM_BIN, workspace, cli, timeoutMs);
+      const install = installSkillsForAgent(CUTWRIGHT_BIN, workspace, cli, timeoutMs);
       if (!install.ok) {
         rows.push({
           cli,
@@ -291,7 +291,7 @@ async function main() {
   }
   const scratchRoot =
     options.workspaceRoot === undefined
-      ? mkdtempSync(join(tmpdir(), 'cutroom-skill-evals-'))
+      ? mkdtempSync(join(tmpdir(), 'cutwright-skill-evals-'))
       : resolve(String(options.workspaceRoot));
   mkdirSync(scratchRoot, { recursive: true });
   try {

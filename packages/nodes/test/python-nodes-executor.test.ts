@@ -2,9 +2,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
-import type { Asset, Logger, NodeKind, Plan, PortType } from '@cutroom/core';
-import { NodeKindRegistry, executePlan, outputAssetKey } from '@cutroom/core';
+import type { BridgeResponse, RunBridgeOptions } from '@cutwright/bridge';
+import type { Asset, Logger, NodeKind, Plan, PortType } from '@cutwright/core';
+import { NodeKindRegistry, executePlan, outputAssetKey } from '@cutwright/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { AlignParamsSchema, createAlignNode } from '../src/align.js';
@@ -44,7 +44,7 @@ const fakeLocks = {
 let testDirectory = '';
 
 beforeEach(() => {
-  testDirectory = mkdtempSync(join(tmpdir(), 'cutroom-python-nodes-executor-'));
+  testDirectory = mkdtempSync(join(tmpdir(), 'cutwright-python-nodes-executor-'));
 });
 
 afterEach(() => {

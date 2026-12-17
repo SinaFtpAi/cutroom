@@ -2,12 +2,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 import { describe, expect, it, vi } from 'vitest';
 
 import { parseMcpArgs, runMcpServer, scopeFromArgs } from '../src/entry.js';
 
-describe('@cutroom/mcp entry', () => {
+describe('@cutwright/mcp entry', () => {
   it('parses --edit and --scope in either order', () => {
     expect(parseMcpArgs([])).toEqual({});
     expect(parseMcpArgs(['--scope', 'captions', '--edit', './edit'])).toEqual({
@@ -41,7 +41,7 @@ describe('@cutroom/mcp entry', () => {
   });
 
   it('resolves the edit folder and refuses one without edit.yaml with CR-E8002', () => {
-    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-mcp-entry-'));
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-mcp-entry-'));
     try {
       const editDir = join(scratchDir, 'edit');
       mkdirSync(editDir);
@@ -60,7 +60,7 @@ describe('@cutroom/mcp entry', () => {
   it('returns a usage code for a bad flag and a finding code for a bad edit', async () => {
     const writeErr = vi.fn();
     const startServer = vi.fn(() => Promise.resolve());
-    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-mcp-entry-'));
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-mcp-entry-'));
     try {
       expect(
         await runMcpServer(['--scope', 'editor'], {
@@ -87,7 +87,7 @@ describe('@cutroom/mcp entry', () => {
 
   it('reports a server refusal and lets an unexpected failure propagate', async () => {
     const writeErr = vi.fn();
-    const refusal = new CutroomError(
+    const refusal = new CutwrightError(
       finding('CR-E8002', { message: 'No edit here.', hint: 'Pass a real edit folder.' }),
     );
     expect(

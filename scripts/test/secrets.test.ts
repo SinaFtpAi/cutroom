@@ -208,7 +208,7 @@ function runGit(repositoryDirectory: string, args: readonly string[]): string {
  * @returns The repository directory.
  */
 function makeScratchRepository(): string {
-  const repositoryDirectory = mkdtempSync(join(tmpdir(), 'cutroom-secret-scan-'));
+  const repositoryDirectory = mkdtempSync(join(tmpdir(), 'cutwright-secret-scan-'));
   runGit(repositoryDirectory, ['init', '-q']);
   runGit(repositoryDirectory, ['config', 'user.email', 'scan-test@example.invalid']);
   runGit(repositoryDirectory, ['config', 'user.name', 'Scan Test']);

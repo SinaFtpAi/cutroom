@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
 
-import { CutroomError, STORAGE_OPERATION_CODE, finding } from '@cutroom/core';
+import { CutwrightError, STORAGE_OPERATION_CODE, finding } from '@cutwright/core';
 import type {
-  CutroomExtension,
+  CutwrightExtension,
   StorageBackend,
   StorageGetOptions,
   StorageObjectInfo,
   StoragePutOptions,
-} from '@cutroom/core';
+} from '@cutwright/core';
 
 import { isSha256Hex } from '../media/store.js';
 import { parseS3ListPage, sha256HexDigest, signS3Request } from './s3-sign.js';
@@ -85,7 +85,7 @@ export class S3StorageBackend implements StorageBackend {
    * @param sha256 - The object hash, when the operation has one.
    * @param request - The signed URL, method, headers and body.
    * @returns The fetch response.
-   * @throws {CutroomError} `CR-E9903` when the request cannot be sent.
+   * @throws {CutwrightError} `CR-E9903` when the request cannot be sent.
    */
   async #send(
     operation: string,
@@ -140,7 +140,7 @@ export class S3StorageBackend implements StorageBackend {
    * @param sha256 - The object hash, when there is one.
    * @param response - The fetch response.
    * @param accepted - Accepted HTTP statuses.
-   * @throws {CutroomError} `CR-E9903` naming the status.
+   * @throws {CutwrightError} `CR-E9903` naming the status.
    */
   #assertStatus(
     operation: string,
@@ -149,7 +149,7 @@ export class S3StorageBackend implements StorageBackend {
     accepted: readonly number[],
   ): void {
     if (!accepted.includes(response.status)) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(STORAGE_OPERATION_CODE, {
           message: `Storage ${operation} was refused with HTTP ${String(response.status)}${sha256 === undefined ? '' : ` for object ${sha256}`}.`,
           hint: 'Check the bucket, endpoint and credentials in the S3 config, then retry.',
@@ -166,7 +166,7 @@ export class S3StorageBackend implements StorageBackend {
    * @param sha256 - The object's SHA-256 hex digest (its only name).
    * @param source - The object bytes as a stream.
    * @param options - Exact byte count and abort signal.
-   * @throws {CutroomError} `CR-E9903` on mismatch, abort or HTTP failure.
+   * @throws {CutwrightError} `CR-E9903` on mismatch, abort or HTTP failure.
    */
   async put(
     sha256: string,
@@ -195,7 +195,7 @@ export class S3StorageBackend implements StorageBackend {
       throw storageOperationFailed('put', sha256, error);
     }
     if (bytes !== options.bytes || hash.digest('hex') !== sha256) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(STORAGE_OPERATION_CODE, {
           message: `Storage put for ${sha256} got ${String(bytes)} bytes with a different digest than promised.`,
           hint: 'Send the exact object bytes whose SHA-256 is the object name, with their exact byte count.',
@@ -225,7 +225,7 @@ export class S3StorageBackend implements StorageBackend {
    * @param sha256 - The object hash.
    * @param options - Optional range and abort signal.
    * @returns The byte stream, or undefined when the object is absent.
-   * @throws {CutroomError} `CR-E9903` for a bad range or HTTP failure.
+   * @throws {CutwrightError} `CR-E9903` for a bad range or HTTP failure.
    */
   async get(
     sha256: string,
@@ -276,7 +276,7 @@ export class S3StorageBackend implements StorageBackend {
    *
    * @param sha256 - The object hash.
    * @returns True when the store answers the object.
-   * @throws {CutroomError} `CR-E9903` for a malformed hash or HTTP failure.
+   * @throws {CutwrightError} `CR-E9903` for a malformed hash or HTTP failure.
    */
   async has(sha256: string): Promise<boolean> {
     assertObjectHash(sha256, 'has');
@@ -298,7 +298,7 @@ export class S3StorageBackend implements StorageBackend {
    *
    * @param options - Abort signal.
    * @returns The objects as an async iterable.
-   * @throws {CutroomError} `CR-E9903` on HTTP failure.
+   * @throws {CutwrightError} `CR-E9903` on HTTP failure.
    */
   async *list(options?: { signal?: AbortSignal }): AsyncGenerator<StorageObjectInfo> {
     let continuationToken: string | undefined;
@@ -331,7 +331,7 @@ export class S3StorageBackend implements StorageBackend {
    * @returns True when an object existed and was removed; false when
    *   no object had that hash (a bare DELETE status cannot say this,
    *   because S3 answers 204 for missing keys too).
-   * @throws {CutroomError} `CR-E9903` for a malformed hash or HTTP failure.
+   * @throws {CutwrightError} `CR-E9903` for a malformed hash or HTTP failure.
    */
   async delete(sha256: string): Promise<boolean> {
     assertObjectHash(sha256, 'delete');
@@ -358,11 +358,11 @@ export class S3StorageBackend implements StorageBackend {
  * its config block when the host loads it.
  *
  * @param options - Backend options when built in code instead of config.
- * @returns The `@cutroom/storage-s3` extension shape.
+ * @returns The `@cutwright/storage-s3` extension shape.
  */
-export function createS3StorageExtension(options: S3StorageOptions): CutroomExtension {
+export function createS3StorageExtension(options: S3StorageOptions): CutwrightExtension {
   return {
-    name: '@cutroom/storage-s3',
+    name: '@cutwright/storage-s3',
     points: ['storage'],
     register(api) {
       api.register('storage', new S3StorageBackend(options));

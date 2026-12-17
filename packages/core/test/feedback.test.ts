@@ -7,12 +7,12 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { FeedbackEventSchema } from '@cutroom/schema';
-import type { FeedbackEvent } from '@cutroom/schema';
+import { FeedbackEventSchema } from '@cutwright/schema';
+import type { FeedbackEvent } from '@cutwright/schema';
 
 import type { FeedbackEventInput } from '../src/index.js';
 import {
-  CutroomError,
+  CutwrightError,
   FEEDBACK_ARGUMENT_CODE,
   FEEDBACK_CORRUPT_CODE,
   FeedbackStore,
@@ -22,7 +22,7 @@ import {
 /** Repository root, resolved from this test file (`packages/core/test/`). */
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
-/** `@cutroom/core` package root, the working directory for append children. */
+/** `@cutwright/core` package root, the working directory for append children. */
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Vitest CLI of the root workspace, used to spawn the append children. */
@@ -40,7 +40,7 @@ const tempRoots: string[] = [];
  * @returns The absolute temp root path.
  */
 async function makeTempWorkspace(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), 'cutroom-feedback-'));
+  const root = await mkdtemp(join(tmpdir(), 'cutwright-feedback-'));
   tempRoots.push(root);
   return root;
 }
@@ -83,11 +83,11 @@ function sampleEvent(overrides: Partial<FeedbackEventInput> = {}): FeedbackEvent
 /**
  * Reads the non-empty lines of one workspace feedback file.
  *
- * @param workspaceRoot - Workspace root owning `.cutroom/feedback.jsonl`.
+ * @param workspaceRoot - Workspace root owning `.cutwright/feedback.jsonl`.
  * @returns The file lines, without trailing empty entries.
  */
 function readFeedbackLines(workspaceRoot: string): string[] {
-  const filePath = join(workspaceRoot, '.cutroom', 'feedback.jsonl');
+  const filePath = join(workspaceRoot, '.cutwright', 'feedback.jsonl');
   return readFileSync(filePath, 'utf8')
     .split('\n')
     .filter((line) => line.trim() !== '');
@@ -122,25 +122,27 @@ describe('makeFeedbackEvent (P7.10)', () => {
       try {
         makeFeedbackEvent(input, { at: FIXED_AT });
       } catch (error) {
-        expect(error).toBeInstanceOf(CutroomError);
-        expect((error as CutroomError).finding.code).toBe(FEEDBACK_ARGUMENT_CODE);
-        expect((error as CutroomError).finding.code).toBe('CR-E4706');
+        expect(error).toBeInstanceOf(CutwrightError);
+        expect((error as CutwrightError).finding.code).toBe(FEEDBACK_ARGUMENT_CODE);
+        expect((error as CutwrightError).finding.code).toBe('CR-E4706');
       }
     }
   });
 
   it('rejects a range whose end is before its start and negative frames', () => {
-    expect(() => sampleEvent({ range: { startFrame: 200, endFrame: 100 } })).toThrow(CutroomError);
-    expect(() => sampleEvent({ range: { startFrame: -1 } })).toThrow(CutroomError);
+    expect(() => sampleEvent({ range: { startFrame: 200, endFrame: 100 } })).toThrow(
+      CutwrightError,
+    );
+    expect(() => sampleEvent({ range: { startFrame: -1 } })).toThrow(CutwrightError);
   });
 
   it('rejects an unknown kind through the schema', () => {
     const badInput = { kind: 'shrug' } as unknown as FeedbackEventInput;
-    expect(() => makeFeedbackEvent(badInput, { at: FIXED_AT })).toThrow(CutroomError);
+    expect(() => makeFeedbackEvent(badInput, { at: FIXED_AT })).toThrow(CutwrightError);
     try {
       makeFeedbackEvent(badInput, { at: FIXED_AT });
     } catch (error) {
-      expect((error as CutroomError).finding.code).toBe('CR-E4706');
+      expect((error as CutwrightError).finding.code).toBe('CR-E4706');
     }
   });
 
@@ -188,7 +190,7 @@ describe('FeedbackStore (P7.10)', () => {
       finding: { code: 'CR-E4706' },
     });
     expect(await store.readAll()).toEqual([]);
-    expect(existsSync(join(workspaceRoot, '.cutroom', 'feedback.jsonl'))).toBe(false);
+    expect(existsSync(join(workspaceRoot, '.cutwright', 'feedback.jsonl'))).toBe(false);
   });
 
   it('refuses to append a note without text, blank text, or an empty range', async () => {
@@ -204,20 +206,20 @@ describe('FeedbackStore (P7.10)', () => {
       });
     }
     expect(await store.readAll()).toEqual([]);
-    expect(existsSync(join(workspaceRoot, '.cutroom', 'feedback.jsonl'))).toBe(false);
+    expect(existsSync(join(workspaceRoot, '.cutwright', 'feedback.jsonl'))).toBe(false);
   });
 
   it('reads a missing file as an empty store', async () => {
     const workspaceRoot = await makeTempWorkspace();
     expect(await new FeedbackStore(workspaceRoot).readAll()).toEqual([]);
-    expect(existsSync(join(workspaceRoot, '.cutroom', 'feedback.jsonl'))).toBe(false);
+    expect(existsSync(join(workspaceRoot, '.cutwright', 'feedback.jsonl'))).toBe(false);
   });
 
   it('reports a corrupt JSON line by number', async () => {
     const workspaceRoot = await makeTempWorkspace();
     const store = new FeedbackStore(workspaceRoot);
     await store.append(sampleEvent());
-    const filePath = join(workspaceRoot, '.cutroom', 'feedback.jsonl');
+    const filePath = join(workspaceRoot, '.cutwright', 'feedback.jsonl');
     writeFileSync(filePath, `${readFileSync(filePath, 'utf8')}not json at all\n`, 'utf8');
     await expect(store.readAll()).rejects.toMatchObject({
       finding: { code: FEEDBACK_CORRUPT_CODE },
@@ -227,7 +229,7 @@ describe('FeedbackStore (P7.10)', () => {
 
   it('reports a schema-invalid line as corruption', async () => {
     const workspaceRoot = await makeTempWorkspace();
-    const directory = join(workspaceRoot, '.cutroom');
+    const directory = join(workspaceRoot, '.cutwright');
     await mkdir(directory, { recursive: true });
     writeFileSync(
       join(directory, 'feedback.jsonl'),
@@ -241,7 +243,7 @@ describe('FeedbackStore (P7.10)', () => {
 
   it('reports a note line without text as corruption', async () => {
     const workspaceRoot = await makeTempWorkspace();
-    const directory = join(workspaceRoot, '.cutroom');
+    const directory = join(workspaceRoot, '.cutwright');
     await mkdir(directory, { recursive: true });
     const noteWithoutText: Record<string, unknown> = { ...sampleEvent() };
     delete noteWithoutText.text;
@@ -272,8 +274,8 @@ describe('FeedbackStore (P7.10)', () => {
             cwd: packageRoot,
             env: {
               ...process.env,
-              CUTROOM_FEEDBACK_CHILD_ROOT: workspaceRoot,
-              CUTROOM_FEEDBACK_CHILD_TAG: childTag,
+              CUTWRIGHT_FEEDBACK_CHILD_ROOT: workspaceRoot,
+              CUTWRIGHT_FEEDBACK_CHILD_TAG: childTag,
               COVERAGE_ENFORCE: '0',
             },
             stdio: ['ignore', 'pipe', 'pipe'],

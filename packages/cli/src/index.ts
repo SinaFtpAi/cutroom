@@ -1,9 +1,9 @@
 /**
- * Stable name of the `@cutroom/cli` package.
+ * Stable name of the `@cutwright/cli` package.
  *
  * Exported so workspace wiring and smoke tests can verify this package loaded.
  */
-export const packageName = '@cutroom/cli' as const;
+export const packageName = '@cutwright/cli' as const;
 
 export { COMMANDS, EXIT_CODES, GLOBAL_FLAGS } from './commands.js';
 export type { CliCommand, CliFlag, ExitCode } from './commands.js';

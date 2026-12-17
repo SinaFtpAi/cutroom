@@ -32,7 +32,7 @@ export function takeIdForSegment(segmentId: string): string {
  * @param table - Scalar or zoom-to-eye-y map.
  * @param zoom - Shot zoom to resolve.
  * @returns The output eye y in output pixels.
- * @throws {CutroomError} CR-E3502 for an empty map or non-numeric key.
+ * @throws {CutwrightError} CR-E3502 for an empty map or non-numeric key.
  */
 export function eyeYForZoom(table: CameraEyeTable, zoom: number): number {
   if (typeof table === 'number') {
@@ -74,7 +74,7 @@ export function eyeYForZoom(table: CameraEyeTable, zoom: number): number {
  * @param segment - Segment whose take offset maps the second.
  * @param srcSeconds - Source second to read.
  * @returns The head row in alpha pixels.
- * @throws {CutroomError} CR-E3502 when the mapped row falls outside
+ * @throws {CutwrightError} CR-E3502 when the mapped row falls outside
  *   the head document.
  */
 export function headRowAt(
@@ -114,7 +114,7 @@ export function headRowAt(
  *
  * @param input - Geometry, segments and head rows to plan from.
  * @returns The camera document with one row per reel frame.
- * @throws {CutroomError} CR-E3502 for invalid geometry, segments that
+ * @throws {CutwrightError} CR-E3502 for invalid geometry, segments that
  *   do not tile the reel from frame 0, a first shot not starting at
  *   its segment, an unknown layout, a window wider than the source,
  *   or a missing head row at a shot start.

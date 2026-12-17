@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 
-import type { Finding, Severity } from '@cutroom/core';
+import type { Finding, Severity } from '@cutwright/core';
 
 import { parseDottedVersion, versionAtLeast } from './parsers.js';
 import type {
@@ -52,7 +52,7 @@ export interface DoctorCheckContext {
   cacheSizeLimitBytes: number;
   /**
    * Effective GPU lock directory resolved from the doctor environment
-   * (`CUTROOM_GPU_LOCK_PATH` or the default, task P14.08), so the
+   * (`CUTWRIGHT_GPU_LOCK_PATH` or the default, task P14.08), so the
    * lock check names the same folder the probe creates.
    */
   gpuLockDirectory: string;
@@ -314,7 +314,7 @@ export async function checkPythonSync(context: DoctorCheckContext): Promise<Doct
         PYTHON_SYNC_CODE,
         'error',
         `Python environments are not synced (${attemptResult.errorText}).`,
-        'Run uv sync --all-packages in the py/ directory, or run cutroom doctor --fix.',
+        'Run uv sync --all-packages in the py/ directory, or run cutwright doctor --fix.',
       ),
       fixAction,
     );
@@ -329,7 +329,7 @@ export async function checkPythonSync(context: DoctorCheckContext): Promise<Doct
         PYTHON_SYNC_CODE,
         'error',
         'Python environments do not match uv.lock.',
-        'Run uv sync --all-packages in the py/ directory, or run cutroom doctor --fix.',
+        'Run uv sync --all-packages in the py/ directory, or run cutwright doctor --fix.',
       ),
       fixAction,
     );
@@ -480,13 +480,14 @@ function checkHyperframes(context: DoctorCheckContext, version: string | null): 
     cwd: context.repoRoot,
     description: 'Install the pinned HyperFrames CLI from the workspace lockfile.',
   };
-  const hint = 'Run pnpm install --frozen-lockfile in the repo root, or run cutroom doctor --fix.';
+  const hint =
+    'Run pnpm install --frozen-lockfile in the repo root, or run cutwright doctor --fix.';
   if (version === null) {
     return failed(
       checkId,
       name,
       true,
-      'not found (pnpm --filter @cutroom/render exec hyperframes)',
+      'not found (pnpm --filter @cutwright/render exec hyperframes)',
       doctorFinding(
         HYPERFRAMES_CODE,
         'error',
@@ -537,12 +538,12 @@ function checkHyperframesBrowser(
     code: HYPERFRAMES_BROWSER_CODE,
     kind: 'project',
     command: 'pnpm',
-    args: ['--filter', '@cutroom/render', 'exec', 'hyperframes', 'browser', 'ensure'],
+    args: ['--filter', '@cutwright/render', 'exec', 'hyperframes', 'browser', 'ensure'],
     cwd: context.repoRoot,
     description: 'Download the headless Chrome browser HyperFrames renders with.',
   };
   const hint =
-    'Run pnpm --filter @cutroom/render exec hyperframes browser ensure to download the headless browser.';
+    'Run pnpm --filter @cutwright/render exec hyperframes browser ensure to download the headless browser.';
   if (browserPath === null) {
     return failed(
       checkId,
@@ -599,7 +600,7 @@ export async function checkHyperframesAll(
 
 /**
  * Environment switches that turn every bundled HyperFrames telemetry,
- * feedback and event channel off (constitution C15, task P5.12). Cutroom
+ * feedback and event channel off (constitution C15, task P5.12). Cutwright
  * sets both variables in every HyperFrames child environment, so the
  * pinned CLI sees an explicit opt-out even when the machine-level
  * config has telemetry enabled.
@@ -611,7 +612,7 @@ export const HYPERFRAMES_TELEMETRY_ENV: Readonly<Record<string, string>> = {
 
 /** Hint shared by the registry entry and both telemetry failure findings. */
 export const HYPERFRAMES_TELEMETRY_HINT =
-  'Check that Cutroom passes HYPERFRAMES_NO_TELEMETRY=1 and DO_NOT_TRACK=1 in every HyperFrames child environment, then run cutroom doctor again.';
+  'Check that Cutwright passes HYPERFRAMES_NO_TELEMETRY=1 and DO_NOT_TRACK=1 in every HyperFrames child environment, then run cutwright doctor again.';
 
 /**
  * Merges {@link HYPERFRAMES_TELEMETRY_ENV} over an inherited child
@@ -634,12 +635,12 @@ export function hyperframesTelemetryEnv(
 }
 
 /**
- * Checks that HyperFrames telemetry is off through Cutroom's own
+ * Checks that HyperFrames telemetry is off through Cutwright's own
  * environment switch: the probe runs the pinned CLI with
  * {@link HYPERFRAMES_TELEMETRY_ENV} applied, and the check passes only
  * when the CLI reports telemetry disabled because of one of those
  * variables. A machine-level config that leaves telemetry enabled is
- * therefore fine, because Cutroom never calls HyperFrames without the
+ * therefore fine, because Cutwright never calls HyperFrames without the
  * switch (C15).
  *
  * @param probe - Telemetry status probe (real CLI or a canned test one).
@@ -708,7 +709,7 @@ export async function checkFonts(context: DoctorCheckContext): Promise<DoctorChe
     description: 'Fetch the pinned fonts with SHA-256 verification.',
   };
   const hint =
-    'Run bash setup.sh --fonts-only to fetch the pinned fonts, or run cutroom doctor --fix.';
+    'Run bash setup.sh --fonts-only to fetch the pinned fonts, or run cutwright doctor --fix.';
   if (!attemptResult.succeeded) {
     return failed(
       checkId,

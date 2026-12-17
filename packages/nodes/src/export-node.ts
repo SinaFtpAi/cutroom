@@ -1,8 +1,8 @@
 import { copyFile, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CutroomError, finding, rateFromFps } from '@cutroom/core';
-import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
-import { probeMedia, run } from '@cutroom/media';
+import { CutwrightError, finding, rateFromFps } from '@cutwright/core';
+import type { Asset, NodeContext, NodeKind } from '@cutwright/core';
+import { probeMedia, run } from '@cutwright/media';
 import { displayedSize, hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
 
 import {
@@ -208,10 +208,10 @@ export function createExportNode(): NodeKind<ExportParams, { video: 'video' }> {
         } catch (error) {
           await rm(tempPath, { force: true }).catch(() => undefined);
           await rm(outputPath, { force: true }).catch(() => undefined);
-          if (error instanceof CutroomError) {
+          if (error instanceof CutwrightError) {
             throw error;
           }
-          throw new CutroomError(
+          throw new CutwrightError(
             finding('CR-E4303', {
               message: `Could not write the export output file: ${outputPath}.`,
               hint: 'Check that the output folder exists, is writable and has enough free space.',
@@ -227,7 +227,7 @@ export function createExportNode(): NodeKind<ExportParams, { video: 'video' }> {
         try {
           await mkdir(ctx.params.rendersDir, { recursive: true });
         } catch (error) {
-          throw new CutroomError(
+          throw new CutwrightError(
             finding('CR-E4303', {
               message: `Could not create the renders folder: ${ctx.params.rendersDir}.`,
               hint: 'Check that the renders folder exists, is writable and has enough free space.',
@@ -245,7 +245,7 @@ export function createExportNode(): NodeKind<ExportParams, { video: 'video' }> {
             await rename(stagedRenderPath, renderPath);
           } catch (error) {
             await rm(stagedRenderPath, { force: true }).catch(() => undefined);
-            throw new CutroomError(
+            throw new CutwrightError(
               finding('CR-E4303', {
                 message: `Could not publish the export render file: ${renderPath}.`,
                 hint: 'Check that the renders folder exists, is writable and has enough free space.',
@@ -271,7 +271,7 @@ export function createExportNode(): NodeKind<ExportParams, { video: 'video' }> {
       try {
         ({ sha256, bytes } = await hashFileSha256(primaryOutputPath));
       } catch (error) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not read the finished export output: ${primaryOutputPath}.`,
             hint: 'Check that the output folder exists and is readable, then run the export again.',

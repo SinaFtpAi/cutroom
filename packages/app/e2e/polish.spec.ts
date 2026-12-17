@@ -726,7 +726,7 @@ test('every page fits its viewport, has one h1, a skip link and a visible focus 
   await installFakeApi(page, backend);
 
   await page.goto('/login');
-  await expect(page.getByRole('heading', { name: 'Sign in to Cutroom' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sign in to Cutwright' })).toBeVisible();
   await page.keyboard.press('Tab');
   const skipLink = page.locator('.skip-link');
   await expect(skipLink).toBeFocused();

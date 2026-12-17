@@ -1,1 +1,1 @@
-"""BiRefNet person matting (mattehq) for Cutroom takes."""
+"""BiRefNet person matting (mattehq) for Cutwright takes."""

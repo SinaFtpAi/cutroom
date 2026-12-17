@@ -141,7 +141,7 @@ export const defaultTheme: Theme = {
     sans: 'system-ui, -apple-system, "Segoe UI", sans-serif',
     mono: 'ui-monospace, "SF Mono", Menlo, monospace',
   },
-  logo: { src: '/logo.svg', alt: 'Cutroom' },
+  logo: { src: '/logo.svg', alt: 'Cutwright' },
 };
 
 /**
@@ -209,19 +209,19 @@ export function resolveTheme(overrides: ThemeOverrides = {}): Theme {
  * theme change is a value change, never a rebuild.
  *
  * @param theme - The resolved theme.
- * @returns Variable name (for example `--cutroom-primary`) to value.
+ * @returns Variable name (for example `--cutwright-primary`) to value.
  */
 export function themeCssVariables(theme: Theme): Readonly<Record<string, string>> {
   return {
-    '--cutroom-background': theme.tokens.background,
-    '--cutroom-surface': theme.tokens.surface,
-    '--cutroom-text': theme.tokens.text,
-    '--cutroom-muted': theme.tokens.muted,
-    '--cutroom-primary': theme.tokens.primary,
-    '--cutroom-on-primary': theme.tokens.onPrimary,
-    '--cutroom-border': theme.tokens.border,
-    '--cutroom-danger': theme.tokens.danger,
-    '--cutroom-font-sans': theme.fonts.sans,
-    '--cutroom-font-mono': theme.fonts.mono,
+    '--cutwright-background': theme.tokens.background,
+    '--cutwright-surface': theme.tokens.surface,
+    '--cutwright-text': theme.tokens.text,
+    '--cutwright-muted': theme.tokens.muted,
+    '--cutwright-primary': theme.tokens.primary,
+    '--cutwright-on-primary': theme.tokens.onPrimary,
+    '--cutwright-border': theme.tokens.border,
+    '--cutwright-danger': theme.tokens.danger,
+    '--cutwright-font-sans': theme.fonts.sans,
+    '--cutwright-font-mono': theme.fonts.mono,
   };
 }

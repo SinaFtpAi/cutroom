@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ClaimOptions, DatabaseConnection, FailJobResult, JobRow } from '@cutroom/db';
+import type { ClaimOptions, DatabaseConnection, FailJobResult, JobRow } from '@cutwright/db';
 
 import { InMemoryProjectStore, PressureGate, ProjectService, Scheduler } from '../src/index.js';
 import { makeJobRow } from './fixtures.js';
@@ -20,8 +20,8 @@ const queue = vi.hoisted(() => ({
   claims: [] as ClaimOptions[],
 }));
 
-vi.mock('@cutroom/db', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@cutroom/db')>();
+vi.mock('@cutwright/db', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@cutwright/db')>();
   return {
     ...actual,
     reclaimExpiredLeases: () => Promise.resolve({ requeuedJobIds: [], failedJobIds: [] }),
@@ -61,7 +61,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   queue.jobs.splice(0, Infinity);
   queue.claims.splice(0, Infinity);
-  pressureRoot = await mkdtemp(join(tmpdir(), 'cutroom-scheduler-daily-limits-'));
+  pressureRoot = await mkdtemp(join(tmpdir(), 'cutwright-scheduler-daily-limits-'));
   const directory = join(pressureRoot, 'pressure');
   await mkdir(directory, { recursive: true });
   const idle = 'some avg10=0.00 avg60=0.00 avg300=0.00 total=0\n';

@@ -1,5 +1,5 @@
-import { STATION_NAMES } from '@cutroom/schema';
-import type { StationName } from '@cutroom/schema';
+import { STATION_NAMES } from '@cutwright/schema';
+import type { StationName } from '@cutwright/schema';
 
 import { stationNameLabelKey } from '../edits/edits.js';
 import { formatDurationSeconds } from '../inbox/inbox.js';

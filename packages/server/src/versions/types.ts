@@ -1,4 +1,4 @@
-import type { Actor, Preset, StationKind, StationName } from '@cutroom/schema';
+import type { Actor, Preset, StationKind, StationName } from '@cutwright/schema';
 
 import type { StationEditRecord, StationVersionRecord } from '../stations/index.js';
 
@@ -32,7 +32,7 @@ export interface FormatRecord {
   currentVersionId: string | null;
   /** Path-safe creator slug used in exported files. */
   creatorSlug: string;
-  /** Workspace name written into `cutroom.workspace.yaml`. */
+  /** Workspace name written into `cutwright.workspace.yaml`. */
   workspaceName: string;
   /** Creation time (ISO 8601). */
   createdAt: string;

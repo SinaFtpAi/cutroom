@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 import { compositionIdOf } from './generator.js';
 import { parseBlockName } from './manifest.js';
@@ -10,7 +10,7 @@ import type { LoadedBlock } from './registry.js';
 
 /**
  * Registry components as caption styles and cue effects (task
- * P5.13): a component installed by `cutroom blocks add` sits under
+ * P5.13): a component installed by `cutwright blocks add` sits under
  * `compositions/components/<name>.html` inside its registry block
  * folder (task P5.14). This module finds such components among the
  * discovered blocks and resolves one as a caption style. Cue
@@ -91,13 +91,13 @@ function compositionSegmentsOf(block: LoadedBlock): string[] | undefined {
  *
  * @param block - Component block to read.
  * @returns The composition source text.
- * @throws {CutroomError} `CR-E8002` when the composition file is
+ * @throws {CutwrightError} `CR-E8002` when the composition file is
  *   missing or escapes; `CR-E8004` when it cannot be read.
  */
 export function componentCompositionText(block: LoadedBlock): string {
   const segments = compositionSegmentsOf(block);
   if (segments === undefined) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(PATH_NOT_FOUND_CODE, {
         message: `Block '${block.name}' has no manifest, so its component composition cannot be read.`,
         hint: `Fix the manifest of '${block.name}' in ${block.manifestFile}, then run the command again.`,
@@ -117,7 +117,7 @@ export function componentCompositionText(block: LoadedBlock): string {
     canonicalComposition === canonicalBlockRoot ||
     !isPathInsideCanonicalRoot(canonicalBlockRoot, canonicalComposition);
   if (segments.includes('..') || !relativeToBlock.startsWith(sep) || escapesCanonically) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(PATH_NOT_FOUND_CODE, {
         message: `Composition '${block.manifest?.composition ?? ''}' for component '${block.name}' does not stay inside its block folder.`,
         hint: 'Name a composition file inside the block folder, without .. or an absolute path.',
@@ -127,10 +127,10 @@ export function componentCompositionText(block: LoadedBlock): string {
     );
   }
   if (!existsSync(compositionFile)) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(PATH_NOT_FOUND_CODE, {
         message: `Composition '${block.manifest?.composition ?? ''}' for component '${block.name}' was not found.`,
-        hint: `Create ${compositionFile}, or reinstall the component with cutroom blocks add.`,
+        hint: `Create ${compositionFile}, or reinstall the component with cutwright blocks add.`,
         location: { file: block.manifestFile, keyPath: 'composition' },
         data: { block: block.name, path: compositionFile },
       }),
@@ -140,7 +140,7 @@ export function componentCompositionText(block: LoadedBlock): string {
     return readFileSync(compositionFile, 'utf8');
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(FILE_IO_CODE, {
         message: `Composition ${compositionFile} for component '${block.name}' could not be read: ${detail}`,
         hint: 'Check that the composition file exists and is readable, then run the command again.',

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { z } from 'zod';
 
-import { loadYaml, loadYamlWithSchema } from '@cutroom/schema';
+import { loadYaml, loadYamlWithSchema } from '@cutwright/schema';
 
 import { finding } from '../findings.js';
 import type { Finding } from '../findings.js';
@@ -378,7 +378,7 @@ function withinTolerance(left: number, right: number): boolean {
 /**
  * Parses choices.json, turning invalid JSON or a wrong shape into a
  * registered choices-input finding, the same code and wording family
- * `cutroom picks` uses for the same file.
+ * `cutwright picks` uses for the same file.
  *
  * @param text - choices.json text.
  * @returns The parsed choices, or the finding that stopped the read.
@@ -397,7 +397,7 @@ function parseChoices(
       findings: [
         finding(CHOICES_INPUT_CODE, {
           message: 'The saved choices in choices.json are not valid JSON.',
-          hint: 'Save the choices again on the picks page, or fix the JSON, then run cutroom migrate again.',
+          hint: 'Save the choices again on the picks page, or fix the JSON, then run cutwright migrate again.',
           location: { file: 'choices.json' },
         }),
       ],
@@ -470,7 +470,7 @@ async function readText(
       findings: [
         finding(FILE_IO_CODE, {
           message: `Cannot read ${path}.`,
-          hint: 'Check the file path and its permissions, then run cutroom migrate again.',
+          hint: 'Check the file path and its permissions, then run cutwright migrate again.',
           location: { file: path },
           data: { error: error instanceof Error ? error.message : String(error) },
         }),

@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 
 import { z } from 'zod';
 
-import { CutroomError, finding } from '../findings.js';
+import { CutwrightError, finding } from '../findings.js';
 import { FileLocks } from '../locks.js';
 import type { LockHandle } from '../locks.js';
 
@@ -52,7 +52,7 @@ export interface SyncTransport {
 
 /** Options for {@link pushSyncEvents}. */
 export interface SyncPushOptions {
-  /** Workspace folder holding `.cutroom/issues.jsonl` and `feedback.jsonl`. */
+  /** Workspace folder holding `.cutwright/issues.jsonl` and `feedback.jsonl`. */
   workspaceDir: string;
   /** Network side of the push; resolves only on a 2xx answer. */
   transport: SyncTransport;
@@ -76,7 +76,7 @@ export interface SyncPushReport {
 
 /** Options for {@link pullSyncFormats}. */
 export interface SyncPullOptions {
-  /** Workspace folder receiving `.cutroom/formats.json`. */
+  /** Workspace folder receiving `.cutwright/formats.json`. */
   workspaceDir: string;
   /** Network side of the pull. */
   transport: SyncTransport;
@@ -88,13 +88,13 @@ export interface SyncPullOptions {
 export interface SyncPullReport {
   /** Formats written to the read-only pull file. */
   formatsWritten: number;
-  /** File name written, relative to the workspace `.cutroom` folder. */
+  /** File name written, relative to the workspace `.cutwright` folder. */
   fileName: typeof FORMATS_FILE_NAME;
 }
 
-/** The workspace `.cutroom` folder path for one sync file. */
+/** The workspace `.cutwright` folder path for one sync file. */
 function syncFilePath(workspaceDir: string, fileName: string): string {
-  return join(workspaceDir, '.cutroom', fileName);
+  return join(workspaceDir, '.cutwright', fileName);
 }
 
 /**
@@ -106,8 +106,12 @@ function syncFilePath(workspaceDir: string, fileName: string): string {
  * @param detail - Why the line was refused (parse or schema message).
  * @returns The error to throw.
  */
-function corruptSyncFileError(filePath: string, lineNumber: number, detail: string): CutroomError {
-  return new CutroomError(
+function corruptSyncFileError(
+  filePath: string,
+  lineNumber: number,
+  detail: string,
+): CutwrightError {
+  return new CutwrightError(
     finding(SYNC_FILE_CORRUPT_CODE, {
       message: `The sync file at ${filePath} line ${String(lineNumber)} is not a valid event: ${detail}`,
       location: { file: filePath, line: lineNumber },
@@ -124,12 +128,12 @@ function corruptSyncFileError(filePath: string, lineNumber: number, detail: stri
  * @param error - The thrown transport error.
  * @returns The error to throw.
  */
-function serverRejectedError(action: string, error: unknown): CutroomError {
-  if (error instanceof CutroomError && error.finding.code === SYNC_SERVER_REJECTED_CODE) {
+function serverRejectedError(action: string, error: unknown): CutwrightError {
+  if (error instanceof CutwrightError && error.finding.code === SYNC_SERVER_REJECTED_CODE) {
     return error;
   }
   const detail = error instanceof Error ? error.message : String(error);
-  return new CutroomError(
+  return new CutwrightError(
     finding(SYNC_SERVER_REJECTED_CODE, {
       message: `The server did not accept the ${action}: ${detail}`,
       data: { action },
@@ -146,7 +150,7 @@ function serverRejectedError(action: string, error: unknown): CutroomError {
  * @param filePath - Absolute path of the JSONL sync file.
  * @param schema - Boundary schema for one event line.
  * @returns The parsed events in file order.
- * @throws {CutroomError} CR-E9514 on the first malformed line.
+ * @throws {CutwrightError} CR-E9514 on the first malformed line.
  */
 async function readSyncEvents<EventType>(
   filePath: string,
@@ -159,7 +163,7 @@ async function readSyncEvents<EventType>(
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       return { events: [], rawById: new Map() };
     }
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(SYNC_FILE_CORRUPT_CODE, {
         message: `The sync file at ${filePath} could not be read.`,
         location: { file: filePath },
@@ -315,7 +319,7 @@ async function writeSyncTempFile(temporaryPath: string, events: readonly unknown
  * @param filePath - Destination sync file.
  * @param events - Every event line the push read, with batch stamps set.
  * @param schema - Boundary schema for one event line, for the re-read.
- * @throws {CutroomError} CR-E9514 when the rewrite cannot be written, or
+ * @throws {CutwrightError} CR-E9514 when the rewrite cannot be written, or
  *   when the re-read finds a corrupt line (its own CR-E9514 detail wins).
  */
 async function writeSyncEvents<EventType extends MarkableEvent>(
@@ -330,7 +334,7 @@ async function writeSyncEvents<EventType extends MarkableEvent>(
   let lockHandle: LockHandle | undefined;
   try {
     // Audit M2: hold the same store lock the appenders use
-    // (`.cutroom/issues.lock` / `feedback.lock` through `FileLocks`)
+    // (`.cutwright/issues.lock` / `feedback.lock` through `FileLocks`)
     // around the re-read, merge and rename. Without it an append that
     // lands after the re-read but before the rename is overwritten by
     // the rename and its line is lost unsent. The lock is taken only
@@ -379,10 +383,10 @@ async function writeSyncEvents<EventType extends MarkableEvent>(
     await rm(temporaryPath, { force: true }).catch(() => undefined);
     // A corrupt re-read already carries CR-E9514 with its line detail;
     // keep it instead of masking it as a generic rewrite failure.
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       throw error;
     }
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(SYNC_FILE_CORRUPT_CODE, {
         message: `The sync file at ${filePath} could not be rewritten after pushing.`,
         location: { file: filePath },
@@ -415,7 +419,7 @@ interface MarkableEvent {
  * @param args - File path, parsed events, its schema, batch size, poster
  *   and clock.
  * @returns How many events this call marked and how many batches it closed.
- * @throws {CutroomError} CR-E9513 on the first refused or aborted post.
+ * @throws {CutwrightError} CR-E9513 on the first refused or aborted post.
  */
 async function pushBatches<EventType extends MarkableEvent>(args: {
   filePath: string;
@@ -472,13 +476,13 @@ async function pushBatches<EventType extends MarkableEvent>(args: {
  *
  * @param options - Workspace, transport, batch size, clock and signal.
  * @returns What this run pushed, by file.
- * @throws {CutroomError} CR-E9514 on a corrupt sync file, CR-E9513 when
+ * @throws {CutwrightError} CR-E9514 on a corrupt sync file, CR-E9513 when
  *   the server refuses a batch (already-marked batches stay marked).
  */
 export async function pushSyncEvents(options: SyncPushOptions): Promise<SyncPushReport> {
   const batchSize = options.batchSize ?? SYNC_BATCH_SIZE;
   if (!Number.isSafeInteger(batchSize) || batchSize < 1) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(SYNC_SERVER_REJECTED_CODE, {
         message: `Sync batch size must be a positive whole number; got ${String(batchSize)}.`,
       }),
@@ -529,7 +533,7 @@ export async function pushSyncEvents(options: SyncPushOptions): Promise<SyncPush
 
 /**
  * Pulls the server's format list into the workspace as a read-only file
- * (`.cutroom/formats.json`, mode 0444): `sync pull` is the explicit,
+ * (`.cutwright/formats.json`, mode 0444): `sync pull` is the explicit,
  * asked-for fetch of formats, and the local copy is a reference the
  * standalone commands read but never edit through this path. The write
  * is temp-file-plus-rename like the push marking, and a repeated pull
@@ -537,7 +541,7 @@ export async function pushSyncEvents(options: SyncPushOptions): Promise<SyncPush
  *
  * @param options - Workspace, transport and signal.
  * @returns How many formats were written.
- * @throws {CutroomError} CR-E9513 when the server refuses or the payload
+ * @throws {CutwrightError} CR-E9513 when the server refuses or the payload
  *   does not match the format-list shape, CR-E9514 when the local file
  *   cannot be written.
  */
@@ -570,7 +574,7 @@ export async function pullSyncFormats(options: SyncPullOptions): Promise<SyncPul
     await chmod(formatsPath, 0o444);
   } catch {
     await rm(temporaryPath, { force: true }).catch(() => undefined);
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(SYNC_FILE_CORRUPT_CODE, {
         message: `The pulled formats file at ${formatsPath} could not be written.`,
         location: { file: formatsPath },

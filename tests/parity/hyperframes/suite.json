@@ -5,7 +5,7 @@
       "id": "compositions",
       "capability": "Compositions, sub-compositions, `class=\"clip\"` timing, paused timelines",
       "home": "Blocks are plain HyperFrames compositions; the composition generator mounts them with `class=\"clip\"` timing (P5.04)",
-      "test": "composition.test.ts > renders a block with a timed sub-composition through Cutroom blocks dev",
+      "test": "composition.test.ts > renders a block with a timed sub-composition through Cutwright blocks dev",
       "fixture": "fixtures/blocks/parity/composition",
       "evidence": "measured pixel colour of a rendered still"
     },
@@ -44,8 +44,8 @@
     {
       "id": "layout",
       "capability": "Safe-area guides, `data-layout-allow-overflow/overlap`",
-      "home": "Block layout checks and allow markers are validated through `cutroom blocks check` (P5.14)",
-      "test": "checking.test.ts > passes cutroom blocks check for intentional overflow and overlap markers; refuses an unmarked layout overflow with a CR-E1104 finding and Fix hint",
+      "home": "Block layout checks and allow markers are validated through `cutwright blocks check` (P5.14)",
+      "test": "checking.test.ts > passes cutwright blocks check for intentional overflow and overlap markers; refuses an unmarked layout overflow with a CR-E1104 finding and Fix hint",
       "fixture": "fixtures/blocks/parity/layout-allowed; fixtures/blocks/parity/layout-bad",
       "evidence": "passing layout check and failing CR-E1104 layout finding with Fix line"
     },
@@ -76,15 +76,15 @@
     {
       "id": "catalog",
       "capability": "`catalog` (words tier; on-device tier with a one-time download)",
-      "home": "`cutroom blocks search` wraps the local words tier; on-device only on opt-in (P5.14)",
-      "test": "authoring.test.ts > searches the catalog offline on the words tier through cutroom blocks search",
+      "home": "`cutwright blocks search` wraps the local words tier; on-device only on opt-in (P5.14)",
+      "test": "authoring.test.ts > searches the catalog offline on the words tier through cutwright blocks search",
       "fixture": "temporary workspace with recorded process output",
       "evidence": "parsed words-tier result and telemetry-off environment"
     },
     {
       "id": "add",
       "capability": "`add` (blocks and components)",
-      "home": "`cutroom blocks add` installs blocks and components; components serve as caption styles and cue effects (P5.01, P5.13, P5.14)",
+      "home": "`cutwright blocks add` installs blocks and components; components serve as caption styles and cue effects (P5.01, P5.13, P5.14)",
       "test": "authoring.test.ts > accepts a registry component from addRegistryBlock as a component; mounts a registry caption component and cue effect in a generated page",
       "fixture": "fixtures/blocks/registry/caption-pop; fixtures/blocks/registry/camera-shake",
       "evidence": "added component manifest; rendered still and distinct prefixed effect ids"
@@ -101,14 +101,14 @@
       "id": "lint",
       "capability": "`lint` (including Persian, Arabic and Urdu letters split into one element each; GSAP tweens past a segment's end; RTL word rows without dir or direction; `setTimeout`/`setInterval` in compositions)",
       "home": "`blocks lint` refuses nondeterministic APIs and wraps HyperFrames lint (P5.02, P5.14)",
-      "test": "checking.test.ts > maps cutroom blocks lint findings for nondeterministic code",
+      "test": "checking.test.ts > maps cutwright blocks lint findings for nondeterministic code",
       "fixture": "fixtures/blocks/parity/lint-bad",
-      "evidence": "cutroom finding CR-E6102 with a seeded-random fix hint"
+      "evidence": "cutwright finding CR-E6102 with a seeded-random fix hint"
     },
     {
       "id": "check",
       "capability": "`check` (lint, runtime, layout, contrast, `sweep_static`, unmounted compositions, final resting frame, edge-cropped text pills, SVG strokes across labels, text over faces)",
-      "home": "`blocks check` maps HyperFrames check findings onto Cutroom findings carrying the `Fix:` line (P5.14)",
+      "home": "`blocks check` maps HyperFrames check findings onto Cutwright findings carrying the `Fix:` line (P5.14)",
       "test": "checking.test.ts > maps a check failure to a finding with the Fix line",
       "fixture": "fixtures/blocks/parity/lint-bad",
       "evidence": "mapped CR-E1104 finding with `Fix:` hint and HyperFrames rule code"
@@ -116,8 +116,8 @@
     {
       "id": "snapshot",
       "capability": "`snapshot` (`--at`, `--range`, `--composition`, `--elements`, `--zoom`, `--angle`, `--against`, single HTML file)",
-      "home": "Block stills through `cutroom blocks dev --snapshot`; `--elements` feeds QA (P5.14)",
-      "test": "transitions-snapshot.test.ts > captures a snapshot still through cutroom blocks dev and matches its golden",
+      "home": "Block stills through `cutwright blocks dev --snapshot`; `--elements` feeds QA (P5.14)",
+      "test": "transitions-snapshot.test.ts > captures a snapshot still through cutwright blocks dev and matches its golden",
       "fixture": "fixtures/blocks/parity/golden-card",
       "evidence": "golden still compared at PSNR >= 45 dB"
     },
@@ -131,11 +131,11 @@
     },
     {
       "id": "telemetry",
-      "capability": "`telemetry`, `feedback`, `events` (off in Cutroom)",
+      "capability": "`telemetry`, `feedback`, `events` (off in Cutwright)",
       "home": "Telemetry and feedback switches forced in every call, checked by doctor (P5.12)",
-      "test": "telemetry.test.ts > switches telemetry off in the pinned CLI and passes the doctor check; passes Cutroom telemetry switches to HyperFrames CLI children",
+      "test": "telemetry.test.ts > switches telemetry off in the pinned CLI and passes the doctor check; passes Cutwright telemetry switches to HyperFrames CLI children",
       "fixture": "pinned HyperFrames CLI telemetry status",
-      "evidence": "doctor telemetry check passes through Cutroom; child environment carries HYPERFRAMES_NO_TELEMETRY=1 and DO_NOT_TRACK=1"
+      "evidence": "doctor telemetry check passes through Cutwright; child environment carries HYPERFRAMES_NO_TELEMETRY=1 and DO_NOT_TRACK=1"
     }
   ]
 }

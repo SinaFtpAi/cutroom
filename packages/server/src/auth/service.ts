@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
-import { CutroomError, finding } from '@cutroom/core';
-import type { ProjectRole } from '@cutroom/schema';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { ProjectRole } from '@cutwright/schema';
 
 import { hashPassword, verifyPassword } from './password.js';
 import { USER_EXISTS_CODE } from './store.js';
@@ -16,7 +16,7 @@ import type { AccountStore, UserRecord } from './store.js';
 export const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 /** Name of the session cookie set at sign-in. */
-export const SESSION_COOKIE_NAME = 'cutroom_session';
+export const SESSION_COOKIE_NAME = 'cutwright_session';
 
 /** Header mutating requests send the session CSRF secret in. */
 export const CSRF_HEADER_NAME = 'x-csrf-token';
@@ -156,12 +156,12 @@ export function toPublicUser(user: UserRecord): PublicUser {
 /**
  * Builds the one sign-in failure error every reason shares, so a
  * response never reveals whether a name exists or is disabled (the
- * `AuthProvider` contract in `@cutroom/core` states the same rule).
+ * `AuthProvider` contract in `@cutwright/core` states the same rule).
  *
  * @returns The error to throw at the auth boundary.
  */
-function loginFailedError(): CutroomError {
-  return new CutroomError(finding(LOGIN_FAILED_CODE));
+function loginFailedError(): CutwrightError {
+  return new CutwrightError(finding(LOGIN_FAILED_CODE));
 }
 
 /**
@@ -209,7 +209,7 @@ export class AuthService {
    *
    * @param input - Name, display name, plaintext password, role, admin.
    * @returns The stored record, hash included for the caller (the CLI).
-   * @throws {CutroomError} `CR-E9508` when the name is taken.
+   * @throws {CutwrightError} `CR-E9508` when the name is taken.
    */
   async createUser(input: CreateUserInput): Promise<UserRecord> {
     // Fast path only: hashing below awaits, and another process never
@@ -217,7 +217,7 @@ export class AuthService {
     // insert time and throws the same CR-E9508 for a racing creation.
     const existing = await this.store.findUserByName(input.name);
     if (existing !== undefined) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(USER_EXISTS_CODE, {
           message: `User ${input.name} already exists.`,
           data: { name: input.name },
@@ -253,12 +253,12 @@ export class AuthService {
    *
    * @param userId - Account to update.
    * @param password - The new plaintext password.
-   * @throws {CutroomError} `CR-E9507` when the id does not exist.
+   * @throws {CutwrightError} `CR-E9507` when the id does not exist.
    */
   async setPassword(userId: string, password: string): Promise<void> {
     const user = await this.store.findUserById(userId);
     if (user === undefined) {
-      throw new CutroomError(finding(USER_NOT_FOUND_CODE, { data: { userId } }));
+      throw new CutwrightError(finding(USER_NOT_FOUND_CODE, { data: { userId } }));
     }
     await this.store.setPasswordHash(userId, await hashPassword(password));
     await this.store.deleteSessionsForUser(userId);
@@ -269,12 +269,12 @@ export class AuthService {
    *
    * @param name - Sign-in name to update.
    * @param password - The new plaintext password.
-   * @throws {CutroomError} `CR-E9507` when the name does not exist.
+   * @throws {CutwrightError} `CR-E9507` when the name does not exist.
    */
   async setPasswordByName(name: string, password: string): Promise<void> {
     const user = await this.store.findUserByName(name);
     if (user === undefined) {
-      throw new CutroomError(finding(USER_NOT_FOUND_CODE, { data: { name } }));
+      throw new CutwrightError(finding(USER_NOT_FOUND_CODE, { data: { name } }));
     }
     await this.setPassword(user.id, password);
   }
@@ -285,12 +285,12 @@ export class AuthService {
    *
    * @param userId - Account to update.
    * @param disabled - True to disable, false to re-enable.
-   * @throws {CutroomError} `CR-E9507` when the id does not exist.
+   * @throws {CutwrightError} `CR-E9507` when the id does not exist.
    */
   async setUserDisabled(userId: string, disabled: boolean): Promise<void> {
     const user = await this.store.findUserById(userId);
     if (user === undefined) {
-      throw new CutroomError(finding(USER_NOT_FOUND_CODE, { data: { userId } }));
+      throw new CutwrightError(finding(USER_NOT_FOUND_CODE, { data: { userId } }));
     }
     await this.store.setUserDisabledAt(userId, disabled ? this.#now() : null);
     if (disabled) {
@@ -306,14 +306,14 @@ export class AuthService {
    * @param password - Plaintext password offered.
    * @param clientKey - Rate-limit key (the caller's address).
    * @returns The session token, CSRF secret and public view.
-   * @throws {CutroomError} `CR-E9504` when locked out, `CR-E9503` otherwise.
+   * @throws {CutwrightError} `CR-E9504` when locked out, `CR-E9503` otherwise.
    */
   async login(name: string, password: string, clientKey: string): Promise<LoginResult> {
     const lockKey = `${clientKey}\n${name}`;
     this.#pruneFailures(lockKey);
     const failures = this.#failuresByClient.get(lockKey) ?? [];
     if (failures.length >= this.#loginMaxAttempts) {
-      throw new CutroomError(finding(LOGIN_RATE_LIMITED_CODE, { data: { name } }));
+      throw new CutwrightError(finding(LOGIN_RATE_LIMITED_CODE, { data: { name } }));
     }
     // Reserve this attempt's failure slot before the first await, so
     // parallel attempts consume the lockout budget instead of all

@@ -5,10 +5,18 @@ import { join } from 'node:path';
 
 import { z } from 'zod';
 
-import { NodeKindRegistry, canonicalJson, executePlan, outputAssetKey } from '@cutroom/core';
-import type { Asset, Logger, NodeContext, NodeKind, NodeSpec, Plan, PortType } from '@cutroom/core';
-import { failureDecision } from '@cutroom/db';
-import type { FailJobResult, JobPool, JobRow, ReclaimResult } from '@cutroom/db';
+import { NodeKindRegistry, canonicalJson, executePlan, outputAssetKey } from '@cutwright/core';
+import type {
+  Asset,
+  Logger,
+  NodeContext,
+  NodeKind,
+  NodeSpec,
+  Plan,
+  PortType,
+} from '@cutwright/core';
+import { failureDecision } from '@cutwright/db';
+import type { FailJobResult, JobPool, JobRow, ReclaimResult } from '@cutwright/db';
 
 import type { WorkerJobExecutor, WorkerNodeOutcome, WorkerSchedulerPort } from '../src/index.js';
 
@@ -360,7 +368,7 @@ function fakeKind(
  * @returns The directory.
  */
 export async function makeEditDir(): Promise<string> {
-  return await mkdtemp(join(tmpdir(), 'cutroom-worker-edit-'));
+  return await mkdtemp(join(tmpdir(), 'cutwright-worker-edit-'));
 }
 
 /**

@@ -3,17 +3,17 @@ import { mkdir, rename, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import {
-  CutroomError,
+  CutwrightError,
   FileLocks,
   finding,
   frameToSeconds,
   rateFromFps,
   secondsToFrame,
   toFrame,
-} from '@cutroom/core';
-import type { Finding, Rate } from '@cutroom/core';
-import { probeMedia, run } from '@cutroom/media';
-import { readMeasuredTimeline, timelineVideoSpans } from '@cutroom/nodes';
+} from '@cutwright/core';
+import type { Finding, Rate } from '@cutwright/core';
+import { probeMedia, run } from '@cutwright/media';
+import { readMeasuredTimeline, timelineVideoSpans } from '@cutwright/nodes';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { decodeThreadsArgs, resolveFinalGeneration } from '../render.js';
@@ -216,7 +216,7 @@ function resolveAtValue(
 }
 
 /**
- * Runs `cutroom stills [path] --at <time|frame|cut|anchor>...`:
+ * Runs `cutwright stills [path] --at <time|frame|cut|anchor>...`:
  * captures one PNG per resolved frame from the rendered final (the
  * published generation resolved once) into `renders/stills/`,
  * atomically. This
@@ -276,7 +276,7 @@ export async function stillsCommand(
       findings: [
         finding(PATH_NOT_FOUND_CODE, {
           message: `No rendered final found at ${finalPath}.`,
-          hint: `Run cutroom run ${editDir} first so a rendered final exists.`,
+          hint: `Run cutwright run ${editDir} first so a rendered final exists.`,
           location: { file: finalPath },
           data: { path: finalPath },
         }),
@@ -327,7 +327,7 @@ export async function stillsCommand(
       findings: [
         finding(INVALID_MEDIA_CODE, {
           message: `No measured timeline found at ${measuredTimelinePath}.`,
-          hint: `Run cutroom run ${editDir} first so the measured timeline sits beside the final, then capture cut and anchor stills again.`,
+          hint: `Run cutwright run ${editDir} first so the measured timeline sits beside the final, then capture cut and anchor stills again.`,
           location: { file: measuredTimelinePath },
           data: { path: measuredTimelinePath, reason: 'missing-measured-timeline' },
         }),
@@ -361,7 +361,7 @@ export async function stillsCommand(
           ),
         }));
     } catch (error) {
-      if (error instanceof CutroomError) {
+      if (error instanceof CutwrightError) {
         return { command, findings: [error.finding] };
       }
       throw error;
@@ -381,7 +381,7 @@ export async function stillsCommand(
         ...probe.findings,
         finding(INVALID_MEDIA_CODE, {
           message: `The final video frame rate could not be read: ${finalPath}.`,
-          hint: 'Check the final is a complete media file, or re-render it with cutroom run, then run again.',
+          hint: 'Check the final is a complete media file, or re-render it with cutwright run, then run again.',
           location: { file: finalPath },
           data: { path: finalPath, reason: 'unknown-frame-rate' },
         }),
@@ -447,7 +447,7 @@ export async function stillsCommand(
       context.signal ?? new AbortController().signal,
     );
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { command, findings: [error.finding] };
     }
     throw error;
@@ -486,7 +486,7 @@ export async function stillsCommand(
         await rename(tempPath, outputPath);
       } catch (error) {
         await rm(tempPath, { force: true }).catch(() => undefined);
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           return { command, findings: [error.finding] };
         }
         const detail = error instanceof Error ? error.message : String(error);

@@ -1,6 +1,6 @@
 import type { FastifyReply } from 'fastify';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 
 import type { RouteDefinition } from '../routes/route-table.js';
 import { SYNC_EVENT_CONFLICT_CODE } from '../sync/store.js';
@@ -74,7 +74,7 @@ export async function handleIssueEventCreate(
 ): Promise<FastifyReply> {
   const { id: clientId, edit, run, data, ...fields } = body;
   // Audit B2: a non-UUID edit/run (an edit folder path from
-  // `cutroom report --edit <dir>`) is preserved in `data` and omitted
+  // `cutwright report --edit <dir>`) is preserved in `data` and omitted
   // from the id columns, so one such line cannot fail the push.
   const preservedData: Record<string, unknown> = { ...(data ?? {}) };
   let editId: string | undefined;
@@ -106,7 +106,7 @@ export async function handleIssueEventCreate(
       ...(clientId !== undefined ? { id: clientId } : {}),
     });
   } catch (error) {
-    if (error instanceof CutroomError && error.finding.code === SYNC_EVENT_CONFLICT_CODE) {
+    if (error instanceof CutwrightError && error.finding.code === SYNC_EVENT_CONFLICT_CODE) {
       return sendEnvelope(reply, 409, route.id, undefined, [error.finding], startedAtMs);
     }
     throw error;
@@ -148,7 +148,7 @@ export async function handleFeedbackEventCreate(
       ...(clientId !== undefined ? { id: clientId } : {}),
     });
   } catch (error) {
-    if (error instanceof CutroomError && error.finding.code === SYNC_EVENT_CONFLICT_CODE) {
+    if (error instanceof CutwrightError && error.finding.code === SYNC_EVENT_CONFLICT_CODE) {
       return sendEnvelope(reply, 409, route.id, undefined, [error.finding], startedAtMs);
     }
     throw error;
@@ -180,7 +180,7 @@ export class DefaultIntakeUploadStore extends IntakeUploadStore {
     try {
       return await super.update(tusId, patch);
     } catch (error) {
-      if (error instanceof CutroomError && error.finding.code === INTAKE_REFUSED_CODE) {
+      if (error instanceof CutwrightError && error.finding.code === INTAKE_REFUSED_CODE) {
         return this.getByTusId(tusId);
       }
       throw error;

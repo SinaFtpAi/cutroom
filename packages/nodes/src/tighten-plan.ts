@@ -1,6 +1,6 @@
-import { CutroomError, finding, frameToSeconds, secondsToFrame, toFrame } from '@cutroom/core';
-import type { Rate } from '@cutroom/core';
-import { EDGE_LEAD_SECONDS, EDGE_OUT_GUARD_SECONDS } from '@cutroom/media';
+import { CutwrightError, finding, frameToSeconds, secondsToFrame, toFrame } from '@cutwright/core';
+import type { Rate } from '@cutwright/core';
+import { EDGE_LEAD_SECONDS, EDGE_OUT_GUARD_SECONDS } from '@cutwright/media';
 
 import type {
   TightenGapRange,
@@ -29,8 +29,8 @@ export function tightenFailure(
   message: string,
   hint: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding(code, { message, hint, data }));
+): CutwrightError {
+  return new CutwrightError(finding(code, { message, hint, data }));
 }
 
 /**
@@ -65,7 +65,7 @@ export function frameOfSeconds(
  *
  * @param range - Range to check.
  * @param label - Range name for messages, such as `gapFrames`.
- * @throws {CutroomError} `CR-E3003` for a non-integer, negative or
+ * @throws {CutwrightError} `CR-E3003` for a non-integer, negative or
  *   inverted range.
  */
 export function assertGapRange(range: TightenGapRange, label: string): void {
@@ -138,7 +138,7 @@ export function mapPieceOffset(
  *
  * @param input - Segments, reel-mapped words, speech spans and ranges.
  * @returns The renderable actions, placed pieces, retimed words and rows.
- * @throws {CutroomError} `CR-E3003` for an invalid range, segment
+ * @throws {CutwrightError} `CR-E3003` for an invalid range, segment
  *   span or tempo, overlapping segments, a segment without measured
  *   speech, or a realised gap the construction failed to keep in range.
  */

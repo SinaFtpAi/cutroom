@@ -1,10 +1,10 @@
 /**
- * Metric extraction and baseline comparison for the Cutroom skill evals
+ * Metric extraction and baseline comparison for the Cutwright skill evals
  * (P14.11). The numbers a release must not fall below are success rate,
  * command count, findings hit and minutes per task and CLI.
  */
 
-/** Regex matching a registered Cutroom finding code in agent output. */
+/** Regex matching a registered Cutwright finding code in agent output. */
 const FINDING_CODE_PATTERN = /CR-[EWI]\d{4}/gu;
 
 /** Regex matching one tool command invocation in JSON event lines. */

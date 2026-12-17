@@ -83,7 +83,7 @@ export interface LevelMeasurement {
  * @param measurement - Duration and level windows of one source file.
  * @param orderedWords - Aligned words in start order.
  * @returns The resolved level measurement, or undefined in span mode.
- * @throws {CutroomError} `CR-E3003` for an invalid level window.
+ * @throws {CutwrightError} `CR-E3003` for an invalid level window.
  */
 export function levelMeasurementFor(
   measurement: Pick<
@@ -269,7 +269,7 @@ export function checkLevelSegment(
  * @param segments - Segment edge pairs to prove.
  * @param measurementsBySourcePath - Measurement per source file path.
  * @returns Every violation found, in segment order (in before out).
- * @throws {CutroomError} `CR-E3003` when a segment has no
+ * @throws {CutwrightError} `CR-E3003` when a segment has no
  *   measurement or invalid times, or a word or duration is invalid.
  */
 export function checkEdgeSilence(
@@ -395,5 +395,5 @@ export function checkEdgeSilence(
  * @param clipDurationSeconds - Clip duration in seconds.
  * @param fadeSeconds - Fade length in seconds; defaults to {@link JOIN_FADE_SECONDS}, 0 builds no fade.
  * @returns Filter text such as `afade=t=in:d=0.008,afade=t=out:st=1.992:d=0.008`, or '' for no fade.
- * @throws {CutroomError} `CR-E3003` for a non-positive duration or a negative fade.
+ * @throws {CutwrightError} `CR-E3003` for a non-positive duration or a negative fade.
  */

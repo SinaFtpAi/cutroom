@@ -64,7 +64,7 @@ export interface StagingConfig {
 
 /**
  * Reads and validates the staging soak configuration from environment
- * variables. The runner refuses to start unless `CUTROOM_SOAK_STAGING=1`
+ * variables. The runner refuses to start unless `CUTWRIGHT_SOAK_STAGING=1`
  * names an explicit staging VM run and the database URL variable named
  * by the factory config is populated.
  *
@@ -73,42 +73,42 @@ export interface StagingConfig {
  * @throws {Error} When the run is not explicitly confirmed or paths are missing.
  */
 export function stagingConfigFromEnv(env: NodeJS.ProcessEnv): StagingConfig {
-  if (env.CUTROOM_SOAK_STAGING !== '1') {
+  if (env.CUTWRIGHT_SOAK_STAGING !== '1') {
     throw new Error(
-      'Refusing staging soak: set CUTROOM_SOAK_STAGING=1 only on the staging VM row S run.',
+      'Refusing staging soak: set CUTWRIGHT_SOAK_STAGING=1 only on the staging VM row S run.',
     );
   }
-  const factoryConfig = env.CUTROOM_SOAK_FACTORY_CONFIG;
+  const factoryConfig = env.CUTWRIGHT_SOAK_FACTORY_CONFIG;
   if (factoryConfig === undefined || factoryConfig === '') {
-    throw new Error('CUTROOM_SOAK_FACTORY_CONFIG must name the staging factory.yaml file.');
+    throw new Error('CUTWRIGHT_SOAK_FACTORY_CONFIG must name the staging factory.yaml file.');
   }
-  const databaseUrlName = env.CUTROOM_SOAK_DATABASE_URL_ENV ?? 'CUTROOM_DATABASE_URL';
+  const databaseUrlName = env.CUTWRIGHT_SOAK_DATABASE_URL_ENV ?? 'CUTWRIGHT_DATABASE_URL';
   const databaseUrl = env[databaseUrlName];
   if (databaseUrl === undefined || databaseUrl === '') {
     throw new Error(`Environment variable ${databaseUrlName} must carry the staging database URL.`);
   }
   const workspaceDir = resolve(
-    env.CUTROOM_SOAK_WORKSPACE_DIR ?? join(REPO_ROOT, '.tmp', 'soak-staging-workspace'),
+    env.CUTWRIGHT_SOAK_WORKSPACE_DIR ?? join(REPO_ROOT, '.tmp', 'soak-staging-workspace'),
   );
   const stateDir = resolve(
-    env.CUTROOM_SOAK_STATE_DIR ?? join(REPO_ROOT, '.tmp', 'soak-staging-state'),
+    env.CUTWRIGHT_SOAK_STATE_DIR ?? join(REPO_ROOT, '.tmp', 'soak-staging-state'),
   );
   const reportPath = resolve(
-    env.CUTROOM_SOAK_REPORT ?? join(REPO_ROOT, 'plan', 'reviews', 'P14-soak.md'),
+    env.CUTWRIGHT_SOAK_REPORT ?? join(REPO_ROOT, 'plan', 'reviews', 'P14-soak.md'),
   );
-  const durationRaw = Number(env.CUTROOM_SOAK_HOURS ?? String(SOAK_CONSTANTS.durationHours));
+  const durationRaw = Number(env.CUTWRIGHT_SOAK_HOURS ?? String(SOAK_CONSTANTS.durationHours));
   if (!Number.isFinite(durationRaw) || durationRaw <= 0) {
-    throw new Error('CUTROOM_SOAK_HOURS must be a positive number of hours.');
+    throw new Error('CUTWRIGHT_SOAK_HOURS must be a positive number of hours.');
   }
-  const hourMsRaw = Number(env.CUTROOM_SOAK_HOUR_MS ?? '3600000');
+  const hourMsRaw = Number(env.CUTWRIGHT_SOAK_HOUR_MS ?? '3600000');
   if (!Number.isFinite(hourMsRaw) || hourMsRaw <= 0) {
     throw new Error(
-      'CUTROOM_SOAK_HOUR_MS must be a positive wall-clock duration per simulated hour.',
+      'CUTWRIGHT_SOAK_HOUR_MS must be a positive wall-clock duration per simulated hour.',
     );
   }
-  const portRaw = Number(env.CUTROOM_SOAK_PORT ?? '4310');
+  const portRaw = Number(env.CUTWRIGHT_SOAK_PORT ?? '4310');
   if (!Number.isInteger(portRaw) || portRaw < 1 || portRaw > 65535) {
-    throw new Error('CUTROOM_SOAK_PORT must be a TCP port number.');
+    throw new Error('CUTWRIGHT_SOAK_PORT must be a TCP port number.');
   }
   return {
     stagingConfirmed: true,
@@ -472,8 +472,8 @@ export class StagingProcesses {
         cwd: REPO_ROOT,
         env: {
           ...process.env,
-          CUTROOM_DATABASE_URL: this.#config.databaseUrl,
-          CUTROOM_STATE_DIR: this.#config.stateDir,
+          CUTWRIGHT_DATABASE_URL: this.#config.databaseUrl,
+          CUTWRIGHT_STATE_DIR: this.#config.stateDir,
         },
         stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
       },
@@ -1203,7 +1203,7 @@ async function collectQueueEvidence(input: {
  * station service, real media node runs, scripted operators, worker
  * kills every two hours, a pressure window, one server restart with
  * `Last-Event-ID` SSE replay, and the ten row S checks evaluated into
- * the review markdown. Refuses to run unless `CUTROOM_SOAK_STAGING=1`.
+ * the review markdown. Refuses to run unless `CUTWRIGHT_SOAK_STAGING=1`.
  *
  * @param config - Validated staging configuration.
  * @returns Evaluated staging report and measured evidence.

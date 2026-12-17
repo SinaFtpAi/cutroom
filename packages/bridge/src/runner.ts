@@ -1,8 +1,8 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CutroomError, finding, stripUndefinedValues } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { CutwrightError, finding, stripUndefinedValues } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 
 import type { BridgeLogLine, BridgeRequest, BridgeResponse } from './protocol.js';
 import { BRIDGE_PROTOCOL_VERSION, BridgeLogLineSchema, BridgeResponseSchema } from './protocol.js';
@@ -35,7 +35,7 @@ export interface RunBridgeOptions {
   /**
    * Repository root holding `py/tools`; the repo root derived from this
    * file's own location when unset, so a caller in any edit folder (the
-   * normal `cutroom run` case) still resolves the tool project (round
+   * normal `cutwright run` case) still resolves the tool project (round
    * 3, finding 8).
    */
   cwd?: string | undefined;
@@ -220,7 +220,7 @@ export function summarizeStderrTail(stderrTail: readonly string[]): string {
 /**
  * Builds the frozen command that runs one Python tool operation
  * (architecture section 6):
- * `uv run --frozen --project py/tools/<tool> python -m <package>.cutroom_node <operation>`.
+ * `uv run --frozen --project py/tools/<tool> python -m <package>.cutwright_node <operation>`.
  * The Python package name is the tool directory name with hyphens
  * replaced by underscores, so `voice-clean` runs as `voice_clean`.
  *
@@ -239,7 +239,7 @@ export function bridgeToolCommand(tool: string, operation: string): BridgeComman
       `py/tools/${tool}`,
       'python',
       '-m',
-      `${packageName}.cutroom_node`,
+      `${packageName}.cutwright_node`,
       operation,
     ],
   };
@@ -255,20 +255,20 @@ export function bridgeToolCommand(tool: string, operation: string): BridgeComman
  * @param message - One sentence naming what went wrong.
  * @param data - Machine-readable details attached to the finding.
  * @param stderrTail - The tool's captured stderr lines, when any.
- * @returns A `CR-E2001` CutroomError carrying the finding.
+ * @returns A `CR-E2001` CutwrightError carrying the finding.
  */
 function processFailure(
   message: string,
   data: Record<string, unknown>,
   stderrTail?: readonly string[],
-): CutroomError {
+): CutwrightError {
   const detail = stderrTail === undefined ? '' : summarizeStderrTail(stderrTail);
   const fullMessage = detail === '' || message.includes(detail) ? message : `${message} ${detail}`;
   const fullData = detail === '' ? data : { ...data, detail };
   // Every export boundary scrubs secrets: the message and the whole
   // nested data record (raw stderr tails and stdout snippets included).
   const safeData = sanitizeValue(fullData) as Record<string, unknown>;
-  return new CutroomError(
+  return new CutwrightError(
     finding('CR-E2001', { message: redactSecretValues(fullMessage), data: safeData }),
   );
 }
@@ -339,7 +339,7 @@ function hasConsistentExit(
  * the zod boundary schema before its findings or output paths are
  * trusted. A well-formed response is returned as-is, including an
  * `ok: false` tool failure with its findings intact for the caller to
- * route. Protocol-level failures throw a `CutroomError`: timeouts as
+ * route. Protocol-level failures throw a `CutwrightError`: timeouts as
  * `CR-E2002` (constructed directly until Lane A registers the code),
  * and crashes, spawn failures, aborts, unparseable or invalid stdout
  * and exit-code mismatches as `CR-E2001` with the stderr tail in
@@ -347,7 +347,7 @@ function hasConsistentExit(
  *
  * @param options - Tool, operation, request fields and run limits.
  * @returns The validated bridge response from the tool.
- * @throws {CutroomError} `CR-E2002` on timeout; `CR-E2001` on crash,
+ * @throws {CutwrightError} `CR-E2002` on timeout; `CR-E2001` on crash,
  *   spawn failure, abort, invalid stdout or an exit mismatch.
  */
 export async function runBridgeNode(options: RunBridgeOptions): Promise<BridgeResponse> {
@@ -411,7 +411,7 @@ export async function runBridgeNode(options: RunBridgeOptions): Promise<BridgeRe
   if (outcome.timedOut) {
     const detail = summarizeStderrTail(outcome.stderrTail);
     const baseMessage = `Python tool "${options.tool}" operation "${options.operation}" timed out after ${String(timeoutMs)} ms.`;
-    throw new CutroomError({
+    throw new CutwrightError({
       code: 'CR-E2002',
       severity: 'error',
       message: detail === '' ? baseMessage : `${baseMessage} ${detail}`,

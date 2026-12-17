@@ -65,7 +65,7 @@ describe('scripts/test-playbooks.mjs (P11.14)', () => {
   }, 120_000);
 
   it('fails with the missing station named when a playbook is incomplete', () => {
-    const root = mkdtempSync(join(tmpdir(), 'cutroom-playbooks-'));
+    const root = mkdtempSync(join(tmpdir(), 'cutwright-playbooks-'));
     try {
       const folder = join(root, 'formats', 'fixture', 'reel');
       writeTextFile(join(folder, 'preset.yaml'), 'version: 1\ncreator:\n  id: fixture\n');
@@ -90,7 +90,7 @@ describe('scripts/test-playbooks.mjs (P11.14)', () => {
   }, 120_000);
 
   it('fails with a shape error when a station rule has no source', () => {
-    const root = mkdtempSync(join(tmpdir(), 'cutroom-playbooks-'));
+    const root = mkdtempSync(join(tmpdir(), 'cutwright-playbooks-'));
     try {
       const folder = join(root, 'formats', 'fixture', 'reel');
       writeTextFile(join(folder, 'preset.yaml'), 'version: 1\ncreator:\n  id: fixture\n');

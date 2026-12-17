@@ -1,10 +1,10 @@
 [project]
 name = "broll"
 version = "0.1.0"
-description = "Rights-cleared B-roll library index and search for Cutroom edits"
+description = "Rights-cleared B-roll library index and search for Cutwright edits"
 requires-python = ">=3.12"
 dependencies = [
-    "cutroom-py",
+    "cutwright-py",
     "pydantic>=2",
 ]
 
@@ -16,7 +16,7 @@ build-backend = "hatchling.build"
 packages = ["src/broll"]
 
 [tool.uv.sources]
-cutroom-py = { workspace = true }
+cutwright-py = { workspace = true }
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "tests"]

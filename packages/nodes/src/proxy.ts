@@ -1,10 +1,10 @@
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { CutroomError, finding, frameToSeconds } from '@cutroom/core';
-import type { Asset, Frame, NodeContext, NodeKind, Rate } from '@cutroom/core';
-import { isFourKInput, probeMedia, run, scale } from '@cutroom/media';
-import type { MediaProbe } from '@cutroom/media';
+import { CutwrightError, finding, frameToSeconds } from '@cutwright/core';
+import type { Asset, Frame, NodeContext, NodeKind, Rate } from '@cutwright/core';
+import { isFourKInput, probeMedia, run, scale } from '@cutwright/media';
+import type { MediaProbe } from '@cutwright/media';
 import { z } from 'zod';
 
 import {
@@ -112,8 +112,8 @@ function proxyFailure(
   message: string,
   hint: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding(code, { message, hint, data }));
+): CutwrightError {
+  return new CutwrightError(finding(code, { message, hint, data }));
 }
 
 /**
@@ -140,7 +140,7 @@ export function proxyGopForRate(rate: Rate): number {
  *
  * @param options - Input, output, size, quality and probed streams.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} CR-E3003 for an invalid width or CRF;
+ * @throws {CutwrightError} CR-E3003 for an invalid width or CRF;
  *   CR-E3101 for a zero frame count; CR-E1001 for an invalid frame or
  *   rate (from the time conversion).
  */
@@ -245,7 +245,7 @@ export interface AssertProxyOutputOptions {
  * disagree, so tests drive this guard directly.
  *
  * @param options - Output, source, expectations and the probed proxy.
- * @throws {CutroomError} CR-E3101 when frames, codec or width disagree.
+ * @throws {CutwrightError} CR-E3101 when frames, codec or width disagree.
  */
 export function assertProxyOutput(options: AssertProxyOutputOptions): void {
   const actualFrames = Number(options.outputProbe.durationFrames);
@@ -372,10 +372,10 @@ export function createProxyNode(): NodeKind<ProxyParams, { video: 'video' }> {
       } catch (error) {
         await rm(tempPath, { force: true }).catch(() => undefined);
         await rm(outputPath, { force: true }).catch(() => undefined);
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           throw error;
         }
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not write the proxy output file: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',
@@ -391,7 +391,7 @@ export function createProxyNode(): NodeKind<ProxyParams, { video: 'video' }> {
       try {
         ({ sha256, bytes } = await hashFileSha256(outputPath));
       } catch (error) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not read the finished proxy output: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',

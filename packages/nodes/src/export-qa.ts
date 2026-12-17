@@ -1,16 +1,16 @@
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
-import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
-import { EXPORT_QA_MEMORY_MB, checkExportQa, checkSoundQa } from '@cutroom/qa';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Asset, NodeContext, NodeKind } from '@cutwright/core';
+import { EXPORT_QA_MEMORY_MB, checkExportQa, checkSoundQa } from '@cutwright/qa';
 import type {
   ExportQaOptions,
   ExportQaResult,
   ExportQaTarget,
   SoundQaOptions,
   SoundQaResult,
-} from '@cutroom/qa';
+} from '@cutwright/qa';
 import { z } from 'zod';
 
 import { hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
@@ -40,7 +40,7 @@ const EXPORT_QA_NODE_VERSION = '3' as const;
  * chain the preset declares, the chain the run applied, and whether
  * the preset mandates the raw mic and forbids enhancers. The node
  * records this declaration in its report and fails a silent swap or a
- * forbidden enhancer through `@cutroom/qa`'s sound QA.
+ * forbidden enhancer through `@cutwright/qa`'s sound QA.
  */
 export const VoiceChainParamsSchema = z.strictObject({
   declared: z
@@ -65,7 +65,7 @@ export type VoiceChainParams = z.infer<typeof VoiceChainParamsSchema>;
  * the compiler emits from the preset: 1080x1920, 30 fps, yuv420p,
  * H.264/AAC 48 kHz stereo, -14 LUFS within 1 LU and true peak at most
  * -1 dBTP. Colour tags, square pixels and the 0.5 s head/tail windows
- * use the default gate values inside `@cutroom/qa`. The additive
+ * use the default gate values inside `@cutwright/qa`. The additive
  * `voiceChain` and `rawVoicePath` params turn on the P6.12 voice chain
  * lock and numeric sound quality checks, recording the chain in the
  * report asset.
@@ -178,7 +178,7 @@ export function createExportQaNode(
     async execute(ctx: NodeContext<ExportQaParams>): Promise<Record<'report', Asset>> {
       const video = ctx.inputs.video;
       if (video === undefined) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E7000', {
             message: 'The export-qa node has no video input.',
             hint: 'Connect the finished video asset to the video input of the export-qa node.',
@@ -248,7 +248,7 @@ export function createExportQaNode(
       } catch (error) {
         await rm(temporaryPath, { force: true }).catch(() => undefined);
         const detail = error instanceof Error ? error.message : String(error);
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E8004', {
             message: `Could not write the export QA report to ${reportPath}: ${detail}.`,
             hint: 'Check that the run folder is writable and has enough free space, then run again.',

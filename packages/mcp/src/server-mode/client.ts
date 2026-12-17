@@ -1,9 +1,9 @@
-import { CutroomError, EnvelopeSchema, finding } from '@cutroom/core';
+import { CutwrightError, EnvelopeSchema, finding } from '@cutwright/core';
 
 import type { CommandEnvelope } from '../runner.js';
 
 /** Environment variable carrying the server session token (never printed). */
-export const CUTROOM_TOKEN_ENV = 'CUTROOM_TOKEN';
+export const CUTWRIGHT_TOKEN_ENV = 'CUTWRIGHT_TOKEN';
 
 /** One HTTP request a server-mode tool may make, as data. */
 export interface ServerModeRequest {
@@ -86,7 +86,7 @@ const NOTE_POST_PATTERN = /^\/api\/stations\/[^/]+\/notes$/u;
  * different path could not reach a station-changing route.
  *
  * @param request - Method and path to check.
- * @throws CutroomError with `CR-E8104` when the route is not allowed.
+ * @throws CutwrightError with `CR-E8104` when the route is not allowed.
  */
 export function assertServerModeRequestAllowed(request: ServerModeRequest): void {
   const pathWithoutQuery = request.path.split('?')[0] ?? request.path;
@@ -97,7 +97,7 @@ export function assertServerModeRequestAllowed(request: ServerModeRequest): void
   if (isRead || isNotePost) {
     return;
   }
-  throw new CutroomError(
+  throw new CutwrightError(
     finding('CR-E8104', {
       message: `Server-mode tools may not call ${request.method} ${pathWithoutQuery}: that route is not allowed.`,
       hint: 'Call a read or note tool instead; approving, redoing and direct changes stay in the app.',
@@ -120,7 +120,7 @@ export function assertServerModeRequestAllowed(request: ServerModeRequest): void
 function serverRequestFinding(baseUrl: string, path: string, detail: string) {
   return finding('CR-E8104', {
     message: `${detail} (${baseUrl}${path}).`,
-    hint: `Start the server with cutroom serve --dev, check the --server address, and set ${CUTROOM_TOKEN_ENV} for the session token; then call the tool again.`,
+    hint: `Start the server with cutwright serve --dev, check the --server address, and set ${CUTWRIGHT_TOKEN_ENV} for the session token; then call the tool again.`,
     data: { path },
   });
 }
@@ -167,15 +167,15 @@ export function createServerModeClient(options: ServerModeClientOptions): Server
         ...(signal !== undefined ? { signal } : {}),
       });
     } catch {
-      throw new CutroomError(
-        serverRequestFinding(baseUrl, serverRequest.path, 'Could not reach the Cutroom server'),
+      throw new CutwrightError(
+        serverRequestFinding(baseUrl, serverRequest.path, 'Could not reach the Cutwright server'),
       );
     }
     let raw: unknown;
     try {
       raw = await response.json();
     } catch {
-      throw new CutroomError(
+      throw new CutwrightError(
         serverRequestFinding(
           baseUrl,
           serverRequest.path,
@@ -185,7 +185,7 @@ export function createServerModeClient(options: ServerModeClientOptions): Server
     }
     const parsed = EnvelopeSchema.safeParse(raw);
     if (!parsed.success) {
-      throw new CutroomError(
+      throw new CutwrightError(
         serverRequestFinding(
           baseUrl,
           serverRequest.path,

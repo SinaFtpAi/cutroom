@@ -1,5 +1,5 @@
 {
-  "name": "@cutroom/sample-theme",
+  "name": "@cutwright/sample-theme",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -8,6 +8,6 @@
   },
   "description": "Sample theme extension: light tokens with passing contrast behind the section 19 Theme contract.",
   "dependencies": {
-    "@cutroom/extension-api": "workspace:*"
+    "@cutwright/extension-api": "workspace:*"
   }
 }

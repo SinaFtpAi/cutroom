@@ -232,9 +232,7 @@ class Section:
             raise ConfigError(f"{where or 'takes.yaml'} must be a mapping")
         for name in value:
             if str(name) not in allowed:
-                raise ConfigError(
-                    f"{self._path_of(where, str(name))} is not a known field"
-                )
+                raise ConfigError(f"{self._path_of(where, str(name))} is not a known field")
         self._values: dict[object, object] = value
         self._where = where
 
@@ -309,9 +307,7 @@ class Section:
             raise ConfigError(f"{self.path(name)} must match {pattern.pattern}")
         return value
 
-    def number(
-        self, name: str, *, default: float | None = None, minimum: float = 0.0
-    ) -> float:
+    def number(self, name: str, *, default: float | None = None, minimum: float = 0.0) -> float:
         """Return a number field as a float.
 
         Args:
@@ -378,9 +374,7 @@ class Section:
             raise ConfigError(f"{self.path(name)} must be true or false")
         return value
 
-    def items(
-        self, name: str, *, required: bool = True, minimum: int = 0
-    ) -> list[object]:
+    def items(self, name: str, *, required: bool = True, minimum: int = 0) -> list[object]:
         """Return a list field.
 
         Args:
@@ -438,9 +432,7 @@ class ConfigLoader:
         try:
             text = resolved.read_text(encoding=ENCODING)
         except OSError as error:
-            raise ConfigError(
-                f"cannot read {resolved}: {error.strerror or error}"
-            ) from error
+            raise ConfigError(f"cannot read {resolved}: {error.strerror or error}") from error
         try:
             raw: object = yaml.safe_load(text)
         except yaml.YAMLError as error:
@@ -480,9 +472,7 @@ class ConfigLoader:
             section = Section(item, where, LINE_FIELDS)
             line_id = section.identifier("id", LINE_ID_PATTERN)
             if line_id in seen:
-                raise ConfigError(
-                    f"{where}.id: the line id {line_id} is used more than once"
-                )
+                raise ConfigError(f"{where}.id: the line id {line_id} is used more than once")
             seen.add(line_id)
             lines.append(
                 Line(
@@ -552,9 +542,7 @@ class ConfigLoader:
             section = Section(item, where, QUESTION_FIELDS)
             question_id = section.text("id", pattern=SLUG_PATTERN)
             if question_id in seen:
-                raise ConfigError(
-                    f"{where}.id: the question id {question_id} is used twice"
-                )
+                raise ConfigError(f"{where}.id: the question id {question_id} is used twice")
             seen.add(question_id)
             multi = section.flag("multi")
             options = self._options(
@@ -562,8 +550,7 @@ class ConfigLoader:
             )
             if not multi and sum(option.pick for option in options) > 1:
                 raise ConfigError(
-                    f"{where}.options: only one option can have pick: true "
-                    "unless multi is true"
+                    f"{where}.options: only one option can have pick: true unless multi is true"
                 )
             questions.append(
                 Question(
@@ -595,9 +582,7 @@ class ConfigLoader:
             section = Section(item, option_where, OPTION_FIELDS)
             option_id = section.text("id", pattern=SLUG_PATTERN)
             if option_id in seen:
-                raise ConfigError(
-                    f"{option_where}.id: the option id {option_id} is used twice"
-                )
+                raise ConfigError(f"{option_where}.id: the option id {option_id} is used twice")
             seen.add(option_id)
             options.append(
                 Option(

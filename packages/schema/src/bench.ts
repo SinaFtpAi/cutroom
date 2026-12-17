@@ -7,7 +7,7 @@ import { IdSchema, PathSchema, SecondsSchema, VersionSchema } from './common.js'
  * `bench/fixtures.yaml` and the measured report of
  * `bench/<host>.json`. The report entry fields use the canonical
  * camelCase names task P8.01 already reads (`wallTimeSeconds` and
- * friends), so a report written by `cutroom bench` resolves engines
+ * friends), so a report written by `cutwright bench` resolves engines
  * through the P8.01 parser without translation.
  */
 
@@ -18,7 +18,9 @@ import { IdSchema, PathSchema, SecondsSchema, VersionSchema } from './common.js'
  */
 export const BenchFixtureSchema = z
   .strictObject({
-    id: IdSchema.describe('Fixture id used by cutroom bench --fixture, such as talking-head-10s.'),
+    id: IdSchema.describe(
+      'Fixture id used by cutwright bench --fixture, such as talking-head-10s.',
+    ),
     kind: z
       .enum(['manifest', 'synthetic'])
       .describe(
@@ -39,7 +41,7 @@ export const BenchFixtureSchema = z
       'Real-world fixture id from fixtures.manifest.yaml this slice comes from, such as RW-1.',
     ).optional(),
     path: PathSchema.describe(
-      'Media path under the fixtures root for a manifest fixture, resolved by cutroom bench.',
+      'Media path under the fixtures root for a manifest fixture, resolved by cutwright bench.',
     ).optional(),
     manifest_file: z
       .string()
@@ -130,7 +132,7 @@ export type BenchFixture = z.infer<typeof BenchFixtureSchema>;
 
 /**
  * The `bench/fixtures.yaml` file: the versioned list of fixed slices
- * `cutroom bench` runs every selected engine against.
+ * `cutwright bench` runs every selected engine against.
  */
 export const BenchFixturesFileSchema = z
   .strictObject({
@@ -142,7 +144,7 @@ export const BenchFixturesFileSchema = z
       .min(1)
       .describe('Fixed bench fixtures; ids are unique within the list.'),
   })
-  .describe('Fixed bench fixtures cutroom bench runs every selected engine against.')
+  .describe('Fixed bench fixtures cutwright bench runs every selected engine against.')
   .superRefine((file, context) => {
     const seenIds = new Set<string>();
     for (const [index, fixture] of file.fixtures.entries()) {

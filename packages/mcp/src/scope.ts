@@ -2,10 +2,10 @@ import { constants, existsSync, lstatSync, realpathSync } from 'node:fs';
 import { open, readlink } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import { STATION_NAMES, StationNameSchema, loadYaml } from '@cutroom/schema';
-import type { StationName } from '@cutroom/schema';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import { STATION_NAMES, StationNameSchema, loadYaml } from '@cutwright/schema';
+import type { StationName } from '@cutwright/schema';
 
 /** Finding code for a tool path outside the edit the server was scoped to. */
 export const PATH_OUTSIDE_EDIT_CODE = 'CR-E8101';
@@ -48,12 +48,12 @@ export interface EditScope {
  *
  * @param value - Raw `--scope` value, when the user passed one.
  * @returns The station name, or undefined when no value was given.
- * @throws CutroomError with `CR-E8001` when the value is not a station.
+ * @throws CutwrightError with `CR-E8001` when the value is not a station.
  */
 export function parseStationScope(value: string): StationName {
   const parsed = StationNameSchema.safeParse(value);
   if (!parsed.success) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E8001', {
         message: `Unknown station '${value}' in --scope.`,
         hint: `Pass one of: ${STATION_NAMES.join(', ')}.`,
@@ -108,7 +108,7 @@ function canonicalisePath(absolutePath: string): string {
  * @param candidate - Path as the tool call gave it.
  * @param cwd - Folder relative paths resolve against.
  * @returns The canonical absolute path.
- * @throws CutroomError with `CR-E8101` when the path leaves the edit.
+ * @throws CutwrightError with `CR-E8101` when the path leaves the edit.
  */
 export function resolveScopedPath(scope: EditScope, candidate: string, cwd: string): string {
   const resolvedCandidate = isAbsolute(candidate) ? resolve(candidate) : resolve(cwd, candidate);
@@ -120,7 +120,7 @@ export function resolveScopedPath(scope: EditScope, candidate: string, cwd: stri
   if (canonicalCandidate === editDir || canonicalCandidate.startsWith(`${editDir}${sep}`)) {
     return canonicalCandidate;
   }
-  throw new CutroomError(
+  throw new CutwrightError(
     finding(PATH_OUTSIDE_EDIT_CODE, {
       message: `Path ${canonicalCandidate} is outside the scoped edit ${editDir}.`,
       hint: `Pass a path inside ${editDir}, or start the server without --edit.`,

@@ -10,21 +10,21 @@ import { FileSyncEventStore } from '../sync/index.js';
 import { FileVersionStore, VersionService } from '../versions/index.js';
 
 /** Workspace-relative directory holding every local-mode data file. */
-export const LOCAL_STATE_DIR = '.cutroom/local';
+export const LOCAL_STATE_DIR = '.cutwright/local';
 
 /**
  * Resolves the local-mode state directory for one workspace.
  *
  * @param workspaceDir - Workspace root folder.
- * @returns Absolute path of `<workspace>/.cutroom/local`.
+ * @returns Absolute path of `<workspace>/.cutwright/local`.
  */
 export function localStateDirFor(workspaceDir: string): string {
-  return join(resolve(workspaceDir), '.cutroom', 'local');
+  return join(resolve(workspaceDir), '.cutwright', 'local');
 }
 
 /** Options for {@link createLocalServerApp}. */
 export interface LocalServerOptions {
-  /** Workspace root whose `.cutroom/local/` folder holds all state. */
+  /** Workspace root whose `.cutwright/local/` folder holds all state. */
   workspaceDir: string;
   /** Clock injected into services and stores; defaults to wall time. */
   now?: (() => Date) | undefined;
@@ -33,7 +33,7 @@ export interface LocalServerOptions {
 /**
  * Builds the local-mode server app (D-53): one operator, no login, no
  * PostgreSQL, and every durable store file-backed under the workspace's
- * `.cutroom/local/` folder. The app registers the same web routes and
+ * `.cutwright/local/` folder. The app registers the same web routes and
  * station services as server mode; only the storage adapters and the
  * auto-authenticated local owner session differ.
  *

@@ -4,7 +4,7 @@ import tseslint from 'typescript-eslint';
 
 /**
  * Package dependency tiers from `plan/architecture.md` section 2, lowest first.
- * A package may import Cutroom packages from strictly lower tiers only (R-06):
+ * A package may import Cutwright packages from strictly lower tiers only (R-06):
  * `schema` <- `core` <- (`media`, `text`, `bridge`, `db`, `extension-api`) <-
  * (`graphics`, `takes`, `qa`) <- `render` <- `nodes` <- `agents` <- `learn` <-
  * `server` <- (`cli`, `mcp`). `extension-api` sits in the third tier because it
@@ -36,7 +36,7 @@ const ISOLATED_PACKAGES = {
 const ALL_PACKAGES = [...PACKAGE_TIERS.flat(), ...Object.keys(ISOLATED_PACKAGES)];
 
 /**
- * Returns the Cutroom packages that `packageName` may import: every package
+ * Returns the Cutwright packages that `packageName` may import: every package
  * in a strictly lower tier, or the fixed list of an isolated package.
  *
  * @param {string} packageName - Package directory name under `packages/`.
@@ -51,7 +51,7 @@ function allowedPackagesFor(packageName) {
 }
 
 /**
- * Returns the Cutroom packages that `packageName` must never import.
+ * Returns the Cutwright packages that `packageName` must never import.
  *
  * That is every other package it is not allowed to import: the same and
  * higher tiers, and every isolated package.
@@ -69,7 +69,7 @@ function forbiddenPackagesFor(packageName) {
 /**
  * Builds the `no-restricted-imports` rule value for one package.
  *
- * The rule matches the published `@cutroom/<name>` specifier and the
+ * The rule matches the published `@cutwright/<name>` specifier and the
  * relative specifiers that would escape to a sibling package directory,
  * so the direction cannot be bypassed with `../../core/...` imports.
  *
@@ -80,8 +80,8 @@ function directionRuleFor(packageName) {
   const allowedPackages = allowedPackagesFor(packageName);
   const allowedText =
     allowedPackages.length > 0
-      ? allowedPackages.map((candidate) => `@cutroom/${candidate}`).join(', ')
-      : 'no other @cutroom package';
+      ? allowedPackages.map((candidate) => `@cutwright/${candidate}`).join(', ')
+      : 'no other @cutwright package';
   return [
     'error',
     {
@@ -95,14 +95,14 @@ function directionRuleFor(packageName) {
         }).flat();
         return {
           group: [
-            `@cutroom/${forbiddenPackage}`,
-            `@cutroom/${forbiddenPackage}/**`,
+            `@cutwright/${forbiddenPackage}`,
+            `@cutwright/${forbiddenPackage}/**`,
             ...relativeEscapes,
             `**/packages/${forbiddenPackage}/**`,
           ],
           message:
-            `@cutroom/${packageName} may only import ${allowedText} ` +
-            `(plan/architecture.md section 2); @cutroom/${forbiddenPackage} is not below it.`,
+            `@cutwright/${packageName} may only import ${allowedText} ` +
+            `(plan/architecture.md section 2); @cutwright/${forbiddenPackage} is not below it.`,
         };
       }),
     },
@@ -123,8 +123,8 @@ export default tseslint.config(
       '**/.venv/**',
       '**/dist/**',
       '**/coverage/**',
-      '.cutroom/**',
-      '.cutroom-agent/**',
+      '.cutwright/**',
+      '.cutwright-agent/**',
       'playwright-report/**',
       'test-results/**',
       // Direction fixtures deliberately import a forbidden package. They are
@@ -172,7 +172,7 @@ export default tseslint.config(
       'import-x/no-duplicates': 'error',
       // Workspace packages export their TypeScript source directly and are
       // resolved by `tsc` (NodeNext), not by a Node resolver, so this rule
-      // would only report false positives for `@cutroom/*` specifiers.
+      // would only report false positives for `@cutwright/*` specifiers.
       'import-x/no-unresolved': 'off',
       'no-console': 'error',
     },

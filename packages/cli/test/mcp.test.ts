@@ -17,10 +17,10 @@ import { captureCli, repoRoot } from './support.js';
  * @returns The context.
  */
 function contextFor(cwd: string): CommandContext {
-  return { cwd, env: { CUTROOM_WORKSPACE: 'ws' }, repoRoot: cwd };
+  return { cwd, env: { CUTWRIGHT_WORKSPACE: 'ws' }, repoRoot: cwd };
 }
 
-describe('cutroom mcp command', () => {
+describe('cutwright mcp command', () => {
   it('starts the server entry with the edit and station flags', async () => {
     const requests: McpSessionRequest[] = [];
     const outcome = await mcpCommand(
@@ -41,7 +41,7 @@ describe('cutroom mcp command', () => {
     expect(requests[0]?.entry).toBe(join('/work', 'packages', 'mcp', 'src', 'stdio.ts'));
     expect(requests[0]?.args).toEqual(['--edit', resolve('/work/edit'), '--scope', 'captions']);
     expect(requests[0]?.cwd).toBe('/work');
-    expect(requests[0]?.env).toEqual({ CUTROOM_WORKSPACE: 'ws' });
+    expect(requests[0]?.env).toEqual({ CUTWRIGHT_WORKSPACE: 'ws' });
   });
 
   it('passes no flags when no scope was given', async () => {
@@ -112,7 +112,7 @@ describe('cutroom mcp command', () => {
       [
         '--experimental-transform-types',
         '--no-warnings',
-        join(repoRoot, 'packages', 'cli', 'bin', 'cutroom'),
+        join(repoRoot, 'packages', 'cli', 'bin', 'cutwright'),
         'mcp',
         '--edit',
         join(repoRoot, 'examples', 'story-min'),
@@ -148,7 +148,7 @@ describe('cutroom mcp command', () => {
       [
         '--experimental-transform-types',
         '--no-warnings',
-        join(repoRoot, 'packages', 'cli', 'bin', 'cutroom'),
+        join(repoRoot, 'packages', 'cli', 'bin', 'cutwright'),
         'mcp',
         '--server',
         'http://127.0.0.1:4310',

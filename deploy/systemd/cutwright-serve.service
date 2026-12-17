@@ -1,0 +1,19 @@
+[Unit]
+Description=Cutwright factory server (HTTP API and app)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=cutwright
+Group=cutwright
+WorkingDirectory=/srv/cutwright/app/current
+EnvironmentFile=-/etc/cutwright/env
+Environment=CUTWRIGHT_STATE_DIR=/srv/cutwright/state
+ExecStart=/srv/cutwright/app/current/packages/cli/bin/cutwright serve --config /etc/cutwright/factory.yaml
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+Slice=cutwright.slice
+
+[Install]
+WantedBy=multi-user.target

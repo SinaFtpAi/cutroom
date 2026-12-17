@@ -1,22 +1,22 @@
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 
-import { CutroomError, explainPreset, finding, resolvePreset } from '@cutroom/core';
-import type { Finding, PresetExplanation, Resolved } from '@cutroom/core';
-import { discoverBlocks } from '@cutroom/graphics';
+import { CutwrightError, explainPreset, finding, resolvePreset } from '@cutwright/core';
+import type { Finding, PresetExplanation, Resolved } from '@cutwright/core';
+import { discoverBlocks } from '@cutwright/graphics';
 import {
   PresetSchema,
   WorkspaceSchema,
   loadYaml,
   loadYamlWithSchema,
   suggest,
-} from '@cutroom/schema';
-import type { LoadFinding, Preset, Workspace } from '@cutroom/schema';
+} from '@cutwright/schema';
+import type { LoadFinding, Preset, Workspace } from '@cutwright/schema';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 
 /** Workspace file name every lookup walks up looking for. */
-export const WORKSPACE_FILE_NAME = 'cutroom.workspace.yaml';
+export const WORKSPACE_FILE_NAME = 'cutwright.workspace.yaml';
 
 /** Finding code for a preset name that is not `<creator>/<kind>`. */
 const USAGE_FINDING_CODE = 'CR-E8001';
@@ -33,7 +33,7 @@ const PRESET_NOT_FOUND_CODE = 'CR-E1202';
  * A loaded workspace: its folder, its file, and the validated contents.
  */
 export interface LoadedWorkspace {
-  /** Absolute folder holding `cutroom.workspace.yaml`. */
+  /** Absolute folder holding `cutwright.workspace.yaml`. */
   dir: string;
   /** Absolute path of the workspace file. */
   file: string;
@@ -66,7 +66,7 @@ export interface ResolvePresetOptions {
   workspaceDir?: string;
   /** Working directory `--workspace` resolves against. */
   cwd: string;
-  /** Cutroom checkout root holding the built-in base presets. */
+  /** Cutwright checkout root holding the built-in base presets. */
   repoRoot: string;
   /** Environment for `${VAR}` expansion in the workspace file. */
   env: Readonly<Record<string, string | undefined>>;
@@ -83,7 +83,7 @@ export type PresetResolution =
   { ok: true; resolved: Resolved<Preset> } | { ok: false; findings: Finding[] };
 
 /**
- * Converts loader findings from `@cutroom/schema` into core findings by
+ * Converts loader findings from `@cutwright/schema` into core findings by
  * adding the generated docs page for each code. The loader already shapes
  * its findings like core findings (same codes, messages, hints and
  * locations), so this only stamps the docs link the registry expects.
@@ -255,7 +255,7 @@ export function loadWorkspaceAt(
       findings: [
         finding(PATH_NOT_FOUND_CODE, {
           message: `No ${WORKSPACE_FILE_NAME} found in ${dir}.`,
-          hint: `Run cutroom init ${dir} to create a workspace there, or pass --workspace <dir>.`,
+          hint: `Run cutwright init ${dir} to create a workspace there, or pass --workspace <dir>.`,
           location: { file },
           data: { path: file },
         }),
@@ -341,7 +341,7 @@ export function findWorkspace(
     findings: [
       finding(PATH_NOT_FOUND_CODE, {
         message: `No ${WORKSPACE_FILE_NAME} found at or above ${startDir}.`,
-        hint: 'Run cutroom init <dir> to create a workspace, or pass --workspace <dir>.',
+        hint: 'Run cutwright init <dir> to create a workspace, or pass --workspace <dir>.',
         location: { file: startDir },
         data: { path: startDir },
       }),
@@ -414,7 +414,7 @@ function availablePresetNames(workspace: LoadedWorkspace | undefined): string[] 
  *
  * @param presetName - Creator or base preset name to start from.
  * @param workspace - Loaded workspace, when the name is not a built-in.
- * @param repoRoot - Cutroom checkout root holding `presets/base`.
+ * @param repoRoot - Cutwright checkout root holding `presets/base`.
  * @param env - Environment handed to the YAML loader (expansion is
  *   allowed nowhere in preset files, only in workspace paths).
  * @returns The layers in collection order, or the findings that stopped it.
@@ -582,7 +582,7 @@ export function resolveNamedPreset(
   try {
     return { ok: true, resolved: resolvePreset(layers) };
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { ok: false, findings: [error.finding] };
     }
     throw error;
@@ -601,7 +601,7 @@ function formatPresetValue(value: unknown): string {
 }
 
 /**
- * Runs `cutroom preset explain <creator>/<kind> [--key <keyPath>]`: resolves
+ * Runs `cutwright preset explain <creator>/<kind> [--key <keyPath>]`: resolves
  * the preset and lists each effective key with the layer that set it,
  * narrowed to one key subtree when `--key` is given.
  *
@@ -631,7 +631,7 @@ export function presetExplainCommand(
         ? explainPreset(resolution.resolved)
         : explainPreset(resolution.resolved, args.key);
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { command, findings: [error.finding] };
     }
     throw error;
@@ -653,7 +653,7 @@ export function presetExplainCommand(
 /**
  * Loads the block manifests a compiled plan's `cues` node needs, for
  * the compiler's `blockManifests` option (task P6.09 fix round,
- * finding 1): discovery lives in `@cutroom/graphics`, which core
+ * finding 1): discovery lives in `@cutwright/graphics`, which core
  * cannot import, so the CLI boundary loads clean manifests (parsed,
  * no findings) from the built-in and workspace blocks folders and
  * hands the plain objects to the compiler, the `fontsManifest`

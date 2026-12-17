@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 /**
  * App-side action shapes and boundary parsers (task P12.09). The app
- * may import only `@cutroom/schema` among Cutroom packages
+ * may import only `@cutwright/schema` among Cutwright packages
  * (`plan/architecture.md` section 2), so the action rows, plans,
  * versions and stream payloads of the P12.08 registry are mirrored
  * here and parsed tolerantly at the network and stream boundaries.

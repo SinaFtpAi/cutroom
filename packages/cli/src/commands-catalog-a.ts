@@ -1,4 +1,4 @@
-import { STATION_NAMES } from '@cutroom/schema';
+import { STATION_NAMES } from '@cutwright/schema';
 
 import type { CliCommand } from './commands-types.js';
 

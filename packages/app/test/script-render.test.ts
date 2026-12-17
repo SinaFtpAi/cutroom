@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { ScriptLine } from '@cutroom/schema';
+import type { ScriptLine } from '@cutwright/schema';
 
 import type { ScriptApi } from '../src/stations/script/api.js';
 import { ReadSheet } from '../src/stations/script/ReadSheet.js';

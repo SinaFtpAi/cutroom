@@ -2,9 +2,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { FileLocks } from '@cutroom/core';
-import { run as runCappedProcess } from '@cutroom/media';
-import type { SpawnResult } from '@cutroom/media';
+import { FileLocks } from '@cutwright/core';
+import { run as runCappedProcess } from '@cutwright/media';
+import type { SpawnResult } from '@cutwright/media';
 
 /**
  * Runs one test body inside a fresh temporary directory and removes the
@@ -16,7 +16,7 @@ import type { SpawnResult } from '@cutroom/media';
 export async function withTempDir(
   body: (directory: string) => Promise<void> | void,
 ): Promise<void> {
-  const directory = mkdtempSync(join(tmpdir(), 'cutroom-graphics-'));
+  const directory = mkdtempSync(join(tmpdir(), 'cutwright-graphics-'));
   try {
     await body(directory);
   } finally {
@@ -45,9 +45,9 @@ export type GuardedRun = (
 
 /**
  * Runs a test body that launches browsers or media tools under
- * Cutroom's machine guards (Codex R2 finding 7): the machine-wide
- * heavy lock (`@cutroom/core` FileLocks) is held for the whole body,
- * and every launch goes through `@cutroom/media`'s memory-capped
+ * Cutwright's machine guards (Codex R2 finding 7): the machine-wide
+ * heavy lock (`@cutwright/core` FileLocks) is held for the whole body,
+ * and every launch goes through `@cutwright/media`'s memory-capped
  * process runner instead of a direct spawn, so a normal test run can
  * never bypass the memory cap or oversubscribe the machine with a
  * second heavy job.

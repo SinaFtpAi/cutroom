@@ -1,12 +1,12 @@
 import { join } from 'node:path';
 
-import { CutroomError, finding, pullSyncFormats, pushSyncEvents } from '@cutroom/core';
-import type { SyncPullReport, SyncPushReport, SyncTransport } from '@cutroom/core';
+import { CutwrightError, finding, pullSyncFormats, pushSyncEvents } from '@cutwright/core';
+import type { SyncPullReport, SyncPushReport, SyncTransport } from '@cutwright/core';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 
 /** Environment variable carrying the sync bearer token (never printed). */
-export const CUTROOM_TOKEN_ENV = 'CUTROOM_TOKEN';
+export const CUTWRIGHT_TOKEN_ENV = 'CUTWRIGHT_TOKEN';
 
 /** Arguments of {@link syncPushCommand} and {@link syncPullCommand}. */
 export interface SyncArgs {
@@ -15,7 +15,7 @@ export interface SyncArgs {
 }
 
 /**
- * The workspace folder whose `.cutroom` JSONL files a sync reads and
+ * The workspace folder whose `.cutwright` JSONL files a sync reads and
  * writes: `--workspace` when given, else the caller's directory (the
  * same resolution the account file uses).
  *
@@ -28,7 +28,7 @@ function syncWorkspaceDir(context: CommandContext): string {
 
 /**
  * The HTTP side of a sync: one JSON body per event, the Bearer token
- * from `CUTROOM_TOKEN` on every request, and a thrown error (never a
+ * from `CUTWRIGHT_TOKEN` on every request, and a thrown error (never a
  * silent skip) for any answer outside 2xx. The core push marks a batch
  * `pushedAt` only when every post here resolved.
  */
@@ -44,7 +44,7 @@ class HttpSyncTransport implements SyncTransport {
 
   /**
    * @param baseUrl - Server base URL from `--server`.
-   * @param token - `CUTROOM_TOKEN` value.
+   * @param token - `CUTWRIGHT_TOKEN` value.
    * @param fetchFn - Fetch implementation (injected in tests).
    */
   constructor(baseUrl: string, token: string, fetchFn: typeof fetch) {
@@ -150,18 +150,18 @@ class HttpSyncTransport implements SyncTransport {
 interface ResolvedSync {
   /** HTTP transport bound to the named server and token. */
   transport: SyncTransport;
-  /** Workspace folder holding `.cutroom`. */
+  /** Workspace folder holding `.cutwright`. */
   workspaceDir: string;
 }
 
 /**
  * Validates the two pieces every sync needs (a server address and the
- * `CUTROOM_TOKEN` value) and builds the transport. Both refusals are
+ * `CUTWRIGHT_TOKEN` value) and builds the transport. Both refusals are
  * usage findings raised before any file or network work, so a missing
  * switch sends nothing and never echoes the token.
  *
  * @param args - `--server` as parsed.
- * @param context - Run context carrying `CUTROOM_TOKEN`.
+ * @param context - Run context carrying `CUTWRIGHT_TOKEN`.
  * @param command - Envelope command name for the refusal.
  * @returns The resolved sync, or the outcome to return instead.
  */
@@ -177,19 +177,19 @@ function resolveSync(
       findings: [
         finding('CR-E9505', {
           message: 'No server address given.',
-          hint: 'Pass --server <url> with the base URL of the Cutroom factory server.',
+          hint: 'Pass --server <url> with the base URL of the Cutwright factory server.',
         }),
       ],
     };
   }
-  const token = context.env[CUTROOM_TOKEN_ENV];
+  const token = context.env[CUTWRIGHT_TOKEN_ENV];
   if (typeof token !== 'string' || token === '') {
     return {
       command,
       findings: [
         finding('CR-E9505', {
           message: 'No sync token given.',
-          hint: `Set ${CUTROOM_TOKEN_ENV} in the environment for this command; the value is never printed.`,
+          hint: `Set ${CUTWRIGHT_TOKEN_ENV} in the environment for this command; the value is never printed.`,
         }),
       ],
     };
@@ -201,7 +201,7 @@ function resolveSync(
 }
 
 /**
- * `cutroom sync push --server <url>`: posts this workspace's unsent
+ * `cutwright sync push --server <url>`: posts this workspace's unsent
  * issue and feedback events in batches of 200 (the core
  * {@link pushSyncEvents} default),
  * marking a batch `pushedAt` only after the server accepted it
@@ -236,7 +236,7 @@ export async function syncPushCommand(
       ],
     };
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { command: 'sync push', findings: [error.finding] };
     }
     throw error;
@@ -244,8 +244,8 @@ export async function syncPushCommand(
 }
 
 /**
- * `cutroom sync pull --server <url>`: fetches the server's formats into
- * `.cutroom/formats.json` as a read-only reference for standalone
+ * `cutwright sync pull --server <url>`: fetches the server's formats into
+ * `.cutwright/formats.json` as a read-only reference for standalone
  * commands. Formats are fetched only when the user asks; nothing local
  * is overwritten except that one pull file.
  *
@@ -272,11 +272,11 @@ export async function syncPullCommand(
       result: report,
       findings: [],
       humanLines: [
-        `Wrote ${String(report.formatsWritten)} formats to ${join('.cutroom', report.fileName)} (read-only).`,
+        `Wrote ${String(report.formatsWritten)} formats to ${join('.cutwright', report.fileName)} (read-only).`,
       ],
     };
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { command: 'sync pull', findings: [error.finding] };
     }
     throw error;

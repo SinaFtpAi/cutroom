@@ -1,5 +1,5 @@
-import { CutroomError, finding } from '@cutroom/core';
-import type { Frame, Rate } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Frame, Rate } from '@cutwright/core';
 import { z } from 'zod';
 
 /**
@@ -281,6 +281,6 @@ export function punchFailure(
   message: string,
   hint: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding(code, { message, hint, data }));
+): CutwrightError {
+  return new CutwrightError(finding(code, { message, hint, data }));
 }

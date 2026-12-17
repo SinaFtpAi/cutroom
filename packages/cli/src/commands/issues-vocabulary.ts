@@ -1,13 +1,13 @@
 /**
  * Local issue vocabularies for the CLI (P13.03). The CLI does not
- * depend on `@cutroom/learn` and architecture section 20 allows
+ * depend on `@cutwright/learn` and architecture section 20 allows
  * cross-package imports only through declared exports, so the few
  * state, verdict and finding-code values the commands need live here.
  */
 
 /**
  * Every state an issue row can carry, mirroring `ISSUE_STATES` in
- * `@cutroom/learn`.
+ * `@cutwright/learn`.
  */
 export const ISSUE_STATES = [
   'open',
@@ -26,7 +26,7 @@ export type IssueState = (typeof ISSUE_STATES)[number];
 
 /**
  * States the audit shows: every issue not closed or hidden as a
- * duplicate, mirroring `ISSUE_OPEN_STATES` in `@cutroom/learn`.
+ * duplicate, mirroring `ISSUE_OPEN_STATES` in `@cutwright/learn`.
  */
 export const ISSUE_OPEN_STATES = ['open', 'fix', 'needs-info', 'regressed'] as const;
 
@@ -37,7 +37,7 @@ export type IssueOpenState = (typeof ISSUE_OPEN_STATES)[number];
 
 /**
  * Triage verdicts a person records on an issue, mirroring
- * `ISSUE_VERDICTS` in `@cutroom/learn`.
+ * `ISSUE_VERDICTS` in `@cutwright/learn`.
  */
 export const ISSUE_VERDICTS = ['fix', 'wontfix', 'duplicate', 'needs-info'] as const;
 

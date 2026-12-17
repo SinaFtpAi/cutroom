@@ -15,7 +15,7 @@ import type { ChoicesData, LineChoice } from './choices.js';
  * Where picks feedback is recorded, as the serve command resolved it.
  */
 export interface PicksFeedbackTarget {
-  /** Workspace folder owning `.cutroom/feedback.jsonl`. */
+  /** Workspace folder owning `.cutwright/feedback.jsonl`. */
   workspaceDir: string;
   /** Edit folder the picks page belongs to, stamped on every event. */
   edit?: string;

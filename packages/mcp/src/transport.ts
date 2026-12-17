@@ -1,5 +1,5 @@
-import { envelope } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { envelope } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 

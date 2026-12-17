@@ -8,14 +8,14 @@ with the registered finding instead of running the CUDA path.
 from __future__ import annotations
 
 import pytest
-from depth.cutroom_node import DepthRequest, _effective_device, _gpu_available
+from depth.cutwright_node import DepthRequest, _effective_device, _gpu_available
 
 
 def test_auto_resolves_to_cpu_without_a_visible_cuda_device(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """`device auto` picks the CPU when torch sees no CUDA device."""
-    monkeypatch.setattr("depth.cutroom_node._gpu_available", lambda: False)
+    monkeypatch.setattr("depth.cutwright_node._gpu_available", lambda: False)
 
     device, finding = _effective_device(DepthRequest(device="auto"))
 
@@ -27,7 +27,7 @@ def test_cuda_request_refused_without_a_gpu_returns_a_finding(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A `cuda` request without a GPU stops with the registered finding."""
-    monkeypatch.setattr("depth.cutroom_node._gpu_available", lambda: False)
+    monkeypatch.setattr("depth.cutwright_node._gpu_available", lambda: False)
     request = DepthRequest(device="cuda", allow_cpu_fallback=False)
 
     device, finding = _effective_device(request)

@@ -14,7 +14,7 @@ import type {
   PortType,
 } from '../src/index.js';
 import {
-  CutroomError,
+  CutwrightError,
   NodeKindRegistry,
   buildPlan,
   cacheKey,
@@ -158,21 +158,21 @@ function samplePlan(
 }
 
 /**
- * Runs a call expected to fail and returns the thrown {@link CutroomError}.
+ * Runs a call expected to fail and returns the thrown {@link CutwrightError}.
  *
  * @param run - The call expected to throw.
  * @returns The caught error, typed for assertions on its finding.
  */
-function catchCutroomError(run: () => unknown): CutroomError {
+function catchCutwrightError(run: () => unknown): CutwrightError {
   let caughtError: unknown = null;
   try {
     run();
   } catch (error) {
     caughtError = error;
   }
-  expect(caughtError).toBeInstanceOf(CutroomError);
-  if (!(caughtError instanceof CutroomError)) {
-    throw new Error('expected a CutroomError');
+  expect(caughtError).toBeInstanceOf(CutwrightError);
+  if (!(caughtError instanceof CutwrightError)) {
+    throw new Error('expected a CutwrightError');
   }
   return caughtError;
 }
@@ -292,7 +292,7 @@ describe('buildPlan (P1.09)', () => {
     if (captionsSpec !== undefined) {
       captionsSpec.inputs = { words: outputAssetKey('ingest-a', 'video') };
     }
-    const error = catchCutroomError(() => samplePlan(specs));
+    const error = catchCutwrightError(() => samplePlan(specs));
     expect(error.finding.code).toBe('CR-E4201');
     expect(error.finding.message).toContain('"captions-d"');
     expect(error.finding.message).toContain('expects words but got video');
@@ -311,7 +311,7 @@ describe('buildPlan (P1.09)', () => {
       buildPlan(sampleSpecs(), fakeRegistry(), {
         externalAssets: [{ key: 'source-a', type: 'audio', sha256: 'a'.repeat(64) }],
       });
-    const error = catchCutroomError(plan);
+    const error = catchCutwrightError(plan);
     expect(error.finding.code).toBe('CR-E4201');
     expect(error.finding.data).toMatchObject({
       node: 'ingest-a',
@@ -331,7 +331,7 @@ describe('buildPlan (P1.09)', () => {
       { id: 'a-node', kind: 'ping', params: {}, inputs: { value: 'b-node:value' } },
       { id: 'b-node', kind: 'pong', params: {}, inputs: { value: 'a-node:value' } },
     ];
-    const error = catchCutroomError(() => buildPlan(specs, registry));
+    const error = catchCutwrightError(() => buildPlan(specs, registry));
     expect(error.finding.code).toBe('CR-E4202');
     expect(error.finding.message).toContain('a-node -> b-node -> a-node');
     expect(error.finding.data).toEqual({ cycle: ['a-node', 'b-node', 'a-node'] });
@@ -344,7 +344,7 @@ describe('buildPlan (P1.09)', () => {
     if (firstSpec !== undefined) {
       specs.push({ ...firstSpec });
     }
-    const error = catchCutroomError(() => samplePlan(specs));
+    const error = catchCutwrightError(() => samplePlan(specs));
     expect(error.finding.code).toBe('CR-E4203');
     expect(error.finding.message).toContain('"ingest-a"');
   });
@@ -356,7 +356,7 @@ describe('buildPlan (P1.09)', () => {
     if (firstSpec !== undefined) {
       firstSpec.kind = 'no-such-kind';
     }
-    const error = catchCutroomError(() => samplePlan(specs));
+    const error = catchCutwrightError(() => samplePlan(specs));
     expect(error.finding.code).toBe('CR-E4401');
     expect(error.finding.message).toContain('no-such-kind');
     expect(error.finding.data).toMatchObject({ kind: 'no-such-kind', node: 'ingest-a' });
@@ -369,7 +369,7 @@ describe('buildPlan (P1.09)', () => {
     if (transcribeSpec !== undefined) {
       transcribeSpec.inputs = { video: 'missing-asset' };
     }
-    const error = catchCutroomError(() => samplePlan(specs));
+    const error = catchCutwrightError(() => samplePlan(specs));
     expect(error.finding.code).toBe('CR-E4203');
     expect(error.finding.message).toContain('missing-asset');
   });
@@ -381,7 +381,7 @@ describe('buildPlan (P1.09)', () => {
     if (mixSpec !== undefined) {
       mixSpec.inputs = { audio: outputAssetKey('clean-c', 'audio') };
     }
-    const error = catchCutroomError(() => samplePlan(specs));
+    const error = catchCutwrightError(() => samplePlan(specs));
     expect(error.finding.code).toBe('CR-E4203');
     expect(error.finding.message).toContain('"mix-e"');
     expect(error.finding.message).toContain('"words"');
@@ -397,7 +397,7 @@ describe('buildPlan (P1.09)', () => {
         bonus: outputAssetKey('transcribe-b', 'words'),
       };
     }
-    const error = catchCutroomError(() => samplePlan(specs));
+    const error = catchCutwrightError(() => samplePlan(specs));
     expect(error.finding.code).toBe('CR-E4203');
     expect(error.finding.message).toContain('"bonus"');
   });
@@ -456,7 +456,7 @@ describe('buildPlan (P1.09)', () => {
       },
     );
     expect(plan.nodes[0]?.inputs).toEqual({ video: 'source-a', matte: 'matte-a' });
-    const error = catchCutroomError(() =>
+    const error = catchCutwrightError(() =>
       buildPlan(
         [
           {
@@ -489,7 +489,7 @@ describe('buildPlan (P1.09)', () => {
       { graded: 'video' },
       { optionalInputs: { matte: 'matte' } },
     );
-    const registrationError = catchCutroomError(() => new NodeKindRegistry([overlappingKind]));
+    const registrationError = catchCutwrightError(() => new NodeKindRegistry([overlappingKind]));
     expect(registrationError.finding.code).toBe('CR-E4203');
     expect(registrationError.finding.message).toContain('"matte"');
     // ...and buildPlan repeats the guard for a custom lookup that
@@ -498,7 +498,7 @@ describe('buildPlan (P1.09)', () => {
       get: (kindName: string) => (kindName === 'grade' ? overlappingKind : undefined),
       list: () => [overlappingKind],
     };
-    const planError = catchCutroomError(() =>
+    const planError = catchCutwrightError(() =>
       buildPlan(
         [{ id: 'grade-a', kind: 'grade', params: {}, inputs: { video: 'source-a' } }],
         customLookup,
@@ -510,7 +510,7 @@ describe('buildPlan (P1.09)', () => {
   });
 
   it('rejects the same external asset key twice as CR-E4203', () => {
-    const error = catchCutroomError(() =>
+    const error = catchCutwrightError(() =>
       buildPlan(sampleSpecs(), fakeRegistry(), {
         externalAssets: [externalSource, { ...externalSource }],
       }),
@@ -520,7 +520,7 @@ describe('buildPlan (P1.09)', () => {
   });
 
   it('rejects an unknown explicit target as CR-E4204', () => {
-    const error = catchCutroomError(() =>
+    const error = catchCutwrightError(() =>
       buildPlan(sampleSpecs(), fakeRegistry(), {
         externalAssets: [externalSource],
         targets: ['no-such-node'],
@@ -537,13 +537,13 @@ describe('buildPlan (P1.09)', () => {
     if (firstSpec !== undefined) {
       firstSpec.id = '';
     }
-    const error = catchCutroomError(() => samplePlan(specs));
+    const error = catchCutwrightError(() => samplePlan(specs));
     expect(error.finding.code).toBe('CR-E4203');
     expect(error.finding.message).toContain('empty id');
   });
 
   it('rejects an external asset that collides with a produced asset as CR-E4203', () => {
-    const error = catchCutroomError(() =>
+    const error = catchCutwrightError(() =>
       buildPlan(sampleSpecs(), fakeRegistry(), {
         externalAssets: [
           { key: outputAssetKey('ingest-a', 'video'), type: 'video', sha256: 'b'.repeat(64) },
@@ -606,7 +606,7 @@ describe('topologicalOrder (P1.09)', () => {
       edges: [['a-node', 'a-node']],
       targets: [],
     };
-    const error = catchCutroomError(() => topologicalOrder(plan));
+    const error = catchCutwrightError(() => topologicalOrder(plan));
     expect(error.finding.code).toBe('CR-E4202');
     expect(error.finding.message).toContain('a-node -> a-node');
   });
@@ -617,7 +617,7 @@ describe('topologicalOrder (P1.09)', () => {
       edges: [['a-node', 'ghost']],
       targets: [],
     };
-    const error = catchCutroomError(() => topologicalOrder(plan));
+    const error = catchCutwrightError(() => topologicalOrder(plan));
     expect(error.finding.code).toBe('CR-E4203');
     expect(error.finding.message).toContain('ghost');
   });
@@ -625,7 +625,7 @@ describe('topologicalOrder (P1.09)', () => {
   it('rejects a repeated node id in a hand-built plan as CR-E4203', () => {
     const node = { id: 'a-node', kind: 'ping', params: {}, inputs: {} };
     const plan: Plan = { nodes: [node, { ...node }], edges: [], targets: [] };
-    const error = catchCutroomError(() => topologicalOrder(plan));
+    const error = catchCutwrightError(() => topologicalOrder(plan));
     expect(error.finding.code).toBe('CR-E4203');
     expect(error.finding.message).toContain('"a-node"');
   });
@@ -654,7 +654,7 @@ describe('topologicalOrder (P1.09)', () => {
       ],
       targets: [],
     };
-    const error = catchCutroomError(() => topologicalOrder(plan));
+    const error = catchCutwrightError(() => topologicalOrder(plan));
     expect(error.finding.code).toBe('CR-E4202');
     expect(error.finding.message).toContain('c-one -> d-two -> c-one');
   });
@@ -713,7 +713,7 @@ describe('selectTargets (P1.09)', () => {
   });
 
   it('--from X fails while an ancestor outside the selection is not satisfied', () => {
-    const error = catchCutroomError(() =>
+    const error = catchCutwrightError(() =>
       selectTargets(samplePlan(), { from: 'transcribe-b', satisfiedNodeIds: ['ingest-a'] }),
     );
     expect(error.finding.code).toBe('CR-E4204');
@@ -742,7 +742,7 @@ describe('selectTargets (P1.09)', () => {
   });
 
   it('--from past --until is refused as CR-E4204', () => {
-    const error = catchCutroomError(() =>
+    const error = catchCutwrightError(() =>
       selectTargets(samplePlan(), {
         from: 'mix-e',
         until: 'transcribe-b',
@@ -761,7 +761,7 @@ describe('selectTargets (P1.09)', () => {
   });
 
   it('--force outside an --until selection is refused as CR-E4204', () => {
-    const error = catchCutroomError(() =>
+    const error = catchCutwrightError(() =>
       selectTargets(samplePlan(), { until: 'transcribe-b', force: 'mix-e' }),
     );
     expect(error.finding.code).toBe('CR-E4204');
@@ -769,7 +769,7 @@ describe('selectTargets (P1.09)', () => {
   });
 
   it('an unknown --until node is CR-E4204 with a did-you-mean suggestion', () => {
-    const error = catchCutroomError(() => selectTargets(samplePlan(), { until: 'transcribe-x' }));
+    const error = catchCutwrightError(() => selectTargets(samplePlan(), { until: 'transcribe-x' }));
     expect(error.finding.code).toBe('CR-E4204');
     expect(error.finding.message).toContain('transcribe-x');
     expect(error.finding.data).toMatchObject({
@@ -779,13 +779,13 @@ describe('selectTargets (P1.09)', () => {
   });
 
   it('an unknown --force node is CR-E4204 as well', () => {
-    const error = catchCutroomError(() => selectTargets(samplePlan(), { force: 'ghost' }));
+    const error = catchCutwrightError(() => selectTargets(samplePlan(), { force: 'ghost' }));
     expect(error.finding.code).toBe('CR-E4204');
     expect(error.finding.message).toContain('ghost');
   });
 
   it('an unknown satisfied node id is CR-E4204', () => {
-    const error = catchCutroomError(() =>
+    const error = catchCutwrightError(() =>
       selectTargets(samplePlan(), {
         from: 'transcribe-b',
         satisfiedNodeIds: ['ghost', 'ingest-a', 'clean-c'],
@@ -1543,7 +1543,7 @@ describe('explainPlan (P1.09)', () => {
   });
 
   it('rejects a forced node id that is not in the plan as CR-E4204', () => {
-    const error = catchCutroomError(() =>
+    const error = catchCutwrightError(() =>
       explainPlan(samplePlan(), {
         registry: fakeRegistry(),
         forcedNodeIds: ['ghost'],
@@ -1559,7 +1559,7 @@ describe('explainPlan (P1.09)', () => {
       edges: [],
       targets: ['a-node'],
     };
-    const error = catchCutroomError(() => explainPlan(plan, { registry: fakeRegistry() }));
+    const error = catchCutwrightError(() => explainPlan(plan, { registry: fakeRegistry() }));
     expect(error.finding.code).toBe('CR-E4401');
     expect(error.finding.message).toContain('no-such-kind');
   });
@@ -1584,7 +1584,7 @@ describe('explainPlan (P1.09)', () => {
       edges: [],
       targets: ['grade-a'],
     };
-    const error = catchCutroomError(() => explainPlan(plan, { registry: customLookup }));
+    const error = catchCutwrightError(() => explainPlan(plan, { registry: customLookup }));
     expect(error.finding.code).toBe('CR-E4203');
     expect(error.finding.message).toContain('"matte"');
     expect(error.finding.data).toMatchObject({ node: 'grade-a', kind: 'grade', port: 'matte' });

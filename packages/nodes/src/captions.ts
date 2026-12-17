@@ -2,22 +2,22 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import {
-  CutroomError,
+  CutwrightError,
   finding,
   frameRange,
   frameToSeconds,
   secondsToFrame,
   toFrame,
-} from '@cutroom/core';
-import type { Asset, NodeContext, NodeKind, Rate } from '@cutroom/core';
+} from '@cutwright/core';
+import type { Asset, NodeContext, NodeKind, Rate } from '@cutwright/core';
 import {
   buildAssScript,
   chunkCaptions,
   convertDigits,
   normalizePersianText,
   timeCaptionGroups,
-} from '@cutroom/text';
-import type { CaptionSegmentInput, CaptionTimingSegment, CaptionWord } from '@cutroom/text';
+} from '@cutwright/text';
+import type { CaptionSegmentInput, CaptionTimingSegment, CaptionWord } from '@cutwright/text';
 import { z } from 'zod';
 
 import { readMeasuredTimeline, timelineVideoSpans } from './audio-chain.js';
@@ -27,7 +27,7 @@ import { hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
  * The `captions` node kind (task P3.09): turns the aligned words and
  * the measured cut-plan timeline into the caption asset the finish
  * consumes. For the `libass` engine that asset is the ASS script
- * (`@cutroom/text` generator, task P3.05) which `encode-final` burns;
+ * (`@cutwright/text` generator, task P3.05) which `encode-final` burns;
  * for other engines it is a JSON document of the same timed groups,
  * which the HyperFrames caption block path (P5/P6) consumes
  * instead - the chunking and timing are engine-independent, so both
@@ -91,7 +91,7 @@ export type CaptionsSegmentParams = z.infer<typeof CaptionsSegmentParamsSchema>;
 
 /**
  * One caption override group as the edit schema spells it (mirrored
- * here because `@cutroom/nodes` does not depend on `@cutroom/schema`;
+ * here because `@cutwright/nodes` does not depend on `@cutwright/schema`;
  * the edit boundary already validated the shape): word count,
  * replacement text, and optional highlight tones by phrase.
  */
@@ -186,8 +186,8 @@ function captionsFailure(
   message: string,
   hint: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding(code, { message, hint, data }));
+): CutwrightError {
+  return new CutwrightError(finding(code, { message, hint, data }));
 }
 
 /**
@@ -252,10 +252,10 @@ export function createCaptionsNode(): NodeKind<CaptionsParams, { captionsAss: 'c
           JSON.parse(await readFile(wordsInput.path, 'utf8')) as unknown,
         );
       } catch (error) {
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           throw error;
         }
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E3003', {
             message: `Could not read the aligned words file as a words document: ${wordsInput.path}.`,
             hint: 'Wire the words.json asset the align node wrote (a flat word list with text, start and end seconds), then run again.',
@@ -490,10 +490,10 @@ export function createCaptionsNode(): NodeKind<CaptionsParams, { captionsAss: 'c
       } catch (error) {
         await rm(tempPath, { force: true }).catch(() => undefined);
         await rm(outputPath, { force: true }).catch(() => undefined);
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           throw error;
         }
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not write the captions output file: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',
@@ -508,7 +508,7 @@ export function createCaptionsNode(): NodeKind<CaptionsParams, { captionsAss: 'c
       try {
         hash = await hashFileSha256(outputPath);
       } catch (error) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not read the finished captions output: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',

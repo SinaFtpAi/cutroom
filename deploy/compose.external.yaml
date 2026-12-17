@@ -3,11 +3,11 @@
 # Use with any PostgreSQL 15 or newer the instance owner provides
 # (architecture.md section 11). The bundled postgres service stays
 # off because its `bundled-db` profile is not enabled; every app
-# service instead takes CUTROOM_DATABASE_URL from the operator env
+# service instead takes CUTWRIGHT_DATABASE_URL from the operator env
 # by name, and compose fails fast when the name has no value. The
 # migrator URL reaches only the profile-gated `migrate` service of
 # the base file: migrations run only when the instance owner asks
-# (constitution C16), with CUTROOM_MIGRATOR_URL from the same env
+# (constitution C16), with CUTWRIGHT_MIGRATOR_URL from the same env
 # file, invoked with `--profile migrate`.
 #
 # In factory.yaml set database.listen to `pooled` when only a
@@ -16,21 +16,21 @@
 #
 #   docker compose -f deploy/compose.yaml -f deploy/compose.external.yaml up -d
 
-name: cutroom
+name: cutwright
 
 services:
   server:
     environment:
-      CUTROOM_DATABASE_URL: '${CUTROOM_DATABASE_URL:?CUTROOM_DATABASE_URL must be set in deploy/.env}'
+      CUTWRIGHT_DATABASE_URL: '${CUTWRIGHT_DATABASE_URL:?CUTWRIGHT_DATABASE_URL must be set in deploy/.env}'
   worker-heavy:
     environment:
-      CUTROOM_DATABASE_URL: '${CUTROOM_DATABASE_URL:?CUTROOM_DATABASE_URL must be set in deploy/.env}'
+      CUTWRIGHT_DATABASE_URL: '${CUTWRIGHT_DATABASE_URL:?CUTWRIGHT_DATABASE_URL must be set in deploy/.env}'
   worker-render:
     environment:
-      CUTROOM_DATABASE_URL: '${CUTROOM_DATABASE_URL:?CUTROOM_DATABASE_URL must be set in deploy/.env}'
+      CUTWRIGHT_DATABASE_URL: '${CUTWRIGHT_DATABASE_URL:?CUTWRIGHT_DATABASE_URL must be set in deploy/.env}'
   worker-light:
     environment:
-      CUTROOM_DATABASE_URL: '${CUTROOM_DATABASE_URL:?CUTROOM_DATABASE_URL must be set in deploy/.env}'
+      CUTWRIGHT_DATABASE_URL: '${CUTWRIGHT_DATABASE_URL:?CUTWRIGHT_DATABASE_URL must be set in deploy/.env}'
   agents:
     environment:
-      CUTROOM_DATABASE_URL: '${CUTROOM_DATABASE_URL:?CUTROOM_DATABASE_URL must be set in deploy/.env}'
+      CUTWRIGHT_DATABASE_URL: '${CUTWRIGHT_DATABASE_URL:?CUTWRIGHT_DATABASE_URL must be set in deploy/.env}'

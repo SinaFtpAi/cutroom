@@ -97,7 +97,7 @@ function traceWindowRange(
  * @param side - Which edge the trace belongs to.
  * @param windowSeconds - Trace window length in seconds; defaults to {@link EDGE_LEVEL_WINDOW_SECONDS}.
  * @returns The space-separated trace text for the finding data.
- * @throws {CutroomError} `CR-E3003` for an invalid edge or window.
+ * @throws {CutwrightError} `CR-E3003` for an invalid edge or window.
  */
 export function formatEdgeTrace(
   levelsDb: readonly (number | null)[],
@@ -127,7 +127,7 @@ export function formatEdgeTrace(
  * @param side - Which edge the trace belongs to.
  * @param options - Window length and spawn controls.
  * @returns The space-separated trace text for the finding data.
- * @throws {CutroomError} `CR-E3003` for an invalid edge or window;
+ * @throws {CutwrightError} `CR-E3003` for an invalid edge or window;
  *   the capped runner's codes when a measurement run fails.
  */
 export async function measureEdgeTrace(
@@ -176,7 +176,7 @@ export async function measureEdgeTrace(
  *
  * @param options - Input path, raw output path and decode rate.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} `CR-E3003` for an empty path or a
+ * @throws {CutwrightError} `CR-E3003` for an empty path or a
  *   non-positive or non-integer sample rate.
  */
 export function buildLevelWindowsMeasureArgs(
@@ -268,7 +268,7 @@ async function readLevelWindows(
  * @param inputPath - Media file to measure, exactly as passed to ffmpeg.
  * @param options - Window length and spawn controls.
  * @returns One RMS level per whole window in dB, null for silence.
- * @throws {CutroomError} `CR-E3003` for an invalid window;
+ * @throws {CutwrightError} `CR-E3003` for an invalid window;
  *   `CR-E2001` or `CR-E9101` from the capped decode runner.
  */
 export async function measureLevelWindowsDb(
@@ -288,7 +288,7 @@ export async function measureLevelWindowsDb(
       'Pass a window such as 0.02 s that divides evenly at the decode sample rate.',
     );
   }
-  const scratchDir = await mkdtemp(join(tmpdir(), 'cutroom-levels-'));
+  const scratchDir = await mkdtemp(join(tmpdir(), 'cutwright-levels-'));
   const rawPath = join(scratchDir, 'levels.raw');
   try {
     await run('ffmpeg', buildLevelWindowsMeasureArgs({ inputPath, outputPath: rawPath }), {

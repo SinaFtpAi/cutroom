@@ -52,7 +52,7 @@ export type EasingFunction = (progress: number) => number;
  * @param y2 - Second control point y; may overshoot either end.
  * @returns The easing function; inputs outside the unit range clamp
  *   to the endpoints.
- * @throws {CutroomRuntimeError} When an x control point leaves the unit range
+ * @throws {CutwrightRuntimeError} When an x control point leaves the unit range
  *   or any control point is not finite.
  */
 export function cubicBezier(x1: number, y1: number, x2: number, y2: number): EasingFunction {

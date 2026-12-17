@@ -1,4 +1,4 @@
-import type { Note, NoteInput } from '@cutroom/schema';
+import type { Note, NoteInput } from '@cutwright/schema';
 import { z } from 'zod';
 
 import { ApiError } from '../../api/client.js';

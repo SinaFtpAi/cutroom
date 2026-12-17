@@ -182,9 +182,7 @@ def _install_fakes(
     fake_sam2 = types.ModuleType("sam2")
     fake_build: Any = types.ModuleType("sam2.build_sam")
 
-    def fake_build_predictor(
-        config: str, checkpoint: str, device: str = "cpu"
-    ) -> _FakePredictor:
+    def fake_build_predictor(config: str, checkpoint: str, device: str = "cpu") -> _FakePredictor:
         """Return the fake predictor whatever config/checkpoint was asked.
 
         Args:

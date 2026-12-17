@@ -1,4 +1,4 @@
-import type { CutroomExtension, Theme } from '@cutroom/extension-api';
+import type { CutwrightExtension, Theme } from '@cutwright/extension-api';
 
 /**
  * Sample `theme` extension (P14.09d): one light theme with the three
@@ -6,7 +6,7 @@ import type { CutroomExtension, Theme } from '@cutroom/extension-api';
  * 4.5, accent above 3), an OFL font named with its licence, and a
  * config-overridable default language. A right-to-left default
  * language also needs `layout.direction: rtl`; see `validateTheme`
- * in `@cutroom/extension-api` for the full contract check.
+ * in `@cutwright/extension-api` for the full contract check.
  */
 
 /**
@@ -51,8 +51,8 @@ export function createSampleTheme(defaultLanguage = 'en'): Theme {
 /**
  * The extension module shape the loader imports.
  */
-export const extension: CutroomExtension = {
-  name: '@cutroom/sample-theme',
+export const extension: CutwrightExtension = {
+  name: '@cutwright/sample-theme',
   points: ['theme'],
   register(api) {
     const language = api.context.config.defaultLanguage;

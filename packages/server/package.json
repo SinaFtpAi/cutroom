@@ -1,5 +1,5 @@
 {
-  "name": "@cutroom/server",
+  "name": "@cutwright/server",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -13,10 +13,10 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@cutroom/core": "workspace:*",
-    "@cutroom/db": "workspace:*",
-    "@cutroom/learn": "workspace:*",
-    "@cutroom/schema": "workspace:*",
+    "@cutwright/core": "workspace:*",
+    "@cutwright/db": "workspace:*",
+    "@cutwright/learn": "workspace:*",
+    "@cutwright/schema": "workspace:*",
     "@node-rs/argon2": "2.2.2",
     "fastify": "5.12.9",
     "zod": "4.6.7"

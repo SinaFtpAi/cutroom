@@ -1,5 +1,5 @@
-import { ScriptFileSchema } from '@cutroom/schema';
-import type { ScriptLine } from '@cutroom/schema';
+import { ScriptFileSchema } from '@cutwright/schema';
+import type { ScriptLine } from '@cutwright/schema';
 
 /**
  * Pure line operations for the script editor (task P10.05): minting

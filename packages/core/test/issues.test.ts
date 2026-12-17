@@ -9,7 +9,7 @@ import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import type { IssueEvent } from '@cutroom/schema';
+import type { IssueEvent } from '@cutwright/schema';
 
 import type {
   Asset,
@@ -22,7 +22,7 @@ import type {
   PortType,
 } from '../src/index.js';
 import {
-  CutroomError,
+  CutwrightError,
   ISSUES_ARGUMENT_CODE,
   ISSUES_CORRUPT_CODE,
   IssueStore,
@@ -43,7 +43,7 @@ import {
 /** Repository root, resolved from this test file (`packages/core/test/`). */
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
-/** `@cutroom/core` package root, the working directory for append children. */
+/** `@cutwright/core` package root, the working directory for append children. */
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Vitest CLI of the root workspace, used to spawn the append children. */
@@ -130,8 +130,8 @@ function spawnAppenderChild(workspaceRoot: string, childTag: string): Promise<Ch
         cwd: packageRoot,
         env: {
           ...process.env,
-          CUTROOM_ISSUES_CHILD_ROOT: workspaceRoot,
-          CUTROOM_ISSUES_CHILD_TAG: childTag,
+          CUTWRIGHT_ISSUES_CHILD_ROOT: workspaceRoot,
+          CUTWRIGHT_ISSUES_CHILD_TAG: childTag,
           // The child must not inherit the parent coverage gate: it only
           // exercises a slice of the store, so coverage thresholds would
           // fail it for the wrong reason.
@@ -340,8 +340,8 @@ describe('makeIssueEvent and finding conversion (P7.09)', () => {
     } catch (error) {
       caughtError = error;
     }
-    expect(caughtError).toBeInstanceOf(CutroomError);
-    if (caughtError instanceof CutroomError) {
+    expect(caughtError).toBeInstanceOf(CutwrightError);
+    if (caughtError instanceof CutwrightError) {
       expect(caughtError.finding.code).toBe(ISSUES_ARGUMENT_CODE);
     }
   });
@@ -447,7 +447,7 @@ describe('IssueStore (P7.09)', () => {
   let workspaceDirectory = '';
 
   beforeEach(async () => {
-    workspaceDirectory = await mkdtemp(join(tmpdir(), 'cutroom-issues-test-'));
+    workspaceDirectory = await mkdtemp(join(tmpdir(), 'cutwright-issues-test-'));
   });
 
   afterEach(async () => {
@@ -471,7 +471,7 @@ describe('IssueStore (P7.09)', () => {
   it('reads an untouched store as empty and creates the folder on append', async () => {
     const store = new IssueStore(workspaceDirectory);
     expect(await store.readAll()).toEqual([]);
-    expect(existsSync(join(workspaceDirectory, '.cutroom'))).toBe(false);
+    expect(existsSync(join(workspaceDirectory, '.cutwright'))).toBe(false);
     await store.append(sampleEvent());
     expect(existsSync(store.filePath)).toBe(true);
   });
@@ -486,8 +486,8 @@ describe('IssueStore (P7.09)', () => {
     } catch (error) {
       caughtError = error;
     }
-    expect(caughtError).toBeInstanceOf(CutroomError);
-    if (caughtError instanceof CutroomError) {
+    expect(caughtError).toBeInstanceOf(CutwrightError);
+    if (caughtError instanceof CutwrightError) {
       expect(caughtError.finding.code).toBe(ISSUES_CORRUPT_CODE);
       expect(caughtError.finding.message).toContain('Line 2');
     }
@@ -502,8 +502,8 @@ describe('IssueStore (P7.09)', () => {
     } catch (error) {
       caughtError = error;
     }
-    expect(caughtError).toBeInstanceOf(CutroomError);
-    if (caughtError instanceof CutroomError) {
+    expect(caughtError).toBeInstanceOf(CutwrightError);
+    if (caughtError instanceof CutwrightError) {
       expect(caughtError.finding.code).toBe(ISSUES_ARGUMENT_CODE);
     }
     expect(await store.readAll()).toEqual([]);
@@ -588,7 +588,7 @@ describe('executor issue hook (P7.09)', () => {
   let workDirectory = '';
 
   beforeEach(async () => {
-    testDirectory = await mkdtemp(join(tmpdir(), 'cutroom-issue-hook-test-'));
+    testDirectory = await mkdtemp(join(tmpdir(), 'cutwright-issue-hook-test-'));
     editDirectory = join(testDirectory, 'edit');
     workDirectory = join(testDirectory, 'work');
   });
@@ -650,7 +650,7 @@ describe('executor issue hook (P7.09)', () => {
     );
     await expect(
       executePlan(plan, { ...hookOptions(store), registry, runId: 'fail-hook-run' }),
-    ).rejects.toBeInstanceOf(CutroomError);
+    ).rejects.toBeInstanceOf(CutwrightError);
     const events = await store.readAll();
     expect(events).toHaveLength(1);
     expect(events[0]?.source).toBe('run');
@@ -781,8 +781,8 @@ describe('executor issue hook (P7.09)', () => {
     } catch (error) {
       caughtError = error;
     }
-    expect(caughtError).toBeInstanceOf(CutroomError);
-    if (caughtError instanceof CutroomError) {
+    expect(caughtError).toBeInstanceOf(CutwrightError);
+    if (caughtError instanceof CutwrightError) {
       expect(caughtError.finding.code).toBe('CR-E4304');
     }
   });

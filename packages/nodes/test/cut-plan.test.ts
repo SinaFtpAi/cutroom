@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { CutroomError, FINDINGS, toFrame } from '@cutroom/core';
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
+import { CutwrightError, FINDINGS, toFrame } from '@cutwright/core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -102,14 +102,14 @@ const TONE_MEASUREMENT = (): CutSourceMeasurement =>
 /**
  * Runs a call expected to throw and returns the thrown error.
  *
- * @param run - Call expected to throw a `CutroomError`.
+ * @param run - Call expected to throw a `CutwrightError`.
  * @returns The thrown error.
  */
-function thrownError(run: () => unknown): CutroomError {
+function thrownError(run: () => unknown): CutwrightError {
   try {
     run();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error;
     }
     throw error;
@@ -145,7 +145,7 @@ function makeContext(
   params: CutPlanParams,
   inputs: Record<string, Asset>,
 ): { ctx: NodeContext<CutPlanParams>; findings: Finding[]; tmpDir: string; outDir: string } {
-  const root = mkdtempSync(join(tmpdir(), 'cutroom-cutplan-ctx-'));
+  const root = mkdtempSync(join(tmpdir(), 'cutwright-cutplan-ctx-'));
   contextRoots.push(root);
   const tmpDir = join(root, 'tmp');
   const outDir = join(root, 'out');
@@ -174,7 +174,7 @@ function makeContext(
 }
 
 beforeAll(() => {
-  scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-cutplan-'));
+  scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-cutplan-'));
   toneWav = join(scratchDir, 'tone.wav');
   generateMedia(
     [

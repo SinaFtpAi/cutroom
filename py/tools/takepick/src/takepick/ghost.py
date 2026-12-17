@@ -345,9 +345,7 @@ def score_take(
     if bounds.clipped_words:
         reasons.append(f"cuts {bounds.clipped_words} word(s) at the edges")
     elif bounds.lead > CLEAN_SILENCE_SECONDS or bounds.tail > CLEAN_SILENCE_SECONDS:
-        reasons.append(
-            f"silence lead {bounds.lead:.2f}s, tail {bounds.tail:.2f}s"
-        )
+        reasons.append(f"silence lead {bounds.lead:.2f}s, tail {bounds.tail:.2f}s")
 
     return TakeScore(
         score=round(combined, 3),

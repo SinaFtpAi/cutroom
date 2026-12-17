@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { ChunkCache } from '../../src/chunks/cache.js';
@@ -21,7 +21,7 @@ let cacheDirectory = '';
 const key = createHash('sha256').update('chunk').digest('hex');
 
 beforeAll(() => {
-  cacheDirectory = mkdtempSync(join(tmpdir(), 'cutroom-chunk-cache-'));
+  cacheDirectory = mkdtempSync(join(tmpdir(), 'cutwright-chunk-cache-'));
 });
 
 afterAll(() => {
@@ -69,13 +69,13 @@ describe('ChunkCache', () => {
 
   it('rejects a profile or key that could escape the cache', () => {
     const cache = new ChunkCache(cacheDirectory);
-    expect(() => cache.pathFor('../evil', key)).toThrow(CutroomError);
-    expect(() => cache.pathFor('final', '../evil')).toThrow(CutroomError);
-    expect(() => cache.stagingPath('final', 'short')).toThrow(CutroomError);
+    expect(() => cache.pathFor('../evil', key)).toThrow(CutwrightError);
+    expect(() => cache.pathFor('final', '../evil')).toThrow(CutwrightError);
+    expect(() => cache.stagingPath('final', 'short')).toThrow(CutwrightError);
     try {
       cache.pathFor('final', 'short');
     } catch (error) {
-      expect((error as CutroomError).finding.code).toBe('CR-E4504');
+      expect((error as CutwrightError).finding.code).toBe('CR-E4504');
     }
   });
 });

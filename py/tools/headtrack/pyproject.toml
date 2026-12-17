@@ -1,10 +1,10 @@
 [project]
 name = "headtrack"
 version = "0.1.0"
-description = "MediaPipe face tracking that writes the Cutroom head JSON without a matte"
+description = "MediaPipe face tracking that writes the Cutwright head JSON without a matte"
 requires-python = ">=3.12"
 dependencies = [
-    "cutroom-py",
+    "cutwright-py",
     "mediapipe>=0.10.14,<0.11",
     "numpy>=1.26",
     "pydantic>=2",
@@ -18,7 +18,7 @@ build-backend = "hatchling.build"
 packages = ["src/headtrack"]
 
 [tool.uv.sources]
-cutroom-py = { workspace = true }
+cutwright-py = { workspace = true }
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

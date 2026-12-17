@@ -16,7 +16,7 @@ export interface CliFlag {
 /**
  * One invocable command entry as data. Subcommands are leaf entries with a
  * space in the name (for example `blocks list`), matching how the command
- * is typed after `cutroom`. Positional arguments stay in `args` as the
+ * is typed after `cutwright`. Positional arguments stay in `args` as the
  * usage text section 7 writes them.
  */
 export interface CliCommand {

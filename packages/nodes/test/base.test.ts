@@ -2,10 +2,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, Locks, NodeContext } from '@cutroom/core';
-import { CutroomError } from '@cutroom/core';
-import { probeMedia, run as runMedia } from '@cutroom/media';
-import type { MemoryCapKind } from '@cutroom/media';
+import type { Asset, Locks, NodeContext } from '@cutwright/core';
+import { CutwrightError } from '@cutwright/core';
+import { probeMedia, run as runMedia } from '@cutwright/media';
+import type { MemoryCapKind } from '@cutwright/media';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import {
@@ -40,7 +40,7 @@ import type { CameraDocument } from '../src/camera.js';
  */
 
 /** Scratch folder for synthetic media, removed after the suite. */
-const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-base-test-'));
+const scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-base-test-'));
 
 /** Silent logger type matching `NodeContext['log']`. */
 type TestLogger = NodeContext<ReturnType<typeof BaseParamsSchema.parse>>['log'];
@@ -406,8 +406,8 @@ describe('validateBaseCameraRows', () => {
     } catch (error) {
       caught = error;
     }
-    expect(caught).toBeInstanceOf(CutroomError);
-    expect((caught as CutroomError).finding.code).toBe('CR-E3503');
+    expect(caught).toBeInstanceOf(CutwrightError);
+    expect((caught as CutwrightError).finding.code).toBe('CR-E3503');
   });
 
   it('refuses a gap in the per-frame row numbering (CR-E3503)', () => {
@@ -422,8 +422,8 @@ describe('validateBaseCameraRows', () => {
     } catch (error) {
       caught = error;
     }
-    expect(caught).toBeInstanceOf(CutroomError);
-    expect((caught as CutroomError).finding.code).toBe('CR-E3503');
+    expect(caught).toBeInstanceOf(CutwrightError);
+    expect((caught as CutwrightError).finding.code).toBe('CR-E3503');
   });
 
   it('refuses an unknown layout and a non-positive scale (CR-E3503)', () => {
@@ -438,8 +438,8 @@ describe('validateBaseCameraRows', () => {
     } catch (error) {
       caughtLayout = error;
     }
-    expect(caughtLayout).toBeInstanceOf(CutroomError);
-    expect((caughtLayout as CutroomError).finding.code).toBe('CR-E3503');
+    expect(caughtLayout).toBeInstanceOf(CutwrightError);
+    expect((caughtLayout as CutwrightError).finding.code).toBe('CR-E3503');
     const badScale = { fps: 30, frames: 1, rows: [cameraRow({ scale: 0 })] };
     let caughtScale: unknown;
     try {
@@ -447,8 +447,8 @@ describe('validateBaseCameraRows', () => {
     } catch (error) {
       caughtScale = error;
     }
-    expect(caughtScale).toBeInstanceOf(CutroomError);
-    expect((caughtScale as CutroomError).finding.code).toBe('CR-E3503');
+    expect(caughtScale).toBeInstanceOf(CutwrightError);
+    expect((caughtScale as CutwrightError).finding.code).toBe('CR-E3503');
   });
 });
 

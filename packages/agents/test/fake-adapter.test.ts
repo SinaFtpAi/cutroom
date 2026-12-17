@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createFakeAdapter, loadFakeScenario, parseFakeScenario } from '../src/adapters/fake.js';
@@ -42,7 +42,7 @@ function captionJob(sandboxDir: string): AgentJob {
       stills: [],
       findings: [],
     },
-    mcp: { command: 'cutroom', args: ['mcp', '--edit', sandboxDir, '--scope', 'captions'] },
+    mcp: { command: 'cutwright', args: ['mcp', '--edit', sandboxDir, '--scope', 'captions'] },
     model: 'fake-model',
     account: 'fake',
     maxSeconds: 60,
@@ -79,8 +79,8 @@ describe('fake agent adapter (P12.01)', () => {
   let scenarioDir: string;
 
   beforeEach(async () => {
-    sandboxDir = await mkdtemp(join(tmpdir(), 'cutroom-fake-sandbox-'));
-    scenarioDir = await mkdtemp(join(tmpdir(), 'cutroom-fake-scenarios-'));
+    sandboxDir = await mkdtemp(join(tmpdir(), 'cutwright-fake-sandbox-'));
+    scenarioDir = await mkdtemp(join(tmpdir(), 'cutwright-fake-scenarios-'));
     await writeFile(
       join(sandboxDir, 'edit.yaml'),
       `version: 1\ntitle: Demo\ncaptions:\n  overrides:\n    L01: ${OLD_CAPTION_WORDING}\n`,
@@ -369,7 +369,7 @@ describe('fake agent adapter (P12.01)', () => {
   it('throws a typed finding when the scenario file is missing', async () => {
     const adapter = createFakeAdapter({ scenarioPath: join(scenarioDir, 'missing.yaml') });
     const run = adapter.run(captionJob(sandboxDir), new AbortController().signal);
-    await expect(run).rejects.toBeInstanceOf(CutroomError);
+    await expect(run).rejects.toBeInstanceOf(CutwrightError);
     await expect(run).rejects.toMatchObject({ finding: { code: 'CR-E8004' } });
   });
 
@@ -381,7 +381,7 @@ describe('fake agent adapter (P12.01)', () => {
     );
     const adapter = createFakeAdapter({ scenarioPath });
     const run = adapter.run(captionJob(sandboxDir), new AbortController().signal);
-    await expect(run).rejects.toBeInstanceOf(CutroomError);
+    await expect(run).rejects.toBeInstanceOf(CutwrightError);
     await expect(run).rejects.toMatchObject({ finding: { code: 'CR-E1105' } });
   });
 
@@ -476,8 +476,8 @@ describe('fake agent adapter (P12.01)', () => {
       createFakeAdapter({});
       expect.unreachable('createFakeAdapter should have thrown');
     } catch (error) {
-      expect(error).toBeInstanceOf(CutroomError);
-      expect((error as CutroomError).finding.code).toBe('CR-E1103');
+      expect(error).toBeInstanceOf(CutwrightError);
+      expect((error as CutwrightError).finding.code).toBe('CR-E1103');
     }
   });
 
@@ -624,9 +624,9 @@ describe('fake scenario parsing (P12.01)', () => {
         parseFakeScenario(malformed.text, 'inline.yaml');
         expect.unreachable('parseFakeScenario should have thrown');
       } catch (error) {
-        expect(error).toBeInstanceOf(CutroomError);
-        expect((error as CutroomError).finding.code).toBe(malformed.code);
-        expect((error as CutroomError).finding.location?.file).toBe('inline.yaml');
+        expect(error).toBeInstanceOf(CutwrightError);
+        expect((error as CutwrightError).finding.code).toBe(malformed.code);
+        expect((error as CutwrightError).finding.location?.file).toBe('inline.yaml');
       }
     });
   }

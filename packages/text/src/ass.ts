@@ -1,6 +1,6 @@
-import { CutroomError, finding, frameToSeconds } from '@cutroom/core';
+import { CutwrightError, finding, frameToSeconds } from '@cutwright/core';
 
-import type { Frame, Rate } from '@cutroom/core';
+import type { Frame, Rate } from '@cutwright/core';
 
 import type { HighlightSpan } from './bidi.js';
 import { bidiRuns } from './bidi.js';
@@ -35,7 +35,7 @@ import { resolveHighlightPhrases } from './highlight-phrase.js';
  * instead of merging the split runs and parking it beside `agent`.
  *
  * This module only writes the script text. Building the ffmpeg filter
- * stays with the caller through `@cutroom/media` (`subtitles` or `ass`
+ * stays with the caller through `@cutwright/media` (`subtitles` or `ass`
  * with `fontsdir` pointing at `assets/fonts`), because `media` and
  * `text` share a package tier and may not import each other
  * (architecture section 2). Output is deterministic: fixed field
@@ -126,7 +126,7 @@ export interface AssStyleOptions {
 export interface AssScriptOptions {
   /** Style settings; unset fields take the band defaults. */
   style?: AssStyleOptions;
-  /** Script Info title; default `Cutroom captions`. */
+  /** Script Info title; default `Cutwright captions`. */
   title?: string;
   /** Script width the style geometry is authored in; default 1080. */
   playResX?: number;
@@ -139,7 +139,7 @@ const DEFAULT_PLAY_RES_X = 1080;
 /** Default script height: the preset story format height. */
 const DEFAULT_PLAY_RES_Y = 1920;
 /** Default script title. */
-const DEFAULT_TITLE = 'Cutroom captions';
+const DEFAULT_TITLE = 'Cutwright captions';
 /** Default style name. */
 const DEFAULT_STYLE_NAME = 'Default';
 /** Default ASS font name for preset weight 800 from `assets/fonts/`. */
@@ -210,8 +210,8 @@ interface ResolvedAssStyle {
  * @param data - Structured detail for the finding.
  * @returns The error to throw.
  */
-function assError(message: string, hint: string, data: Record<string, unknown>): CutroomError {
-  return new CutroomError(finding('CR-E1001', { message, hint, data }));
+function assError(message: string, hint: string, data: Record<string, unknown>): CutwrightError {
+  return new CutwrightError(finding('CR-E1001', { message, hint, data }));
 }
 
 /**
@@ -223,7 +223,7 @@ function assError(message: string, hint: string, data: Record<string, unknown>):
  * @param value - Colour as supplied by the caller.
  * @param fieldName - Style field the colour came from, for the message.
  * @returns The ASS colour, for example `&H0088621B` for `#1B6288`.
- * @throws {CutroomError} CR-E1001 when the value is not CSS hex.
+ * @throws {CutwrightError} CR-E1001 when the value is not CSS hex.
  */
 function parseAssColour(value: string, fieldName: string): string {
   const match = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.exec(value);
@@ -279,7 +279,7 @@ function inlineColourTag(assColour: string): string {
  * @param fieldName - Style field the value came from.
  * @param minimum - Smallest allowed value (1 for sizes, 0 for offsets).
  * @returns The validated value.
- * @throws {CutroomError} CR-E1001 when the value is not a whole number
+ * @throws {CutwrightError} CR-E1001 when the value is not a whole number
  *   at or above the minimum.
  */
 function assInteger(value: number, fieldName: string, minimum: number): number {
@@ -300,7 +300,7 @@ function assInteger(value: number, fieldName: string, minimum: number): number {
  *
  * @param value - Text as supplied.
  * @param fieldName - Field the text came from, for the message.
- * @throws {CutroomError} CR-E1001 when the text is empty or holds a
+ * @throws {CutwrightError} CR-E1001 when the text is empty or holds a
  *   comma or a line break.
  */
 function assertAssFieldText(value: string, fieldName: string): void {
@@ -321,7 +321,7 @@ function assertAssFieldText(value: string, fieldName: string): void {
  *
  * @param value - Border style as supplied.
  * @returns The validated border style.
- * @throws {CutroomError} CR-E1001 when the value is not 1 or 3.
+ * @throws {CutwrightError} CR-E1001 when the value is not 1 or 3.
  */
 function assBorderStyle(value: number): 1 | 3 {
   if (value !== 1 && value !== 3) {
@@ -339,7 +339,7 @@ function assBorderStyle(value: number): 1 | 3 {
  *
  * @param value - Alignment as supplied.
  * @returns The validated alignment.
- * @throws {CutroomError} CR-E1001 when the value is out of range.
+ * @throws {CutwrightError} CR-E1001 when the value is out of range.
  */
 function assAlignment(value: number): number {
   if (!Number.isInteger(value) || value < 1 || value > 9) {
@@ -360,7 +360,7 @@ function assAlignment(value: number): number {
  *
  * @param value - Encoding as supplied.
  * @returns The validated encoding.
- * @throws {CutroomError} CR-E1001 when the value is not -1, 0 or 1.
+ * @throws {CutwrightError} CR-E1001 when the value is not -1, 0 or 1.
  */
 function assEncoding(value: number): -1 | 0 | 1 {
   if (value !== -1 && value !== 0 && value !== 1) {
@@ -384,7 +384,7 @@ function assEncoding(value: number): -1 | 0 | 1 {
  *
  * @param options - Style settings as supplied by the caller.
  * @returns The complete style with ASS colours.
- * @throws {CutroomError} CR-E1001 when a value is invalid.
+ * @throws {CutwrightError} CR-E1001 when a value is invalid.
  */
 function resolveStyle(options: AssStyleOptions): ResolvedAssStyle {
   const name = options.name ?? DEFAULT_STYLE_NAME;
@@ -503,7 +503,7 @@ function formatAssTime(centiseconds: number): string {
  * @param rate - Reel frame rate.
  * @param segmentId - Segment owning the boundary, for the error message.
  * @returns Centiseconds, at or before the frame's sample time.
- * @throws {CutroomError} CR-E1001 from `frameToSeconds` for an invalid
+ * @throws {CutwrightError} CR-E1001 from `frameToSeconds` for an invalid
  *   frame or rate, and when no centisecond timestamp lies after the
  *   previous frame's sample and at or before this frame's sample (any
  *   rate above 100 fps has such frames, for example frame 1 at 240 fps).
@@ -649,7 +649,7 @@ function escapeAssText(text: string): string {
  * @param sourceText - Group text as authored, before stripping.
  * @param style - Resolved style with its tone colours.
  * @returns Highlight spans in authored-text offsets, in group order.
- * @throws {CutroomError} CR-E1001 when a phrase is empty or absent, or
+ * @throws {CutwrightError} CR-E1001 when a phrase is empty or absent, or
  *   a tone has no colour.
  */
 function resolveHighlights(
@@ -732,7 +732,7 @@ function segmentColourTag(
  * @param group - Timed group being rendered.
  * @param style - Resolved style with its tone colours.
  * @returns The escaped event text field.
- * @throws {CutroomError} CR-E1001 when the text is empty after
+ * @throws {CutwrightError} CR-E1001 when the text is empty after
  *   stripping, or a highlight cannot be resolved.
  */
 function eventText(group: TimedCaptionGroup, style: ResolvedAssStyle): string {
@@ -824,7 +824,7 @@ function eventText(group: TimedCaptionGroup, style: ResolvedAssStyle): string {
  * @param rate - Reel frame rate the group frames are expressed in.
  * @param options - Style and script-size overrides; see {@link AssStyleOptions}.
  * @returns The ASS script text, ending with a newline.
- * @throws {CutroomError} CR-E1001 when a style value, a colour, a group
+ * @throws {CutwrightError} CR-E1001 when a style value, a colour, a group
  *   range or a highlight is invalid, or the rate is not a valid rate.
  */
 export function buildAssScript(

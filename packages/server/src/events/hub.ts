@@ -27,7 +27,7 @@ import type {
  * table (D-34); this hub already carries the poll and notify plumbing,
  * and `createServerApp` starts `connectFanout` on its ready hook, so a
  * database log can take this log's place without touching delivery.
- * The `pg` client belongs to `@cutroom/db`; this hub takes the
+ * The `pg` client belongs to `@cutwright/db`; this hub takes the
  * structural {@link ListenClient} so the server package needs no
  * database driver of its own.
  */
@@ -45,11 +45,11 @@ export const EVENT_POLL_INTERVAL_MS = 1000;
 export const MEMBERSHIP_REFRESH_INTERVAL_MS = 60_000;
 
 /** Postgres channel the hub notifies on, one direct connection per process. */
-export const NOTIFY_CHANNEL = 'cutroom_events';
+export const NOTIFY_CHANNEL = 'cutwright_events';
 
 /**
  * The slice of a PostgreSQL client the fanout needs: run one query and
- * swap the notification listener. `@cutroom/db` adapts a real `pg`
+ * swap the notification listener. `@cutwright/db` adapts a real `pg`
  * client to this shape; tests use a fake bus.
  */
 export interface ListenClient {

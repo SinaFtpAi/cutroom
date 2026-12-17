@@ -10,7 +10,7 @@ import { DEMO_PATHS, REPO_ROOT, readText, writeWorkspaceFile } from './setup.mjs
  * the harness self-test can prove every grader passes on a solved
  * workspace and every grader fails without the solution. They touch only
  * files a fresh agent could touch in the workspace and never read the
- * Cutroom source beyond the demo fixture and example registry block the
+ * Cutwright source beyond the demo fixture and example registry block the
  * task itself starts from.
  */
 
@@ -231,10 +231,10 @@ function solveCutClips(workspace) {
  * @param {string} workspace - Workspace folder.
  */
 function solveNewFormat(workspace) {
-  const workspaceText = readText(workspace, 'cutroom.workspace.yaml');
+  const workspaceText = readText(workspace, 'cutwright.workspace.yaml');
   writeWorkspaceFile(
     workspace,
-    'cutroom.workspace.yaml',
+    'cutwright.workspace.yaml',
     replaceOnce(workspaceText, /^ {2}- demo-fa$/mu, '  - demo-fa\n  - acme'),
   );
   writeWorkspaceFile(
@@ -307,12 +307,12 @@ function solveSampleExtension(workspace) {
     'package.json',
     `${JSON.stringify(
       {
-        name: '@acme/cutroom-sample-theme',
+        name: '@acme/cutwright-sample-theme',
         version: '0.1.0',
         private: true,
         type: 'module',
         main: 'src/index.ts',
-        dependencies: { '@cutroom/extension-api': '^0.1.0' },
+        dependencies: { '@cutwright/extension-api': '^0.1.0' },
         scripts: { test: 'node --test' },
       },
       null,
@@ -328,8 +328,8 @@ function solveSampleExtension(workspace) {
     root,
     'src/index.ts',
     [
-      "import { validateTheme } from '@cutroom/extension-api';",
-      "import type { CutroomExtension, Theme } from '@cutroom/extension-api';",
+      "import { validateTheme } from '@cutwright/extension-api';",
+      "import type { CutwrightExtension, Theme } from '@cutwright/extension-api';",
       '',
       'export const theme: Theme = {',
       '  name: "acme-light",',
@@ -350,8 +350,8 @@ function solveSampleExtension(workspace) {
       '  defaultLanguage: "fa",',
       '};',
       '',
-      'export const extension: CutroomExtension = {',
-      '  name: "@acme/cutroom-sample-theme",',
+      'export const extension: CutwrightExtension = {',
+      '  name: "@acme/cutwright-sample-theme",',
       '  points: ["theme"],',
       '  register(api) {',
       '    validateTheme(theme);',
@@ -367,8 +367,8 @@ function solveSampleExtension(workspace) {
     [
       "import assert from 'node:assert/strict';",
       "import { test } from 'node:test';",
-      "import { validateTheme } from '@cutroom/extension-api';",
-      "import type { Theme } from '@cutroom/extension-api';",
+      "import { validateTheme } from '@cutwright/extension-api';",
+      "import type { Theme } from '@cutwright/extension-api';",
       '',
       "test('sample theme passes validateTheme', () => {",
       '  const theme: Theme = {',
@@ -485,23 +485,23 @@ function solveSelfHostPlan(workspace) {
     '# Self-host plan: single host with containers and bundled PostgreSQL',
     '',
     '## Config and secret names',
-    '- Copy `deploy/factory.example.yaml` to `/etc/cutroom/factory.yaml` and set `database.listen` for the host.',
-    '- In `deploy/.env` (mode 0600) name `POSTGRES_PASSWORD`, `CUTROOM_APP_DB_PASSWORD`, `CUTROOM_MIGRATOR_DB_PASSWORD`, `CUTROOM_DATABASE_URL` and `CUTROOM_MIGRATOR_URL`. Never put values in config, git, logs or chat.',
+    '- Copy `deploy/factory.example.yaml` to `/etc/cutwright/factory.yaml` and set `database.listen` for the host.',
+    '- In `deploy/.env` (mode 0600) name `POSTGRES_PASSWORD`, `CUTWRIGHT_APP_DB_PASSWORD`, `CUTWRIGHT_MIGRATOR_DB_PASSWORD`, `CUTWRIGHT_DATABASE_URL` and `CUTWRIGHT_MIGRATOR_URL`. Never put values in config, git, logs or chat.',
     '',
     '## Install',
-    '1. Build the image: `docker build -f deploy/Containerfile -t cutroom:local .`.',
+    '1. Build the image: `docker build -f deploy/Containerfile -t cutwright:local .`.',
     '2. Start only the database: `docker compose -f deploy/compose.yaml --profile bundled-db up -d postgres`.',
-    '3. Create the roles `CREATE ROLE cutroom_app` and `CREATE ROLE cutroom_migrator` with the SQL streamed on stdin, never `-c`.',
-    '4. Run the migration only when the instance owner asks: `docker compose -f deploy/compose.yaml --profile bundled-db --profile migrate run --rm migrate cutroom db migrate`, then `cutroom db status`.',
-    '5. Grant DML to the app role: `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO cutroom_app;` and sequences plus default privileges.',
-    '6. Start server, workers and agents without the migrate profile, then check `GET /api/health` and `cutroom doctor`.',
+    '3. Create the roles `CREATE ROLE cutwright_app` and `CREATE ROLE cutwright_migrator` with the SQL streamed on stdin, never `-c`.',
+    '4. Run the migration only when the instance owner asks: `docker compose -f deploy/compose.yaml --profile bundled-db --profile migrate run --rm migrate cutwright db migrate`, then `cutwright db status`.',
+    '5. Grant DML to the app role: `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO cutwright_app;` and sequences plus default privileges.',
+    '6. Start server, workers and agents without the migrate profile, then check `GET /api/health` and `cutwright doctor`.',
     '',
     '## Backup and upgrade',
-    '- Schedule a nightly `pg_dump --dbname="$CUTROOM_DATABASE_URL" --format=custom`, write to a temp file then rename, append the media inventory to `media-backup.log`, and prune old dumps.',
+    '- Schedule a nightly `pg_dump --dbname="$CUTWRIGHT_DATABASE_URL" --format=custom`, write to a temp file then rename, append the media inventory to `media-backup.log`, and prune old dumps.',
     '- To upgrade, build the new image tag, stop app services, run the migration only when the owner asks, reapply DML grants, start the new tag and check health. Code rollback changes the image tag; it never undoes a migration.',
     '',
     '## Restore',
-    '- Restore only when the owner asks into a uniquely stamped non-live database guarded against the live URL, restore media from its own backup, and compare it file for file with the newest block of `media-backup.log` before pointing the app at it and running `cutroom db status`.',
+    '- Restore only when the owner asks into a uniquely stamped non-live database guarded against the live URL, restore media from its own backup, and compare it file for file with the newest block of `media-backup.log` before pointing the app at it and running `cutwright db status`.',
     '',
     '## Secret rotation',
     '- Rotate each credential at its owner, replace only the value in the host env file at mode 0600, restart only services that read it, and verify health plus one real job. The migrator URL needs no restart until the next owner-requested migration.',

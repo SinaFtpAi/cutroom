@@ -1,9 +1,11 @@
 /**
- * Stable name of the `@cutroom/core` package.
+ * Stable name of the `@cutwright/core` package.
  *
  * Exported so workspace wiring and smoke tests can verify this package loaded.
  */
-export const packageName = '@cutroom/core' as const;
+export const packageName = '@cutwright/core' as const;
+
+export { applyDeprecatedEnvAliases, resetDeprecatedEnvAliasWarnings } from './env-aliases.js';
 
 export {
   RATE_23_976,
@@ -26,7 +28,7 @@ export {
   FINDING_CODE_RANGES,
   FINDINGS,
   NOT_IMPLEMENTED_CODE,
-  CutroomError,
+  CutwrightError,
   FindingSchema,
   LocationSchema,
   finding,
@@ -410,7 +412,7 @@ export type {
   AuthRoleGrant,
   AuthVerifyResult,
   BlockPack,
-  CutroomExtension,
+  CutwrightExtension,
   ExtensionApi,
   ExtensionContext,
   ExtensionPoint,

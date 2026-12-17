@@ -1,5 +1,5 @@
 import * as fc from 'fast-check';
-import { CutroomError, frameRange, toFrame } from '@cutroom/core';
+import { CutwrightError, frameRange, toFrame } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 
 import type { CaptionGroup, CaptionTimingSegment, CaptionWord } from '../src/index.js';
@@ -65,7 +65,7 @@ function groupsFor(segmentId: string, counts: readonly number[]): CaptionGroup[]
 }
 
 /**
- * Asserts `body` throws a `CutroomError` carrying code CR-E1001. A
+ * Asserts `body` throws a `CutwrightError` carrying code CR-E1001. A
  * try/catch is used instead of `expect.objectContaining` so the caught
  * finding stays typed under the strict lint rules.
  *
@@ -78,8 +78,8 @@ function expectTimingError(body: () => unknown): void {
   } catch (error) {
     caught = error;
   }
-  expect(caught).toBeInstanceOf(CutroomError);
-  expect((caught as CutroomError).finding.code).toBe('CR-E1001');
+  expect(caught).toBeInstanceOf(CutwrightError);
+  expect((caught as CutwrightError).finding.code).toBe('CR-E1001');
 }
 
 /**
@@ -172,8 +172,8 @@ describe('timeCaptionGroups', () => {
     } catch (error) {
       caught = error;
     }
-    expect(caught).toBeInstanceOf(CutroomError);
-    expect((caught as CutroomError).finding.code).toBe('CR-E1001');
+    expect(caught).toBeInstanceOf(CutwrightError);
+    expect((caught as CutwrightError).finding.code).toBe('CR-E1001');
   });
 
   it('rejects a group naming an unknown segment', () => {

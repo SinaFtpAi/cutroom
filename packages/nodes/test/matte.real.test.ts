@@ -4,9 +4,9 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { Asset, NodeContext } from '@cutroom/core';
-import { FileLocks } from '@cutroom/core';
-import { probeMedia } from '@cutroom/media';
+import type { Asset, NodeContext } from '@cutwright/core';
+import { FileLocks } from '@cutwright/core';
+import { probeMedia } from '@cutwright/media';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -24,13 +24,13 @@ import type { MatteParams } from '../src/matte.js';
  * assembled take runs through the real `matte` node. The CPU-only
  * head check uses the stored alpha so it can run independently of the
  * ML setup. Both outputs must account for every take frame. Scratch
- * files stay under `~/.cache/cutroom/real/p4-08-matte/`.
+ * files stay under `~/.cache/cutwright/real/p4-08-matte/`.
  */
 
 /** Repository root, for the worktree's Python environment. */
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../../..');
-/** Fixtures root: `$CUTROOM_FIXTURES`, defaulting to the studio checkout. */
-const fixturesRoot = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+/** Fixtures root: `$CUTWRIGHT_FIXTURES`, defaulting to the studio checkout. */
+const fixturesRoot = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 /** Reel 15's assembled take, the studio matte input for the reel. */
 const takesPath = join(
   fixturesRoot,
@@ -42,7 +42,7 @@ const studioAlphaPath = join(
   'creators/sina/reels/15-twenty-times-faster/tmp/matte/takes-alpha.mp4',
 );
 /** Cache folder for this suite's scratch files. */
-const outputRoot = join(homedir(), '.cache/cutroom/real/p4-08-matte');
+const outputRoot = join(homedir(), '.cache/cutwright/real/p4-08-matte');
 const locks = new FileLocks();
 const jobTimeoutMs = 30 * 60_000;
 

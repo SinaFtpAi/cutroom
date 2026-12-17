@@ -1,4 +1,4 @@
-import { ScriptFileSchema, TakesSchema } from '@cutroom/schema';
+import { ScriptFileSchema, TakesSchema } from '@cutwright/schema';
 import { z } from 'zod';
 
 /**

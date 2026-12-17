@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { JSON_SCHEMA_KINDS } from '@cutroom/schema';
+import { JSON_SCHEMA_KINDS } from '@cutwright/schema';
 
 import { runCli } from '../src/index.js';
 
@@ -16,7 +16,7 @@ function schemaJsonArgs(kind: string): string[] {
   return ['schema', kind, '--json'];
 }
 
-describe('cutroom schema', () => {
+describe('cutwright schema', () => {
   it('envelopes the JSON Schema of every kind', async () => {
     for (const kind of JSON_SCHEMA_KINDS) {
       const captured = captureCli();

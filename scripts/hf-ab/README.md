@@ -19,20 +19,20 @@ the stage folder of the reel under test (outside the repo)
 
 Useful overrides (environment):
 
-| Variable                   | Default                                          | Meaning                                 |
-| -------------------------- | ------------------------------------------------ | --------------------------------------- |
-| `HF_AB_STAGE_SRC`          | Studio reel 02 `stage/`                          | Stage folder to copy                    |
-| `HF_AB_SCRATCH`            | `/tmp/cutroom-hf-ab` (must stay under that path) | Scratch tree, deleted at exit           |
-| `HF_AB_BASELINE`           | `0.8.93`                                         | Baseline hyperframes version            |
-| `HF_AB_CANDIDATE`          | `0.10.27`                                        | Candidate version under test            |
-| `HF_AB_FALLBACK_CANDIDATE` | `0.10.29`                                        | Tried if the candidate renders 0 frames |
-| `HF_AB_FRAMES`             | `60`                                             | Frames rendered per job (2 s at 30 fps) |
-| `HF_AB_COMPARE`            | Studio `compare_frames.py`                       | Exact frame comparison tool             |
-| `HF_AB_KEEP=1`             | unset                                            | Keep the scratch tree for debugging     |
+| Variable                   | Default                                            | Meaning                                 |
+| -------------------------- | -------------------------------------------------- | --------------------------------------- |
+| `HF_AB_STAGE_SRC`          | Studio reel 02 `stage/`                            | Stage folder to copy                    |
+| `HF_AB_SCRATCH`            | `/tmp/cutwright-hf-ab` (must stay under that path) | Scratch tree, deleted at exit           |
+| `HF_AB_BASELINE`           | `0.8.93`                                           | Baseline hyperframes version            |
+| `HF_AB_CANDIDATE`          | `0.10.27`                                          | Candidate version under test            |
+| `HF_AB_FALLBACK_CANDIDATE` | `0.10.29`                                          | Tried if the candidate renders 0 frames |
+| `HF_AB_FRAMES`             | `60`                                               | Frames rendered per job (2 s at 30 fps) |
+| `HF_AB_COMPARE`            | Studio `compare_frames.py`                         | Exact frame comparison tool             |
+| `HF_AB_KEEP=1`             | unset                                              | Keep the scratch tree for debugging     |
 
 ## What it does
 
-1. Copies the stage into `/tmp/cutroom-hf-ab/work/stage-g30` and
+1. Copies the stage into `/tmp/cutwright-hf-ab/work/stage-g30` and
    `stage-g150`, excluding every file over 5 MB and the
    `.transcode-cache/` directory (constitution C7).
 2. Replaces `assets/base.mp4` in each copy with a 5 s synthetic
@@ -61,7 +61,7 @@ Useful overrides (environment):
    decoded-pixel SHA-256 hashes per frame), ffmpeg PSNR for the
    cross-version pairs, and PSNR between the `-g 30` and `-g 150`
    outputs of the same version (the seek check).
-6. Deletes `/tmp/cutroom-hf-ab` unless `HF_AB_KEEP=1`.
+6. Deletes `/tmp/cutwright-hf-ab` unless `HF_AB_KEEP=1`.
 
 ## How to read the output
 

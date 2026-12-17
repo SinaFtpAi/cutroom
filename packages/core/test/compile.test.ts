@@ -13,13 +13,13 @@ import {
   PresetSchema,
   WorkspaceSchema,
   loadYamlWithSchema,
-} from '@cutroom/schema';
+} from '@cutwright/schema';
 
 import type { ExternalAsset, Finding, Plan } from '../src/index.js';
 import {
   HEAD_TRACK_ASSET_KEY,
   OVERLAY_CARD_ASSET_KEY,
-  CutroomError,
+  CutwrightError,
   MUSIC_BED_ASSET_KEY,
   NodeKindRegistry,
   buildPlan,
@@ -106,7 +106,7 @@ function resolveExamplePreset(exampleDir: string) {
 }
 
 /**
- * Runs a closure expected to throw a {@link CutroomError} and returns its
+ * Runs a closure expected to throw a {@link CutwrightError} and returns its
  * finding, failing the test when the closure returns or throws otherwise.
  *
  * @param run - The call expected to throw.
@@ -120,9 +120,9 @@ function expectFindingCode(run: () => unknown, code: string): Finding {
   } catch (error) {
     caughtError = error;
   }
-  expect(caughtError).toBeInstanceOf(CutroomError);
-  if (!(caughtError instanceof CutroomError)) {
-    throw new Error(`expected a CutroomError with code ${code}`);
+  expect(caughtError).toBeInstanceOf(CutwrightError);
+  if (!(caughtError instanceof CutwrightError)) {
+    throw new Error(`expected a CutwrightError with code ${code}`);
   }
   expect(caughtError.finding.code).toBe(code);
   return caughtError.finding;
@@ -272,7 +272,7 @@ function compileExample(
     EditSchema,
   );
   const workspace = loadRepoYaml<ReturnType<typeof WorkspaceSchema.parse>>(
-    `${exampleDir}/cutroom.workspace.yaml`,
+    `${exampleDir}/cutwright.workspace.yaml`,
     WorkspaceSchema,
   );
   return compile(edit, resolveExamplePreset(exampleDir), {
@@ -298,7 +298,7 @@ describe('compile filesystem-safe node ids (codex P3.09)', () => {
       segments: [{ id: 'L01', source: '../evil', in: 0, out: 2 }],
     };
     const plan = compile(evilEdit, resolveExamplePreset('examples/story-min'), {
-      editDir: '/tmp/cutroom-compile-test',
+      editDir: '/tmp/cutwright-compile-test',
     });
     const nodeIds = plan.nodes.map((node) => node.id);
     expect(nodeIds).toContain('ingest:source-_2e_2e_2fevil');
@@ -636,7 +636,7 @@ describe('compile seconds to frames once', () => {
       ...resolved,
       value: { ...resolved.value, format: { ...presetFormat, fps: 25 } },
     };
-    const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
+    const plan = compile(edit, preset, { editDir: '/tmp/cutwright-compile-test' });
     const cutPlan = planNode(plan, 'cut-plan');
     expect(cutPlan.params).toMatchObject({
       rate: { num: 25, den: 1 },
@@ -686,7 +686,7 @@ describe('compile path resolution', () => {
     data.sources = [{ id: 'A', path: '/media/clip.mov' }];
     const edit = EditSchema.parse(data);
     const plan = compile(edit, resolveExamplePreset('examples/story-min'), {
-      editDir: '/tmp/cutroom-compile-test',
+      editDir: '/tmp/cutwright-compile-test',
     });
     expect(planNode(plan, 'ingest:source-A').params).toMatchObject({ path: '/media/clip.mov' });
   });
@@ -708,7 +708,7 @@ describe('compile errors are findings with keyPaths', () => {
     const findingError = expectFindingCode(
       () =>
         compile(edit, resolveExamplePreset('examples/story-min'), {
-          editDir: '/tmp/cutroom-compile-test',
+          editDir: '/tmp/cutwright-compile-test',
         }),
       'CR-E4601',
     );
@@ -723,7 +723,7 @@ describe('compile errors are findings with keyPaths', () => {
     const findingError = expectFindingCode(
       () =>
         compile(edit, resolveExamplePreset('examples/story-min'), {
-          editDir: '/tmp/cutroom-compile-test',
+          editDir: '/tmp/cutwright-compile-test',
         }),
       'CR-E4601',
     );
@@ -739,7 +739,7 @@ describe('compile errors are findings with keyPaths', () => {
     const findingError = expectFindingCode(
       () =>
         compile(edit, resolveExamplePreset('examples/story-min'), {
-          editDir: '/tmp/cutroom-compile-test',
+          editDir: '/tmp/cutwright-compile-test',
         }),
       'CR-E4601',
     );
@@ -756,7 +756,7 @@ describe('compile errors are findings with keyPaths', () => {
     const findingError = expectFindingCode(
       () =>
         compile(edit, resolveExamplePreset('examples/story-min'), {
-          editDir: '/tmp/cutroom-compile-test',
+          editDir: '/tmp/cutwright-compile-test',
         }),
       'CR-E4601',
     );
@@ -778,7 +778,7 @@ describe('compile errors are findings with keyPaths', () => {
     const findingError = expectFindingCode(
       () =>
         compile(edit, resolveExamplePreset('examples/story-min'), {
-          editDir: '/tmp/cutroom-compile-test',
+          editDir: '/tmp/cutwright-compile-test',
         }),
       'CR-E4601',
     );
@@ -792,7 +792,7 @@ describe('compile errors are findings with keyPaths', () => {
     const findingError = expectFindingCode(
       () =>
         compile(edit, resolveExamplePreset('examples/story-min'), {
-          editDir: '/tmp/cutroom-compile-test',
+          editDir: '/tmp/cutwright-compile-test',
         }),
       'CR-E4601',
     );
@@ -807,7 +807,7 @@ describe('compile errors are findings with keyPaths', () => {
     const findingError = expectFindingCode(
       () =>
         compile(edit, resolveExamplePreset('examples/story-min'), {
-          editDir: '/tmp/cutroom-compile-test',
+          editDir: '/tmp/cutwright-compile-test',
         }),
       'CR-E4601',
     );
@@ -821,7 +821,7 @@ describe('compile errors are findings with keyPaths', () => {
     const findingError = expectFindingCode(
       () =>
         compile(edit, resolveExamplePreset('examples/story-min'), {
-          editDir: '/tmp/cutroom-compile-test',
+          editDir: '/tmp/cutwright-compile-test',
         }),
       'CR-E4601',
     );
@@ -837,7 +837,7 @@ describe('compile errors are findings with keyPaths', () => {
       origin: resolved.origin,
     } as never;
     expectFindingCode(
-      () => compile(edit, brokenPreset, { editDir: '/tmp/cutroom-compile-test' }),
+      () => compile(edit, brokenPreset, { editDir: '/tmp/cutwright-compile-test' }),
       'CR-E4601',
     );
   });
@@ -855,7 +855,7 @@ describe('compile errors are findings with keyPaths', () => {
       origin: resolved.origin,
     };
     expectFindingCode(
-      () => compile(edit, brokenPreset, { editDir: '/tmp/cutroom-compile-test' }),
+      () => compile(edit, brokenPreset, { editDir: '/tmp/cutwright-compile-test' }),
       'CR-E4601',
     );
   });
@@ -894,7 +894,7 @@ describe('planned node kinds', () => {
       EditSchema,
     );
     const workspace = loadRepoYaml<ReturnType<typeof WorkspaceSchema.parse>>(
-      `${exampleDir}/cutroom.workspace.yaml`,
+      `${exampleDir}/cutwright.workspace.yaml`,
       WorkspaceSchema,
     );
     const plan = compile(edit, resolveExamplePreset(exampleDir), {
@@ -917,7 +917,7 @@ describe('planned node kinds', () => {
       EditSchema,
     );
     const workspace = loadRepoYaml<ReturnType<typeof WorkspaceSchema.parse>>(
-      `${exampleDir}/cutroom.workspace.yaml`,
+      `${exampleDir}/cutwright.workspace.yaml`,
       WorkspaceSchema,
     );
     const resolved = resolveExamplePreset(exampleDir);
@@ -986,7 +986,7 @@ describe('planned node kinds', () => {
     }
     gradePreset.skin_luma_min = 0.9;
     expect(() => compile(edit, resolved, { editDir: exampleEditDir(exampleDir) })).toThrow(
-      CutroomError,
+      CutwrightError,
     );
     let caught: unknown = null;
     try {
@@ -994,8 +994,8 @@ describe('planned node kinds', () => {
     } catch (error) {
       caught = error;
     }
-    expect(caught).toBeInstanceOf(CutroomError);
-    if (caught instanceof CutroomError) {
+    expect(caught).toBeInstanceOf(CutwrightError);
+    if (caught instanceof CutwrightError) {
       expect(caught.finding.code).toBe('CR-E4601');
       expect(caught.finding.location?.keyPath).toBe('grade.skin_luma_min');
     }
@@ -1009,8 +1009,8 @@ describe('planned node kinds', () => {
     } catch (error) {
       maxCaught = error;
     }
-    expect(maxCaught).toBeInstanceOf(CutroomError);
-    if (maxCaught instanceof CutroomError) {
+    expect(maxCaught).toBeInstanceOf(CutwrightError);
+    if (maxCaught instanceof CutwrightError) {
       expect(maxCaught.finding.code).toBe('CR-E4601');
       expect(maxCaught.finding.location?.keyPath).toBe('grade.skin_luma_max');
     }
@@ -1116,8 +1116,8 @@ describe('planned node kinds', () => {
       ingest.execute({
         params: {},
         inputs: {},
-        tmpDir: '/tmp/cutroom-compile-test/tmp',
-        outDir: '/tmp/cutroom-compile-test/out',
+        tmpDir: '/tmp/cutwright-compile-test/tmp',
+        outDir: '/tmp/cutwright-compile-test/out',
         rate: { num: 30, den: 1 },
         log: {
           debug: () => undefined,
@@ -1140,8 +1140,8 @@ describe('planned node kinds', () => {
       ingest.execute({
         params: {},
         inputs: {},
-        tmpDir: '/tmp/cutroom-compile-test/tmp',
-        outDir: '/tmp/cutroom-compile-test/out',
+        tmpDir: '/tmp/cutwright-compile-test/tmp',
+        outDir: '/tmp/cutwright-compile-test/out',
         rate: { num: 30, den: 1 },
         log: {
           debug: () => undefined,
@@ -1170,8 +1170,8 @@ describe('planned node kinds', () => {
       await matte.execute({
         params: {},
         inputs: {},
-        tmpDir: '/tmp/cutroom-compile-test/tmp',
-        outDir: '/tmp/cutroom-compile-test/out',
+        tmpDir: '/tmp/cutwright-compile-test/tmp',
+        outDir: '/tmp/cutwright-compile-test/out',
         rate: { num: 30, den: 1 },
         log: {
           debug: () => undefined,
@@ -1190,9 +1190,9 @@ describe('planned node kinds', () => {
     } catch (error) {
       caughtError = error;
     }
-    expect(caughtError).toBeInstanceOf(CutroomError);
-    if (!(caughtError instanceof CutroomError)) {
-      throw new Error('expected a CutroomError');
+    expect(caughtError).toBeInstanceOf(CutwrightError);
+    if (!(caughtError instanceof CutwrightError)) {
+      throw new Error('expected a CutwrightError');
     }
     expect(caughtError.finding.code).toBe('CR-E4401');
     expect(caughtError.finding.message).toContain('matte');
@@ -1369,7 +1369,7 @@ describe('compile declared shape choices', () => {
       ...resolved,
       value: { ...resolved.value, matte: { ...mattePreset, enabled: true } },
     };
-    const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
+    const plan = compile(edit, preset, { editDir: '/tmp/cutwright-compile-test' });
     const nodeIds = plan.nodes.map((node) => node.id);
     expect(nodeIds).toContain('matte');
     // Real matte ports: punch picture in, alpha out to the base split
@@ -1386,14 +1386,14 @@ describe('compile declared shape choices', () => {
     data.choices = 'custom/my-choices.json';
     const edit = EditSchema.parse(data);
     const plan = compile(edit, resolveExamplePreset('examples/story-min'), {
-      editDir: '/tmp/cutroom-compile-test',
+      editDir: '/tmp/cutwright-compile-test',
     });
     const nodeIds = plan.nodes.map((node) => node.id);
     expect(nodeIds).toContain('match-takes');
     expect(plan.edges).toContainEqual(['align:source-A', 'match-takes']);
     expect(plan.edges).toContainEqual(['match-takes', 'picks']);
     expect(planNode(plan, 'picks').params).toMatchObject({
-      choicesPath: join('/tmp/cutroom-compile-test', 'custom/my-choices.json'),
+      choicesPath: join('/tmp/cutwright-compile-test', 'custom/my-choices.json'),
     });
   });
 
@@ -1525,7 +1525,7 @@ describe('compile declared shape choices', () => {
       value: libassPresetValue(resolved, captionsPreset),
     };
     const findingError = expectFindingCode(
-      () => compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' }),
+      () => compile(edit, preset, { editDir: '/tmp/cutwright-compile-test' }),
       'CR-E4601',
     );
     expect(findingError.location?.keyPath).toBe('captions.engine');
@@ -1543,12 +1543,12 @@ describe('compile declared shape choices', () => {
       value: libassPresetValue(resolved, captionsPreset),
     };
     const plan = compile(edit, preset, {
-      editDir: '/tmp/cutroom-compile-test',
-      fontsDir: '/opt/cutroom/assets/fonts',
+      editDir: '/tmp/cutwright-compile-test',
+      fontsDir: '/opt/cutwright/assets/fonts',
     });
     expect(planNode(plan, 'encode-final').params).toMatchObject({
       captionsEngine: 'libass',
-      fontsDir: '/opt/cutroom/assets/fonts',
+      fontsDir: '/opt/cutwright/assets/fonts',
     });
   });
 
@@ -1570,8 +1570,8 @@ describe('compile declared shape choices', () => {
       value: libassPresetValue(resolved, captionsPreset),
     };
     const plan = compile(edit, preset, {
-      editDir: '/tmp/cutroom-compile-test',
-      fontsDir: '/opt/cutroom/assets/fonts',
+      editDir: '/tmp/cutwright-compile-test',
+      fontsDir: '/opt/cutwright/assets/fonts',
     });
     const nodeIds = plan.nodes.map((node) => node.id);
     expect(nodeIds).not.toContain('compose-layers');
@@ -1603,7 +1603,7 @@ describe('compile declared shape choices', () => {
       const findingError = expectFindingCode(
         () =>
           compile(edit, preset, {
-            editDir: '/tmp/cutroom-compile-test',
+            editDir: '/tmp/cutwright-compile-test',
             fontsDir,
           }),
         'CR-E4601',
@@ -1642,7 +1642,7 @@ describe('compile declared shape choices', () => {
         },
       };
       const findingError = expectFindingCode(
-        () => compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' }),
+        () => compile(edit, preset, { editDir: '/tmp/cutwright-compile-test' }),
         'CR-E4601',
       );
       expect(findingError.location?.keyPath).toBe(keyPath);
@@ -1658,7 +1658,7 @@ describe('compile declared shape choices', () => {
         },
       },
     };
-    expect(() => compile(edit, atBounds, { editDir: '/tmp/cutroom-compile-test' })).not.toThrow();
+    expect(() => compile(edit, atBounds, { editDir: '/tmp/cutwright-compile-test' })).not.toThrow();
     // The high inclusive bounds compile too (task P3.08 fix round,
     // finding 8): the node schema accepts -5 LUFS, 0 dBTP and a
     // limiter of 1, so compile must not refuse them either.
@@ -1673,7 +1673,7 @@ describe('compile declared shape choices', () => {
       },
     };
     expect(() =>
-      compile(edit, atHighBounds, { editDir: '/tmp/cutroom-compile-test' }),
+      compile(edit, atHighBounds, { editDir: '/tmp/cutwright-compile-test' }),
     ).not.toThrow();
   });
 
@@ -1695,7 +1695,7 @@ describe('compile declared shape choices', () => {
     const edit = EditSchema.parse(data);
     const resolved = resolveExamplePreset('examples/story-min');
     const findingError = expectFindingCode(
-      () => compile(edit, resolved, { editDir: '/tmp/cutroom-compile-test' }),
+      () => compile(edit, resolved, { editDir: '/tmp/cutwright-compile-test' }),
       'CR-E4601',
     );
     expect(findingError.location?.keyPath).toBe('segments[0].shots[1].at');
@@ -1715,7 +1715,7 @@ describe('compile declared shape choices', () => {
     const edit = EditSchema.parse(data);
     const resolved = resolveExamplePreset('examples/story-min');
     const findingError = expectFindingCode(
-      () => compile(edit, resolved, { editDir: '/tmp/cutroom-compile-test' }),
+      () => compile(edit, resolved, { editDir: '/tmp/cutwright-compile-test' }),
       'CR-E4601',
     );
     expect(findingError.location?.keyPath).toBe('segments[0].shots[1].at');
@@ -1739,7 +1739,7 @@ describe('compile declared shape choices', () => {
     const edit = EditSchema.parse(data);
     const resolved = resolveExamplePreset('examples/story-min');
     const findingError = expectFindingCode(
-      () => compile(edit, resolved, { editDir: '/tmp/cutroom-compile-test' }),
+      () => compile(edit, resolved, { editDir: '/tmp/cutwright-compile-test' }),
       'CR-E4601',
     );
     expect(findingError.location?.keyPath).toBe('segments[0].shots[1].at');
@@ -1762,7 +1762,7 @@ describe('compile declared shape choices', () => {
     const findingError = expectFindingCode(
       () =>
         compile(edit, resolveExamplePreset('examples/story-min'), {
-          editDir: '/tmp/cutroom-compile-test',
+          editDir: '/tmp/cutwright-compile-test',
         }),
       'CR-E4601',
     );
@@ -1779,7 +1779,7 @@ describe('compile declared shape choices', () => {
     const resolved = resolveExamplePreset('examples/story-min');
     // The base preset's own anchor compiles (and `run` warns CR-W4309
     // under it); the camera work lands with the head-track node.
-    expect(() => compile(edit, resolved, { editDir: '/tmp/cutroom-compile-test' })).not.toThrow();
+    expect(() => compile(edit, resolved, { editDir: '/tmp/cutwright-compile-test' })).not.toThrow();
     const cameraPreset = resolved.value.camera;
     if (cameraPreset === undefined) {
       throw new Error('story-min preset must carry a camera section');
@@ -1790,7 +1790,7 @@ describe('compile declared shape choices', () => {
       origin: { ...resolved.origin, 'camera.anchor': 'demo/story' },
     };
     const findingError = expectFindingCode(
-      () => compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' }),
+      () => compile(edit, preset, { editDir: '/tmp/cutwright-compile-test' }),
       'CR-E4601',
     );
     expect(findingError.location?.keyPath).toBe('camera.anchor');
@@ -1817,7 +1817,7 @@ describe('compile declared shape choices', () => {
       origin: { ...resolved.origin, 'camera.layouts.F.zoom': 'demo2/story' },
     };
     const findingError = expectFindingCode(
-      () => compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' }),
+      () => compile(edit, preset, { editDir: '/tmp/cutwright-compile-test' }),
       'CR-E4601',
     );
     expect(findingError.location?.keyPath).toBe('camera.layouts');
@@ -1842,7 +1842,7 @@ describe('compile declared shape choices', () => {
       value: { ...resolved.value, camera: { ...cameraPreset, anchor: 'centre' } },
       origin: { ...resolved.origin, 'camera.anchor': 'demo2/story' },
     };
-    const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
+    const plan = compile(edit, preset, { editDir: '/tmp/cutwright-compile-test' });
     expect(plan.nodes.map((node) => node.id)).toContain('punch');
   });
 
@@ -1853,7 +1853,7 @@ describe('compile declared shape choices', () => {
     const findingError = expectFindingCode(
       () =>
         compile(edit, resolveExamplePreset('examples/story-min'), {
-          editDir: '/tmp/cutroom-compile-test',
+          editDir: '/tmp/cutwright-compile-test',
         }),
       'CR-E4601',
     );
@@ -1876,7 +1876,7 @@ describe('compile declared shape choices', () => {
       value: { ...resolved.value, format: { ...presetFormat, export: 'feed45' } },
     };
     const findingError = expectFindingCode(
-      () => compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' }),
+      () => compile(edit, preset, { editDir: '/tmp/cutwright-compile-test' }),
       'CR-E4601',
     );
     expect(findingError.location?.keyPath).toBe('format.export');
@@ -1910,7 +1910,7 @@ describe('compile declared shape choices', () => {
         }),
       },
     ]);
-    const plan = compile(edit, resolved, { editDir: '/tmp/cutroom-compile-test' });
+    const plan = compile(edit, resolved, { editDir: '/tmp/cutwright-compile-test' });
     expect(planNode(plan, 'encode-final').params).toMatchObject({
       profile: 'youtube',
       width: 1920,
@@ -1932,7 +1932,7 @@ describe('compile declared shape choices', () => {
         transcribe: { ...transcribePreset, align: false },
       },
     };
-    const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
+    const plan = compile(edit, preset, { editDir: '/tmp/cutwright-compile-test' });
     const nodeIds = plan.nodes.map((node) => node.id);
     expect(nodeIds).not.toContain('align:source-A');
     expect(nodeIds).toContain('cut-plan');
@@ -1950,7 +1950,7 @@ describe('compile declared shape choices', () => {
     // whose audio is the cut audio).
     const edit = EditSchema.parse(storyEditData());
     const plan = compile(edit, resolveExamplePreset('examples/story-min'), {
-      editDir: '/tmp/cutroom-compile-test',
+      editDir: '/tmp/cutwright-compile-test',
     });
     const nodeIds = plan.nodes.map((node) => node.id);
     expect(nodeIds).toContain('voice-clean');
@@ -1975,7 +1975,7 @@ describe('compile declared shape choices', () => {
         nodes: { 'voice-enhance': { engine: 'mossformer2' } },
       },
     };
-    const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
+    const plan = compile(edit, preset, { editDir: '/tmp/cutwright-compile-test' });
     const nodeIds = plan.nodes.map((node) => node.id);
     expect(nodeIds).toContain('voice-clean');
     expect(nodeIds).toContain('voice-enhance');
@@ -2016,7 +2016,7 @@ describe('compile declared shape choices', () => {
               ...resolved,
               value: { ...resolved.value, nodes: { 'voice-enhance': enhanceChoice } },
             },
-            { editDir: '/tmp/cutroom-compile-test' },
+            { editDir: '/tmp/cutwright-compile-test' },
           ),
         'CR-E4601',
       );
@@ -2038,7 +2038,7 @@ describe('compile declared shape choices', () => {
             nodes: { 'voice-enhance': { engine: 'mossformer2', device } },
           },
         },
-        { editDir: '/tmp/cutroom-compile-test' },
+        { editDir: '/tmp/cutwright-compile-test' },
       );
       expect(planNode(plan, 'voice-enhance').params).toEqual({ model: 'MossFormer2_SE_48K' });
     }
@@ -2067,7 +2067,7 @@ describe('compile declared shape choices', () => {
         },
         origin: { ...resolved.origin, 'look.finish.grain_strength': 'demo/story' },
       },
-      { editDir: '/tmp/cutroom-compile-test' },
+      { editDir: '/tmp/cutwright-compile-test' },
     );
     const nodeIds = plan.nodes.map((node) => node.id);
     expect(nodeIds.indexOf('finish')).toBe(nodeIds.indexOf('grade') + 1);
@@ -2083,13 +2083,13 @@ describe('compile declared shape choices', () => {
   it('keeps finish out of the plan when the preset sets no look.finish key (audit #2 M2)', () => {
     const edit = EditSchema.parse(storyEditData());
     const resolved = resolveExamplePreset('examples/story-min');
-    const withoutLook = compile(edit, resolved, { editDir: '/tmp/cutroom-compile-test' });
+    const withoutLook = compile(edit, resolved, { editDir: '/tmp/cutwright-compile-test' });
     expect(withoutLook.nodes.map((node) => node.id)).not.toContain('finish');
     expect(withoutLook.edges).toContainEqual(['grade', 'base']);
     const emptyFinish = compile(
       edit,
       { ...resolved, value: { ...resolved.value, look: { finish: {} } } },
-      { editDir: '/tmp/cutroom-compile-test' },
+      { editDir: '/tmp/cutwright-compile-test' },
     );
     expect(emptyFinish.nodes.map((node) => node.id)).not.toContain('finish');
   });
@@ -2242,7 +2242,7 @@ describe('compile declared shape choices', () => {
     ];
     const edit = EditSchema.parse(data);
     const plan = compile(edit, resolveExamplePreset('examples/story-min'), {
-      editDir: '/tmp/cutroom-compile-test',
+      editDir: '/tmp/cutwright-compile-test',
     });
     const nodeIds = plan.nodes.map((node) => node.id);
     expect(nodeIds.filter((nodeId) => nodeId.startsWith('ingest'))).toEqual([
@@ -2299,7 +2299,7 @@ describe('compile params carry frames for anchors, bed and skips', () => {
     ];
     const edit = EditSchema.parse(data);
     const plan = compile(edit, resolveExamplePreset('examples/story-min'), {
-      editDir: '/tmp/cutroom-compile-test',
+      editDir: '/tmp/cutwright-compile-test',
     });
     expect(planNode(plan, 'cut-plan').params).toMatchObject({
       segments: [
@@ -2328,7 +2328,7 @@ describe('compile params carry frames for anchors, bed and skips', () => {
       ...resolved,
       value: { ...resolved.value, format: { ...presetFormat, fps: 29.97 } },
     };
-    const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
+    const plan = compile(edit, preset, { editDir: '/tmp/cutwright-compile-test' });
     expect(planNode(plan, 'cut-plan').params).toMatchObject({
       rate: { num: 30000, den: 1001 },
       segments: [{ id: 'L01', startFrame: 0, endFrame: 29 }],
@@ -2348,7 +2348,7 @@ describe('compile params carry frames for anchors, bed and skips', () => {
       ...resolved,
       value: { ...resolved.value, format: { ...presetFormat, fps: 29.97 } },
     };
-    const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
+    const plan = compile(edit, preset, { editDir: '/tmp/cutwright-compile-test' });
     expect(planNode(plan, 'cut-plan').params).toMatchObject({
       segments: [{ id: 'L01', startFrame: 0, endFrame: 30000 }],
     });
@@ -2367,7 +2367,7 @@ describe('compile params carry frames for anchors, bed and skips', () => {
       ...resolved,
       value: { ...resolved.value, format: { ...presetFormat, fps: 23.976 } },
     };
-    const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
+    const plan = compile(edit, preset, { editDir: '/tmp/cutwright-compile-test' });
     expect(planNode(plan, 'cut-plan').params).toMatchObject({
       rate: { num: 24000, den: 1001 },
       segments: [{ id: 'L01', startFrame: 0, endFrame: 23 }],
@@ -2387,7 +2387,7 @@ describe('compile params carry frames for anchors, bed and skips', () => {
       ...resolved,
       value: { ...resolved.value, format: { ...presetFormat, fps: 59.94 } },
     };
-    const plan = compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' });
+    const plan = compile(edit, preset, { editDir: '/tmp/cutwright-compile-test' });
     expect(planNode(plan, 'cut-plan').params).toMatchObject({
       rate: { num: 60000, den: 1001 },
       segments: [{ id: 'L01', startFrame: 0, endFrame: 60000 }],
@@ -2406,7 +2406,7 @@ describe('compile params carry frames for anchors, bed and skips', () => {
     };
     const edit = EditSchema.parse(data);
     const plan = compile(edit, resolveExamplePreset('examples/story-min'), {
-      editDir: '/tmp/cutroom-compile-test',
+      editDir: '/tmp/cutwright-compile-test',
     });
     expect(planNode(plan, 'cues').params).toMatchObject({
       cues: [{ block: 'series/counter', at: { frame: 45 }, layer: 'back', vars: { from: 1 } }],
@@ -2432,7 +2432,7 @@ describe('compile params carry frames for anchors, bed and skips', () => {
     const edit = EditSchema.parse(data);
     expect(edit.cues?.[0]?.enabled).toBe(false);
     const plan = compile(edit, resolveExamplePreset('examples/story-min'), {
-      editDir: '/tmp/cutroom-compile-test',
+      editDir: '/tmp/cutwright-compile-test',
     });
     expect(planNode(plan, 'cues').params).toMatchObject({
       cues: [{ block: 'series/counter', at: { frame: 90 }, layer: 'back', vars: { from: 2 } }],
@@ -2452,7 +2452,7 @@ describe('compile params carry frames for anchors, bed and skips', () => {
     ];
     const edit = EditSchema.parse(data);
     const plan = compile(edit, resolveExamplePreset('examples/story-min'), {
-      editDir: '/tmp/cutroom-compile-test',
+      editDir: '/tmp/cutwright-compile-test',
     });
     expect(planNode(plan, 'cues').params).toMatchObject({
       cues: [
@@ -2476,7 +2476,7 @@ describe('compile boundary errors', () => {
     const findingError = expectFindingCode(
       () =>
         compile(edit, resolveExamplePreset('examples/story-min'), {
-          editDir: '/tmp/cutroom-compile-test',
+          editDir: '/tmp/cutwright-compile-test',
         }),
       'CR-E4601',
     );
@@ -2493,7 +2493,7 @@ describe('compile boundary errors', () => {
     const findingError = expectFindingCode(
       () =>
         compile(edit, resolveExamplePreset('examples/story-min'), {
-          editDir: '/tmp/cutroom-compile-test',
+          editDir: '/tmp/cutwright-compile-test',
         }),
       'CR-E4601',
     );
@@ -2508,7 +2508,7 @@ describe('compile boundary errors', () => {
     const findingError = expectFindingCode(
       () =>
         compile(edit, resolveExamplePreset('examples/story-min'), {
-          editDir: '/tmp/cutroom-compile-test',
+          editDir: '/tmp/cutwright-compile-test',
         }),
       'CR-E4601',
     );
@@ -2523,7 +2523,7 @@ describe('compile boundary errors', () => {
       origin: resolved.origin,
     } as never;
     const findingError = expectFindingCode(
-      () => compile(edit, brokenPreset, { editDir: '/tmp/cutroom-compile-test' }),
+      () => compile(edit, brokenPreset, { editDir: '/tmp/cutwright-compile-test' }),
       'CR-E4601',
     );
     expect(findingError.location?.keyPath).toBe('creator');
@@ -2537,7 +2537,7 @@ describe('compile boundary errors', () => {
       origin: resolved.origin,
     } as never;
     const findingError = expectFindingCode(
-      () => compile(edit, brokenPreset, { editDir: '/tmp/cutroom-compile-test' }),
+      () => compile(edit, brokenPreset, { editDir: '/tmp/cutwright-compile-test' }),
       'CR-E4601',
     );
     expect(findingError.location?.keyPath).toBe('bogus_preset_key');
@@ -2555,7 +2555,7 @@ describe('compile boundary errors', () => {
       value: { ...resolved.value, format: { ...presetFormat, fps: 29.1234 } },
     };
     const findingError = expectFindingCode(
-      () => compile(edit, preset, { editDir: '/tmp/cutroom-compile-test' }),
+      () => compile(edit, preset, { editDir: '/tmp/cutwright-compile-test' }),
       'CR-E4601',
     );
     expect(findingError.location?.keyPath).toBe('format.fps');
@@ -2574,7 +2574,7 @@ describe('compile boundary errors', () => {
     const findingError = expectFindingCode(
       () =>
         compile(brokenEdit, resolveExamplePreset('examples/story-min'), {
-          editDir: '/tmp/cutroom-compile-test',
+          editDir: '/tmp/cutwright-compile-test',
         }),
       'CR-E4601',
     );
@@ -2602,7 +2602,7 @@ describe('compile boundary errors', () => {
     const findingError = expectFindingCode(
       () =>
         compile(brokenEdit, resolveExamplePreset('examples/story-min'), {
-          editDir: '/tmp/cutroom-compile-test',
+          editDir: '/tmp/cutwright-compile-test',
         }),
       'CR-E4601',
     );
@@ -2616,7 +2616,7 @@ describe('compile boundary errors', () => {
     const findingError = expectFindingCode(
       () =>
         compile(edit, resolveExamplePreset('examples/story-min'), {
-          editDir: '/tmp/cutroom-compile-test',
+          editDir: '/tmp/cutwright-compile-test',
         }),
       'CR-E4601',
     );
@@ -2697,8 +2697,8 @@ describe('compile multi-input wiring (P3.09)', () => {
     const styleFinding = expectFindingCode(
       () =>
         compile(edit, stylePreset, {
-          editDir: '/tmp/cutroom-compile-test',
-          fontsDir: '/opt/cutroom/assets/fonts',
+          editDir: '/tmp/cutwright-compile-test',
+          fontsDir: '/opt/cutwright/assets/fonts',
         }),
       'CR-E4601',
     );
@@ -2714,8 +2714,8 @@ describe('compile multi-input wiring (P3.09)', () => {
     const positionFinding = expectFindingCode(
       () =>
         compile(edit, positionPreset, {
-          editDir: '/tmp/cutroom-compile-test',
-          fontsDir: '/opt/cutroom/assets/fonts',
+          editDir: '/tmp/cutwright-compile-test',
+          fontsDir: '/opt/cutwright/assets/fonts',
         }),
       'CR-E4601',
     );
@@ -3031,17 +3031,17 @@ describe('compile P6.09 fix round regressions', () => {
     );
     const plan = compile(edit, resolveExamplePreset('examples/reel-min'), {
       editDir: exampleEditDir('examples/reel-min'),
-      workspaceDir: '/tmp/cutroom-workspace',
+      workspaceDir: '/tmp/cutwright-workspace',
       workspace: { paths: { presets: 'presets', blocks: 'blocks' } },
-      builtinBlocksDir: '/tmp/cutroom-install/blocks',
-      fontsDir: '/tmp/cutroom-install/assets/fonts',
+      builtinBlocksDir: '/tmp/cutwright-install/blocks',
+      fontsDir: '/tmp/cutwright-install/assets/fonts',
     });
     const composeParams = planNode(plan, 'compose-layers').params as Record<string, unknown>;
-    expect(composeParams.workspaceBlocksDir).toBe('/tmp/cutroom-workspace/blocks');
-    expect(composeParams.builtinBlocksDir).toBe('/tmp/cutroom-install/blocks');
-    expect(composeParams.fontsDir).toBe('/tmp/cutroom-install/assets/fonts');
+    expect(composeParams.workspaceBlocksDir).toBe('/tmp/cutwright-workspace/blocks');
+    expect(composeParams.builtinBlocksDir).toBe('/tmp/cutwright-install/blocks');
+    expect(composeParams.fontsDir).toBe('/tmp/cutwright-install/assets/fonts');
     const sfxParams = planNode(plan, 'sfx').params as Record<string, unknown>;
-    expect(sfxParams.libraryDir).toBe('/tmp/cutroom-workspace/sound/sfx');
+    expect(sfxParams.libraryDir).toBe('/tmp/cutwright-workspace/sound/sfx');
   });
 
   it('derives match-takes presentation fields when the edit has no script, takes or usable title (finding 1)', () => {
@@ -3084,7 +3084,7 @@ describe('compile P6.09 fix round regressions', () => {
           },
         },
       },
-      { editDir: '/tmp/cutroom-compile-test' },
+      { editDir: '/tmp/cutwright-compile-test' },
     );
     expect(planNode(plan, 'finish').params).toEqual({
       grainStrength: 0.3,

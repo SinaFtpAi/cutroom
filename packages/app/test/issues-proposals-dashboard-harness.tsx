@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { ProjectRole } from '@cutroom/schema';
+import type { ProjectRole } from '@cutwright/schema';
 
 import { createDashboardApiClient, DashboardPage } from '../src/dashboard/index.js';
 import type { AppLanguage } from '../src/i18n/messages.js';

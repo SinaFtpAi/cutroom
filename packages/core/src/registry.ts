@@ -1,4 +1,4 @@
-import { CutroomError, finding } from './findings.js';
+import { CutwrightError, finding } from './findings.js';
 import {
   GRAPH_PLAN_INVALID_CODE,
   overlappingOptionalInputPort,
@@ -33,8 +33,8 @@ function compareStrings(first: string, second: string): number {
  * @param kindName - Name of the offending kind.
  * @returns The error to throw.
  */
-function kindRegistrationError(message: string, hint: string, kindName: string): CutroomError {
-  return new CutroomError(
+function kindRegistrationError(message: string, hint: string, kindName: string): CutwrightError {
+  return new CutwrightError(
     finding(GRAPH_PLAN_INVALID_CODE, { message, hint, data: { kind: kindName } }),
   );
 }
@@ -59,7 +59,7 @@ export class NodeKindRegistry implements NodeKindLookup {
    * Creates a registry, registering every given kind in order.
    *
    * @param kinds - Kinds to register up front.
-   * @throws {CutroomError} CR-E4203 when a kind is malformed or repeats.
+   * @throws {CutwrightError} CR-E4203 when a kind is malformed or repeats.
    */
   constructor(kinds: Iterable<AnyNodeKind> = []) {
     for (const kind of kinds) {
@@ -78,7 +78,7 @@ export class NodeKindRegistry implements NodeKindLookup {
    *
    * @param kind - The kind contract to register.
    * @returns This registry, for chaining.
-   * @throws {CutroomError} CR-E4203 when the kind name or version is
+   * @throws {CutwrightError} CR-E4203 when the kind name or version is
    *   empty, the name is already registered, or one port is declared
    *   in both `inputs` and `optionalInputs`.
    */
@@ -136,7 +136,7 @@ export class NodeKindRegistry implements NodeKindLookup {
    *
    * @param kindName - Kind name to look up.
    * @returns The erased kind.
-   * @throws {CutroomError} CR-E4401 when the name is not registered.
+   * @throws {CutwrightError} CR-E4401 when the name is not registered.
    */
   require(kindName: string): AnyNodeKind {
     const kind = this.#kindsByName.get(kindName);

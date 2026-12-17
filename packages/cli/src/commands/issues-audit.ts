@@ -1,11 +1,11 @@
 import {
-  CutroomError,
+  CutwrightError,
   ISSUE_NEAR_DUPLICATE_THRESHOLD,
   groupIssueEvents,
   issueTitleSimilarity,
-} from '@cutroom/core';
-import type { IssueGroup } from '@cutroom/core';
-import type { IssueEvent } from '@cutroom/schema';
+} from '@cutwright/core';
+import type { IssueGroup } from '@cutwright/core';
+import type { IssueEvent } from '@cutwright/schema';
 import { z } from 'zod';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
@@ -17,7 +17,7 @@ import { issueTimestampMs } from './issues-time.js';
 import { ISSUE_OPEN_STATES } from './issues-vocabulary.js';
 
 /**
- * `cutroom issues audit` (P13.03): builds the local workspace audit from
+ * `cutwright issues audit` (P13.03): builds the local workspace audit from
  * issue events, or fetches the server's issues and orders both by
  * regressed first, then count, then last seen instant.
  */
@@ -190,7 +190,7 @@ function serverAuditEntries(rows: readonly ServerIssueRow[]): IssueAuditEntry[] 
 }
 
 /**
- * Runs `cutroom issues audit`: with `--server` fetches the server's
+ * Runs `cutwright issues audit`: with `--server` fetches the server's
  * issues and prints open issues grouped by fingerprint and ordered
  * regressed first, then count, then last seen; without it audits the
  * workspace issue events locally.
@@ -216,7 +216,7 @@ export async function issuesAuditCommand(
   try {
     events = await resolution.store.readAll();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { command, findings: [error.finding] };
     }
     throw error;

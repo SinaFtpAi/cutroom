@@ -29,7 +29,7 @@ from transcribe.ct2model import (
     find_models_json,
     merge_model_record,
 )
-from transcribe.cutroom_node import TranscribeRequest, _local_engine_name, transcribe_handler
+from transcribe.cutwright_node import TranscribeRequest, _local_engine_name, transcribe_handler
 from transcribe.engines.ct2decode import Ct2WhisperDecoder
 from transcribe.engines.taraneh import TaranehEngine
 from transcribe.segmenter import Span
@@ -240,7 +240,7 @@ def test_find_models_json_walks_up_to_the_repo_scripts_folder(tmp_path: Path) ->
     deep.mkdir(parents=True)
 
     assert find_models_json(deep) == tmp_path / "scripts" / "models.json"
-    assert find_models_json(Path("/definitely-not-a-cutroom-repo")) is None
+    assert find_models_json(Path("/definitely-not-a-cutwright-repo")) is None
 
 
 def test_int8_engine_forces_cpu_int8_settings_and_its_name(
@@ -554,7 +554,7 @@ def test_local_engine_name_keeps_taraneh_until_int8_acceptance_passes(
 
 def _bridge_request(tmp_path: Path, device: str) -> Any:
     """Builds one local transcribe bridge request rooted in a temp folder."""
-    from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest
+    from cutwright_py.protocol import PROTOCOL_VERSION, BridgeRequest
 
     source = tmp_path / "take.wav"
     source.write_bytes(b"fake audio")

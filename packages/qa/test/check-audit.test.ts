@@ -1,4 +1,4 @@
-import { toFrame } from '@cutroom/core';
+import { toFrame } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 
 import {

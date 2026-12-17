@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 /**
  * The standalone-to-server sync shapes (P9.12, F-66): one JSON object per
- * line of `<workspace>/.cutroom/issues.jsonl` and `feedback.jsonl`
+ * line of `<workspace>/.cutwright/issues.jsonl` and `feedback.jsonl`
  * (architecture sections 8, 11 and 16). The `id` of each line is the
  * event id the server dedupes on, so a push that dies after the server
  * accepted a batch but before the client marked it resends safely.
@@ -50,7 +50,7 @@ function isUuidValue(value: unknown): boolean {
 
 /**
  * Normalizes one raw issue line to the wire shape before validation: a
- * non-UUID `edit` (an edit folder path from `cutroom report --edit`) or
+ * non-UUID `edit` (an edit folder path from `cutwright report --edit`) or
  * `run` moves into `data.editPath` / `data.runRef` and leaves the wire
  * field absent, so one such line cannot poison the whole file. UUID
  * values pass through unchanged, as do existing sync-shaped fixtures.

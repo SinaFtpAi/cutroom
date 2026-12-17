@@ -1,5 +1,5 @@
-import type { Finding } from '@cutroom/core';
-import type { StationName } from '@cutroom/schema';
+import type { Finding } from '@cutwright/core';
+import type { StationName } from '@cutwright/schema';
 
 import type { UploadRecord } from '../uploads/index.js';
 
@@ -39,7 +39,7 @@ export const ALIGN_AFTER_PICKS = 'after-picks' as const;
  * The edit facts intake needs before it can queue work. A database
  * adapter reads them from `edits`, `projects` and the format version's
  * `stations` list; `priorityRank` is the project priority stored in
- * `jobs.priority` (`PROJECT_PRIORITY_RANK` in `@cutroom/db`, 3 urgent
+ * `jobs.priority` (`PROJECT_PRIORITY_RANK` in `@cutwright/db`, 3 urgent
  * to 0 low).
  */
 export interface IntakeEditPlan {

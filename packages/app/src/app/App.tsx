@@ -36,7 +36,7 @@ import type { Theme } from '../theme/theme.js';
  */
 
 /** Storage key of the user's own language choice. */
-const LANGUAGE_STORAGE_KEY = 'cutroom.language';
+const LANGUAGE_STORAGE_KEY = 'cutwright.language';
 
 /**
  * Props of the shell: the API client and storage are passed in so the

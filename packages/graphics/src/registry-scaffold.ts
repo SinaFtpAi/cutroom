@@ -10,10 +10,10 @@ import {
 } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 
-import { finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import { stringifyYamlValue } from '@cutroom/schema';
-import type { BlockManifest, BlockVariable } from '@cutroom/schema';
+import { finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import { stringifyYamlValue } from '@cutwright/schema';
+import type { BlockManifest, BlockVariable } from '@cutwright/schema';
 
 import {
   compositionDeclaredVariables,
@@ -119,7 +119,7 @@ export function scaffoldBlock(workspaceBlocksDir: string, blockName: string): Sc
       findings: [
         finding(INVALID_VALUE_CODE, {
           message: `Block name '${parsed.name}' uses the reserved registry group.`,
-          hint: 'Use cutroom blocks add <registry-name> for registry blocks, or pick a group such as series for a new block.',
+          hint: 'Use cutwright blocks add <registry-name> for registry blocks, or pick a group such as series for a new block.',
           data: { block: parsed.name },
         }),
       ],
@@ -168,7 +168,7 @@ export function scaffoldBlock(workspaceBlocksDir: string, blockName: string): Sc
   let stagingDirectory: string | undefined;
   try {
     mkdirSync(parentDirectory, { recursive: true });
-    stagingDirectory = mkdtempSync(join(parentDirectory, '.cutroom-stage-'));
+    stagingDirectory = mkdtempSync(join(parentDirectory, '.cutwright-stage-'));
     writeFileAtomic(join(stagingDirectory, 'block.yaml'), stringifyYamlValue(manifest));
     writeFileAtomic(
       join(stagingDirectory, 'index.html'),

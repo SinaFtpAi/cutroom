@@ -294,7 +294,7 @@ export async function completeJob(
 
 /**
  * Cancels a queued or leased job and signals listeners through the
- * database event channel (`pg_notify` on `cutroom.jobs`), which the
+ * database event channel (`pg_notify` on `cutwright.jobs`), which the
  * event stream (P9.08) fans out to clients; the running worker also
  * learns of it when its next lease renewal fails. A job that already
  * reached a final state is left untouched.
@@ -317,7 +317,7 @@ export async function cancelJob(database: DatabaseConnection, jobId: string): Pr
     }
     // Notify inside the same transaction so listeners only ever hear
     // about cancellations that committed.
-    await sql`select pg_notify('cutroom.jobs', ${JSON.stringify({ type: 'job.cancelled', jobId })})`.execute(
+    await sql`select pg_notify('cutwright.jobs', ${JSON.stringify({ type: 'job.cancelled', jobId })})`.execute(
       trx,
     );
     return true;

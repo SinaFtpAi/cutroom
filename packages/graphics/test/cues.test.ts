@@ -1,6 +1,6 @@
-import type { Finding, Rate } from '@cutroom/core';
-import { CutroomError, toFrame } from '@cutroom/core';
-import type { BlockManifest, Cue } from '@cutroom/schema';
+import type { Finding, Rate } from '@cutwright/core';
+import { CutwrightError, toFrame } from '@cutwright/core';
+import type { BlockManifest, Cue } from '@cutwright/schema';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -109,7 +109,7 @@ function thrownFinding(run: () => unknown): Finding {
   try {
     run();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error.finding;
     }
     throw error;

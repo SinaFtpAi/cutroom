@@ -2,7 +2,7 @@ import { performance } from 'node:perf_hooks';
 
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 import {
   CSRF_FAILED_CODE,
@@ -66,7 +66,7 @@ export function createTusHandlers(deps: TusDeps): {
    *
    * @param value - The header value, when present.
    * @returns The parsed checksum, or undefined.
-   * @throws {CutroomError} `CR-E9616` for an unparseable header.
+   * @throws {CutwrightError} `CR-E9616` for an unparseable header.
    */
   function parseChecksumHeader(value: string | string[] | undefined): ChunkChecksum | undefined {
     const single = Array.isArray(value) ? value[0] : value;
@@ -75,7 +75,7 @@ export function createTusHandlers(deps: TusDeps): {
     }
     const match = /^(sha1|sha256)\s+(\S+)$/.exec(single.trim());
     if (match === null) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding('CR-E9616', {
           message:
             'The Upload-Checksum header must read sha1 or sha256 followed by its base64 digest.',

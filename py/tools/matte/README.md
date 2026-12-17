@@ -2,8 +2,8 @@
 
 Head tracking for the takes: `matte head` reads the head and shoulders from a
 grayscale alpha matte, frame by frame, as JSON. It does not make the matte;
-that is `mattehq` (BiRefNet) in Cutroom, and the bridge operation here is
-`head` (`python -m matte.cutroom_node head`).
+that is `mattehq` (BiRefNet) in Cutwright, and the bridge operation here is
+`head` (`python -m matte.cutwright_node head`).
 
 ## The pieces
 
@@ -44,7 +44,7 @@ A `null` row means the frame has no person in it.
 
 The Studio tool also ran RobustVideoMatting (RVM) to make the alpha. That
 code and its weights are GPL-3.0, and constitution C6 forbids depending on
-GPL code, so the RVM engine was not copied into Cutroom. Demo had already
+GPL code, so the RVM engine was not copied into Cutwright. Demo had already
 picked BiRefNet (`mattehq`) over RVM on 2026-11-23, so nothing is lost: the
 alpha comes from `mattehq`, the head JSON from this tool.
 

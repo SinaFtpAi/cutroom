@@ -96,7 +96,7 @@ export function registerMediaCommands(
     .option('--input <name=path>', 'Job input inside the workspace (repeatable)', collectValues, [])
     .option('--param <name=value>', 'Typed tool param (repeatable)', collectValues, [])
     .option('--output-dir <dir>', 'Output folder inside the workspace')
-    .option('--queue <file>', 'Queue file to use (default .cutroom/gpu-queue.jsonl)')
+    .option('--queue <file>', 'Queue file to use (default .cutwright/gpu-queue.jsonl)')
     .option('--memory-mb <n>', 'Memory cap in megabytes for the queued job');
   addGlobalOptions(gpuSubmitCmd);
   gpuSubmitCmd.action(async (kindArg: unknown, _options: unknown, command: Command) => {
@@ -127,7 +127,7 @@ export function registerMediaCommands(
 
   const gpuStatusCmd = new Command('status')
     .description('Show the jobs in the workspace GPU queue and their statuses')
-    .option('--queue <file>', 'Queue file to use (default .cutroom/gpu-queue.jsonl)');
+    .option('--queue <file>', 'Queue file to use (default .cutwright/gpu-queue.jsonl)');
   addGlobalOptions(gpuStatusCmd);
   gpuStatusCmd.action(async (_options: unknown, command: Command) => {
     const globals = mergedOptions(command);
@@ -146,7 +146,7 @@ export function registerMediaCommands(
 
   const gpuDrainCmd = new Command('drain')
     .description('Execute the pending GPU queue jobs under the GPU lock')
-    .option('--queue <file>', 'Queue file to use (default .cutroom/gpu-queue.jsonl)');
+    .option('--queue <file>', 'Queue file to use (default .cutwright/gpu-queue.jsonl)');
   addGlobalOptions(gpuDrainCmd);
   gpuDrainCmd.action(async (_options: unknown, command: Command) => {
     const globals = mergedOptions(command);
@@ -166,7 +166,7 @@ export function registerMediaCommands(
 
   const serveCmd = new Command('serve')
     .description('Run the factory HTTP API server')
-    .option('--local', 'Serve locally: no login, no database, state under .cutroom/local')
+    .option('--local', 'Serve locally: no login, no database, state under .cutwright/local')
     .option('--server', 'Force server mode with PostgreSQL and login')
     .option('--config <file>', 'Factory config file')
     .option('--dev', 'Serve with the dev file account store');
@@ -279,7 +279,7 @@ export function registerMediaCommands(
   program.addCommand(userCmd);
 
   // `sync push` and `sync pull` share `--server`; the token comes from
-  // CUTROOM_TOKEN so it never sits in argv or shell history (P9.12).
+  // CUTWRIGHT_TOKEN so it never sits in argv or shell history (P9.12).
   const syncCmd = new Command('sync').description(
     'Sync events and formats with the factory server',
   );

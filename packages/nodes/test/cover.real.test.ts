@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { CutroomError, FileLocks } from '@cutroom/core';
-import { compareImages } from '@cutroom/qa';
+import { CutwrightError, FileLocks } from '@cutwright/core';
+import { compareImages } from '@cutwright/qa';
 import { describe, expect, it } from 'vitest';
 
 import { CoverParamsSchema, createCoverNode } from '../src/cover.js';
@@ -18,11 +18,11 @@ import { CoverParamsSchema, createCoverNode } from '../src/cover.js';
  * the stored cover, so default title vars or a shifted title band fail.
  */
 
-const fixturesRoot = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+const fixturesRoot = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 const reel15Dir = join(fixturesRoot, 'creators/sina/reels/15-twenty-times-faster');
 const reel15Final = join(reel15Dir, 'renders/reel-15-twenty-times-faster-A.mp4');
 const storedCover = join(reel15Dir, 'renders/cover.png');
-const outputDir = join(homedir(), '.cache/cutroom/real/cover');
+const outputDir = join(homedir(), '.cache/cutwright/real/cover');
 
 /** Cover width in pixels, matching the cover block canvas. */
 const COVER_WIDTH = 1080;
@@ -211,7 +211,7 @@ describe('reel 15 cover rebuild (@real)', () => {
             });
             coverPath = result.cover.path;
           } catch (error) {
-            if (error instanceof CutroomError) {
+            if (error instanceof CutwrightError) {
               throw new Error(
                 `cover rebuild failed: ${error.finding.code} ${error.finding.message}`,
               );

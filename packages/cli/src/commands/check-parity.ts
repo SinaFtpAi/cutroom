@@ -1,6 +1,6 @@
-import type { Rate } from '@cutroom/core';
-import { run } from '@cutroom/media';
-import { buildCompositeArgs } from '@cutroom/nodes';
+import type { Rate } from '@cutwright/core';
+import { run } from '@cutwright/media';
+import { buildCompositeArgs } from '@cutwright/nodes';
 
 import { CHECK_FFMPEG_MEMORY_MB } from './check-shared.js';
 

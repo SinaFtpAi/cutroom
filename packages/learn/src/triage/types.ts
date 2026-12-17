@@ -1,7 +1,7 @@
 /**
  * Triage value types and vocabularies (P13.04, F-132; `plan/factory.md`
  * section 7 and `plan/architecture.md` section 11 `issues` and
- * `issue_events`). `@cutroom/learn` has no workspace dependencies, so
+ * `issue_events`). `@cutwright/learn` has no workspace dependencies, so
  * the issue and event shapes it reads are declared here in camelCase,
  * matching the server rows and the other P13 learn types.
  */
@@ -43,7 +43,7 @@ export const TRIAGE_TASK_SIZES = ['S', 'M', 'L'] as const;
 export type TriageTaskSize = (typeof TRIAGE_TASK_SIZES)[number];
 
 /**
- * Fields every task text in Cutroom's task shape carries, in the order
+ * Fields every task text in Cutwright's task shape carries, in the order
  * `plan/templates/task.md` lists them. The renderer and its shape check
  * share this list so a draft can never drop a required field.
  */
@@ -296,7 +296,7 @@ export interface TriageTaskDraft {
   failingEdit: string;
   /** Event ids that name the failing edit. */
   failingEventIds: string[];
-  /** Complete task text in Cutroom's task shape. */
+  /** Complete task text in Cutwright's task shape. */
   taskText: string;
 }
 

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { IdSchema, PathSchema, VersionSchema } from './common.js';
 
 /**
- * The `paths:` block of `cutroom.workspace.yaml` (architecture section 3.1).
+ * The `paths:` block of `cutwright.workspace.yaml` (architecture section 3.1).
  */
 export const WorkspacePathsSchema = z
   .strictObject({
@@ -22,10 +22,10 @@ export const WorkspacePathsSchema = z
 export type WorkspacePaths = z.infer<typeof WorkspacePathsSchema>;
 
 /**
- * Workspace file `cutroom.workspace.yaml` (architecture section 3.1).
+ * Workspace file `cutwright.workspace.yaml` (architecture section 3.1).
  *
  * `fixtures` is the one key where environment expansion such as
- * `${CUTROOM_FIXTURES}` is allowed in user files; expansion itself happens
+ * `${CUTWRIGHT_FIXTURES}` is allowed in user files; expansion itself happens
  * when the file is loaded, after this schema has accepted the shape.
  */
 export const WorkspaceSchema = z

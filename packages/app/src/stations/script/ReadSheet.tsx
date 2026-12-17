@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ScriptLine } from '@cutroom/schema';
+import type { ScriptLine } from '@cutwright/schema';
 
 import { formatNumber, languageDirection } from '../../i18n/messages.js';
 import type { AppLanguage } from '../../i18n/messages.js';

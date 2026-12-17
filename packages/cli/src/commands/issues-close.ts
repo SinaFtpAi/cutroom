@@ -1,5 +1,5 @@
-import { finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { ServerIssueRowSchema } from './issues-schemas.js';
@@ -7,7 +7,7 @@ import { callIssueServer, issueServerAccess, serverIssueFinding } from './issues
 import { ISSUE_INVALID_VERDICT_CODE, ISSUE_VERDICTS } from './issues-vocabulary.js';
 
 /**
- * `cutroom issues close` (P13.03): validates one verdict and its
+ * `cutwright issues close` (P13.03): validates one verdict and its
  * required extras, then posts it to the server issue verdict route.
  */
 
@@ -133,7 +133,7 @@ function closeVerdictBody(
     return {
       finding: closeValidationFinding(
         'No issue id given for the verdict.',
-        'Pass the issue id or fingerprint after cutroom issues close.',
+        'Pass the issue id or fingerprint after cutwright issues close.',
       ),
     };
   }
@@ -155,7 +155,7 @@ function closeVerdictBody(
 }
 
 /**
- * Runs `cutroom issues close <id> --verdict <verdict>` against the
+ * Runs `cutwright issues close <id> --verdict <verdict>` against the
  * server: records fix, wontfix with reason, duplicate of a primary or
  * needs-info, and requires a commit and regression test for fixed.
  *

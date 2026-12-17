@@ -1,4 +1,4 @@
-import type { ProjectRole } from '@cutroom/schema';
+import type { ProjectRole } from '@cutwright/schema';
 
 /**
  * The `auth` extension point (`plan/architecture.md` section 19): who may

@@ -4,9 +4,9 @@ import { basename, join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import type { BenchEngineRunner, LockHandle, Locks } from '@cutroom/core';
-import type { AudioBridgeRunner } from '@cutroom/nodes';
-import type { BenchFixturesFile } from '@cutroom/schema';
+import type { BenchEngineRunner, LockHandle, Locks } from '@cutwright/core';
+import type { AudioBridgeRunner } from '@cutwright/nodes';
+import type { BenchFixturesFile } from '@cutwright/schema';
 
 import {
   benchCommand,
@@ -20,7 +20,7 @@ import {
 } from '../src/commands/bench.js';
 
 /**
- * Tests for the `cutroom bench` command wiring (task P8.02): the
+ * Tests for the `cutwright bench` command wiring (task P8.02): the
  * command writes `bench/<host>.json` plus its Markdown table under
  * the bench folder, defaults to skipped runs for engines without a
  * registered runner or a synced tool env, and scores a real
@@ -35,7 +35,7 @@ import {
  * @returns The temp repo root path.
  */
 function makeRepoRoot(): string {
-  const repoRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-cli-'));
+  const repoRoot = mkdtempSync(join(tmpdir(), 'cutwright-bench-cli-'));
   mkdirSync(join(repoRoot, 'bench'), { recursive: true });
   mkdirSync(join(repoRoot, 'py', 'tools', 'transcribe', '.venv'), { recursive: true });
   writeFileSync(
@@ -308,7 +308,7 @@ describe('runBenchCommand', () => {
 describe('createNodeBenchRunner', () => {
   it('scores a transcribe node run against the reference transcript with word error rate', async () => {
     const repoRoot = makeRepoRoot();
-    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-node-'));
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-node-'));
     try {
       const fixturePath = join(scratchDir, 'talk.wav');
       writeFileSync(fixturePath, 'fake audio bytes');
@@ -379,8 +379,8 @@ describe('createNodeBenchRunner', () => {
   });
 
   it('skips a bridge engine when its tool env is not synced, without calling the bridge', async () => {
-    const repoRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-nosync-'));
-    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-nosync-run-'));
+    const repoRoot = mkdtempSync(join(tmpdir(), 'cutwright-bench-nosync-'));
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-nosync-run-'));
     try {
       const fixturePath = join(scratchDir, 'talk.wav');
       writeFileSync(fixturePath, 'fake audio bytes');
@@ -425,7 +425,7 @@ describe('createNodeBenchRunner', () => {
 
   it('skips engines with no registered bench runner and the gemini engine without its key', async () => {
     const repoRoot = makeRepoRoot();
-    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-skip-'));
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-skip-'));
     try {
       const fixturePath = join(scratchDir, 'talk.mov');
       writeFileSync(fixturePath, 'fake video bytes');
@@ -511,7 +511,7 @@ describe('createNodeBenchRunner', () => {
 
   it('runs gemini, align, voice-clean and voice-enhance through their node kinds', async () => {
     const repoRoot = makeRepoRoot();
-    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-kinds-'));
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-kinds-'));
     try {
       for (const tool of ['align', 'voiceclean', 'voiceenhance']) {
         mkdirSync(join(repoRoot, 'py', 'tools', tool, '.venv'), { recursive: true });
@@ -626,7 +626,7 @@ describe('createNodeBenchRunner', () => {
 
 describe('createMeasuredBridgeRunner', () => {
   it('returns the tool own exit-1 findings sanitized, with time measurements', async () => {
-    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-measured-'));
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-measured-'));
     try {
       const toolScript = join(scratchDir, 'fake-tool.cjs');
       writeFileSync(
@@ -670,7 +670,7 @@ describe('createMeasuredBridgeRunner', () => {
   });
 
   it('ends a hung fake tool at the delegated timeout instead of hanging', async () => {
-    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-hung-'));
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-hung-'));
     try {
       const toolScript = join(scratchDir, 'hung-tool.cjs');
       writeFileSync(
@@ -721,9 +721,9 @@ describe('parseTimeMeasurements', () => {
 
 describe('resolveBenchFixtures', () => {
   it('slices manifest fixtures, their reference transcript and the synthetic clip', async () => {
-    const repoRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-fixtures-'));
-    const fixturesRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-root-'));
-    const cacheDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-cache-'));
+    const repoRoot = mkdtempSync(join(tmpdir(), 'cutwright-bench-fixtures-'));
+    const fixturesRoot = mkdtempSync(join(tmpdir(), 'cutwright-bench-root-'));
+    const cacheDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-cache-'));
     try {
       // The cache already holds the sliced clips at their keyed
       // paths, so the resolver exercises its reuse path without
@@ -863,9 +863,9 @@ describe('resolveBenchFixtures', () => {
     // manifest media by file name only, because the full paths under
     // the fixtures root are the maintainer's private layout. The
     // resolver must find them through the manifest entry instead.
-    const repoRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-manifest-'));
-    const fixturesRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-manifest-root-'));
-    const cacheDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-manifest-cache-'));
+    const repoRoot = mkdtempSync(join(tmpdir(), 'cutwright-bench-manifest-'));
+    const fixturesRoot = mkdtempSync(join(tmpdir(), 'cutwright-bench-manifest-root-'));
+    const cacheDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-manifest-cache-'));
     try {
       const mediaPath = join(fixturesRoot, 'creators/demo/reels/example/footage/source.mov');
       const transcriptPath = join(
@@ -954,9 +954,9 @@ describe('resolveBenchFixtures', () => {
   });
 
   it('marks a fixture unavailable when its named transcript is missing (task P14.08)', async () => {
-    const repoRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-transcript-miss-'));
-    const fixturesRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-transcript-miss-root-'));
-    const cacheDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-transcript-miss-cache-'));
+    const repoRoot = mkdtempSync(join(tmpdir(), 'cutwright-bench-transcript-miss-'));
+    const fixturesRoot = mkdtempSync(join(tmpdir(), 'cutwright-bench-transcript-miss-root-'));
+    const cacheDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-transcript-miss-cache-'));
     try {
       const mediaPath = join(fixturesRoot, 'source.mov');
       writeFileSync(mediaPath, 'media bytes');
@@ -1015,9 +1015,9 @@ describe('resolveBenchFixtures', () => {
   });
 
   it('records why a manifest file name matches no manifest entry', async () => {
-    const repoRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-manifest-miss-'));
-    const fixturesRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-manifest-miss-root-'));
-    const cacheDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-manifest-miss-cache-'));
+    const repoRoot = mkdtempSync(join(tmpdir(), 'cutwright-bench-manifest-miss-'));
+    const fixturesRoot = mkdtempSync(join(tmpdir(), 'cutwright-bench-manifest-miss-root-'));
+    const cacheDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-manifest-miss-cache-'));
     try {
       writeFileSync(
         join(repoRoot, 'fixtures.manifest.yaml'),
@@ -1063,9 +1063,9 @@ describe('resolveBenchFixtures', () => {
   });
 
   it('slices an uncached fixture and builds the synthetic media with their tools', async () => {
-    const repoRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-spawn-'));
-    const fixturesRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-spawn-root-'));
-    const cacheDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-spawn-cache-'));
+    const repoRoot = mkdtempSync(join(tmpdir(), 'cutwright-bench-spawn-'));
+    const fixturesRoot = mkdtempSync(join(tmpdir(), 'cutwright-bench-spawn-root-'));
+    const cacheDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-spawn-cache-'));
     const binDir = join(repoRoot, 'bin');
     try {
       writeFileSync(
@@ -1129,9 +1129,9 @@ describe('resolveBenchFixtures', () => {
   });
 
   it('keys the slice cache by window: reuse at the same window, re-slice at a new one', async () => {
-    const repoRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-key-'));
-    const fixturesRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-key-root-'));
-    const cacheDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-key-cache-'));
+    const repoRoot = mkdtempSync(join(tmpdir(), 'cutwright-bench-key-'));
+    const fixturesRoot = mkdtempSync(join(tmpdir(), 'cutwright-bench-key-root-'));
+    const cacheDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-key-cache-'));
     const binDir = join(repoRoot, 'bin');
     const counterPath = join(repoRoot, 'ffmpeg-calls.txt');
     try {
@@ -1184,9 +1184,9 @@ describe('resolveBenchFixtures', () => {
   });
 
   it('records why a fixture cannot run instead of failing the bench', async () => {
-    const repoRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-noroot-'));
-    const fixturesRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-empty-root-'));
-    const cacheDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-empty-cache-'));
+    const repoRoot = mkdtempSync(join(tmpdir(), 'cutwright-bench-noroot-'));
+    const fixturesRoot = mkdtempSync(join(tmpdir(), 'cutwright-bench-empty-root-'));
+    const cacheDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-empty-cache-'));
     try {
       const fixturesFile: BenchFixturesFile = {
         version: 1,
@@ -1268,20 +1268,20 @@ describe('runBenchCommand failure paths', () => {
 describe('benchCommand', () => {
   it('adapts a completed bench run to the CLI outcome and writes the report', async () => {
     const repoRoot = makeRepoRoot();
-    const fixturesRoot = mkdtempSync(join(tmpdir(), 'cutroom-bench-adapter-root-'));
+    const fixturesRoot = mkdtempSync(join(tmpdir(), 'cutwright-bench-adapter-root-'));
     try {
       const outcome = await benchCommand(
         {},
         {
           cwd: repoRoot,
           repoRoot,
-          env: { CUTROOM_FIXTURES: fixturesRoot },
+          env: { CUTWRIGHT_FIXTURES: fixturesRoot },
           locks: FAKE_LOCKS,
         },
       );
       expect(outcome.command).toBe('bench');
       expect(outcome.exitCode).toBe(0);
-      expect(outcome.humanLines?.[0]).toBe('cutroom bench');
+      expect(outcome.humanLines?.[0]).toBe('cutwright bench');
       const result = outcome.result as { reportPath: string; markdownPath: string };
       expect(existsSync(result.reportPath)).toBe(true);
       expect(existsSync(result.markdownPath)).toBe(true);

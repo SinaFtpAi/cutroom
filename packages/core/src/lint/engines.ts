@@ -1,4 +1,4 @@
-import { suggest } from '@cutroom/schema';
+import { suggest } from '@cutwright/schema';
 
 import type { BenchReport, EngineSpec } from '../engines.js';
 import { ENGINE_REGISTRY, defaultEngineForNode, enginesForNode, findEngine } from '../engines.js';
@@ -108,8 +108,8 @@ function suggestionHint(suggestions: readonly string[], fallback: string): strin
  * when the caller passes one, and this host's bench verdicts when a
  * bench report is given. A bench failure is an error (F-90 accept
  * line: choosing an engine whose quality check failed is a lint
- * error), so `cutroom lint` exits 1 for that choice. Internal
- * engines (licence `internal`, Cutroom's own code) skip the licence
+ * error), so `cutwright lint` exits 1 for that choice. Internal
+ * engines (licence `internal`, Cutwright's own code) skip the licence
  * check because the allow list judges third-party engines only.
  * The five checks share one walk over the selections, so the lint
  * stays in one function instead of re-walking the preset per check.
@@ -164,7 +164,7 @@ export function lintPresetEngines(
       continue;
     }
     // Licence: judged only against an allow list the caller supplied;
-    // internal engines are Cutroom code and always pass.
+    // internal engines are Cutwright code and always pass.
     if (
       spec.licence !== 'internal' &&
       options.allowedLicences !== undefined &&
@@ -213,7 +213,7 @@ export function lintPresetEngines(
         findings.push(
           finding(ENGINE_BENCH_FAILED_CODE, {
             message: `Engine '${engineName}' for node '${nodeKind}' failed its last bench quality check on this host.`,
-            hint: `Pick another engine for nodes.${nodeKind}.engine, or rerun cutroom bench and fix the engine quality first.`,
+            hint: `Pick another engine for nodes.${nodeKind}.engine, or rerun cutwright bench and fix the engine quality first.`,
             location: engineLocation(options, `nodes.${nodeKind}.engine`),
             data: { node: nodeKind, engine: engineName, host: bench.host },
           }),

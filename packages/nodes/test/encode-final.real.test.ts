@@ -2,10 +2,10 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { FileLocks } from '@cutroom/core';
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { run } from '@cutroom/media';
-import { planRenderChunks, seamFramesForChunks } from '@cutroom/render';
+import { FileLocks } from '@cutwright/core';
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
+import { run } from '@cutwright/media';
+import { planRenderChunks, seamFramesForChunks } from '@cutwright/render';
 import { expect, it } from 'vitest';
 
 import {
@@ -16,7 +16,7 @@ import {
 import { ExportQaParamsSchema, exportQaNode } from '../src/export-qa.js';
 import { hashFileSha256 } from '../src/internal/media-helpers.js';
 
-const fixturesRoot = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+const fixturesRoot = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 const reel15Path = join(
   fixturesRoot,
   'creators/sina/reels/15-twenty-times-faster/renders/reel-15-twenty-times-faster-B.mp4',
@@ -223,7 +223,7 @@ async function renderAlignedWhole(path: string, signal: AbortSignal): Promise<vo
 it.skipIf(!existsSync(reel15Path))(
   'reel 15 (@real) passes production chunked encode, seam parity, export QA and caption-fix reuse',
   async () => {
-    const realRoot = join(homedir(), '.cache/cutroom/real');
+    const realRoot = join(homedir(), '.cache/cutwright/real');
     mkdirSync(realRoot, { recursive: true });
     const workDir = mkdtempSync(join(realRoot, 'encode-final-'));
     const signal = AbortSignal.timeout(timeoutMs);

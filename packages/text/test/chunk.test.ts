@@ -1,5 +1,5 @@
 import * as fc from 'fast-check';
-import { CutroomError, FINDINGS } from '@cutroom/core';
+import { CutwrightError, FINDINGS } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 
 import type { CaptionOverrideGroup, CaptionSegmentInput, CaptionWord } from '../src/index.js';
@@ -64,7 +64,7 @@ function withRegisteredCode(code: string, title: string, hint: string, body: () 
 }
 
 /**
- * Asserts `body` throws a `CutroomError` carrying code CR-E5301. A
+ * Asserts `body` throws a `CutwrightError` carrying code CR-E5301. A
  * try/catch is used instead of `expect.objectContaining` so the caught
  * finding stays typed under the strict lint rules.
  *
@@ -77,8 +77,8 @@ function expectOverrideError(body: () => unknown): void {
   } catch (error) {
     caught = error;
   }
-  expect(caught).toBeInstanceOf(CutroomError);
-  expect((caught as CutroomError).finding.code).toBe('CR-E5301');
+  expect(caught).toBeInstanceOf(CutwrightError);
+  expect((caught as CutwrightError).finding.code).toBe('CR-E5301');
 }
 
 /**
@@ -328,8 +328,8 @@ describe('groupsFromOverrides', () => {
     } catch (error) {
       caught = error;
     }
-    expect(caught).toBeInstanceOf(CutroomError);
-    const finding = (caught as CutroomError).finding;
+    expect(caught).toBeInstanceOf(CutwrightError);
+    const finding = (caught as CutwrightError).finding;
     expect(finding.code).toBe('CR-E5301');
     expect(finding.severity).toBe('error');
     expect(finding.message).toContain('L04');
@@ -468,7 +468,7 @@ describe('captionFinding', () => {
       } catch (error) {
         caught = error;
       }
-      const finding = (caught as CutroomError).finding;
+      const finding = (caught as CutwrightError).finding;
       expect(finding.hint).toBe('Registered caption hint.');
       expect(finding.message).toContain('L09');
     });

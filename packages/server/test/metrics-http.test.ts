@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { InMemoryMetricsSource, MetricsService } from '@cutroom/learn';
-import type { MetricsDataset } from '@cutroom/learn';
+import { InMemoryMetricsSource, MetricsService } from '@cutwright/learn';
+import type { MetricsDataset } from '@cutwright/learn';
 import { ROUTES, createServerApp } from '../src/index.js';
 import type { ServerApp } from '../src/index.js';
 
@@ -213,11 +213,11 @@ describe('GET /api/metrics (P13.07)', () => {
 });
 
 describe('metrics package boundary (P13.07)', () => {
-  it('depends on @cutroom/learn and imports its metrics through the package root', () => {
+  it('depends on @cutwright/learn and imports its metrics through the package root', () => {
     const packageJson = JSON.parse(
       readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
     ) as { dependencies?: Record<string, string> };
-    expect(packageJson.dependencies?.['@cutroom/learn']).toBe('workspace:*');
+    expect(packageJson.dependencies?.['@cutwright/learn']).toBe('workspace:*');
 
     const buildAppSource = readFileSync(
       new URL('../src/app/build-app.ts', import.meta.url),
@@ -225,6 +225,6 @@ describe('metrics package boundary (P13.07)', () => {
     );
     // Architecture section 20 forbids deep imports across package exports.
     expect(buildAppSource).not.toContain('learn/src/metrics');
-    expect(buildAppSource).toContain("from '@cutroom/learn'");
+    expect(buildAppSource).toContain("from '@cutwright/learn'");
   });
 });

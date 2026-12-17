@@ -1,6 +1,6 @@
 /**
  * Title similarity for near-duplicate issue groups, mirrored from
- * `@cutroom/core` so the dependency-free learn package can compute the
+ * `@cutwright/core` so the dependency-free learn package can compute the
  * same SequenceMatcher-style ratio as the workspace grouping code.
  */
 

@@ -1,11 +1,11 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
-import type { Finding } from '@cutroom/core';
+import type { Finding } from '@cutwright/core';
 
 import type { BridgeLogLine, BridgeRequest, BridgeResponse } from '../src/index.js';
 import { BRIDGE_PROTOCOL_VERSION } from '../src/index.js';
 
-describe('@cutroom/bridge protocol (architecture section 6)', () => {
+describe('@cutwright/bridge protocol (architecture section 6)', () => {
   it('pins protocol version 1', () => {
     expect(BRIDGE_PROTOCOL_VERSION).toBe(1);
     expectTypeOf(BRIDGE_PROTOCOL_VERSION).toEqualTypeOf<1>();
@@ -45,7 +45,7 @@ describe('@cutroom/bridge protocol (architecture section 6)', () => {
       code: 'CR-E2001',
       severity: 'error',
       message: 'Tool crashed.',
-      hint: 'Run cutroom doctor.',
+      hint: 'Run cutwright doctor.',
     };
     const response: BridgeResponse = {
       protocol: 1,

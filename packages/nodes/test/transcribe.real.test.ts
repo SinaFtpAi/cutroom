@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -18,12 +18,12 @@ import type { TranscribeParams } from '../src/transcribe.js';
  * `OPENROUTER_API_KEY` is present in the environment. The clip starts at
  * second 0 because the stored R15 transcript's first segment starts at
  * 1.6 s, so the first 30 seconds are known speech. Outputs land under
- * `~/.cache/cutroom/real/transcribe/` (plan/testing.md section 5) and the
+ * `~/.cache/cutwright/real/transcribe/` (plan/testing.md section 5) and the
  * clip is trimmed once with ffmpeg, never copied into the repo.
  */
 
-/** Fixtures root: `$CUTROOM_FIXTURES`, defaulting to the studio checkout. */
-const fixturesRoot = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+/** Fixtures root: `$CUTWRIGHT_FIXTURES`, defaulting to the studio checkout. */
+const fixturesRoot = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 /** RW-1 take the clip is trimmed from. */
 const sourcePath = join(fixturesRoot, 'creators/sina/reels/15-twenty-times-faster/footage/R15.MOV');
 /** Whether the RW-1 take is on this machine. */
@@ -31,7 +31,7 @@ const sourcePresent = existsSync(sourcePath);
 /** Whether a gemini key is available through the environment. */
 const geminiKeyPresent = (process.env.OPENROUTER_API_KEY ?? '').trim() !== '';
 /** Cache folder for real-test clips and outputs. */
-const realCacheDir = join(homedir(), '.cache/cutroom/real/transcribe');
+const realCacheDir = join(homedir(), '.cache/cutwright/real/transcribe');
 /** The trimmed 30 second clip both engines transcribe. */
 const clipPath = join(realCacheDir, 'r15-first-30s.wav');
 

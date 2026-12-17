@@ -141,9 +141,7 @@ class LoopPlan:
     bar_period_seconds: float
 
 
-def _robust_line_fit(
-    times: NDArray[np.float64], indices: NDArray[np.int64]
-) -> tuple[float, float]:
+def _robust_line_fit(times: NDArray[np.float64], indices: NDArray[np.int64]) -> tuple[float, float]:
     """Fit ``time = phase + period * index`` rejecting outlier peaks.
 
     Args:
@@ -218,9 +216,7 @@ def _estimate_period(times: NDArray[np.float64]) -> float:
     """
     neighbour_diffs: list[NDArray[np.float64]] = []
     for index, start_time in enumerate(times):
-        end_index = int(
-            np.searchsorted(times, start_time + MAX_BEAT_PERIOD_SECONDS, side="right")
-        )
+        end_index = int(np.searchsorted(times, start_time + MAX_BEAT_PERIOD_SECONDS, side="right"))
         window_diffs = times[index + 1 : end_index] - start_time
         if window_diffs.size:
             neighbour_diffs.append(window_diffs[window_diffs > 1e-9])
@@ -380,9 +376,7 @@ def fit_beat_grid(onset_times: list[float], *, beats_per_bar: int) -> BeatGrid:
     if len(refined_times) >= _MIN_PEAKS:
         phase, period = _robust_line_fit(refined_times, refined_indices)
     _require_period_in_bounds(period)
-    return BeatGrid(
-        period_seconds=period, phase_seconds=phase, beats_per_bar=beats_per_bar
-    )
+    return BeatGrid(period_seconds=period, phase_seconds=phase, beats_per_bar=beats_per_bar)
 
 
 def resolve_period_multiple(
@@ -427,14 +421,10 @@ def resolve_period_multiple(
     for multiple in (2, 3):
         if base_period_seconds * multiple > MAX_BEAT_PERIOD_SECONDS:
             continue
-        group_means = [
-            float(np.mean(strengths[offset::multiple])) for offset in range(multiple)
-        ]
+        group_means = [float(np.mean(strengths[offset::multiple])) for offset in range(multiple)]
         strong_offset = int(np.argmax(group_means))
         strong_mean = group_means[strong_offset]
-        other_values = strengths[
-            np.arange(strengths.size) % multiple != strong_offset
-        ]
+        other_values = strengths[np.arange(strengths.size) % multiple != strong_offset]
         other_mean = float(np.mean(other_values)) if other_values.size else 0.0
         if (
             strong_mean >= _PARITY_STRONG_FRACTION * overall_mean
@@ -502,9 +492,7 @@ def choose_bar_offset(
             for beat in range(offset, len(snare_norm))
             if (beat - offset) % beats_per_bar in backbeat_positions
         ]
-        snare_score = (
-            float(np.mean(snare_norm[snare_positions])) if snare_positions else 0.0
-        )
+        snare_score = float(np.mean(snare_norm[snare_positions])) if snare_positions else 0.0
         score = 2.0 * kick_score + snare_score
         if score > best_score:
             best_score = score

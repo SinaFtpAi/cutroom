@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import type { Finding } from '@cutroom/core';
+import type { Finding } from '@cutwright/core';
 
 import { sandboxPathProblem } from '../result.js';
 import { sandboxError } from './sandbox-fs.js';
@@ -16,7 +16,7 @@ import { SANDBOX_BUNDLE_DIR, SANDBOX_MAX_FILE_BYTES } from './sandbox-types.js';
  * @param partKind - `example` or `still`, for the message.
  * @param names - Names seen so far in this part list.
  * @param name - Candidate part name.
- * @throws {CutroomError} `CR-E1104` for an unclean or duplicate name.
+ * @throws {CutwrightError} `CR-E1104` for an unclean or duplicate name.
  */
 export function checkBundlePartName(partKind: string, names: Set<string>, name: string): void {
   // A hidden segment (`.notes`, `sub/.private/x`) would be written to
@@ -101,7 +101,7 @@ export function agentFacingFinding(item: Finding): Finding {
  *
  * @param label - Part name for the message, such as `skill text`.
  * @param byteLength - Part size in bytes.
- * @throws {CutroomError} `CR-E1104` when the part exceeds the file limit.
+ * @throws {CutwrightError} `CR-E1104` when the part exceeds the file limit.
  */
 export function checkBundlePartSize(label: string, byteLength: number): void {
   if (byteLength > SANDBOX_MAX_FILE_BYTES) {

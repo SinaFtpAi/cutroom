@@ -132,12 +132,12 @@ describe('near-duplicates, merge and verdicts (P13.03 b)', () => {
     const fixedForWork = await table.verdict(fixIssue.issue.id, {
       verdict: 'fix',
       actor: OWNER_ACTOR,
-      note: 'Becomes a Cutroom task.',
+      note: 'Becomes a Cutwright task.',
     });
     expect(fixedForWork).toMatchObject({
       state: 'fix',
       verdictBy: 'owner-1',
-      verdictNote: 'Becomes a Cutroom task.',
+      verdictNote: 'Becomes a Cutwright task.',
     });
 
     await expect(

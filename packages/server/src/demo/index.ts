@@ -1,7 +1,7 @@
 /**
  * Neutral demo workspace support (P11.13, feature F-84): one loader for
  * the repository's `demo/` source, a workspace materializer used by
- * `cutroom init --demo`, and a server seed that gives a fresh instance
+ * `cutwright init --demo`, and a server seed that gives a fresh instance
  * two creators, their formats, three projects and one edit waiting at
  * every station.
  */

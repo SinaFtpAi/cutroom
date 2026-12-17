@@ -36,9 +36,7 @@ def test_alpha_threshold_must_be_a_fraction(tmp_path: Path) -> None:
         tmp_path: Pytest temp directory for the bad config.
     """
     bad = tmp_path / "c.yaml"
-    text = DEFAULT_CONFIG.read_text("utf-8").replace(
-        "alpha_threshold: 0.5", "alpha_threshold: 1.5"
-    )
+    text = DEFAULT_CONFIG.read_text("utf-8").replace("alpha_threshold: 0.5", "alpha_threshold: 1.5")
     bad.write_text(text, "utf-8")
     with pytest.raises(ValidationError):
         SettingsLoader(bad).load()

@@ -5,7 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutroom/core';
+import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 
 import type { VoiceCleanParams } from '../src/voice-clean.js';
@@ -20,7 +20,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
  * Real-world fixtures root (`plan/testing.md` section 5): reel 15 under
  * the Studio checkout by default, never copied into this repository.
  */
-const fixturesRoot = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+const fixturesRoot = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 
 /**
  * Reel 15 paths, relative to the fixtures root, from
@@ -74,7 +74,7 @@ function deepFilterAvailable(): boolean {
       timeout: 240_000,
       env: {
         ...process.env,
-        UV_CACHE_DIR: process.env.UV_CACHE_DIR ?? join(homedir(), '.cache/cutroom/uv-cache'),
+        UV_CACHE_DIR: process.env.UV_CACHE_DIR ?? join(homedir(), '.cache/cutwright/uv-cache'),
       },
     },
   );
@@ -211,7 +211,7 @@ describe('voice-clean against reel 15 (@real, task P2.09)', () => {
   it.skipIf(!fixturesPresent || !engineAvailable)(
     'cleans a reel 15 excerpt to the stored loudness within 0.2 LU',
     async () => {
-      const realParent = join(homedir(), '.cache/cutroom/real');
+      const realParent = join(homedir(), '.cache/cutwright/real');
       mkdirSync(realParent, { recursive: true });
       const workDir = mkdtempSync(join(realParent, 'voice-clean-'));
       const excerptPath = join(workDir, 'raw-excerpt.wav');
@@ -219,7 +219,7 @@ describe('voice-clean against reel 15 (@real, task P2.09)', () => {
       cutExcerpt(reel15AudioPath, excerptPath);
       cutExcerpt(reel15CleanedPath, storedExcerptPath);
 
-      const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-voice-clean-real-'));
+      const scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-voice-clean-real-'));
       const params: VoiceCleanParams = { loudnorm: false };
       const record =
         (level: string) =>

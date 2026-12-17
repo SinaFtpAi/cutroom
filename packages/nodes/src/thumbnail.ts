@@ -1,9 +1,9 @@
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { CutroomError, finding, frameToSeconds, toFrame } from '@cutroom/core';
-import type { Asset, NodeContext, NodeKind, Rate } from '@cutroom/core';
-import { isFourKInput, probeMedia, run } from '@cutroom/media';
+import { CutwrightError, finding, frameToSeconds, toFrame } from '@cutwright/core';
+import type { Asset, NodeContext, NodeKind, Rate } from '@cutwright/core';
+import { isFourKInput, probeMedia, run } from '@cutwright/media';
 import { z } from 'zod';
 
 import { hashFileSha256, secondsText, tempSiblingPath } from './internal/media-helpers.js';
@@ -111,8 +111,8 @@ function thumbnailFailure(
   message: string,
   hint: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding(code, { message, hint, data }));
+): CutwrightError {
+  return new CutwrightError(finding(code, { message, hint, data }));
 }
 
 /**
@@ -125,7 +125,7 @@ function thumbnailFailure(
  *
  * @param options - Input, output, size, frame and probed picture.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} CR-E3003 for a non-positive size or a
+ * @throws {CutwrightError} CR-E3003 for a non-positive size or a
  *   negative frame.
  */
 export function buildThumbnailArgs(options: BuildThumbnailArgsOptions): string[] {
@@ -198,7 +198,7 @@ export interface AssertThumbnailOutputOptions {
  * runs before the thumbnail is renamed into place.
  *
  * @param options - Output, source, expectations and probed size.
- * @throws {CutroomError} CR-E3101 when the probed size disagrees.
+ * @throws {CutwrightError} CR-E3101 when the probed size disagrees.
  */
 export function assertThumbnailOutput(options: AssertThumbnailOutputOptions): void {
   if (
@@ -306,10 +306,10 @@ export function createThumbnailNode(): NodeKind<ThumbnailParams, { thumbnail: 'i
       } catch (error) {
         await rm(tempPath, { force: true }).catch(() => undefined);
         await rm(outputPath, { force: true }).catch(() => undefined);
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           throw error;
         }
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not write the thumbnail output file: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',
@@ -325,7 +325,7 @@ export function createThumbnailNode(): NodeKind<ThumbnailParams, { thumbnail: 'i
       try {
         ({ sha256, bytes } = await hashFileSha256(outputPath));
       } catch (error) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not read the finished thumbnail output: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',

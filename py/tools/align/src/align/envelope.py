@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Final
 
 import numpy as np
 import numpy.typing as npt
-from cutroom_py.protocol import Finding, Location, Severity
+from cutwright_py.protocol import Finding, Location, Severity
 
 from align.audio import AudioLoader
 
@@ -145,9 +145,7 @@ def check_word_onsets(
         if late_by <= LATE_THRESHOLD_SECONDS + 1e-9:
             continue
         flagged.add(word_index)
-        findings.append(
-            _late_finding(candidate, word_index, onset_seconds, late_by, pause_seconds)
-        )
+        findings.append(_late_finding(candidate, word_index, onset_seconds, late_by, pause_seconds))
     return findings
 
 

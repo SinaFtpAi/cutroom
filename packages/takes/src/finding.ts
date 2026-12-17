@@ -1,10 +1,10 @@
-import { CutroomError, finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 
 /**
  * Finding codes and construction for take matching and the picks app
  * (tasks P4.01 and P4.02). Every code raised here is registered in
- * `@cutroom/core`: the matching codes `CR-E3701` and `CR-W3701`, the
+ * `@cutwright/core`: the matching codes `CR-E3701` and `CR-W3701`, the
  * process codes `CR-E2001` (failed), `CR-E2002` (timed out) and
  * `CR-E4306` (interrupted), the file-operation code `CR-E4303`, and
  * the picks-port code `CR-E4308`, so every finding built here goes
@@ -78,20 +78,20 @@ export function matchFinding(
  * @param message - One sentence naming what is wrong.
  * @param data - Machine-readable details attached to the finding.
  * @param cause - Underlying error, when this failure wraps another one.
- * @returns A `CR-E3701` CutroomError carrying the finding.
+ * @returns A `CR-E3701` CutwrightError carrying the finding.
  */
 export function inputError(
   message: string,
   data?: Record<string, unknown>,
   cause?: unknown,
   hint?: string,
-): CutroomError {
+): CutwrightError {
   const built = matchFinding(MATCH_INPUT_CODE, {
     message,
     ...(data !== undefined ? { data } : {}),
     ...(hint !== undefined ? { hint } : {}),
   });
-  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+  return cause === undefined ? new CutwrightError(built) : new CutwrightError(built, { cause });
 }
 
 /**
@@ -103,21 +103,21 @@ export function inputError(
  * @param message - One sentence naming the operation and path.
  * @param filePath - Path the operation failed on.
  * @param cause - Underlying filesystem error.
- * @returns A `CR-E4303` CutroomError carrying the finding.
+ * @returns A `CR-E4303` CutwrightError carrying the finding.
  */
 export function fileOperationError(
   message: string,
   filePath: string,
   cause?: unknown,
-): CutroomError {
+): CutwrightError {
   const detail = cause instanceof Error ? cause.message : undefined;
   const built = finding(FILE_OPERATION_CODE, {
     message,
-    hint: 'Check that the folder exists and is writable and has enough free space, then run cutroom picks --open again.',
+    hint: 'Check that the folder exists and is writable and has enough free space, then run cutwright picks --open again.',
     location: { file: filePath },
     data: { path: filePath, ...(detail === undefined ? {} : { detail }) },
   });
-  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+  return cause === undefined ? new CutwrightError(built) : new CutwrightError(built, { cause });
 }
 
 /**
@@ -131,14 +131,14 @@ export function fileOperationError(
  * @param detail - Sanitized stderr tail, when the runner kept any.
  * @param cause - Underlying error from the runner.
  * @param kind - Failure kind selecting the code, message and hint.
- * @returns A CutroomError carrying the finding for this failure kind.
+ * @returns A CutwrightError carrying the finding for this failure kind.
  */
 export function runnerFailureError(
   program: string,
   detail: string,
   cause?: unknown,
   kind: 'failed' | 'timeout' | 'interrupted' = 'failed',
-): CutroomError {
+): CutwrightError {
   const code =
     kind === 'timeout'
       ? PROCESS_TIMEOUT_CODE
@@ -158,11 +158,11 @@ export function runnerFailureError(
         : `The ${program} program ${action}.`,
     hint:
       kind === 'failed'
-        ? `${FFMPEG_INSTALL_HINT}, then run cutroom picks --open again.`
-        : 'Run cutroom picks --open again; finished previews are reused.',
+        ? `${FFMPEG_INSTALL_HINT}, then run cutwright picks --open again.`
+        : 'Run cutwright picks --open again; finished previews are reused.',
     data: { program, kind, ...(detail.length > 0 ? { detail } : {}) },
   });
-  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+  return cause === undefined ? new CutwrightError(built) : new CutwrightError(built, { cause });
 }
 
 /**
@@ -173,14 +173,14 @@ export function runnerFailureError(
  * @param address - Loopback address the server tried to bind.
  * @param port - Port the server tried to bind.
  * @param cause - Underlying listen error from Node.
- * @returns A `CR-E4308` CutroomError carrying the finding.
+ * @returns A `CR-E4308` CutwrightError carrying the finding.
  */
-export function portInUseError(address: string, port: number, cause?: unknown): CutroomError {
+export function portInUseError(address: string, port: number, cause?: unknown): CutwrightError {
   const detail = cause instanceof Error ? cause.message : undefined;
   const built = finding(PICKS_PORT_IN_USE_CODE, {
     message: `Cannot listen on ${address}:${String(port)}${detail === undefined ? '' : `: ${detail}`}`,
-    hint: 'Stop the other picks server (cutroom picks --status shows it), then run cutroom picks --open again.',
+    hint: 'Stop the other picks server (cutwright picks --status shows it), then run cutwright picks --open again.',
     data: { address, port, ...(detail === undefined ? {} : { detail }) },
   });
-  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+  return cause === undefined ? new CutwrightError(built) : new CutwrightError(built, { cause });
 }

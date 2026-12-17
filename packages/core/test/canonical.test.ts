@@ -1,24 +1,24 @@
 import { describe, expect, it } from 'vitest';
 
-import { CutroomError, canonicalJson } from '../src/index.js';
+import { CutwrightError, canonicalJson } from '../src/index.js';
 
 /**
  * Runs a canonicalisation expected to fail and returns the thrown
- * {@link CutroomError}, so each rejection test can assert one exact code.
+ * {@link CutwrightError}, so each rejection test can assert one exact code.
  *
  * @param run - The call expected to throw.
  * @returns The caught error, typed for assertions.
  */
-function catchCutroomError(run: () => unknown): CutroomError {
+function catchCutwrightError(run: () => unknown): CutwrightError {
   let caughtError: unknown = null;
   try {
     run();
   } catch (error) {
     caughtError = error;
   }
-  expect(caughtError).toBeInstanceOf(CutroomError);
-  if (!(caughtError instanceof CutroomError)) {
-    throw new Error('expected a CutroomError');
+  expect(caughtError).toBeInstanceOf(CutwrightError);
+  if (!(caughtError instanceof CutwrightError)) {
+    throw new Error('expected a CutwrightError');
   }
   return caughtError;
 }
@@ -77,11 +77,11 @@ describe('canonicalJson', () => {
 
   it('rejects non-finite numbers anywhere in the value with CR-E4501', () => {
     for (const badNumber of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
-      expect(catchCutroomError(() => canonicalJson(badNumber)).finding.code).toBe('CR-E4501');
-      expect(catchCutroomError(() => canonicalJson({ value: badNumber })).finding.code).toBe(
+      expect(catchCutwrightError(() => canonicalJson(badNumber)).finding.code).toBe('CR-E4501');
+      expect(catchCutwrightError(() => canonicalJson({ value: badNumber })).finding.code).toBe(
         'CR-E4501',
       );
-      expect(catchCutroomError(() => canonicalJson([badNumber])).finding.code).toBe('CR-E4501');
+      expect(catchCutwrightError(() => canonicalJson([badNumber])).finding.code).toBe('CR-E4501');
     }
   });
 
@@ -102,7 +102,7 @@ describe('canonicalJson', () => {
       circular,
     ];
     for (const badValue of badValues) {
-      const error = catchCutroomError(() => canonicalJson(badValue));
+      const error = catchCutwrightError(() => canonicalJson(badValue));
       expect(error.finding.code, typeof badValue).toBe('CR-E4501');
       expect(error.finding.severity).toBe('error');
       expect(error.finding.hint).not.toBe('');

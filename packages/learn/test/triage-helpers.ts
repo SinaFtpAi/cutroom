@@ -89,7 +89,7 @@ export function makeTaskProposal(issueId: string): TriageTaskDraftProposal {
       'Apply the smallest fix and add a guard.',
     ],
     tests: ['The regression test fails before the fix and passes after it.'],
-    commands: ['pnpm --filter @cutroom/example test'],
+    commands: ['pnpm --filter @cutwright/example test'],
     doneWhen: ['The seeded failing edit no longer fails the check.'],
     not: ['Do not change other stations.'],
   };

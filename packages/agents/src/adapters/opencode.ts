@@ -83,7 +83,7 @@ export function parseOpencodeOutput(stdout: string): CliOutputParse {
  * scoped MCP server configured through a project `opencode.json`
  * staged into the sandbox for the run and removed afterwards, with
  * permission rules that allow edit and bash only inside the sandbox.
- * OpenCode puts MCP servers directly under `mcp` (`mcp.cutroom`), not
+ * OpenCode puts MCP servers directly under `mcp` (`mcp.cutwright`), not
  * under a nested `servers` key. The signed-in check mirrors the kit
  * dispatch: `auth list` lines ending in `stored` mean a credential
  * exists, and the listing is never echoed.
@@ -130,7 +130,7 @@ export function createOpencodeAdapter(options: OpencodeAdapterOptions = {}): Age
       // agent needs no `--auto` full-access approval to work here.
       const mcpConfig = {
         mcp: {
-          cutroom: {
+          cutwright: {
             type: 'local',
             command: [job.mcp.command, ...job.mcp.args],
             enabled: true,

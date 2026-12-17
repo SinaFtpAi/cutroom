@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Cutroom front layer</title>
+<title>Cutwright front layer</title>
 <style>
   @font-face { font-family: "Vazirmatn"; src: url("fonts/Vazirmatn-Black.ttf") format("truetype"); font-weight: 900; }
   @font-face { font-family: "Vazirmatn"; src: url("fonts/Vazirmatn-Bold.ttf") format("truetype"); font-weight: 700; }
@@ -20,10 +20,10 @@
 </div>
 <script src="data.js"></script>
 <script type="module">
-  import { installCutroomRuntime } from "./runtime.js";
-  const layerData = window.CUTROOM_LAYER_DATA ?? {};
+  import { installCutwrightRuntime } from "./runtime.js";
+  const layerData = window.CUTWRIGHT_LAYER_DATA ?? {};
   const timeline = layerData.timeline ?? {};
-  installCutroomRuntime({
+  installCutwrightRuntime({
     fps: timeline.fps ?? 30,
     width: timeline.width ?? 1080,
     height: timeline.height ?? 1920,

@@ -15,7 +15,7 @@ const tempDirs: string[] = [];
  * @returns The absolute folder path.
  */
 function tempWorkspace(): string {
-  const directory = mkdtempSync(join(tmpdir(), 'cutroom-local-mode-'));
+  const directory = mkdtempSync(join(tmpdir(), 'cutwright-local-mode-'));
   tempDirs.push(directory);
   return directory;
 }
@@ -44,9 +44,9 @@ function parseBody(body: string): EnvelopeBody {
 }
 
 describe('local mode (P15.06 / D-53)', () => {
-  it('serves projects, edits and stations without login and persists them under .cutroom/local across a restart', async () => {
+  it('serves projects, edits and stations without login and persists them under .cutwright/local across a restart', async () => {
     const workspaceDir = tempWorkspace();
-    const stateDir = join(workspaceDir, '.cutroom', 'local');
+    const stateDir = join(workspaceDir, '.cutwright', 'local');
     const first = createLocalServerApp({ workspaceDir });
     let projectId = '';
     let editId = '';

@@ -1,8 +1,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 
 import { auditPageSnapshot } from './audit.js';
 import { openCheckBrowser, resolveChromeExecutable } from './browser.js';
@@ -11,7 +11,7 @@ import { CHECK_BROWSER_FAILED_CODE } from './types.js';
 import type { ExportSafeZone, PageSnapshot } from './types.js';
 
 /**
- * Browser page audit runner for `cutroom check` (task P7.01): opens
+ * Browser page audit runner for `cutwright check` (task P7.01): opens
  * one browser session for every generated layer page and sample frame,
  * snapshots each frame, runs every page audit, and writes a PNG still
  * when a snapshot folder is given. Findings keep their frame, selector
@@ -203,7 +203,7 @@ export async function auditHtmlPage(
       ? resolveChromeExecutable(process.env)
       : options.executablePath;
   if (executablePath === undefined) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(CHECK_BROWSER_FAILED_CODE, {
         message: 'No Chrome browser was found for the check page audit.',
         data: { reason: 'no-browser' },

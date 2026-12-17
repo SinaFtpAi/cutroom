@@ -1,7 +1,7 @@
 #!/usr/bin/env -S node --experimental-transform-types --no-warnings
-// Source entry of the stdio MCP server (task P7.04): `cutroom mcp` spawns
+// Source entry of the stdio MCP server (task P7.04): `cutwright mcp` spawns
 // this file, so `cli` and `mcp` stay sibling packages with no import edge
-// (architecture section 2). The loader below mirrors bin/cutroom so
+// (architecture section 2). The loader below mirrors bin/cutwright so
 // workspace TypeScript sources resolve without a build step.
 import { register } from 'node:module';
 
@@ -26,7 +26,7 @@ register(`data:text/javascript,${encodeURIComponent(LOADER_SOURCE)}`, import.met
 
 const { runMcpServer } = await import('./entry.js');
 // Two folders above the package root; the runner needs the checkout root
-// to find packages/cli/bin/cutroom.
+// to find packages/cli/bin/cutwright.
 const repoRoot = new URL('../../../', import.meta.url).pathname;
 process.exitCode = await runMcpServer(process.argv.slice(2), {
   cwd: process.cwd(),

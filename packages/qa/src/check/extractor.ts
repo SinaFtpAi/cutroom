@@ -1,5 +1,5 @@
 /**
- * Browser-side snapshot extractor source for the `cutroom check` page
+ * Browser-side snapshot extractor source for the `cutwright check` page
  * audits (task P7.01). The script runs inside the page after seeking to
  * one frame and returns plain JSON matching {@link PageSnapshot}: the
  * visible text-bearing elements with boxes, overflow, computed colour
@@ -455,7 +455,7 @@ export function pageExtractorSource(): string {
     }
     var bodyStyle = document.body ? getComputedStyle(document.body) : null;
     var root = document.querySelector('[data-width][data-height]');
-    var framing = window.__CUTROOM_FRAMING__;
+    var framing = window.__CUTWRIGHT_FRAMING__;
     if (framing === null || typeof framing !== 'object' || Array.isArray(framing)) {
       framing = undefined;
     }
@@ -473,7 +473,7 @@ export function pageExtractorSource(): string {
 
 /**
  * Expression that seeks a layer page to one frame and returns the
- * page snapshot. `window.seek` is the Cutroom runtime contract; a
+ * page snapshot. `window.seek` is the Cutwright runtime contract; a
  * plain fixture page without it simply skims at its static state.
  *
  * @param frame - Timeline frame to seek to.
@@ -482,8 +482,8 @@ export function pageExtractorSource(): string {
  */
 export function snapshotExpression(frame: number, pageLabel: string): string {
   return `(async function () {
-    var cutroom = window.__CUTROOM__ || null;
-    var fps = cutroom && typeof cutroom.fps === 'number' && cutroom.fps > 0 ? cutroom.fps : 30;
+    var cutwright = window.__CUTWRIGHT__ || null;
+    var fps = cutwright && typeof cutwright.fps === 'number' && cutwright.fps > 0 ? cutwright.fps : 30;
     var timeSeconds = ${String(frame)} / fps;
     var player = window.__player || null;
     if (player && typeof player.pause === 'function') {
@@ -500,8 +500,8 @@ export function snapshotExpression(frame: number, pageLabel: string): string {
     if (typeof window.__hfWaitForSeekCompletion === 'function') {
       await window.__hfWaitForSeekCompletion();
     }
-    if (typeof window.__CUTROOM_APPLY_FRAMING__ === 'function') {
-      window.__CUTROOM_APPLY_FRAMING__(${String(frame)});
+    if (typeof window.__CUTWRIGHT_APPLY_FRAMING__ === 'function') {
+      window.__CUTWRIGHT_APPLY_FRAMING__(${String(frame)});
     }
     await new Promise(function (resolve) {
       requestAnimationFrame(function () { requestAnimationFrame(resolve); });

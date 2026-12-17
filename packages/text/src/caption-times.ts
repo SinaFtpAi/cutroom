@@ -1,6 +1,6 @@
-import { CutroomError, finding, frameRange, secondsToFrame } from '@cutroom/core';
+import { CutwrightError, finding, frameRange, secondsToFrame } from '@cutwright/core';
 
-import type { Frame, FrameRange, Rate } from '@cutroom/core';
+import type { Frame, FrameRange, Rate } from '@cutwright/core';
 
 import type { CaptionGroup, CaptionHighlight, CaptionWord } from './chunk.js';
 
@@ -59,8 +59,8 @@ export interface TimedCaptionGroup {
  * @param data - Structured detail for the finding.
  * @returns The error to throw.
  */
-function timingError(message: string, data: Record<string, unknown>): CutroomError {
-  return new CutroomError(
+function timingError(message: string, data: Record<string, unknown>): CutwrightError {
+  return new CutwrightError(
     finding('CR-E1001', {
       message,
       hint: 'Fix the aligned word times so every caption group spans at least one whole frame inside its segment.',
@@ -79,7 +79,7 @@ function timingError(message: string, data: Record<string, unknown>): CutroomErr
  * @param groupIndex - Index of the group inside `ownGroups`.
  * @param rate - Reel frame rate for the seconds-to-frame conversion.
  * @returns The end-exclusive frame where the group stops showing.
- * @throws {CutroomError} CR-E1001 when the next group names a word the
+ * @throws {CutwrightError} CR-E1001 when the next group names a word the
  *   segment does not have.
  */
 function groupEndFrame(
@@ -115,7 +115,7 @@ function groupEndFrame(
  * @param segments - Timing segments with frame ranges and word times.
  * @param rate - Reel frame rate for the seconds-to-frame conversion.
  * @returns Timed groups in segment order, spans inside their segments.
- * @throws {CutroomError} CR-E1001 when a group names an unknown segment
+ * @throws {CutwrightError} CR-E1001 when a group names an unknown segment
  *   or missing words, or when its rounded span is empty.
  */
 export function timeCaptionGroups(

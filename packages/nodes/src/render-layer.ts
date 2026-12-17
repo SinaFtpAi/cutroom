@@ -1,14 +1,14 @@
 import { mkdir, readFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { CutroomError, finding, frameToSeconds } from '@cutroom/core';
-import type { Asset, Frame, NodeContext, NodeKind, Rate } from '@cutroom/core';
-import { materializeLayerProject } from '@cutroom/graphics';
-import { isFourKInput, probeMedia, run, scale } from '@cutroom/media';
-import type { MediaProbe } from '@cutroom/media';
-import { createSystemHyperframesRunner, planFrontKeyframes, renderLayer } from '@cutroom/render';
-import type { HyperframesRunner, LayerRenderResult } from '@cutroom/render';
-import { LayerSchema } from '@cutroom/schema';
+import { CutwrightError, finding, frameToSeconds } from '@cutwright/core';
+import type { Asset, Frame, NodeContext, NodeKind, Rate } from '@cutwright/core';
+import { materializeLayerProject } from '@cutwright/graphics';
+import { isFourKInput, probeMedia, run, scale } from '@cutwright/media';
+import type { MediaProbe } from '@cutwright/media';
+import { createSystemHyperframesRunner, planFrontKeyframes, renderLayer } from '@cutwright/render';
+import type { HyperframesRunner, LayerRenderResult } from '@cutwright/render';
+import { LayerSchema } from '@cutwright/schema';
 import { z } from 'zod';
 
 import { resolveProfileTargetSize } from './encode.js';
@@ -28,7 +28,7 @@ import {
  *    pure TypeScript node, no bridge process, that consumes one
  *    bundled layer composition from `compose-layers`,
  *    materialises its HyperFrames project, checks and renders the
- *    layer through `@cutroom/render` (pinned HyperFrames, CPU,
+ *    layer through `@cutwright/render` (pinned HyperFrames, CPU,
  *    `--strict`, telemetry off, worker count from
  *    `hyperframes/api`), and stamps the transparent movie as a
  *    `video` asset. The front layer renders only its unique
@@ -223,8 +223,8 @@ function renderLayerFailure(
   message: string,
   hint: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding(code, { message, hint, data }));
+): CutwrightError {
+  return new CutwrightError(finding(code, { message, hint, data }));
 }
 
 /**
@@ -264,7 +264,7 @@ export interface BuildRenderLayerArgsOptions {
  *
  * @param options - Input, output, size, quality and streams.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} CR-E6601 for an invalid size or CRF, or a
+ * @throws {CutwrightError} CR-E6601 for an invalid size or CRF, or a
  *   zero frame count; CR-E1001 for an invalid frame or rate.
  */
 export function buildRenderLayerArgs(options: BuildRenderLayerArgsOptions): string[] {
@@ -366,7 +366,7 @@ export interface AssertRenderLayerOutputOptions {
  * by its tests) is what requests alpha at encode time.
  *
  * @param options - Output, source, expectations and the probed output.
- * @throws {CutroomError} CR-E6602 when frames, codec or size disagree.
+ * @throws {CutwrightError} CR-E6602 when frames, codec or size disagree.
  */
 export function assertRenderLayerOutput(options: AssertRenderLayerOutputOptions): void {
   const actualFrames = Number(options.outputProbe.durationFrames);
@@ -413,7 +413,7 @@ export function assertRenderLayerOutput(options: AssertRenderLayerOutputOptions)
 
 /**
  * Parses the generated `data.js` document body into JSON data:
- * the generator writes one `window.CUTROOM_LAYER_DATA = {...};`
+ * the generator writes one `window.CUTWRIGHT_LAYER_DATA = {...};`
  * assignment, so the object text is extracted and JSON-parsed
  * at this boundary.
  *
@@ -461,7 +461,7 @@ async function executeCompositionMode(
   try {
     materializeLayerProject(composition.path, projectDir);
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       ctx.findings.add(error.finding);
     }
     throw error;
@@ -508,7 +508,7 @@ async function executeCompositionMode(
         })),
       }).map((frame) => Number(frame));
     } catch (error) {
-      if (error instanceof CutroomError) {
+      if (error instanceof CutwrightError) {
         ctx.findings.add(error.finding);
       }
       throw error;
@@ -538,7 +538,7 @@ async function executeCompositionMode(
       memoryMb: RENDER_LAYER_MEMORY_MB,
     });
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       ctx.findings.add(error.finding);
     }
     throw error;
@@ -673,10 +673,10 @@ async function executeProfileVideoMode(
   } catch (error) {
     await rm(tempPath, { force: true }).catch(() => undefined);
     await rm(outputPath, { force: true }).catch(() => undefined);
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       throw error;
     }
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E4303', {
         message: `Could not write the render-layer output file: ${outputPath}.`,
         hint: 'Check that the output directory exists, is writable and has enough free space.',
@@ -692,7 +692,7 @@ async function executeProfileVideoMode(
   try {
     ({ sha256, bytes } = await hashFileSha256(outputPath));
   } catch (error) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E4303', {
         message: `Could not read the finished render-layer output: ${outputPath}.`,
         hint: 'Check that the output directory exists, is writable and has enough free space.',

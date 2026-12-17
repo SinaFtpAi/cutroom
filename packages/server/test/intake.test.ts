@@ -5,8 +5,8 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { CutroomError, finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 
 import { InMemoryUploadStore, LocalDiskMediaStore, UploadService } from '../src/index.js';
 import { InMemoryIntakeStore, IntakeService, IntakeUploadStore } from '../src/intake/index.js';
@@ -95,7 +95,7 @@ async function thrownFinding(action: () => Promise<unknown>): Promise<{
   try {
     await action();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { code: error.finding.code, data: error.finding.data };
     }
     throw error;
@@ -112,8 +112,8 @@ describe('IntakeService', () => {
   let service: UploadService;
 
   beforeEach(async () => {
-    mediaRoot = await mkdtemp(join(tmpdir(), 'cutroom-intake-media-'));
-    stagingDir = await mkdtemp(join(tmpdir(), 'cutroom-intake-staging-'));
+    mediaRoot = await mkdtemp(join(tmpdir(), 'cutwright-intake-media-'));
+    stagingDir = await mkdtemp(join(tmpdir(), 'cutwright-intake-staging-'));
     uploads = new InMemoryUploadStore();
     intakeStore = new InMemoryIntakeStore();
     intakeStore.seedEdit({

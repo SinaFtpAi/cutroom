@@ -4,8 +4,8 @@ import { dirname, resolve } from 'node:path';
 
 import { z } from 'zod';
 
-import { CutroomError, finding } from '@cutroom/core';
-import { ActorSchema, PresetSchema, StationNameSchema } from '@cutroom/schema';
+import { CutwrightError, finding } from '@cutwright/core';
+import { ActorSchema, PresetSchema, StationNameSchema } from '@cutwright/schema';
 
 import { EXPORT_IO_CODE } from './codes.js';
 import { filesystemErrorCode } from './fs-errors.js';
@@ -109,15 +109,15 @@ function emptyState(): FileState {
  * @param filePath - Data file path.
  * @param detail - What failed.
  * @param cause - Underlying error.
- * @returns The CutroomError.
+ * @returns The CutwrightError.
  */
-function dataFileError(filePath: string, detail: string, cause?: unknown): CutroomError {
+function dataFileError(filePath: string, detail: string, cause?: unknown): CutwrightError {
   const built = finding(EXPORT_IO_CODE, {
     message: `The version data file at ${filePath} ${detail}.`,
     hint: `Fix or remove the version data file at ${filePath}, then run the command again.`,
     data: { filePath },
   });
-  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+  return cause === undefined ? new CutwrightError(built) : new CutwrightError(built, { cause });
 }
 
 /**
@@ -135,8 +135,8 @@ function describeIssues(error: z.ZodError): string {
 }
 
 /**
- * JSON-file version store for the dev seam shared by `cutroom pull`,
- * `cutroom push`, `cutroom export` and tests: one small file rewritten
+ * JSON-file version store for the dev seam shared by `cutwright pull`,
+ * `cutwright push`, `cutwright export` and tests: one small file rewritten
  * atomically on every mutation. The PostgreSQL query layer replaces this
  * store when it lands, the same seam `FileAccountStore` uses for accounts.
  */

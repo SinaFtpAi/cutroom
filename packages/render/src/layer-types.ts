@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-import type { Rate } from '@cutroom/core';
-import type { Layer } from '@cutroom/schema';
+import type { Rate } from '@cutwright/core';
+import type { Layer } from '@cutwright/schema';
 
 import type { CleanupReport } from './cleanup.js';
 

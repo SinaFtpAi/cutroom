@@ -1,6 +1,6 @@
-# Cutroom orchestration
+# Cutwright orchestration
 
-How the agent tree builds Cutroom: who does what, where every review sits, how work is saved, how the plan stays
+How the agent tree builds Cutwright: who does what, where every review sits, how work is saved, how the plan stays
 live, and what happens when something breaks. Method adapted from Superpowers (`writing-plans`,
 `subagent-driven-development`: fresh worker per task, spec-and-quality review, ledger, rulings) and spec-kit
 (constitution, spec, plan, tasks), built on agent-kit's dispatch, panes, worktrees and gates.
@@ -9,7 +9,7 @@ live, and what happens when something breaks. Method adapted from Superpowers (`
 
 ```
                          ┌──────────────────────────────────────────┐
-                         │ ROOT  Neon xhigh (agy, account "cutroom") │  one pane, all night
+                         │ ROOT  Neon xhigh (agy, account "cutwright") │  one pane, all night
                          │ owns STATUS.md, decisions.md, main branch │
                          └───────────────┬──────────────────────────┘
           ┌──────────────────┬───────────┼───────────────┬──────────────────┐
@@ -23,8 +23,8 @@ live, and what happens when something breaks. Method adapted from Superpowers (`
 
 | Role | Model and tool | Access | Count |
 |---|---|---|---|
-| Root | `gemini-4-neon-xhigh`, Antigravity, account `cutroom` | full (needs Sina's yes, see §9) | 1 |
-| Lead | `gemini-4-hydrogen-high`, Antigravity, account `cutroom` | full | ≤ 3 at once |
+| Root | `gemini-4-neon-xhigh`, Antigravity, account `cutwright` | full (needs Sina's yes, see §9) | 1 |
+| Lead | `gemini-4-hydrogen-high`, Antigravity, account `cutwright` | full | ≤ 3 at once |
 | Worker | `opencode-go/muse-ember-1.1-free#max`, OpenCode | write in its own worktree | ≤ 2 per lead |
 | Task reviewer | `opencode-go/muse-ember-1.1-free#max`, OpenCode | read | ≤ 1 per lead |
 | Lane reviewer | `gemini-4-hydrogen-high` (a lead of another lane, fresh pane) | read | 1 per lane per phase |
@@ -79,19 +79,19 @@ Every arrow is a check. Nothing reaches `main` without passing every box above i
 ## 3. Task flow (one task, end to end)
 
 1. **Lead picks** the next task in its lane whose dependencies are `done` (task file `deps:`).
-2. **Lead prepares**: `python3 -I scripts/worktree.py new cutroom t/<task-id> --from lane/<phase>-<lane> --tool
+2. **Lead prepares**: `python3 -I scripts/worktree.py new cutwright t/<task-id> --from lane/<phase>-<lane> --tool
    opencode` (prints the worktree path); writes nothing in the task file (task files are read-only to leads).
-3. **Lead opens the worker**: copy `plan/prompts/worker.md` to `<worktree>/.cutroom-agent/<task-id>.md` with
-   `<task-id>` and `<N>` filled in (`.cutroom-agent/` is gitignored), then `python3 -I scripts/panes.py open opencode
-   --name w-<task-id> --cwd <worktree> --task-file <worktree>/.cutroom-agent/<task-id>.md --model
-   "opencode-go/muse-ember-1.1-free#max" --access write --report <worktree>/.cutroom-agent/report-<task-id>.md`.
+3. **Lead opens the worker**: copy `plan/prompts/worker.md` to `<worktree>/.cutwright-agent/<task-id>.md` with
+   `<task-id>` and `<N>` filled in (`.cutwright-agent/` is gitignored), then `python3 -I scripts/panes.py open opencode
+   --name w-<task-id> --cwd <worktree> --task-file <worktree>/.cutwright-agent/<task-id>.md --model
+   "opencode-go/muse-ember-1.1-free#max" --access write --report <worktree>/.cutwright-agent/report-<task-id>.md`.
 4. **Worker** follows `prompts/worker.md`: reads the constitution, `quality.md`, the task, the interfaces it names;
    writes the failing test, runs it (fails), commits `test(<pkg>): <task-id> failing test for ...`, pushes; writes
    the code, runs the task's commands (pass), commits `feat|fix(<pkg>): <task-id> ...`, pushes; writes the report.
 5. **R2**: lead opens `r-<task-id>` with `prompts/task-reviewer.md`, read access.
 6. **R3**: lead verifies, then `git -C <lane worktree> merge --no-ff t/<task-id> -m "merge: <task-id> <title>"`,
    pushes the lane branch, appends the ledger line, closes both panes, runs `python3 -I scripts/worktree.py done
-   cutroom t/<task-id>`.
+   cutwright t/<task-id>`.
 7. **Lead commits its ledger** on the lane branch (`docs(plan): ledger <lane> <task-id> done`) and pushes.
 
 ### Phase overlap
@@ -101,7 +101,7 @@ while lane A finishes P1.
 
 ## 4. Git protocol (C11)
 
-- Remote: Sina's private GitHub repo `cutroom` (set up before the night, §9). Push after **every** commit.
+- Remote: Sina's private GitHub repo `cutwright` (set up before the night, §9). Push after **every** commit.
 - Branches: `integration` (root only, in the root's worktree; the main checkout stays Sina's), `main` (moved only by
   the root with a fast-forward push `git push origin integration:main` after a passed gate); `lane/<phase>-<lane>` (e.g. `lane/p2-b`, made by the root from `integration` at phase start);
   `t/<task-id>` (one per task, from its lane branch).
@@ -159,7 +159,7 @@ continues. Only the four stops in `constitution.md` C12 wait for Sina; for those
 | OpenCode Go usage limit | Leads stop opening workers; root writes `STATUS.md` "paused: opencode quota, resets <time>", keeps reviews and lane work that need no worker |
 | Antigravity 5-hour limit | Root checks `python3 -I scripts/usage.py print`; if the reset is under 60 minutes, waits with a sleep loop then resumes; otherwise writes STATUS "paused: agy quota until <time>" and stops panes cleanly |
 | Machine memory pressure | Leads hold new workers until `free -g` shows 4 GB available; heavy tests always take the heavy lock |
-| Disk under 30 GB free | Root runs `cutroom cache prune` (once it exists) and deletes `~/.cache/cutroom/real/*` outputs of passed tests |
+| Disk under 30 GB free | Root runs `cutwright cache prune` (once it exists) and deletes `~/.cache/cutwright/real/*` outputs of passed tests |
 
 ## 8. Budgets and caps
 
@@ -171,12 +171,12 @@ continues. Only the four stops in `constitution.md` C12 wait for Sina; for those
 
 ## 9. Before the night (human prerequisites, Sina)
 
-1. Create the private GitHub repo `cutroom` (empty) and make the GPU PC able to push to it (SSH key or `gh auth
+1. Create the private GitHub repo `cutwright` (empty) and make the GPU PC able to push to it (SSH key or `gh auth
    login`). Tell the root the remote URL in `STATUS.md` → Setup (or in the start command).
-2. Log the second Antigravity account in as profile `cutroom` (the kit command from task K.01).
+2. Log the second Antigravity account in as profile `cutwright` (the kit command from task K.01).
 3. Say yes to `full` access for the root and leads (needed: kit `write` access blocks `git commit` and `git push`,
    and the run must commit and push every step).
-4. Confirm `$CUTROOM_FIXTURES` (default `/home/sina/projects/studio`) has the reels named in `testing.md` §5.
+4. Confirm `$CUTWRIGHT_FIXTURES` (default `/home/sina/projects/studio`) has the reels named in `testing.md` §5.
 5. Optional: an OpenRouter key with balance in Studio's `system/tools/openrouter/.env` for Gemini transcription
    tests (RW-7 uses the local engine otherwise).
 
@@ -184,12 +184,12 @@ continues. Only the four stops in `constitution.md` C12 wait for Sina; for those
 
 On the GPU PC, inside herdr, from the agent-kit root:
 ```bash
-python3 -I scripts/worktree.py new cutroom integration --from main --tool antigravity   # prints <root-worktree>
+python3 -I scripts/worktree.py new cutwright integration --from main --tool antigravity   # prints <root-worktree>
 python3 -I scripts/panes.py open agy --name cr-root --cwd <root-worktree> \
   --task-file <root-worktree>/plan/prompts/root.md --model gemini-4-neon-xhigh \
-  --account cutroom --access full --report <root-worktree>/plan/reports/root-session.md
+  --account cutwright --access full --report <root-worktree>/plan/reports/root-session.md
 ```
 Before the very first run the repo does not exist yet: the first root session runs P0 from this plan folder
-(`users/SinaFtpAi/tasks/studio/cutroom-engine/plan/`), and P0.02 copies the plan into the new repo.
+(`users/SinaFtpAi/tasks/studio/cutwright-engine/plan/`), and P0.02 copies the plan into the new repo.
 
 Resume = the same two commands. The root's prompt makes it read `STATUS.md` first.

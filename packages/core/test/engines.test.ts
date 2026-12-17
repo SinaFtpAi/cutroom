@@ -370,7 +370,7 @@ describe('benchHostKey', () => {
 
 describe('loadBenchReportFromDir', () => {
   it('reads the first usable bench report in the folder and skips corrupt files', () => {
-    const benchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-'));
+    const benchDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-'));
     try {
       writeFileSync(join(benchDir, 'a-corrupt.json'), 'not json\n');
       writeFileSync(
@@ -389,7 +389,7 @@ describe('loadBenchReportFromDir', () => {
   });
 
   it('skips a bench file for another host when a host is named', () => {
-    const benchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-host-'));
+    const benchDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-host-'));
     try {
       // Sorted first, so the old first-file pick would take this one.
       writeFileSync(
@@ -416,8 +416,8 @@ describe('loadBenchReportFromDir', () => {
   });
 
   it('reads undefined when the bench folder is missing or holds no usable report', () => {
-    expect(loadBenchReportFromDir('/nonexistent-cutroom-bench-dir')).toBeUndefined();
-    const benchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-empty-'));
+    expect(loadBenchReportFromDir('/nonexistent-cutwright-bench-dir')).toBeUndefined();
+    const benchDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-empty-'));
     try {
       writeFileSync(join(benchDir, 'empty.json'), '{}\n');
       expect(loadBenchReportFromDir(benchDir)).toBeUndefined();

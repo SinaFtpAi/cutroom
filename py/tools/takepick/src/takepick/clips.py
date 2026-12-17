@@ -70,13 +70,9 @@ class SubprocessRunner:
                 list(command), check=False, stdout=subprocess.PIPE, text=True
             )
         except FileNotFoundError as error:
-            raise TakepickError(
-                f"{command[0]} is not installed or not on PATH"
-            ) from error
+            raise TakepickError(f"{command[0]} is not installed or not on PATH") from error
         if completed.returncode != 0:
-            raise TakepickError(
-                f"{command[0]} failed with exit code {completed.returncode}"
-            )
+            raise TakepickError(f"{command[0]} failed with exit code {completed.returncode}")
         return completed.stdout
 
 
@@ -151,9 +147,7 @@ class ClipRenderer:
             clips_dir: The folder of the clips.
         """
         for take in line.takes:
-            self._render(
-                proxy, take.clip_start, take.clip_end, clips_dir / take.clip_name
-            )
+            self._render(proxy, take.clip_start, take.clip_end, clips_dir / take.clip_name)
         if line.region is not None:
             region = line.region
             self._render(proxy, region.start, region.end, clips_dir / region.clip_name)

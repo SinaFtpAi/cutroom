@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { Asset, Finding, Locks, Logger, NodeContext } from '@cutroom/core';
+import type { Asset, Finding, Locks, Logger, NodeContext } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 
 import type { HeadTrackParams } from '../src/head-track.js';
@@ -21,18 +21,18 @@ import { hashFileSha256 } from '../src/index.js';
  *
  * The fixture is guarded by `fixtures.manifest.yaml`: RW-1 enabled but
  * absent fails the test with the missing paths; RW-1 disabled skips.
- * Outputs land under `~/.cache/cutroom/real/headtrack/` and are removed
+ * Outputs land under `~/.cache/cutwright/real/headtrack/` and are removed
  * after each run (plan/testing.md section 5).
  */
 
 /** Repository root, resolved from this test file (`packages/nodes/test/`). */
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
-/** Fixtures root: `$CUTROOM_FIXTURES`, defaulting to the Studio checkout. */
-const fixturesRoot = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+/** Fixtures root: `$CUTWRIGHT_FIXTURES`, defaulting to the Studio checkout. */
+const fixturesRoot = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 
 /** Cache folder for the real head-track outputs. */
-const realCacheDir = join(homedir(), '.cache/cutroom/real/headtrack');
+const realCacheDir = join(homedir(), '.cache/cutwright/real/headtrack');
 
 /** The 12 px tolerance at 1080 wide the plan promises (P8.md). */
 const MAX_CENTRE_ERROR_PX = 12;
@@ -128,7 +128,7 @@ function mediapipeAvailable(): boolean {
       timeout: 600_000,
       env: {
         ...process.env,
-        UV_CACHE_DIR: process.env.UV_CACHE_DIR ?? join(homedir(), '.cache/cutroom/uv-cache'),
+        UV_CACHE_DIR: process.env.UV_CACHE_DIR ?? join(homedir(), '.cache/cutwright/uv-cache'),
       },
     },
   );
@@ -247,7 +247,7 @@ describe('head-track on reel 15 (@real)', () => {
       expect(
         missingFixtureFiles,
         `RW-1 is enabled in fixtures.manifest.yaml but these files are missing under ` +
-          `CUTROOM_FIXTURES=${fixturesRoot}: ${missingFixtureFiles.join(', ')}`,
+          `CUTWRIGHT_FIXTURES=${fixturesRoot}: ${missingFixtureFiles.join(', ')}`,
       ).toEqual([]);
       const face = await runEngine('mediapipe-face', takesPath);
       const matte = await runEngine('matte-head', alphaPath);

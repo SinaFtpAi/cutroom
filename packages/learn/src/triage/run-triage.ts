@@ -1,4 +1,4 @@
-import { finding } from '@cutroom/core';
+import { finding } from '@cutwright/core';
 import { buildTriageBundle } from './bundle.js';
 import { parseTriageOutputText } from './output.js';
 import { renderTriageTaskDraft } from './task-draft.js';

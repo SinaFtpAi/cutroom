@@ -2,8 +2,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, Locks, NodeContext } from '@cutroom/core';
-import { CutroomError } from '@cutroom/core';
+import type { Asset, Locks, NodeContext } from '@cutwright/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import {
@@ -299,8 +299,8 @@ describe('planCameraRows refusals', () => {
     try {
       planCameraRows(input);
     } catch (error) {
-      expect(error).toBeInstanceOf(CutroomError);
-      return (error as CutroomError).finding.code;
+      expect(error).toBeInstanceOf(CutwrightError);
+      return (error as CutwrightError).finding.code;
     }
     throw new Error('expected planCameraRows to throw');
   }
@@ -408,7 +408,7 @@ const fakeLocks: Locks = {
 };
 
 describe('cameraNode.execute', () => {
-  const root = mkdtempSync(join(tmpdir(), 'cutroom-camera-node-'));
+  const root = mkdtempSync(join(tmpdir(), 'cutwright-camera-node-'));
 
   afterAll(() => {
     rmSync(root, { recursive: true, force: true });
@@ -663,8 +663,8 @@ describe('cameraNode.execute', () => {
     } catch (error) {
       caught = error;
     }
-    expect(caught).toBeInstanceOf(CutroomError);
-    if (caught instanceof CutroomError) {
+    expect(caught).toBeInstanceOf(CutwrightError);
+    if (caught instanceof CutwrightError) {
       expect(caught.finding.code).toBe('CR-E3502');
       expect(caught.finding.message).toContain('"centre"');
       expect(caught.finding.data).toMatchObject({ anchor: 'centre' });
@@ -684,8 +684,8 @@ describe('cameraNode.execute', () => {
     } catch (error) {
       caught = error;
     }
-    expect(caught).toBeInstanceOf(CutroomError);
-    if (caught instanceof CutroomError) {
+    expect(caught).toBeInstanceOf(CutwrightError);
+    if (caught instanceof CutwrightError) {
       expect(caught.finding.code).toBe('CR-E3502');
       expect(caught.finding.message).toContain('720x1920');
       expect(caught.finding.message).toContain('1080x1920');

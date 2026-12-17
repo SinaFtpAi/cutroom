@@ -12,10 +12,10 @@
  * Usage: node scripts/test-playbooks.mjs [--dir <path>]
  *
  * The checker logic lives in `packages/server/src/import/sources.ts`
- * so `cutroom import --formats` and CI judge one shape. This script
+ * so `cutwright import --formats` and CI judge one shape. This script
  * re-executes itself once with `--experimental-transform-types` and
- * the same `.js` to `.ts` loader the `cutroom` binary registers (see
- * `packages/cli/bin/cutroom`), because workspace packages export
+ * the same `.js` to `.ts` loader the `cutwright` binary registers (see
+ * `packages/cli/bin/cutwright`), because workspace packages export
  * TypeScript source that plain Node cannot load directly.
  */
 import { spawnSync } from 'node:child_process';
@@ -23,7 +23,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /** Environment flag marking the re-executed checker child process. */
-const CHILD_ENV = 'CUTROOM_PLAYBOOK_SHAPE_CHILD';
+const CHILD_ENV = 'CUTWRIGHT_PLAYBOOK_SHAPE_CHILD';
 
 /** Repository root, derived from this script's location (`scripts/`). */
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');

@@ -1,5 +1,5 @@
-import { toFrame } from '@cutroom/core';
-import type { Frame, Rate } from '@cutroom/core';
+import { toFrame } from '@cutwright/core';
+import type { Frame, Rate } from '@cutwright/core';
 
 import { isFourKInput } from './encode.js';
 import { probeMedia } from './probe.js';
@@ -103,7 +103,7 @@ export class FrameServer {
    *
    * @param path - Media file to decode frames from.
    * @param options - Cache capacity, segment length, memory cap and signal.
-   * @throws {CutroomError} CR-E3002 when an option value is invalid.
+   * @throws {CutwrightError} CR-E3002 when an option value is invalid.
    */
   constructor(path: string, options: FrameServerOptions = {}) {
     this.path = path;
@@ -157,7 +157,7 @@ export class FrameServer {
    * count and effective memory cap. Safe to call repeatedly; a failed
    * probe is forgotten so a later call can retry.
    *
-   * @throws {CutroomError} CR-E3001 when the file does not exist;
+   * @throws {CutwrightError} CR-E3001 when the file does not exist;
    *   CR-E3002 when it has no decodable video stream (or probing fails).
    */
   async open(): Promise<void> {
@@ -176,7 +176,7 @@ export class FrameServer {
    * @param frame - Frame number to decode (0 is the first frame).
    * @param options - Optional cancellation signal for the decode.
    * @returns The decoded frame at its native coded size.
-   * @throws {CutroomError} CR-E1001 for an invalid frame number;
+   * @throws {CutwrightError} CR-E1001 for an invalid frame number;
    *   CR-E3002 when the frame is past the end of the file or the file
    *   cannot be served; CR-E2001/CR-E9101 when ffmpeg fails or is
    *   cancelled or exceeds its memory cap. Cancellation is checked
@@ -231,7 +231,7 @@ export class FrameServer {
    * Probes the file and stores the metadata {@link FrameServer.getFrame}
    * decodes against, applying the default memory cap for the probed size.
    *
-   * @throws {CutroomError} Whatever `probeMedia` throws (CR-E3001/CR-E3002);
+   * @throws {CutwrightError} Whatever `probeMedia` throws (CR-E3001/CR-E3002);
    *   CR-E3002 when the file has no usable video stream.
    */
   async #probeAndStore(): Promise<void> {
@@ -326,7 +326,7 @@ export class FrameServer {
    * @param requestedFrame - Frame the caller asked for.
    * @param signal - Cancellation signal for this decode, when given.
    * @returns The decoded requested frame.
-   * @throws {CutroomError} CR-E2001/CR-E9101 on process failure, abort or
+   * @throws {CutwrightError} CR-E2001/CR-E9101 on process failure, abort or
    *   cap kill; CR-E3002 when the pipe yields the wrong frame count.
    */
   async #decodeSegment(

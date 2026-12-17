@@ -127,7 +127,7 @@ export const FINDINGS_PART_2: Record<string, FindingRegistryEntry> = {
   'CR-E6102': {
     severity: 'error',
     title: 'Nondeterministic composition',
-    hint: 'Replace Math.random, Date.now, new Date, Date(), or performance.now in the composition with a value derived from the installed Cutroom frame, or with the seeded runtime random stream (random(seed) returns a stream function).',
+    hint: 'Replace Math.random, Date.now, new Date, Date(), or performance.now in the composition with a value derived from the installed Cutwright frame, or with the seeded runtime random stream (random(seed) returns a stream function).',
   },
   'CR-E6103': {
     severity: 'error',
@@ -137,7 +137,7 @@ export const FINDINGS_PART_2: Record<string, FindingRegistryEntry> = {
   'CR-E6104': {
     severity: 'error',
     title: 'Runtime lookup failed',
-    hint: 'Check the data installed with installCutroomRuntime (words, markers, camera) and fix the segment id, marker name, or frame named in the message.',
+    hint: 'Check the data installed with installCutwrightRuntime (words, markers, camera) and fix the segment id, marker name, or frame named in the message.',
   },
   'CR-E6105': {
     severity: 'error',
@@ -167,7 +167,7 @@ export const FINDINGS_PART_2: Record<string, FindingRegistryEntry> = {
   'CR-E6110': {
     severity: 'error',
     title: 'Cue names an unknown block',
-    hint: 'Use a block name from cutroom blocks list in the cue block key.',
+    hint: 'Use a block name from cutwright blocks list in the cue block key.',
   },
   'CR-E6111': {
     severity: 'error',
@@ -275,7 +275,7 @@ export const FINDINGS_PART_2: Record<string, FindingRegistryEntry> = {
   'CR-E7006': {
     severity: 'error',
     title: 'Asset has no source record',
-    hint: 'Add an asset_sources entry in edit.yaml with url, author, licence and credit, or fetch the asset with cutroom sound fetch.',
+    hint: 'Add an asset_sources entry in edit.yaml with url, author, licence and credit, or fetch the asset with cutwright sound fetch.',
   },
   'CR-E7007': {
     severity: 'error',
@@ -328,7 +328,7 @@ export const FINDINGS_PART_2: Record<string, FindingRegistryEntry> = {
   'CR-E7404': {
     severity: 'error',
     title: 'Review notes file operation failed',
-    hint: 'Check the edit folder is writable and no other Cutroom process holds the review notes lock, then run again.',
+    hint: 'Check the edit folder is writable and no other Cutwright process holds the review notes lock, then run again.',
   },
   // <<< P6 end.
 
@@ -386,7 +386,7 @@ export const FINDINGS_PART_2: Record<string, FindingRegistryEntry> = {
   'CR-E7604': {
     severity: 'error',
     title: 'Check browser session failed',
-    hint: 'Run bash setup.sh so HyperFrames has a Chrome browser, then run cutroom check again.',
+    hint: 'Run bash setup.sh so HyperFrames has a Chrome browser, then run cutwright check again.',
   },
   'CR-E7605': {
     severity: 'error',
@@ -432,7 +432,7 @@ export const FINDINGS_PART_2: Record<string, FindingRegistryEntry> = {
   'CR-E7708': {
     severity: 'error',
     title: 'Reel folder ships its own render.mjs renderer',
-    hint: 'Delete render.mjs from the reel folder and render through the shared Cutroom pipeline with cutroom run.',
+    hint: 'Delete render.mjs from the reel folder and render through the shared Cutwright pipeline with cutwright run.',
   },
   'CR-E7709': {
     severity: 'error',
@@ -537,6 +537,6 @@ export const FINDINGS_PART_2: Record<string, FindingRegistryEntry> = {
   'CR-E7729': {
     severity: 'error',
     title: 'Check browser crashed during still capture',
-    hint: 'Run bash setup.sh so HyperFrames has a working Chrome browser, then run cutroom check again; missing stills are never skipped silently.',
+    hint: 'Run bash setup.sh so HyperFrames has a working Chrome browser, then run cutwright check again; missing stills are never skipped silently.',
   },
 };

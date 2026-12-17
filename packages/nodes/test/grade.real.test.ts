@@ -3,10 +3,10 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { runBridgeNode } from '@cutroom/bridge';
-import type { Asset, Finding } from '@cutroom/core';
-import { NodeKindRegistry, buildPlan, executePlan, outputAssetKey } from '@cutroom/core';
-import { run as runCappedMedia } from '@cutroom/media';
+import { runBridgeNode } from '@cutwright/bridge';
+import type { Asset, Finding } from '@cutwright/core';
+import { NodeKindRegistry, buildPlan, executePlan, outputAssetKey } from '@cutwright/core';
+import { run as runCappedMedia } from '@cutwright/media';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -54,14 +54,14 @@ import { hashFileSha256 } from '../src/internal/media-helpers.js';
  * wrong detection or look collapses it); the 38 dB acceptance
  * clause moves to P4.07's Done-when by R-17(b), where the kit
  * warp is replicated.
- * Outputs land under `~/.cache/cutroom/real/grade/` and are removed
+ * Outputs land under `~/.cache/cutwright/real/grade/` and are removed
  * after each check; fixtures are never copied into the repo.
  */
 
 /** Repository root, resolved from this test file (`packages/nodes/test/`). */
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-/** Fixtures root: `$CUTROOM_FIXTURES`, defaulting to the studio checkout. */
-const fixturesRoot = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+/** Fixtures root: `$CUTWRIGHT_FIXTURES`, defaulting to the studio checkout. */
+const fixturesRoot = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 /** Reel 11 folder under the fixtures root. */
 const reel11Dir = join(fixturesRoot, 'creators/sina/reels/11-1110-engineer');
 /** Reel 11 manifest source footage. */
@@ -85,7 +85,7 @@ const reel15Present =
   existsSync(reel15CameraPath) &&
   existsSync(reel15TimelinePath);
 /** Cache folder for real-test clips and outputs. */
-const realCacheDir = join(homedir(), '.cache/cutroom/real/grade');
+const realCacheDir = join(homedir(), '.cache/cutwright/real/grade');
 /** Reel 11 segment in-points (seconds) for L01, L02, L03, L06, L07. */
 const REEL11_KEY_TIMES = [31.6, 37.84, 67.48, 109.82, 143.46];
 /** Face-box portrait fractions for reel 11 (see header). */

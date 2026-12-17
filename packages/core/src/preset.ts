@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { Preset } from '@cutroom/schema';
+import type { Preset } from '@cutwright/schema';
 import {
   CameraPresetSchema,
   CaptionsPresetSchema,
@@ -24,9 +24,9 @@ import {
   VersionSchema,
   YoutubePresetSchema,
   suggest,
-} from '@cutroom/schema';
+} from '@cutwright/schema';
 
-import { CutroomError, finding } from './findings.js';
+import { CutwrightError, finding } from './findings.js';
 
 /** Finding code for a cycle in the preset `extends` chain. */
 const PRESET_CYCLE_CODE = 'CR-E1201';
@@ -312,7 +312,7 @@ function applyOverlayValue(
  * @param data - The layer's preset data.
  * @returns The parent preset name, or `undefined` when the layer extends
  *   nothing.
- * @throws {CutroomError} `CR-E1203` when `extends` is present but is not a
+ * @throws {CutwrightError} `CR-E1203` when `extends` is present but is not a
  *   non-empty preset name.
  */
 function readExtends(layerName: string, data: Record<string, unknown>): string | undefined {
@@ -321,7 +321,7 @@ function readExtends(layerName: string, data: Record<string, unknown>): string |
   }
   const value: unknown = data.extends;
   if (typeof value !== 'string' || value.trim() === '') {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(PRESET_INVALID_EXTENDS_CODE, {
         message: `Preset layer '${layerName}' has an invalid extends value.`,
         hint: 'Set extends to the name of a built-in base preset or a workspace preset.',
@@ -345,7 +345,7 @@ function readExtends(layerName: string, data: Record<string, unknown>): string |
  *
  * @param layers - Preset layers as given by the caller.
  * @returns The layers in application order, with plain-object data.
- * @throws {CutroomError} `CR-E1102` for a non-object layer, `CR-E1203` for
+ * @throws {CutwrightError} `CR-E1102` for a non-object layer, `CR-E1203` for
  *   an invalid `extends` value, `CR-E1202` for a missing parent (with
  *   "did you mean" suggestions) and `CR-E1201` for an extends cycle.
  */
@@ -355,7 +355,7 @@ function orderLayers(
   const records: Record<string, unknown>[] = [];
   for (const layer of layers) {
     if (!isPlainRecord(layer.data)) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(WRONG_TYPE_CODE, {
           message: `Preset layer '${layer.name}' must be an object.`,
           hint: `Replace the value of preset layer '${layer.name}' with an object of preset keys.`,
@@ -396,7 +396,7 @@ function orderLayers(
         ...stack.slice(cycleStart).map((stackIndex) => layers[stackIndex]?.name ?? '?'),
         layer.name,
       ];
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(PRESET_CYCLE_CODE, {
           message: `Preset extends cycle detected: ${cycle.join(' -> ')}.`,
           hint: `Break the cycle in the preset extends chain at '${layer.name}'.`,
@@ -414,7 +414,7 @@ function orderLayers(
           layers.map((candidate) => candidate.name),
         );
         const [firstSuggestion] = suggestions;
-        throw new CutroomError(
+        throw new CutwrightError(
           finding(PRESET_NOT_FOUND_CODE, {
             message: `Preset '${layer.name}' extends '${parentName}', which is not one of the preset layers.`,
             hint:
@@ -475,7 +475,7 @@ function valueExistsAt(root: unknown, segments: readonly PropertyKey[]): boolean
  * @param merged - The merged preset value.
  * @param issues - The zod issues from the completeness validation.
  * @returns Never; always throws.
- * @throws {CutroomError} `CR-E1103` or `CR-E1104`, naming every affected
+ * @throws {CutwrightError} `CR-E1103` or `CR-E1104`, naming every affected
  *   key path.
  */
 function throwCompletenessError(
@@ -501,7 +501,7 @@ function throwCompletenessError(
   const listed = uniqueKeyPaths.map((keyPath) => `'${keyPath}'`).join(', ');
   const firstKeyPath = uniqueKeyPaths[0];
   const hasMissing = missingKeyPaths.length > 0;
-  throw new CutroomError(
+  throw new CutwrightError(
     finding(hasMissing ? MISSING_REQUIRED_CODE : INVALID_VALUE_CODE, {
       message: hasMissing
         ? `Resolved preset is missing required values at ${listed}.`
@@ -536,7 +536,7 @@ function throwCompletenessError(
  * @param layers - Preset layers, each with its name and parsed data.
  * @returns The merged complete preset and the origin layer of every key
  *   path.
- * @throws {CutroomError} `CR-E1102` for a non-object layer, `CR-E1201` for
+ * @throws {CutwrightError} `CR-E1102` for a non-object layer, `CR-E1201` for
  *   an extends cycle, `CR-E1202` for a missing parent (with suggestions),
  *   `CR-E1203` for an invalid extends value, `CR-E1103` when the resolved
  *   preset is missing required values, and `CR-E1104` when it holds
@@ -614,14 +614,14 @@ function collectLeaves(
 /**
  * Explains a resolved preset (task P1.06 names this `explain(keyPath?)`):
  * every effective leaf with the layer that set it, or only the leaves at
- * and below one key path. This backs `cutroom preset explain`, whose
+ * and below one key path. This backs `cutwright preset explain`, whose
  * `--key` flag is one key path.
  *
  * @param resolved - A preset resolved by {@link resolvePreset}.
  * @param keyPath - Optional dot key path (for example `sound.master`) to
  *   narrow the explanation to that subtree.
  * @returns The explained entries sorted by key path, with copied values.
- * @throws {CutroomError} `CR-E1101` when `keyPath` names no effective key,
+ * @throws {CutwrightError} `CR-E1101` when `keyPath` names no effective key,
  *   with "did you mean" suggestions from the resolved key paths.
  */
 export function explainPreset(resolved: Resolved<Preset>, keyPath?: string): PresetExplanation {
@@ -643,7 +643,7 @@ export function explainPreset(resolved: Resolved<Preset>, keyPath?: string): Pre
     if (!found) {
       const suggestions = suggest(keyPath, Object.keys(resolved.origin));
       const [firstSuggestion] = suggestions;
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(UNKNOWN_KEY_CODE, {
           message: `Unknown preset key '${keyPath}'.`,
           hint:

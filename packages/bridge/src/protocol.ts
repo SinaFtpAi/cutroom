@@ -1,4 +1,4 @@
-import { FindingSchema, type Finding } from '@cutroom/core';
+import { FindingSchema, type Finding } from '@cutwright/core';
 import { z } from 'zod';
 
 /**

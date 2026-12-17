@@ -11,7 +11,7 @@
  * (`CR-E7001` container/streams, `CR-E7002` video, `CR-E7003`
  * head/tail, `CR-E7004` audio stream, `CR-E7005` loudness), while the
  * report still carries every measured check. FFprobe and FFmpeg run as
- * separate capped programs through `@cutroom/media`'s `run` (C6, C9),
+ * separate capped programs through `@cutwright/media`'s `run` (C6, C9),
  * with only local protocols allowed.
  *
  * This module re-exports the public API from the `export-qa/` modules:

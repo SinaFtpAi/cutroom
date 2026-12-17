@@ -7,7 +7,7 @@ import { FONTS_DIR_ENV_VAR, fontsDirFromEnv, resolveFontsDir } from '../src/inde
 /**
  * Tests for the install fonts folder resolution (task P14.08 part c):
  * fonts become configuration, so lint, plan and run must honour
- * `CUTROOM_FONTS_DIR` before falling back to the install checkout's
+ * `CUTWRIGHT_FONTS_DIR` before falling back to the install checkout's
  * `assets/fonts`, exactly like the GPU lock path override.
  */
 describe('fontsDirFromEnv', () => {
@@ -27,7 +27,7 @@ describe('resolveFontsDir', () => {
     expect(resolveFontsDir('/install/root', {})).toBe(join('/install/root', 'assets', 'fonts'));
   });
 
-  it('prefers the CUTROOM_FONTS_DIR override over the install folder', () => {
+  it('prefers the CUTWRIGHT_FONTS_DIR override over the install folder', () => {
     const override = resolve('/elsewhere/fonts');
     expect(resolveFontsDir('/install/root', { [FONTS_DIR_ENV_VAR]: override })).toBe(override);
   });

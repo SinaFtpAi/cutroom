@@ -16,7 +16,7 @@ import { join } from 'node:path';
  * @returns The folder path.
  */
 export function makeScratchDir(label: string): string {
-  return mkdtempSync(join(tmpdir(), `cutroom-qa-${label}-`));
+  return mkdtempSync(join(tmpdir(), `cutwright-qa-${label}-`));
 }
 
 /**

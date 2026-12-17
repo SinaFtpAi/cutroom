@@ -1,4 +1,4 @@
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 import { escapeFilterValue } from './escape.js';
 import { invalidFilterArgumentError } from './errors.js';
@@ -45,7 +45,7 @@ export interface AtrimOptions {
  *
  * @param options - Bounds to keep; at least one is required.
  * @returns Filter text such as `atrim=start=12.657:end=38.081`.
- * @throws {CutroomError} `CR-E3003` when no bound is given, a value is
+ * @throws {CutwrightError} `CR-E3003` when no bound is given, a value is
  *   negative, or an end is not after its start.
  */
 export function atrim(options: AtrimOptions): string {
@@ -109,7 +109,7 @@ export function atrim(options: AtrimOptions): string {
  *
  * @param expression - Timestamp expression, for example `PTS-STARTPTS`.
  * @returns Filter text such as `asetpts=PTS-STARTPTS`.
- * @throws {CutroomError} `CR-E3003` when the expression is empty.
+ * @throws {CutwrightError} `CR-E3003` when the expression is empty.
  */
 export function asetpts(expression: string): string {
   return `asetpts=${escapeFilterValue(assertNonEmptyString(expression, 'asetpts expression'), 'asetpts expression')}`;
@@ -196,7 +196,7 @@ export interface AfadeOptions {
  *
  * @param options - Direction, window and curve.
  * @returns Filter text such as `afade=t=out:st=29.996:d=0.004`.
- * @throws {CutroomError} `CR-E3003` when no duration is given, a window
+ * @throws {CutwrightError} `CR-E3003` when no duration is given, a window
  *   value is invalid, or the curve is unknown.
  */
 export function afade(options: AfadeOptions): string {
@@ -257,7 +257,7 @@ export interface BiquadShelfOptions {
  * @param filterName - `highpass` or `lowpass`.
  * @param options - Cutoff and shaping options.
  * @returns Filter text such as `highpass=f=40`.
- * @throws {CutroomError} `CR-E3003` when the frequency is negative, the
+ * @throws {CutwrightError} `CR-E3003` when the frequency is negative, the
  *   width type is unknown, poles is not 1 or 2, or mix is outside 0..1.
  */
 function biquadShelf(filterName: string, options: BiquadShelfOptions): string {
@@ -287,7 +287,7 @@ function biquadShelf(filterName: string, options: BiquadShelfOptions): string {
  *
  * @param options - Cutoff frequency and optional shaping.
  * @returns Filter text such as `highpass=f=40`.
- * @throws {CutroomError} `CR-E3003` for invalid shaping values (see the
+ * @throws {CutwrightError} `CR-E3003` for invalid shaping values (see the
  *   shared shelf builder).
  */
 export function highpass(options: BiquadShelfOptions): string {
@@ -299,7 +299,7 @@ export function highpass(options: BiquadShelfOptions): string {
  *
  * @param options - Cutoff frequency and optional shaping.
  * @returns Filter text such as `lowpass=f=12000`.
- * @throws {CutroomError} `CR-E3003` for invalid shaping values.
+ * @throws {CutwrightError} `CR-E3003` for invalid shaping values.
  */
 export function lowpass(options: BiquadShelfOptions): string {
   return biquadShelf('lowpass', options);
@@ -329,7 +329,7 @@ export interface EqualizerOptions {
  *
  * @param options - Frequency, gain and optional width/mix.
  * @returns Filter text such as `equalizer=f=300:t=q:w=1:g=-2`.
- * @throws {CutroomError} `CR-E3003` when the frequency is not above
+ * @throws {CutwrightError} `CR-E3003` when the frequency is not above
  *   zero, the width type is unknown, or mix is outside 0..1.
  */
 export function equalizer(options: EqualizerOptions): string {
@@ -355,7 +355,7 @@ export function equalizer(options: EqualizerOptions): string {
  *
  * @param factor - Tempo multiplier, above zero.
  * @returns One `atempo` filter or a comma chain of them.
- * @throws {CutroomError} `CR-E3003` when the factor is not a finite
+ * @throws {CutwrightError} `CR-E3003` when the factor is not a finite
  *   number above zero.
  */
 export function atempo(factor: number): string {
@@ -402,7 +402,7 @@ export interface AmixOptions {
  *
  * @param options - Input count and mixing behaviour.
  * @returns Filter text such as `amix=inputs=2`.
- * @throws {CutroomError} `CR-E3003` when inputs is not a positive whole
+ * @throws {CutwrightError} `CR-E3003` when inputs is not a positive whole
  *   number, the weights count differs from inputs, or a value is invalid.
  */
 export function amix(options: AmixOptions): string {
@@ -462,7 +462,7 @@ export interface LoudnormTarget {
  * @param target - Loudness target.
  * @returns Filter text such as
  *   `loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json`.
- * @throws {CutroomError} `CR-E3003` when a target value is outside
+ * @throws {CutwrightError} `CR-E3003` when a target value is outside
  *   ffmpeg's accepted ranges.
  */
 export function loudnormMeasure(target: LoudnormTarget): string {
@@ -513,7 +513,7 @@ export interface LoudnormApplyTarget extends LoudnormTarget {
  * @param target - Loudness target and linear flag.
  * @param measurement - Numbers from the measure pass JSON report.
  * @returns Filter text carrying every `measured_*` value and the offset.
- * @throws {CutroomError} `CR-E3003` when a target or measured value is
+ * @throws {CutwrightError} `CR-E3003` when a target or measured value is
  *   outside ffmpeg's accepted ranges.
  */
 export function loudnormApply(
@@ -552,8 +552,8 @@ function loudnormReportFailure(
   message: string,
   hint: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding('CR-E3003', { message, hint, data }));
+): CutwrightError {
+  return new CutwrightError(finding('CR-E3003', { message, hint, data }));
 }
 
 /**
@@ -571,7 +571,7 @@ function loudnormReportFailure(
  *
  * @param lines - Stderr lines collected during the measurement pass.
  * @returns The measurement in {@link LoudnormMeasurement} shape.
- * @throws {CutroomError} CR-E3003 when no report is present or a value
+ * @throws {CutwrightError} CR-E3003 when no report is present or a value
  *   is missing or not finite.
  */
 export function parseLoudnormMeasurement(lines: readonly string[]): LoudnormMeasurement {
@@ -607,7 +607,7 @@ export function parseLoudnormMeasurement(lines: readonly string[]): LoudnormMeas
   try {
     parsedJson = JSON.parse(joined.slice(openBrace, closeBrace + 1)) as unknown;
   } catch (error) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E3003', {
         message: 'The loudnorm measurement report is not valid JSON.',
         hint: 'Run the measurement again so ffmpeg prints a clean loudnorm report.',
@@ -655,7 +655,7 @@ export function parseLoudnormMeasurement(lines: readonly string[]): LoudnormMeas
  *
  * @param sampleRate - Output sample rate in Hz, a positive whole number.
  * @returns Filter text such as `aresample=48000`.
- * @throws {CutroomError} `CR-E3003` when the rate is not positive.
+ * @throws {CutwrightError} `CR-E3003` when the rate is not positive.
  */
 export function aresample(sampleRate: number): string {
   return `aresample=${formatPositiveInteger(sampleRate, 'aresample sampleRate')}`;
@@ -681,7 +681,7 @@ export interface AformatOptions {
  *
  * @param options - Allowed layouts, rates and formats; one list required.
  * @returns Filter text such as `aformat=channel_layouts=stereo`.
- * @throws {CutroomError} `CR-E3003` when no list is given, a list is
+ * @throws {CutwrightError} `CR-E3003` when no list is given, a list is
  *   empty, or a token/rate is invalid.
  */
 export function aformat(options: AformatOptions): string {
@@ -738,7 +738,7 @@ export function aformat(options: AformatOptions): string {
  *
  * @param outputs - Number of outputs, at least 1.
  * @returns Filter text such as `asplit=3`.
- * @throws {CutroomError} `CR-E3003` when outputs is not a positive whole number.
+ * @throws {CutwrightError} `CR-E3003` when outputs is not a positive whole number.
  */
 export function asplit(outputs: number): string {
   return `asplit=${formatPositiveInteger(outputs, 'asplit outputs')}`;
@@ -765,7 +765,7 @@ export interface AcrossfadeOptions {
  *
  * @param options - Duration and fade curves.
  * @returns Filter text such as `acrossfade=d=0.01:c1=tri:c2=tri`.
- * @throws {CutroomError} `CR-E3003` when the duration is negative or a
+ * @throws {CutwrightError} `CR-E3003` when the duration is negative or a
  *   curve value is unknown.
  */
 export function acrossfade(options: AcrossfadeOptions): string {
@@ -815,7 +815,7 @@ export interface AlimiterOptions {
  *
  * @param options - Limit ceiling and optional timing/level mode.
  * @returns Filter text such as `alimiter=limit=0.89:attack=2:release=60:level=disabled`.
- * @throws {CutroomError} `CR-E3003` when a value is outside ffmpeg's ranges.
+ * @throws {CutwrightError} `CR-E3003` when a value is outside ffmpeg's ranges.
  */
 export function alimiter(options: AlimiterOptions): string {
   const parts: string[] = [

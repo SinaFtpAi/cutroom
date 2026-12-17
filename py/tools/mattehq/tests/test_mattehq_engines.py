@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from mattehq.alphablend import alpha_iou, blend_frame, intermediate_alphas
-from mattehq.cutroom_node import (
+from mattehq.cutwright_node import (
     CPU_FALLBACK_CODE,
     LITE_CPU_SECONDS_PER_KEYFRAME,
     MatteRequest,
@@ -28,7 +28,7 @@ from mattehq.mattehq import (
     run_matte_lite,
 )
 
-from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest
+from cutwright_py.protocol import PROTOCOL_VERSION, BridgeRequest
 
 
 def _request(tmp_path: Path, params: dict[str, object] | None = None) -> BridgeRequest:
@@ -451,9 +451,7 @@ def test_handler_cpu_default_routes_to_lite_onnx(
         """
         from mattehq.mattehq import MatteRunReport
 
-        seen.update(
-            keyframe_every=keyframe_every, input_size=input_size, refine=refine
-        )
+        seen.update(keyframe_every=keyframe_every, input_size=input_size, refine=refine)
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(b"fake-alpha")
         return MatteRunReport(
@@ -464,7 +462,7 @@ def test_handler_cpu_default_routes_to_lite_onnx(
             keyframes=100,
         )
 
-    monkeypatch.setattr("mattehq.cutroom_node._run_matte_lite", fake_lite)
+    monkeypatch.setattr("mattehq.cutwright_node._run_matte_lite", fake_lite)
 
     result = matte_handler(MatteRequest(device="cpu"), _request(tmp_path))
 
@@ -543,9 +541,9 @@ def test_handler_key_engine_routes_to_chroma_key_without_gpu_lock(
         probe_calls.append("probe")
         return False
 
-    monkeypatch.setattr("mattehq.cutroom_node._run_chroma_key", fake_key)
-    monkeypatch.setattr("mattehq.cutroom_node._gpu_available", counting_probe)
-    monkeypatch.setattr("mattehq.cutroom_node.gpu_lock", exploding_lock)
+    monkeypatch.setattr("mattehq.cutwright_node._run_chroma_key", fake_key)
+    monkeypatch.setattr("mattehq.cutwright_node._gpu_available", counting_probe)
+    monkeypatch.setattr("mattehq.cutwright_node.gpu_lock", exploding_lock)
 
     result = matte_handler(MatteRequest(engine="key", device="cuda"), _request(tmp_path))
 
@@ -670,10 +668,10 @@ def _install_fake_handler_runners(
         output.write_bytes(b"fake-alpha")
         return Report(frames=10, seconds=0.1, device=device, engine="birefnet")
 
-    monkeypatch.setattr("mattehq.cutroom_node._run_chroma_key", fake_key)
-    monkeypatch.setattr("mattehq.cutroom_node._run_matte_lite", fake_lite)
-    monkeypatch.setattr("mattehq.cutroom_node._run_matte", fake_birefnet)
-    monkeypatch.setattr("mattehq.cutroom_node.gpu_lock", recording_lock)
+    monkeypatch.setattr("mattehq.cutwright_node._run_chroma_key", fake_key)
+    monkeypatch.setattr("mattehq.cutwright_node._run_matte_lite", fake_lite)
+    monkeypatch.setattr("mattehq.cutwright_node._run_matte", fake_birefnet)
+    monkeypatch.setattr("mattehq.cutwright_node.gpu_lock", recording_lock)
 
 
 @pytest.mark.parametrize(
@@ -719,7 +717,7 @@ def test_handler_never_probes_gpu_for_key_lite_or_explicit_cpu(
         return True
 
     _install_fake_handler_runners(monkeypatch, routed, lock_events)
-    monkeypatch.setattr("mattehq.cutroom_node._gpu_available", counting_probe)
+    monkeypatch.setattr("mattehq.cutwright_node._gpu_available", counting_probe)
 
     result = matte_handler(MatteRequest(engine=engine, device=device), _request(tmp_path))
 
@@ -776,7 +774,7 @@ def test_handler_probes_gpu_once_when_resolution_needs_it(
         return has_gpu
 
     _install_fake_handler_runners(monkeypatch, routed, lock_events)
-    monkeypatch.setattr("mattehq.cutroom_node._gpu_available", counting_probe)
+    monkeypatch.setattr("mattehq.cutwright_node._gpu_available", counting_probe)
 
     result = matte_handler(MatteRequest(engine=engine, device=device), _request(tmp_path))
 
@@ -941,9 +939,7 @@ def test_cli_probes_gpu_only_when_resolution_needs_it(
     monkeypatch.setattr("mattehq.mattehq.run_matte_lite", fake_lite)
     monkeypatch.setattr("mattehq.keying.run_chroma_key", fake_key)
 
-    code = cli_main(
-        [str(tmp_path / "in.mp4"), str(tmp_path / "alpha.mp4"), *extra_args]
-    )
+    code = cli_main([str(tmp_path / "in.mp4"), str(tmp_path / "alpha.mp4"), *extra_args])
 
     assert code == 0
     assert len(probe_calls) == expected_probe_calls
@@ -966,9 +962,7 @@ class _FakeLiteSession:
         """
         return [SimpleNamespace(name="input_image", shape=[1, 3, "h", "w"])]
 
-    def run(
-        self, output_names: object, inputs: dict[str, np.ndarray]
-    ) -> list[np.ndarray]:
+    def run(self, output_names: object, inputs: dict[str, np.ndarray]) -> list[np.ndarray]:
         """Return a constant score map that rises with every keyframe call.
 
         Args:
@@ -1050,9 +1044,7 @@ def test_ensure_lite_model_weights_accepts_cache_and_rejects_corrupt(tmp_path: P
         msg = "download must not run for a valid cache entry"
         raise AssertionError(msg)
 
-    path = ensure_lite_model_weights(
-        cache_dir, expected_sha256=digest, snapshot=forbidden_download
-    )
+    path = ensure_lite_model_weights(cache_dir, expected_sha256=digest, snapshot=forbidden_download)
     assert path == snapshot / "model.onnx"
 
     def corrupt_snapshot(*args: object, **kwargs: object) -> Path:

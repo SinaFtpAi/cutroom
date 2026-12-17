@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the Cutwright nightly backup at 03:30
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+Unit=cutwright-backup.service
+
+[Install]
+WantedBy=timers.target

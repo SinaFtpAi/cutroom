@@ -1,7 +1,7 @@
 # Reel 15 scenes as cues (task P5.07)
 
 Every scene of the Studio reel 15 stage (`creators/demo/reels/15-twenty-times-faster/stage/scenes.js`,
-scenes `S.L01` to `S.L19`) mapped to Cutroom blocks and their variables.
+scenes `S.L01` to `S.L19`) mapped to Cutwright blocks and their variables.
 A scene becomes one or more overlapping cues: each cue mounts one block
 with its own `x`/`y` placement (and the sizes and tones below), so
 multi-prop scenes place several positioned props at once. This file is

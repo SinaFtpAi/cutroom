@@ -121,9 +121,7 @@ def make_reel(root: Path, yaml_text: str = BASE_YAML) -> Path:
     proxy = reel / "tmp" / "take-choice" / "proxy.mp4"
     proxy.parent.mkdir(parents=True)
     proxy.write_bytes(b"proxy")
-    (reel / "transcripts" / "TEST.json").write_text(
-        json.dumps(TRANSCRIPT), encoding="utf-8"
-    )
+    (reel / "transcripts" / "TEST.json").write_text(json.dumps(TRANSCRIPT), encoding="utf-8")
     yaml_path = edit / "takes.yaml"
     yaml_path.write_text(yaml_text, encoding="utf-8")
     return yaml_path
@@ -179,9 +177,7 @@ def test_duplicate_line_id_is_rejected(tmp_path: Path) -> None:
 
 def test_bad_key_is_rejected(tmp_path: Path) -> None:
     """A key with capital letters fails and the message names the key field."""
-    yaml_path = make_reel(
-        tmp_path, BASE_YAML.replace("key: test-reel", "key: Test_Reel")
-    )
+    yaml_path = make_reel(tmp_path, BASE_YAML.replace("key: test-reel", "key: Test_Reel"))
     with pytest.raises(ConfigError, match=r"^key must match"):
         load_config(yaml_path)
 
@@ -200,9 +196,7 @@ def test_two_picks_in_one_line_are_rejected(tmp_path: Path) -> None:
     """Two takes with pick set in the same line fail and the message names pick."""
     yaml_path = make_reel(
         tmp_path,
-        BASE_YAML.replace(
-            "{start: 12.30, end: 15.80}", "{start: 12.30, end: 15.80, pick: true}"
-        ),
+        BASE_YAML.replace("{start: 12.30, end: 15.80}", "{start: 12.30, end: 15.80, pick: true}"),
     )
     with pytest.raises(ConfigError, match="only one take can have pick"):
         load_config(yaml_path)
@@ -256,9 +250,7 @@ def test_clip_names_and_region_follow_the_rules(tmp_path: Path) -> None:
 
 def test_clip_times_are_clamped_at_zero_and_at_the_duration(tmp_path: Path) -> None:
     """A take near the start or the end gets a clip that stops at 0 or at the proxy duration."""
-    yaml_text = BASE_YAML.replace(
-        "{start: 12.30, end: 15.80}", "{start: 0.20, end: 3.00}"
-    ).replace(
+    yaml_text = BASE_YAML.replace("{start: 12.30, end: 15.80}", "{start: 0.20, end: 3.00}").replace(
         '{start: 20.10, end: 24.00, pick: true, note: "short fact"}',
         "{start: 388.00, end: 391.00}",
     )
@@ -290,9 +282,7 @@ def test_region_is_null_when_a_line_has_no_takes(tmp_path: Path) -> None:
 
 def test_take_past_the_proxy_duration_is_rejected(tmp_path: Path) -> None:
     """A take that ends after the proxy fails and the message names the line and take."""
-    yaml_text = BASE_YAML.replace(
-        "{start: 12.30, end: 15.80}", "{start: 12.30, end: 400.00}"
-    )
+    yaml_text = BASE_YAML.replace("{start: 12.30, end: 15.80}", "{start: 12.30, end: 400.00}")
     config = load_config(make_reel(tmp_path, yaml_text))
     with pytest.raises(TakepickError, match="line 1, take 1: end 400 is past"):
         build_manifest(config)
@@ -522,9 +512,7 @@ def fetch(
         The status code, the body bytes and the response headers.
     """
     method = "POST" if body is not None else "GET"
-    request = urllib.request.Request(
-        url, data=body, headers=headers or {}, method=method
-    )
+    request = urllib.request.Request(url, data=body, headers=headers or {}, method=method)
     try:
         with urllib.request.urlopen(request, timeout=5) as response:
             return response.status, response.read(), dict(response.headers)
@@ -554,14 +542,9 @@ def test_valid_post_saves_and_invalid_post_is_refused(
     status, _, _ = fetch(f"{running_server.base}/choices", valid, headers)
     assert status == 204
     assert running_server.choices_path.is_file()
-    assert (
-        json.loads(running_server.choices_path.read_text(encoding="utf-8"))
-        == valid_choices()
-    )
+    assert json.loads(running_server.choices_path.read_text(encoding="utf-8")) == valid_choices()
 
-    broken = dict(
-        valid_choices(), lines={"1": {"choice": "take", "take": 9, "note": ""}}
-    )
+    broken = dict(valid_choices(), lines={"1": {"choice": "take", "take": 9, "note": ""}})
     status, _, _ = fetch(
         f"{running_server.base}/choices", json.dumps(broken).encode("utf-8"), headers
     )

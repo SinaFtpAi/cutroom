@@ -1,10 +1,10 @@
 import { readFile } from 'node:fs/promises';
 
-import type { Asset, NodeContext } from '@cutroom/core';
-import { expandScriptLines, normalizeScriptEntries } from '@cutroom/schema';
-import type { ScriptLine } from '@cutroom/schema';
-import { parseAlignedWords, parseScriptYaml } from '@cutroom/takes';
-import type { TimedWord } from '@cutroom/takes';
+import type { Asset, NodeContext } from '@cutwright/core';
+import { expandScriptLines, normalizeScriptEntries } from '@cutwright/schema';
+import type { ScriptLine } from '@cutwright/schema';
+import { parseAlignedWords, parseScriptYaml } from '@cutwright/takes';
+import type { TimedWord } from '@cutwright/takes';
 
 import { errorDetail } from './internal/bridge-helpers.js';
 import { matchInputFailure } from './match-takes-silence.js';
@@ -25,7 +25,7 @@ import type { MatchTakesParams } from './match-takes-params.js';
  *
  * @param ctx - The node context of the run.
  * @returns The flat script lines.
- * @throws {CutroomError} `CR-E3701` when no script is named or the file cannot be read.
+ * @throws {CutwrightError} `CR-E3701` when no script is named or the file cannot be read.
  */
 export async function resolveScriptLines(
   ctx: NodeContext<MatchTakesParams>,
@@ -59,7 +59,7 @@ export async function resolveScriptLines(
  *
  * @param wordsAsset - The words input asset.
  * @returns The timed words.
- * @throws {CutroomError} `CR-E3701` when the file is unreadable, not JSON, or not a transcript.
+ * @throws {CutwrightError} `CR-E3701` when the file is unreadable, not JSON, or not a transcript.
  */
 export async function loadAlignedWords(wordsAsset: Asset): Promise<TimedWord[]> {
   let wordsText: string;

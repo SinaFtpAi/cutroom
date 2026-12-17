@@ -24,8 +24,8 @@ describe('performance budget: check', () => {
     const probeEnvelope = parseEnvelopeJson(probeCapture.stdoutText());
     const probeResult = resultRecord(probeEnvelope);
     const helpText = typeof probeResult.help === 'string' ? probeResult.help : '';
-    if (!helpText.includes('Usage: cutroom check')) {
-      context.skip('cutroom check is added by task P7.01; not wired on this base.');
+    if (!helpText.includes('Usage: cutwright check')) {
+      context.skip('cutwright check is added by task P7.01; not wired on this base.');
       return;
     }
 

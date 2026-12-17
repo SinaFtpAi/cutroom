@@ -1,1 +1,1 @@
-"""Openverse openly licensed sound search and fetch for Cutroom edits."""
+"""Openverse openly licensed sound search and fetch for Cutwright edits."""

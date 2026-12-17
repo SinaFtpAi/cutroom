@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -79,39 +79,39 @@ function rewriteDemoFile(demoRoot: string, relativePath: string, from: string, t
 }
 
 /**
- * Runs one synchronous call and returns the CutroomError it throws.
+ * Runs one synchronous call and returns the CutwrightError it throws.
  *
- * @param run - Call expected to throw a CutroomError.
- * @returns The thrown CutroomError.
+ * @param run - Call expected to throw a CutwrightError.
+ * @returns The thrown CutwrightError.
  */
-function caughtCutroomError(run: () => unknown): CutroomError {
+function caughtCutwrightError(run: () => unknown): CutwrightError {
   try {
     run();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error;
     }
     throw error;
   }
-  throw new Error('expected the call to throw a CutroomError');
+  throw new Error('expected the call to throw a CutwrightError');
 }
 
 /**
- * Awaits one call and returns the CutroomError it rejects with.
+ * Awaits one call and returns the CutwrightError it rejects with.
  *
- * @param run - Call expected to reject with a CutroomError.
- * @returns The thrown CutroomError.
+ * @param run - Call expected to reject with a CutwrightError.
+ * @returns The thrown CutwrightError.
  */
-async function rejectedCutroomError(run: () => Promise<unknown>): Promise<CutroomError> {
+async function rejectedCutwrightError(run: () => Promise<unknown>): Promise<CutwrightError> {
   try {
     await run();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error;
     }
     throw error;
   }
-  throw new Error('expected the call to reject with a CutroomError');
+  throw new Error('expected the call to reject with a CutwrightError');
 }
 
 /**
@@ -136,54 +136,54 @@ afterEach(async () => {
 
 describe('demo source validation (P11.13)', () => {
   it('rejects two demo edits waiting at the same station with CR-E1104', () => {
-    const brokenDemo = copyDemoSource('cutroom-demo-duplicate-station-');
+    const brokenDemo = copyDemoSource('cutwright-demo-duplicate-station-');
     rewriteDemoFile(brokenDemo, 'projects.yaml', 'station: rough-cut', 'station: script');
-    const error = caughtCutroomError(() => loadDemoSource(brokenDemo));
+    const error = caughtCutwrightError(() => loadDemoSource(brokenDemo));
     expect(error.finding.code).toBe(DEMO_INVALID_CODE);
     expect(error.finding.message).toContain("station 'script'");
   });
 
   it('rejects a station that is not on the format station line with CR-E1104', () => {
-    const brokenDemo = copyDemoSource('cutroom-demo-off-line-');
+    const brokenDemo = copyDemoSource('cutwright-demo-off-line-');
     rewriteDemoFile(brokenDemo, 'projects.yaml', 'station: captions', 'station: takes');
-    const error = caughtCutroomError(() => loadDemoSource(brokenDemo));
+    const error = caughtCutwrightError(() => loadDemoSource(brokenDemo));
     expect(error.finding.code).toBe(DEMO_INVALID_CODE);
     expect(error.finding.message).toContain('station line');
   });
 
   it('rejects an edit whose kind differs from its folder with CR-E1104', () => {
-    const brokenDemo = copyDemoSource('cutroom-demo-kind-mismatch-');
+    const brokenDemo = copyDemoSource('cutwright-demo-kind-mismatch-');
     rewriteDemoFile(
       brokenDemo,
       join('creators', 'demo-en', 'reels', '01-language-basics', 'edit.yaml'),
       'kind: reel',
       'kind: story',
     );
-    const error = caughtCutroomError(() => loadDemoSource(brokenDemo));
+    const error = caughtCutwrightError(() => loadDemoSource(brokenDemo));
     expect(error.finding.code).toBe(DEMO_INVALID_CODE);
     expect(error.finding.message).toContain('kind');
   });
 
   it('reports an unreadable demo formats folder as CR-E8004', () => {
-    const brokenDemo = copyDemoSource('cutroom-demo-formats-io-');
+    const brokenDemo = copyDemoSource('cutwright-demo-formats-io-');
     const formatsPath = join(brokenDemo, 'formats');
     rmSync(formatsPath, { recursive: true, force: true });
     writeFileSync(formatsPath, 'not a directory', 'utf8');
-    const error = caughtCutroomError(() => loadDemoSource(brokenDemo));
+    const error = caughtCutwrightError(() => loadDemoSource(brokenDemo));
     expect(error.finding.code).toBe(DEMO_IO_CODE);
   });
 });
 
 describe('demo workspace failures (P11.13)', () => {
   it('leaves no workspace file or staging folder when ffmpeg is missing, and a retry succeeds', () => {
-    const parentDir = makeTempDir('cutroom-demo-ffmpeg-');
+    const parentDir = makeTempDir('cutwright-demo-ffmpeg-');
     const targetDir = join(parentDir, 'workspace');
     const emptyBinDir = join(parentDir, 'empty-bin');
     mkdirSync(emptyBinDir);
     const originalPath = process.env.PATH;
     process.env.PATH = emptyBinDir;
     try {
-      const error = caughtCutroomError(() =>
+      const error = caughtCutwrightError(() =>
         materializeDemoWorkspace({
           demoDir,
           targetDir,
@@ -195,7 +195,7 @@ describe('demo workspace failures (P11.13)', () => {
     } finally {
       process.env.PATH = originalPath;
     }
-    expect(existsSync(join(targetDir, 'cutroom.workspace.yaml'))).toBe(false);
+    expect(existsSync(join(targetDir, 'cutwright.workspace.yaml'))).toBe(false);
     expect(readdirSync(parentDir).sort()).toEqual(['empty-bin']);
     const materialized = materializeDemoWorkspace({
       demoDir,
@@ -207,12 +207,12 @@ describe('demo workspace failures (P11.13)', () => {
   }, 30_000);
 
   it('reports an unreadable demo text file as CR-E8004 without leaving a workspace', () => {
-    const brokenDemo = copyDemoSource('cutroom-demo-sources-io-');
+    const brokenDemo = copyDemoSource('cutwright-demo-sources-io-');
     const sourcesPath = join(brokenDemo, 'SOURCES.md');
     rmSync(sourcesPath, { force: true });
     mkdirSync(sourcesPath);
-    const targetDir = join(makeTempDir('cutroom-demo-sources-target-'), 'workspace');
-    const error = caughtCutroomError(() =>
+    const targetDir = join(makeTempDir('cutwright-demo-sources-target-'), 'workspace');
+    const error = caughtCutwrightError(() =>
       materializeDemoWorkspace({
         demoDir: brokenDemo,
         targetDir,
@@ -221,14 +221,14 @@ describe('demo workspace failures (P11.13)', () => {
       }),
     );
     expect(error.finding.code).toBe(DEMO_IO_CODE);
-    expect(existsSync(join(targetDir, 'cutroom.workspace.yaml'))).toBe(false);
+    expect(existsSync(join(targetDir, 'cutwright.workspace.yaml'))).toBe(false);
   });
 
   it('rejects a non-empty target folder with CR-E8004 and writes no workspace file', () => {
-    const targetDir = join(makeTempDir('cutroom-demo-blocked-'), 'workspace');
+    const targetDir = join(makeTempDir('cutwright-demo-blocked-'), 'workspace');
     mkdirSync(join(targetDir, 'blocks'), { recursive: true });
     writeFileSync(join(targetDir, 'blocks', 'keep.txt'), 'keep', 'utf8');
-    const error = caughtCutroomError(() =>
+    const error = caughtCutwrightError(() =>
       materializeDemoWorkspace({
         demoDir,
         targetDir,
@@ -237,7 +237,7 @@ describe('demo workspace failures (P11.13)', () => {
       }),
     );
     expect(error.finding.code).toBe(DEMO_IO_CODE);
-    expect(existsSync(join(targetDir, 'cutroom.workspace.yaml'))).toBe(false);
+    expect(existsSync(join(targetDir, 'cutwright.workspace.yaml'))).toBe(false);
   });
 });
 
@@ -255,7 +255,7 @@ describe('demo seed guards (P11.13)', () => {
         approveStation: original.approveStation.bind(original),
       },
     };
-    const error = await rejectedCutroomError(() =>
+    const error = await rejectedCutwrightError(() =>
       seedDemoInstance(services, { demoDir, ownerId: OWNER_ID }),
     );
     expect(error.finding.code).toBe(DEMO_INVALID_CODE);
@@ -292,7 +292,7 @@ describe('demo seed guards (P11.13)', () => {
         approveStation: original.approveStation.bind(original),
       },
     };
-    const error = await rejectedCutroomError(() =>
+    const error = await rejectedCutwrightError(() =>
       seedDemoInstance(services, { demoDir, ownerId: OWNER_ID }),
     );
     expect(error.finding.code).toBe(DEMO_INVALID_CODE);

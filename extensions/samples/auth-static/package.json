@@ -1,5 +1,5 @@
 {
-  "name": "@cutroom/sample-auth-static",
+  "name": "@cutwright/sample-auth-static",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -8,6 +8,6 @@
   },
   "description": "Sample auth extension: static users from config behind the section 19 AuthProvider contract.",
   "dependencies": {
-    "@cutroom/extension-api": "workspace:*"
+    "@cutwright/extension-api": "workspace:*"
   }
 }

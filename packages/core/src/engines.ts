@@ -17,7 +17,7 @@ import { isPlainRecord } from './plain-record.js';
  * the implementation that runs today (`ffmpeg`, `hyperframes`, or the
  * kind's own name) with licence `internal`, because every section 5
  * node must have an entry for `doctor` to list. Licence lint skips
- * `internal`: it is Cutroom's own code, not a third-party engine whose
+ * `internal`: it is Cutwright's own code, not a third-party engine whose
  * licence the allow list judges.
  */
 
@@ -33,7 +33,7 @@ export type EngineRuntime =
   'torch' | 'onnxruntime' | 'openvino' | 'ctranslate2' | 'ffmpeg' | 'mediapipe' | 'none';
 
 /**
- * The quality check `cutroom bench` (P8.02) scores an engine against
+ * The quality check `cutwright bench` (P8.02) scores an engine against
  * its reference: a metric name, the threshold that metric must meet,
  * and what the reference is (`against` names a reference engine or a
  * fixture). The threshold values below are the starting points the
@@ -58,7 +58,7 @@ export interface EngineSpec {
   node: string;
   /** Engine name presets use in `nodes.<kind>.engine`. */
   name: string;
-  /** Licence of the engine code and model, or `internal` for Cutroom code. */
+  /** Licence of the engine code and model, or `internal` for Cutwright code. */
   licence: string;
   /** Devices this engine supports, in preference order for reporting. */
   devices: EngineDevice[];
@@ -70,7 +70,7 @@ export interface EngineSpec {
 
 /**
  * One engine result inside a bench report (`bench/<host>.json`, written
- * by `cutroom bench` in P8.02). `qualityPass` is the bench's verdict
+ * by `cutwright bench` in P8.02). `qualityPass` is the bench's verdict
  * from the engine's {@link EngineQualitySpec}; resolution here trusts
  * that explicit verdict and never re-derives it from raw numbers.
  */
@@ -196,7 +196,7 @@ const INTERNAL_QUALITY: EngineQualitySpec = {
 
 /**
  * Builds one internal engine spec whose implementation runs as
- * Cutroom code itself (licence `internal`).
+ * Cutwright code itself (licence `internal`).
  *
  * @param node - Node kind name.
  * @param name - Engine name, defaulting to the kind's own name.

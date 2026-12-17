@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { CutroomError, compile, resolvePreset } from '@cutroom/core';
-import type { BlockManifest } from '@cutroom/schema';
-import { CueSchema, EditSchema, PresetSchema, loadYamlWithSchema } from '@cutroom/schema';
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
+import { CutwrightError, compile, resolvePreset } from '@cutwright/core';
+import type { BlockManifest } from '@cutwright/schema';
+import { CueSchema, EditSchema, PresetSchema, loadYamlWithSchema } from '@cutwright/schema';
 import type { ZodType } from 'zod';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -30,7 +30,7 @@ const scratchDirs: string[] = [];
  * @returns The folder path.
  */
 function scratchDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'cutroom-cues-node-'));
+  const dir = mkdtempSync(join(tmpdir(), 'cutwright-cues-node-'));
   scratchDirs.push(dir);
   return dir;
 }
@@ -271,7 +271,7 @@ describe('cues node kind (P5.03)', () => {
         { block: 'series/paper-sheet', at: { segment: 'L01' }, layer: 'full' },
       ],
     });
-    const plan = compile(editWithCues, resolvedPreset, { editDir: '/tmp/cutroom-cues-contract' });
+    const plan = compile(editWithCues, resolvedPreset, { editDir: '/tmp/cutwright-cues-contract' });
     const cuesNodeSpec = plan.nodes.find((node) => node.kind === 'cues');
     expect(cuesNodeSpec).toBeDefined();
     const parsed = CuesParamsSchema.parse(cuesNodeSpec?.params);
@@ -478,8 +478,8 @@ describe('cues node kind (P5.03)', () => {
     } catch (error) {
       thrown = error;
     }
-    expect(thrown).toBeInstanceOf(CutroomError);
-    const thrownFinding = thrown instanceof CutroomError ? thrown.finding : undefined;
+    expect(thrown).toBeInstanceOf(CutwrightError);
+    const thrownFinding = thrown instanceof CutwrightError ? thrown.finding : undefined;
     expect(thrownFinding?.code).toBe('CR-E6105');
     expect(findings.map((item) => item.code)).toContain('CR-E6105');
     expect(findings.map((item) => item.code)).toContain('CR-E6111');
@@ -512,8 +512,8 @@ describe('cues node kind (P5.03)', () => {
       } catch (error) {
         thrown = error;
       }
-      expect(thrown).toBeInstanceOf(CutroomError);
-      const thrownFinding = thrown instanceof CutroomError ? thrown.finding : undefined;
+      expect(thrown).toBeInstanceOf(CutwrightError);
+      const thrownFinding = thrown instanceof CutwrightError ? thrown.finding : undefined;
       expect(thrownFinding?.code).toBe('CR-E2001');
       expect(thrownFinding?.message).toContain('no manifests');
       expect(thrownFinding?.data?.reason).toBe('missing-manifests');

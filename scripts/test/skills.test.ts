@@ -16,7 +16,7 @@ import { describe, expect, it } from 'vitest';
 
 /**
  * Contract tests for task P11.10 (the skill command tester): the tester
- * extracts fenced `cutroom ...` commands from `skills/**\/SKILL.md` and
+ * extracts fenced `cutwright ...` commands from `skills/**\/SKILL.md` and
  * `references/*.md`, runs each one with `--json` from `examples/`, fails on
  * an unmarked non-zero exit, accepts a failure marked `# expect-fail`, and
  * is wired into `scripts/ci.sh`.
@@ -35,7 +35,7 @@ interface ScriptRun {
   stderr: string;
 }
 
-/** One invocation recorded by the fake `cutroom` executable. */
+/** One invocation recorded by the fake `cutwright` executable. */
 interface LoggedInvocation {
   argv: string[];
   cwd: string;
@@ -50,11 +50,11 @@ interface SkillFixture {
   logPath: string;
 }
 
-/** Fake `cutroom` binary: logs argv and cwd, fails on `fail`, otherwise exits 0. */
+/** Fake `cutwright` binary: logs argv and cwd, fails on `fail`, otherwise exits 0. */
 const FAKE_CLI_SOURCE = `#!/usr/bin/env node
 const fs = require('node:fs');
 const argv = process.argv.slice(2);
-fs.appendFileSync(process.env.FAKE_CUTROOM_LOG, JSON.stringify({ argv, cwd: process.cwd() }) + '\\n');
+fs.appendFileSync(process.env.FAKE_CUTWRIGHT_LOG, JSON.stringify({ argv, cwd: process.cwd() }) + '\\n');
 if (argv.includes('fail')) {
   process.stdout.write('fake stdout\\n');
   process.stderr.write('fake failure detail\\n');
@@ -69,14 +69,14 @@ process.stdout.write(JSON.stringify({ ok: true }) + '\\n');
  * @returns Absolute paths for the fixture.
  */
 function createFixture(): SkillFixture {
-  const rootDir = mkdtempSync(join(tmpdir(), 'cutroom-test-skills-'));
+  const rootDir = mkdtempSync(join(tmpdir(), 'cutwright-test-skills-'));
   const skillsDir = join(rootDir, 'skills');
   const examplesDir = join(rootDir, 'examples');
   const binDir = join(rootDir, 'bin');
   mkdirSync(skillsDir, { recursive: true });
   mkdirSync(examplesDir, { recursive: true });
   mkdirSync(binDir, { recursive: true });
-  const binPath = join(binDir, 'cutroom');
+  const binPath = join(binDir, 'cutwright');
   writeFileSync(binPath, FAKE_CLI_SOURCE, 'utf8');
   chmodSync(binPath, 0o755);
   return {
@@ -124,7 +124,7 @@ function runTester(fixture: SkillFixture, extraArgs: readonly string[] = []): Sc
     {
       cwd: repoRoot,
       encoding: 'utf8',
-      env: { ...process.env, FAKE_CUTROOM_LOG: fixture.logPath },
+      env: { ...process.env, FAKE_CUTWRIGHT_LOG: fixture.logPath },
       timeout: 60_000,
     },
   );
@@ -184,13 +184,13 @@ describe('skill command tester (P11.10)', () => {
         [
           '# Demo skill',
           '',
-          'Inline `cutroom fail` is not a fenced command.',
+          'Inline `cutwright fail` is not a fenced command.',
           '',
           '```bash',
-          'echo "not a cutroom command"',
-          'cutroom schema edit',
-          'cutroom schema preset --json',
-          'cutroom report wrong "mention --json"',
+          'echo "not a cutwright command"',
+          'cutwright schema edit',
+          'cutwright schema preset --json',
+          'cutwright report wrong "mention --json"',
           '```',
           '',
         ].join('\n'),
@@ -198,12 +198,12 @@ describe('skill command tester (P11.10)', () => {
       writeFixtureFile(
         fixture.rootDir,
         'skills/demo/references/guide.md',
-        ['~~~sh', 'cutroom schema workspace', '~~~', ''].join('\n'),
+        ['~~~sh', 'cutwright schema workspace', '~~~', ''].join('\n'),
       );
       writeFixtureFile(
         fixture.rootDir,
         'skills/nested/group/SKILL.md',
-        ['```bash', 'cutroom fail # expect-fail', '```', ''].join('\n'),
+        ['```bash', 'cutwright fail # expect-fail', '```', ''].join('\n'),
       );
       // These files are outside the extraction glob and must not run: each
       // carries a failing unmarked command that would fail the tester.
@@ -215,7 +215,7 @@ describe('skill command tester (P11.10)', () => {
         writeFixtureFile(
           fixture.rootDir,
           excludedPath,
-          ['```bash', 'cutroom fail', '```', ''].join('\n'),
+          ['```bash', 'cutwright fail', '```', ''].join('\n'),
         );
       }
 
@@ -262,13 +262,13 @@ describe('skill command tester (P11.10)', () => {
       writeFixtureFile(
         fixture.rootDir,
         'skills/demo/SKILL.md',
-        ['# Demo', '', '```bash', 'cutroom fail', '```', ''].join('\n'),
+        ['# Demo', '', '```bash', 'cutwright fail', '```', ''].join('\n'),
       );
 
       const run = runTester(fixture);
       expect(run.status).toBe(1);
       expect(run.stderr).toContain('skills/demo/SKILL.md:4');
-      expect(run.stderr).toContain('cutroom fail');
+      expect(run.stderr).toContain('cutwright fail');
       expect(run.stderr).toContain('exit 7');
       expect(run.stderr).toContain('fake failure detail');
     } finally {
@@ -282,13 +282,13 @@ describe('skill command tester (P11.10)', () => {
       writeFixtureFile(
         fixture.rootDir,
         'skills/demo/SKILL.md',
-        ['# Demo', '', '```bash', 'cutroom ok # expect-fail', '```', ''].join('\n'),
+        ['# Demo', '', '```bash', 'cutwright ok # expect-fail', '```', ''].join('\n'),
       );
 
       const run = runTester(fixture);
       expect(run.status).toBe(1);
       expect(run.stderr).toContain('skills/demo/SKILL.md:4');
-      expect(run.stderr).toContain('cutroom ok');
+      expect(run.stderr).toContain('cutwright ok');
       expect(run.stderr).toContain('exited 0');
       expect(run.stderr).toContain('marked # expect-fail');
     } finally {
@@ -296,18 +296,18 @@ describe('skill command tester (P11.10)', () => {
     }
   });
 
-  it('fails when no fenced cutroom commands exist', () => {
+  it('fails when no fenced cutwright commands exist', () => {
     const fixture = createFixture();
     try {
       writeFixtureFile(
         fixture.rootDir,
         'skills/demo/SKILL.md',
-        ['# Demo', '', 'Only inline `cutroom schema edit` here.', ''].join('\n'),
+        ['# Demo', '', 'Only inline `cutwright schema edit` here.', ''].join('\n'),
       );
 
       const run = runTester(fixture);
       expect(run.status).toBe(1);
-      expect(run.stderr).toContain('no fenced cutroom commands');
+      expect(run.stderr).toContain('no fenced cutwright commands');
     } finally {
       rmSync(fixture.rootDir, { recursive: true, force: true });
     }
@@ -319,7 +319,7 @@ describe('skill command tester (P11.10)', () => {
       writeFixtureFile(
         fixture.rootDir,
         'skills/demo/SKILL.md',
-        ['```bash', 'cutroom ok', '```', ''].join('\n'),
+        ['```bash', 'cutwright ok', '```', ''].join('\n'),
       );
 
       const run = runTester(fixture, ['--skills']);

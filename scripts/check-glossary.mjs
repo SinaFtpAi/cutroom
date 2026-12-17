@@ -552,7 +552,7 @@ function collectFiles(directory, suffix) {
  * Scans the repository's docs, package TypeScript text and Python tool
  * source strings for banned synonyms.
  *
- * @param {string} repoRoot - Cutroom checkout root.
+ * @param {string} repoRoot - Cutwright checkout root.
  * @returns {{filePath: string, lineNumber: number, column: number, banned: string, canonical: string}[]} Findings sorted by file, line and column.
  */
 export function scanGlossaryRepository(repoRoot) {

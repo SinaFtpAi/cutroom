@@ -1,12 +1,12 @@
-import { finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 
 import type { CommandContext } from '../render.js';
 import { ServerEnvelopeSchema } from './issues-schemas.js';
 import type { ServerFinding } from './issues-schemas.js';
 import { ISSUE_SERVER_AUDIT_CODE } from './issues-vocabulary.js';
 import { SERVER_URL_ENV } from './station.js';
-import { CUTROOM_TOKEN_ENV } from './sync.js';
+import { CUTWRIGHT_TOKEN_ENV } from './sync.js';
 
 /**
  * Server access and envelope handling for the issue server commands
@@ -50,7 +50,7 @@ export function serverIssueFinding(
  * Resolves the server URL and bearer token for the issue server commands.
  *
  * @param rawServer - `--server` value as typed.
- * @param context - Run context carrying `CUTROOM_TOKEN`.
+ * @param context - Run context carrying `CUTWRIGHT_TOKEN`.
  * @param command - Command name for error messages.
  * @returns The access pair, or the findings that stopped the call.
  */
@@ -72,14 +72,14 @@ export function issueServerAccess(
       ],
     };
   }
-  const token = context.env[CUTROOM_TOKEN_ENV];
+  const token = context.env[CUTWRIGHT_TOKEN_ENV];
   if (typeof token !== 'string' || token.trim() === '') {
     return {
       ok: false,
       findings: [
         serverIssueFinding(
           `No server token given for ${command}.`,
-          `Set ${CUTROOM_TOKEN_ENV} in the environment for the signed-in account; the value is never printed.`,
+          `Set ${CUTWRIGHT_TOKEN_ENV} in the environment for the signed-in account; the value is never printed.`,
           { command },
         ),
       ],
@@ -106,7 +106,7 @@ export function issueServerAccess(
 function httpStatusFinding(command: string, path: string, status: number): Finding {
   return serverIssueFinding(
     `The server answered HTTP ${String(status)} for ${path}.`,
-    `Check the server is a Cutroom server and ${CUTROOM_TOKEN_ENV} has access for this account.`,
+    `Check the server is a Cutwright server and ${CUTWRIGHT_TOKEN_ENV} has access for this account.`,
     { command, path, status },
   );
 }
@@ -207,8 +207,8 @@ function readIssueEnvelope(
       result: undefined,
       findings: [
         serverIssueFinding(
-          `The server at ${baseUrl} did not answer a Cutroom envelope.`,
-          'Check the URL is a Cutroom server (GET /api/health answers ok).',
+          `The server at ${baseUrl} did not answer a Cutwright envelope.`,
+          'Check the URL is a Cutwright server (GET /api/health answers ok).',
           { command, path },
         ),
       ],
@@ -233,7 +233,7 @@ function readIssueEnvelope(
       findings: [
         serverIssueFinding(
           'The server refused the issue request without a reason.',
-          'Retry with --debug for detail, or check the server is a Cutroom server.',
+          'Retry with --debug for detail, or check the server is a Cutwright server.',
           { command, path },
         ),
       ],

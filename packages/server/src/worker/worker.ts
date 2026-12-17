@@ -2,10 +2,10 @@ import { randomUUID } from 'node:crypto';
 
 import { z } from 'zod';
 
-import { CutroomError, EXECUTOR_INTERRUPTED_CODE, finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import { JOB_LEASE_RENEW_SECONDS, JOB_LEASE_SECONDS } from '@cutroom/db';
-import type { DatabaseConnection, FailJobResult, JobPool, JobRow } from '@cutroom/db';
+import { CutwrightError, EXECUTOR_INTERRUPTED_CODE, finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import { JOB_LEASE_RENEW_SECONDS, JOB_LEASE_SECONDS } from '@cutwright/db';
+import type { DatabaseConnection, FailJobResult, JobPool, JobRow } from '@cutwright/db';
 
 import {
   ALIGN_AFTER_PICKS,
@@ -399,12 +399,12 @@ export class Worker {
 
   /**
    * @param options - Pool, scheduler, executor and sinks.
-   * @throws {CutroomError} CR-E9603 when slots is not a positive whole number.
+   * @throws {CutwrightError} CR-E9603 when slots is not a positive whole number.
    */
   constructor(options: WorkerOptions) {
     const slots = options.slots ?? 1;
     if (!Number.isInteger(slots) || slots < 1) {
-      throw new CutroomError(
+      throw new CutwrightError(
         workerInvalidFinding(`slots must be a positive whole number, got ${String(slots)}.`, {
           slots,
         }),
@@ -428,7 +428,7 @@ export class Worker {
     this.#renewIntervalMs = options.renewIntervalMs ?? JOB_LEASE_RENEW_SECONDS * 1000;
     const leaseMs = options.leaseMs ?? JOB_LEASE_SECONDS * 1000;
     if (!Number.isFinite(leaseMs) || leaseMs < 1) {
-      throw new CutroomError(
+      throw new CutwrightError(
         workerInvalidFinding(`leaseMs must be a positive number, got ${String(leaseMs)}.`, {
           leaseMs,
         }),
@@ -705,7 +705,7 @@ export class Worker {
     } catch (error) {
       throttle.flush();
       const jobFinding =
-        error instanceof CutroomError
+        error instanceof CutwrightError
           ? error.finding
           : finding(WORKER_JOB_FAILED_CODE, {
               message: `Job "${job.id}" failed: ${error instanceof Error ? error.message : String(error)}`,

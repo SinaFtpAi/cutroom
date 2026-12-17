@@ -1,7 +1,7 @@
-# Cutroom skill evals
+# Cutwright skill evals
 
 The skill evals (task P14.11, feature F-73) run fresh agents with only the
-installed Cutroom skill pack and the neutral demo workspace, then grade the
+installed Cutwright skill pack and the neutral demo workspace, then grade the
 result of twelve demo tasks. Graders check the workspace result and command
 outputs, not the agent's path or wording.
 
@@ -14,12 +14,12 @@ outputs, not the agent's path or wording.
   extension, debugging seeded schema, text and YouTube chapters failures, and
   acting as a station agent on a note plus writing a self-host plan.
 - `harness/setup.mjs`: builds each task workspace by copying a fresh
-  `cutroom init --demo` workspace and applying the seeded state.
+  `cutwright init --demo` workspace and applying the seeded state.
 - `harness/graders.mjs`: one result-only grader per task, with named checks.
 - `harness/reference.mjs`: reference solutions used only by the self-test to
   prove every grader fails on the seeded workspace and passes on a solved one.
 - `harness/adapters.mjs`: installs the pack at project scope with
-  `cutroom skills install` and runs a headless OpenCode, Codex, Claude Code or
+  `cutwright skills install` and runs a headless OpenCode, Codex, Claude Code or
   Antigravity CLI in the workspace.
 - `harness/metrics.mjs`: counts commands and distinct finding codes, records
   minutes, aggregates a baseline and compares a new run to it.

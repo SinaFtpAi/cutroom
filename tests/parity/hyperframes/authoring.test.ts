@@ -19,20 +19,20 @@ import {
   FIXTURES_DIR,
   parseEnvelope,
   prepareWorkspaceBlocks,
-  runCutroomCli,
+  runCutwrightCli,
   withHeavyProcessGuards,
   withTempDir,
 } from './support.js';
 
 /**
  * Parity rows for registry authoring: offline catalog search through
- * `cutroom blocks search` (local words tier, telemetry off), and
+ * `cutwright blocks search` (local words tier, telemetry off), and
  * registry components installed by `blocks add` used as a caption
  * style and as cue effects with prefixed element ids.
  */
 
 describe('hyperframes parity: registry authoring', () => {
-  it('searches the catalog offline on the words tier through cutroom blocks search', async () => {
+  it('searches the catalog offline on the words tier through cutwright blocks search', async () => {
     await withTempDir(async (workspaceDir) => {
       prepareWorkspaceBlocks(workspaceDir, []);
       const binDir = join(workspaceDir, 'fake-bin');
@@ -52,7 +52,7 @@ describe('hyperframes parity: registry authoring', () => {
       chmodSync(pnpmPath, 0o755);
       // Call the public CLI path so the test cannot bypass the package
       // boundary or the envelope the user sees.
-      const outcome = await runCutroomCli(
+      const outcome = await runCutwrightCli(
         ['blocks', 'search', 'lower third', '--json'],
         workspaceDir,
         { PATH: `${binDir}:${process.env.PATH ?? ''}` },

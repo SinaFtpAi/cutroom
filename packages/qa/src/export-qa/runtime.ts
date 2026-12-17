@@ -2,7 +2,7 @@
  * Shared capped media command runners, tool failure builder and target
  * resolution for export QA.
  */
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 
 import {
   createCappedMediaRunner,
@@ -32,7 +32,7 @@ export function qaToolFailure(
   message: string,
   data: Record<string, unknown> = {},
   cause?: unknown,
-): CutroomError {
+): CutwrightError {
   return mediaToolFailure(EXPORT_QA_RUNNER_PROFILE, message, data, cause);
 }
 
@@ -41,7 +41,7 @@ export const runMediaCommand = createCappedMediaRunner(EXPORT_QA_RUNNER_PROFILE)
 
 /**
  * Runs one media command through the given runner and wraps every
- * failure except other Cutroom codes as one QA `CR-E2001`.
+ * failure except other Cutwright codes as one QA `CR-E2001`.
  *
  * @param runner - Command runner to invoke.
  * @param command - Executable and arguments.

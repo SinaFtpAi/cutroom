@@ -30,7 +30,7 @@ import { describe, expect, it } from 'vitest';
  *    (plan/testing.md section 5).
  * 3. `ffprobe` reports the expected dimensions, frame counts and audio
  *    sample rates for the generated media.
- * 4. `scripts/fixtures.mjs scan` into a temp `$CUTROOM_FIXTURES` root and
+ * 4. `scripts/fixtures.mjs scan` into a temp `$CUTWRIGHT_FIXTURES` root and
  *    temp manifest path, then `verify`, passes; flipping one byte in a
  *    fixture file makes `verify` exit 1.
  *
@@ -104,8 +104,8 @@ interface CommandResult {
  * and temp manifest path, so the checked-in manifest is never touched.
  *
  * @param command - `scan` or `verify`.
- * @param fixturesRoot - Temp `$CUTROOM_FIXTURES` root.
- * @param tempManifestPath - Temp `$CUTROOM_FIXTURES_MANIFEST` path.
+ * @param fixturesRoot - Temp `$CUTWRIGHT_FIXTURES` root.
+ * @param tempManifestPath - Temp `$CUTWRIGHT_FIXTURES_MANIFEST` path.
  * @returns Spawn result with exit status and captured output.
  */
 function runFixturesCommand(
@@ -117,8 +117,8 @@ function runFixturesCommand(
     cwd: repoRoot,
     env: {
       ...process.env,
-      CUTROOM_FIXTURES: fixturesRoot,
-      CUTROOM_FIXTURES_MANIFEST: tempManifestPath,
+      CUTWRIGHT_FIXTURES: fixturesRoot,
+      CUTWRIGHT_FIXTURES_MANIFEST: tempManifestPath,
     },
     encoding: 'utf8',
     timeout: 60_000,
@@ -477,7 +477,7 @@ describe('tests/fixtures/media/make.sh', () => {
     const mode = statSync(makeScript).mode;
     expect(mode & 0o111, 'make.sh must be executable').not.toBe(0);
 
-    const scratchRoot = mkdtempSync(join(tmpdir(), 'cutroom-fixtures-media-'));
+    const scratchRoot = mkdtempSync(join(tmpdir(), 'cutwright-fixtures-media-'));
     try {
       const firstOutDir = join(scratchRoot, 'first');
       const secondOutDir = join(scratchRoot, 'second');
@@ -511,7 +511,7 @@ describe('tests/fixtures/media/make.sh', () => {
   }, 600_000);
 
   it('ffprobe reports expected dimensions, frame counts, and audio sample rates', () => {
-    const scratchRoot = mkdtempSync(join(tmpdir(), 'cutroom-fixtures-probe-'));
+    const scratchRoot = mkdtempSync(join(tmpdir(), 'cutwright-fixtures-probe-'));
     try {
       const outDir = join(scratchRoot, 'media');
       const run = runMakeScript(outDir);
@@ -542,9 +542,9 @@ describe('tests/fixtures/media/make.sh', () => {
   }, 600_000);
 });
 
-describe('scripts/fixtures.mjs scan/verify with a temp $CUTROOM_FIXTURES', () => {
+describe('scripts/fixtures.mjs scan/verify with a temp $CUTWRIGHT_FIXTURES', () => {
   it('scans into a temp manifest, verifies clean, then fails verify after one flipped byte', () => {
-    const scratchRoot = mkdtempSync(join(tmpdir(), 'cutroom-fixtures-scan-'));
+    const scratchRoot = mkdtempSync(join(tmpdir(), 'cutwright-fixtures-scan-'));
     try {
       const fixturesRoot = join(scratchRoot, 'fixtures-root');
       // RW-1 is the first fixture `fixtures.mjs` scans; its footage/
@@ -554,7 +554,7 @@ describe('scripts/fixtures.mjs scan/verify with a temp $CUTROOM_FIXTURES', () =>
         'creators/sina/reels/15-twenty-times-faster/footage/sample.txt',
       );
       mkdirSync(dirname(footageFile), { recursive: true });
-      writeFileSync(footageFile, 'cutroom scan/verify fixture\n');
+      writeFileSync(footageFile, 'cutwright scan/verify fixture\n');
       const tempManifestPath = join(scratchRoot, 'fixtures.manifest.yaml');
 
       const scanRun = runFixturesCommand('scan', fixturesRoot, tempManifestPath);

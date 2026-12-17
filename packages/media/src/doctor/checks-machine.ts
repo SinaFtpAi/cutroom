@@ -112,7 +112,7 @@ export async function checkTorchCuda(context: DoctorCheckContext): Promise<Docto
         TORCH_CUDA_CODE,
         'warning',
         `Torch CUDA could not be probed (${attemptResult.errorText}); matte falls back to the CPU.`,
-        'Run uv sync --extra ml in py/tools/mattehq, or run cutroom doctor --fix.',
+        'Run uv sync --extra ml in py/tools/mattehq, or run cutwright doctor --fix.',
       ),
       syncFix,
     );
@@ -137,7 +137,7 @@ export async function checkTorchCuda(context: DoctorCheckContext): Promise<Docto
         TORCH_CUDA_CODE,
         'warning',
         'Torch is not installed in the matte environment; matte falls back to the CPU.',
-        'Run uv sync --extra ml in py/tools/mattehq, or run cutroom doctor --fix.',
+        'Run uv sync --extra ml in py/tools/mattehq, or run cutwright doctor --fix.',
       ),
       syncFix,
     );
@@ -173,7 +173,7 @@ export async function checkTorchCuda(context: DoctorCheckContext): Promise<Docto
       TORCH_CUDA_CODE,
       'warning',
       `Torch CUDA probe failed (${detailText}); matte falls back to the CPU.`,
-      'Run uv sync --extra ml in py/tools/mattehq, then run cutroom doctor again.',
+      'Run uv sync --extra ml in py/tools/mattehq, then run cutwright doctor again.',
     ),
     syncFix,
   );
@@ -246,7 +246,7 @@ export async function checkDisk(context: DoctorCheckContext): Promise<DoctorChec
   const attemptResult = await attempt(async () => context.probes.diskFreeBytes());
   const freeBytes = attemptResult.succeeded ? attemptResult.value : null;
   const hint =
-    'Free disk space (see df -h), for example by pruning the Cutroom cache, then run cutroom doctor again.';
+    'Free disk space (see df -h), for example by pruning the Cutwright cache, then run cutwright doctor again.';
   if (freeBytes === null) {
     return failed(
       checkId,
@@ -282,7 +282,7 @@ export async function checkDisk(context: DoctorCheckContext): Promise<DoctorChec
 }
 
 /**
- * Checks the Cutroom cache size against its limit. Over the limit is
+ * Checks the Cutwright cache size against its limit. Over the limit is
  * a warning with the prune command printed, because pruning is
  * destructive and must ask for `--yes` (quality section 2).
  *
@@ -295,7 +295,7 @@ export async function checkCacheSize(context: DoctorCheckContext): Promise<Docto
   const limit = context.cacheSizeLimitBytes;
   const attemptResult = await attempt(async () => context.probes.cacheSizeBytes());
   const cacheBytes = attemptResult.succeeded ? attemptResult.value : null;
-  const hint = 'Run cutroom cache prune --max-size 20G --yes to prune the cache to its limit.';
+  const hint = 'Run cutwright cache prune --max-size 20G --yes to prune the cache to its limit.';
   if (cacheBytes === null) {
     return failed(
       checkId,
@@ -305,7 +305,7 @@ export async function checkCacheSize(context: DoctorCheckContext): Promise<Docto
       doctorFinding(
         CACHE_SIZE_CODE,
         'warning',
-        'The Cutroom cache size could not be determined.',
+        'The Cutwright cache size could not be determined.',
         hint,
         { limitBytes: limit },
       ),
@@ -316,11 +316,11 @@ export async function checkCacheSize(context: DoctorCheckContext): Promise<Docto
       checkId,
       name,
       false,
-      `${formatGiB(cacheBytes)} in ~/.cache/cutroom (limit ${formatGiB(limit)})`,
+      `${formatGiB(cacheBytes)} in ~/.cache/cutwright (limit ${formatGiB(limit)})`,
       doctorFinding(
         CACHE_SIZE_CODE,
         'warning',
-        `The Cutroom cache is ${formatGiB(cacheBytes)}, over its ${formatGiB(limit)} limit.`,
+        `The Cutwright cache is ${formatGiB(cacheBytes)}, over its ${formatGiB(limit)} limit.`,
         hint,
         { cacheBytes, limitBytes: limit },
       ),
@@ -330,7 +330,7 @@ export async function checkCacheSize(context: DoctorCheckContext): Promise<Docto
     checkId,
     name,
     false,
-    `${formatGiB(cacheBytes)} in ~/.cache/cutroom (limit ${formatGiB(limit)})`,
+    `${formatGiB(cacheBytes)} in ~/.cache/cutwright (limit ${formatGiB(limit)})`,
   );
 }
 
@@ -340,7 +340,7 @@ export async function checkCacheSize(context: DoctorCheckContext): Promise<Docto
  * intentionally ensures each directory exists (creating it
  * recursively) before probing writability with a temp file, so a
  * passing check may create the heavy lock directory and the GPU lock
- * directory (the `CUTROOM_GPU_LOCK_PATH` folder, task P14.08) as a
+ * directory (the `CUTWRIGHT_GPU_LOCK_PATH` folder, task P14.08) as a
  * side effect. When the probe still fails,
  * the fix command is only printed for the user to run.
  *
@@ -351,7 +351,7 @@ export async function checkLockDir(context: DoctorCheckContext): Promise<DoctorC
   const checkId = 'lock-dir';
   const name = 'Lock directories';
   const homeDirectory = homedir();
-  const heavyDirectory = join(homeDirectory, '.cache', 'cutroom');
+  const heavyDirectory = join(homeDirectory, '.cache', 'cutwright');
   // Use the effective folder passed in the context (resolved from the
   // doctor env), not process.env, so the detail, finding and fix name
   // the directory the lock probe actually created.

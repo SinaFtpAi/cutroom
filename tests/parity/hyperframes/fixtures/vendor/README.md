@@ -2,7 +2,7 @@
 
 These files are pinned, test-only copies of the three animation libraries
 used by the P5.12 runtime parity fixtures. They are not runtime
-dependencies of Cutroom packages; the tests copy them from here into
+dependencies of Cutwright packages; the tests copy them from here into
 each temp workspace block's `assets/vendor/` folder so the renders stay
 offline. GSAP comes from the pinned HyperFrames package's own vendor
 folder; the files here cover the runtimes HyperFrames does not bundle.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cutroom CI gate: format, types, lint, tests, then the conditional checks.
+# Cutwright CI gate: format, types, lint, tests, then the conditional checks.
 #
 # Run via `pnpm run ci` or `bash scripts/ci.sh`. Note: bare `pnpm ci` is
 # pnpm 12's built-in clean frozen-lockfile install command and does not
@@ -10,7 +10,7 @@
 #   - licence check when `scripts/check-licences.mjs` exists (P0.07)
 #   - secret scan when `scripts/scan-secrets.mjs` exists (P0.07)
 #   - generic check when `scripts/check-generic.mjs` exists (P14.08); it
-#     reports SKIP, never PASS, while `CUTROOM_BANNED_FILE` is unset
+#     reports SKIP, never PASS, while `CUTWRIGHT_BANNED_FILE` is unset
 #
 # Coverage floors (`plan/testing.md` section 1) are enforced from P1:
 # run with `COVERAGE_ENFORCE=1` and the Vitest configs turn coverage on
@@ -59,11 +59,11 @@ echo "==> performance budgets"
 pnpm exec vitest run --config bench/vitest.config.ts --maxWorkers=1
 
 echo "==> picks e2e (Playwright)"
-pnpm --filter @cutroom/takes run test:e2e
+pnpm --filter @cutwright/takes run test:e2e
 
 if [[ -f "py/pyproject.toml" ]]; then
   echo "==> python checks (py/)"
-  (cd py && uv sync --all-packages && uv run ruff check && uv run mypy cutroom_py && uv run pytest)
+  (cd py && uv sync --all-packages && uv run ruff check && uv run mypy cutwright_py && uv run pytest)
 else
   echo "==> python checks skipped (no py/pyproject.toml yet)"
 fi

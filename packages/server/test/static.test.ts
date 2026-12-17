@@ -25,8 +25,8 @@ describe('resolveStaticRequest and readStaticFile', () => {
   let rootDir = '';
 
   beforeEach(async () => {
-    rootDir = await mkdtemp(join(tmpdir(), 'cutroom-static-'));
-    await writeFile(join(rootDir, 'index.html'), '<h1>Cutroom</h1>');
+    rootDir = await mkdtemp(join(tmpdir(), 'cutwright-static-'));
+    await writeFile(join(rootDir, 'index.html'), '<h1>Cutwright</h1>');
     await writeFile(join(rootDir, 'app.js'), 'console.log(1)');
   });
 
@@ -63,7 +63,7 @@ describe('resolveStaticRequest and readStaticFile', () => {
   });
 
   it('404s when even index.html is missing', async () => {
-    const emptyRoot = await mkdtemp(join(tmpdir(), 'cutroom-static-empty-'));
+    const emptyRoot = await mkdtemp(join(tmpdir(), 'cutwright-static-empty-'));
     try {
       await expect(resolveStaticRequest(emptyRoot, '/')).resolves.toEqual({ status: 404 });
     } finally {

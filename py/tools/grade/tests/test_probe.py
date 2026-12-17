@@ -53,8 +53,14 @@ def _clip(
     """
     path = directory / name
     command = [
-        "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi",
-        "-i", "color=c=#808080:s=64x64:r=25:d=0.4",
+        "ffmpeg",
+        "-nostdin",
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=#808080:s=64x64:r=25:d=0.4",
     ]
     if vf:
         command += ["-vf", vf]
@@ -77,23 +83,29 @@ def clips(tmp_path: Path) -> dict[str, Path]:
     """
     return {
         "rec709": _clip(
-            tmp_path, "rec709.mp4",
+            tmp_path,
+            "rec709.mp4",
             "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
             [],
         ),
         "hlg": _clip(
-            tmp_path, "hlg.mkv",
+            tmp_path,
+            "hlg.mkv",
             "setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc:range=tv",
-            [], pix_fmt="yuv420p10le",
+            [],
+            pix_fmt="yuv420p10le",
         ),
         "apple_log": _clip(
-            tmp_path, "apple.mkv", "",
+            tmp_path,
+            "apple.mkv",
+            "",
             ["-metadata:s:v:0", "com.apple.proapps.imageFormat=Apple Log"],
             pix_fmt="yuv420p10le",
         ),
         "untagged": _clip(tmp_path, "plain.mp4", "", []),
         "slog709": _clip(
-            tmp_path, "slog.mkv",
+            tmp_path,
+            "slog.mkv",
             "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
             ["-metadata:s:v:0", "camera=S-Log3"],
         ),
@@ -102,7 +114,7 @@ def clips(tmp_path: Path) -> dict[str, Path]:
 
 def test_expected_transform_strings() -> None:
     """Each transfer family gets its Studio grade_check transform text."""
-    assert expected_transform("arib-std-b67", "bt2020", "tv", {}) .startswith("HLG")
+    assert expected_transform("arib-std-b67", "bt2020", "tv", {}).startswith("HLG")
     assert expected_transform("smpte2084", "bt2020", "tv", {}).startswith("PQ")
     assert "Camera Log" in expected_transform(
         "unknown", "bt2020", "tv", {"imageFormat": "Apple Log"}
@@ -213,9 +225,7 @@ def test_detect_ignores_title_and_comment_log_words() -> None:
     comment mentioning Apple Log must not prove an Apple Log source.
     """
     assert detect_input_colour(_metadata("bt709", {"title": "Weekend vlog"})) == "rec709"
-    assert (
-        detect_input_colour(_metadata("bt709", {"comment": "Apple Log tutorial"})) == "rec709"
-    )
+    assert detect_input_colour(_metadata("bt709", {"comment": "Apple Log tutorial"})) == "rec709"
     assert detect_input_colour(_metadata("bt709", {"title": "Apple Log"})) == "rec709"
 
 
@@ -228,8 +238,7 @@ def test_detect_requires_exact_values_on_recognized_camera_fields() -> None:
     """
     assert detect_input_colour(_metadata("bt709", {"camera": "my slog3 camera"})) == "rec709"
     assert (
-        detect_input_colour(_metadata("bt709", {"imageFormat": "Apple Log tutorial"}))
-        == "rec709"
+        detect_input_colour(_metadata("bt709", {"imageFormat": "Apple Log tutorial"})) == "rec709"
     )
     apple = _metadata("bt709", {"com.apple.proapps.imageFormat": " Apple Log "})
     assert detect_input_colour(apple) == "apple-log"
@@ -237,15 +246,13 @@ def test_detect_requires_exact_values_on_recognized_camera_fields() -> None:
 
 def test_expected_transform_shares_the_title_safe_detection() -> None:
     """The check report text follows the same recognized-field rule."""
-    assert expected_transform(
-        "bt709", "bt709", "tv", {"title": "Weekend vlog"}
-    ).startswith("Rec.709 SDR")
-    assert expected_transform(
-        "bt709", "bt709", "tv", {"comment": "Apple Log tutorial"}
-    ).startswith("Rec.709 SDR")
-    assert "Camera Log" in expected_transform(
-        "bt709", "bt709", "tv", {"imageFormat": "Apple Log"}
+    assert expected_transform("bt709", "bt709", "tv", {"title": "Weekend vlog"}).startswith(
+        "Rec.709 SDR"
     )
+    assert expected_transform("bt709", "bt709", "tv", {"comment": "Apple Log tutorial"}).startswith(
+        "Rec.709 SDR"
+    )
+    assert "Camera Log" in expected_transform("bt709", "bt709", "tv", {"imageFormat": "Apple Log"})
 
 
 def test_detect_pq_transfer_is_unsupported() -> None:
@@ -312,12 +319,25 @@ def test_skin_region_from_matte_boxes_the_head(tmp_path: Path) -> None:
     matte = tmp_path / "matte.mkv"
     subprocess.run(
         [
-            "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi",
-            "-i", "color=c=black:s=100x100:r=25:d=0.4",
-            "-vf", "drawbox=x=40:y=10:w=20:h=60:color=white:t=fill",
-            "-c:v", "ffv1", "-pix_fmt", "gray", "-y", str(matte),
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=100x100:r=25:d=0.4",
+            "-vf",
+            "drawbox=x=40:y=10:w=20:h=60:color=white:t=fill",
+            "-c:v",
+            "ffv1",
+            "-pix_fmt",
+            "gray",
+            "-y",
+            str(matte),
         ],
-        capture_output=True, check=True,
+        capture_output=True,
+        check=True,
     )
     region = skin_region_from_matte(matte, 0.1, 100, 100)
     # Head box inside the drawn person rect (x 40..60, y 10..70).
@@ -344,22 +364,44 @@ def test_probe_rotated_source_reports_display_dimensions(tmp_path: Path) -> None
     scratch = tmp_path / "rotation-scratch.mp4"
     subprocess.run(
         [
-            "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi",
-            "-i", "color=c=#808080:s=128x64:r=25:d=0.4",
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=#808080:s=128x64:r=25:d=0.4",
             "-vf",
             "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
-            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-y", str(scratch),
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-y",
+            str(scratch),
         ],
-        capture_output=True, check=True,
+        capture_output=True,
+        check=True,
     )
     rotated = tmp_path / "rotated.mov"
     subprocess.run(
         [
-            "ffmpeg", "-nostdin", "-v", "error", "-y",
-            "-display_rotation:v:0", "-90", "-i", str(scratch),
-            "-c", "copy", str(rotated),
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-y",
+            "-display_rotation:v:0",
+            "-90",
+            "-i",
+            str(scratch),
+            "-c",
+            "copy",
+            str(rotated),
         ],
-        capture_output=True, check=True,
+        capture_output=True,
+        check=True,
     )
     meta = probe_color(rotated)
     assert (meta.width, meta.height) == (64, 128)
@@ -399,15 +441,27 @@ def test_probe_tag_only_rotation_swaps_display_dimensions(tmp_path: Path) -> Non
     tagged = tmp_path / "tag-rotated.mkv"
     subprocess.run(
         [
-            "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi",
-            "-i", "color=c=#808080:s=128x64:r=25:d=0.4",
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=#808080:s=128x64:r=25:d=0.4",
             "-vf",
             "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
-            "-c:v", "libx264", "-pix_fmt", "yuv420p",
-            "-metadata:s:v:0", "rotate=90",
-            "-y", str(tagged),
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-metadata:s:v:0",
+            "rotate=90",
+            "-y",
+            str(tagged),
         ],
-        capture_output=True, check=True,
+        capture_output=True,
+        check=True,
     )
     meta = probe_color(tagged)
     assert meta.rotation == 90
@@ -428,15 +482,41 @@ def test_probe_carries_video_stream_index_and_every_audio_stream(tmp_path: Path)
     path = tmp_path / "streams.mkv"
     subprocess.run(
         [
-            "ffmpeg", "-nostdin", "-v", "error",
-            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:d=0.4",
-            "-f", "lavfi", "-i", "color=c=#808080:s=64x64:r=25:d=0.4",
-            "-f", "lavfi", "-i", "sine=frequency=880:sample_rate=48000:d=0.4",
-            "-map", "0:a", "-map", "1:v:0", "-map", "2:a",
-            "-c:a:0", "aac", "-c:v", "libx264", "-pix_fmt", "yuv420p",
-            "-c:a:1", "pcm_s16le", "-y", str(path),
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:d=0.4",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=#808080:s=64x64:r=25:d=0.4",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=880:sample_rate=48000:d=0.4",
+            "-map",
+            "0:a",
+            "-map",
+            "1:v:0",
+            "-map",
+            "2:a",
+            "-c:a:0",
+            "aac",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a:1",
+            "pcm_s16le",
+            "-y",
+            str(path),
         ],
-        capture_output=True, check=True,
+        capture_output=True,
+        check=True,
     )
     assert probe_color(path).video_stream_index == 1
     assert audio_streams(path) == [(0, "aac"), (2, "pcm_s16le")]
@@ -457,28 +537,66 @@ def test_video_frame_timestamps_stay_on_actual_video_frames(tmp_path: Path) -> N
     one_frame = tmp_path / "one-frame.mkv"
     subprocess.run(
         [
-            "ffmpeg", "-nostdin", "-v", "error",
-            "-f", "lavfi", "-i", "color=c=#101010:s=64x64:r=25:d=0.04",
-            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:d=2",
-            "-map", "0:v:0", "-map", "1:a",
-            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
-            "-y", str(one_frame),
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=#101010:s=64x64:r=25:d=0.04",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:d=2",
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:a",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-y",
+            str(one_frame),
         ],
-        capture_output=True, check=True,
+        capture_output=True,
+        check=True,
     )
     assert video_frame_timestamps(one_frame, (0.1, 0.5, 0.9)) == [pytest.approx(0.0)]
 
     ten_frames = tmp_path / "ten-frames.mkv"
     subprocess.run(
         [
-            "ffmpeg", "-nostdin", "-v", "error",
-            "-f", "lavfi", "-i", "color=c=#101010:s=64x64:r=25:d=0.4",
-            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:d=2",
-            "-map", "0:v:0", "-map", "1:a",
-            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
-            "-y", str(ten_frames),
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=#101010:s=64x64:r=25:d=0.4",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:d=2",
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:a",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-y",
+            str(ten_frames),
         ],
-        capture_output=True, check=True,
+        capture_output=True,
+        check=True,
     )
     timestamps = video_frame_timestamps(ten_frames, (0.1, 0.5, 0.9))
     assert timestamps == [pytest.approx(0.04), pytest.approx(0.16), pytest.approx(0.32)]

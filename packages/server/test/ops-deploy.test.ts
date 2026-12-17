@@ -20,7 +20,7 @@ const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 /** The deploy folder under test (task P9.10). */
 const DEPLOY_DIR = join(REPO_ROOT, 'deploy');
 /** A database URL credential the scripts must never print (checked by name only). */
-const SECRET_SENTINEL = 'cutroom-test-secret-value-must-never-print';
+const SECRET_SENTINEL = 'cutwright-test-secret-value-must-never-print';
 
 interface ScriptRun {
   exitCode: number;
@@ -59,8 +59,8 @@ async function writeFactoryConfig(
   const contents = [
     'version: 1',
     'database:',
-    '  url_env: CUTROOM_DATABASE_URL',
-    '  migrator_url_env: CUTROOM_MIGRATOR_URL',
+    '  url_env: CUTWRIGHT_DATABASE_URL',
+    '  migrator_url_env: CUTWRIGHT_MIGRATOR_URL',
     '  pool_size: 8',
     'slice:',
     '  day:',
@@ -161,12 +161,12 @@ async function runRealInstall(
       '--config',
       configPath,
       '--prefix',
-      join(directory, 'srv-cutroom'),
+      join(directory, 'srv-cutwright'),
     ],
     {
       PATH: `${stubBin}:${process.env.PATH ?? ''}`,
-      CUTROOM_RELEASE: 'testrelease',
-      CUTROOM_SYSTEMD_DIR: systemdDir,
+      CUTWRIGHT_RELEASE: 'testrelease',
+      CUTWRIGHT_SYSTEMD_DIR: systemdDir,
     },
   );
   return { run, envFile, migratorEnvFile: join(directory, 'migrator.env') };
@@ -174,12 +174,12 @@ async function runRealInstall(
 
 describe('deploy/install.sh dry runs', () => {
   it('prints every step, sizes the slice from factory.yaml, creates nothing, and migrates only on request', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-install-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-install-'));
     const configPath = await writeFactoryConfig(directory, {
       night: '\n    cpu: 16\n    memory_gb: 32\n    from: "23:00"\n    to: "07:00"',
       backupMode: 'pg_dump',
     });
-    const prefix = join(directory, 'srv-cutroom');
+    const prefix = join(directory, 'srv-cutwright');
 
     const withoutMigrate = await runScript([
       join(DEPLOY_DIR, 'install.sh'),
@@ -197,15 +197,15 @@ describe('deploy/install.sh dry runs', () => {
     expect(withoutMigrate.output).toContain('MemoryMax=32G');
     // Release handling, unit installation and the day and night timers.
     expect(withoutMigrate.output).toMatch(/app\/current/);
-    expect(withoutMigrate.output).toContain('cutroom.slice');
+    expect(withoutMigrate.output).toContain('cutwright.slice');
     // The root-run installer must hand the data directories to the
-    // cutroom user, or every User=cutroom service is denied writes;
+    // cutwright user, or every User=cutwright service is denied writes;
     // the app release tree stays root-owned so the service account
     // can never alter code that root-run helpers execute (fix round).
-    expect(withoutMigrate.output).toContain('chown cutroom:cutroom');
-    expect(withoutMigrate.output).toMatch(/chown cutroom:cutroom .*media/);
-    expect(withoutMigrate.output).toMatch(/chown cutroom:cutroom .*backups/);
-    expect(withoutMigrate.output).not.toMatch(/chown cutroom:cutroom [^\n]*\/app[ \n]/);
+    expect(withoutMigrate.output).toContain('chown cutwright:cutwright');
+    expect(withoutMigrate.output).toMatch(/chown cutwright:cutwright .*media/);
+    expect(withoutMigrate.output).toMatch(/chown cutwright:cutwright .*backups/);
+    expect(withoutMigrate.output).not.toMatch(/chown cutwright:cutwright [^\n]*\/app[ \n]/);
     expect(withoutMigrate.output).toContain('chown -R root:root');
     // An upgrade must also reclaim an existing app directory and every
     // old release under it as root-owned (fix round).
@@ -220,28 +220,28 @@ describe('deploy/install.sh dry runs', () => {
     // service are installed as unit files but stay disabled until their
     // commands land (P9.13 export, P12 agents), so they cannot boot-loop
     // or fail nightly before the CLI can answer them.
-    expect(withoutMigrate.output).toMatch(/systemctl enable --now .*cutroom-backup\.timer/);
-    expect(withoutMigrate.output).not.toMatch(/systemctl enable[^\n]*cutroom-export\.timer/);
-    expect(withoutMigrate.output).not.toMatch(/systemctl enable[^\n]*cutroom-agents\.service/);
+    expect(withoutMigrate.output).toMatch(/systemctl enable --now .*cutwright-backup\.timer/);
+    expect(withoutMigrate.output).not.toMatch(/systemctl enable[^\n]*cutwright-export\.timer/);
+    expect(withoutMigrate.output).not.toMatch(/systemctl enable[^\n]*cutwright-agents\.service/);
     expect(withoutMigrate.output).toMatch(
-      /leave cutroom-export\.timer installed but disabled until cutroom export lands \(P9\.13\)/,
+      /leave cutwright-export\.timer installed but disabled until cutwright export lands \(P9\.13\)/,
     );
     expect(withoutMigrate.output).toMatch(
-      /leave cutroom-agents\.service installed but disabled until cutroom agents lands \(P12\)/,
+      /leave cutwright-agents\.service installed but disabled until cutwright agents lands \(P12\)/,
     );
     // The full section 18 unit set is installed, including the nightly
     // export timer and the agent runner (fix round).
-    expect(withoutMigrate.output).toContain('cutroom-agents.service');
-    expect(withoutMigrate.output).toContain('cutroom-export.service');
-    expect(withoutMigrate.output).toContain('cutroom-export.timer');
-    expect(withoutMigrate.output).toContain('cutroom-serve.service');
-    expect(withoutMigrate.output).toContain('cutroom-worker@.service');
-    expect(withoutMigrate.output).toContain('cutroom-backup.timer');
+    expect(withoutMigrate.output).toContain('cutwright-agents.service');
+    expect(withoutMigrate.output).toContain('cutwright-export.service');
+    expect(withoutMigrate.output).toContain('cutwright-export.timer');
+    expect(withoutMigrate.output).toContain('cutwright-serve.service');
+    expect(withoutMigrate.output).toContain('cutwright-worker@.service');
+    expect(withoutMigrate.output).toContain('cutwright-backup.timer');
     expect(withoutMigrate.output).toContain('OnCalendar=*-*-* 23:00:00');
     expect(withoutMigrate.output).toContain('OnCalendar=*-*-* 07:00:00');
     expect(withoutMigrate.output).toContain('systemctl daemon-reload');
     // No migration without the flag, and the dry run wrote nothing.
-    expect(withoutMigrate.output).not.toContain('cutroom db migrate');
+    expect(withoutMigrate.output).not.toContain('cutwright db migrate');
     expect(withoutMigrate.output).toMatch(/skip.*migration/i);
     await expect(access(prefix)).rejects.toThrow();
 
@@ -255,22 +255,22 @@ describe('deploy/install.sh dry runs', () => {
       prefix,
     ]);
     expect(withMigrate.exitCode).toBe(0);
-    expect(withMigrate.output.match(/cutroom db migrate/g)).toHaveLength(1);
+    expect(withMigrate.output.match(/cutwright db migrate/g)).toHaveLength(1);
     // Migration runs the root-owned release just copied, never the
     // service-visible current symlink (fix round).
     expect(withMigrate.output).toMatch(
       new RegExp(
-        `${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/app/[0-9a-f]+/packages/cli/bin/cutroom db migrate`,
+        `${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/app/[0-9a-f]+/packages/cli/bin/cutwright db migrate`,
       ),
     );
     expect(withMigrate.output).not.toContain(
-      `${prefix}/app/current/packages/cli/bin/cutroom db migrate`,
+      `${prefix}/app/current/packages/cli/bin/cutwright db migrate`,
     );
     await expect(access(prefix)).rejects.toThrow();
   });
 
   it('moves a legacy migrator credential out of the service env file without printing it', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-install-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-install-'));
     const etcDir = join(directory, 'etc');
     await mkdir(etcDir, { recursive: true });
     const configPath = join(etcDir, 'factory.yaml');
@@ -279,8 +279,8 @@ describe('deploy/install.sh dry runs', () => {
       [
         'version: 1',
         'database:',
-        '  url_env: CUTROOM_DATABASE_URL',
-        '  migrator_url_env: CUTROOM_MIGRATOR_URL',
+        '  url_env: CUTWRIGHT_DATABASE_URL',
+        '  migrator_url_env: CUTWRIGHT_MIGRATOR_URL',
         'slice:',
         '  day:',
         '    cpu: 8',
@@ -292,7 +292,7 @@ describe('deploy/install.sh dry runs', () => {
     const legacySecret = `${SECRET_SENTINEL}-migrator`;
     await writeFile(
       join(etcDir, 'env'),
-      `CUTROOM_DATABASE_URL=postgres-placeholder\nCUTROOM_MIGRATOR_URL=${legacySecret}\n`,
+      `CUTWRIGHT_DATABASE_URL=postgres-placeholder\nCUTWRIGHT_MIGRATOR_URL=${legacySecret}\n`,
     );
     const run = await runScript([
       join(DEPLOY_DIR, 'install.sh'),
@@ -300,15 +300,15 @@ describe('deploy/install.sh dry runs', () => {
       '--config',
       configPath,
       '--prefix',
-      join(directory, 'srv-cutroom'),
+      join(directory, 'srv-cutwright'),
     ]);
     expect(run.exitCode).toBe(0);
-    expect(run.output).toMatch(/move legacy CUTROOM_MIGRATOR_URL/);
+    expect(run.output).toMatch(/move legacy CUTWRIGHT_MIGRATOR_URL/);
     expect(run.output).not.toContain(legacySecret);
   });
 
   it('skips the night timers when factory.yaml sets night to null', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-install-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-install-'));
     const configPath = await writeFactoryConfig(directory, {
       night: 'null',
       backupMode: 'pg_dump',
@@ -319,17 +319,17 @@ describe('deploy/install.sh dry runs', () => {
       '--config',
       configPath,
       '--prefix',
-      join(directory, 'srv-cutroom'),
+      join(directory, 'srv-cutwright'),
     ]);
     expect(run.exitCode).toBe(0);
     expect(run.output).toContain('CPUQuota=800%');
     expect(run.output).toMatch(/no night size/i);
     expect(run.output).not.toContain('OnCalendar=*-*-* 23:00:00');
-    expect(run.output).not.toContain('cutroom db migrate');
+    expect(run.output).not.toContain('cutwright db migrate');
   });
 
   it('fails loudly on a non-numeric slice cpu instead of rendering CPUQuota=0%', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-install-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-install-'));
     const configPath = join(directory, 'factory.yaml');
     await writeFile(
       configPath,
@@ -349,7 +349,7 @@ describe('deploy/install.sh dry runs', () => {
       '--config',
       configPath,
       '--prefix',
-      join(directory, 'srv-cutroom'),
+      join(directory, 'srv-cutwright'),
     ]);
     expect(run.exitCode).toBe(1);
     expect(run.output).toMatch(/slice\.day\.cpu/);
@@ -357,7 +357,7 @@ describe('deploy/install.sh dry runs', () => {
   });
 
   it('fails loudly on a partial night block, with or without its window', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-install-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-install-'));
     const sizeWithoutWindow = join(directory, 'size-only.yaml');
     await writeFile(
       sizeWithoutWindow,
@@ -379,7 +379,7 @@ describe('deploy/install.sh dry runs', () => {
       '--config',
       sizeWithoutWindow,
       '--prefix',
-      join(directory, 'srv-cutroom'),
+      join(directory, 'srv-cutwright'),
     ]);
     expect(sizeRun.exitCode).toBe(1);
     expect(sizeRun.output).toMatch(/slice\.night/);
@@ -405,14 +405,14 @@ describe('deploy/install.sh dry runs', () => {
       '--config',
       windowWithoutSize,
       '--prefix',
-      join(directory, 'srv-cutroom'),
+      join(directory, 'srv-cutwright'),
     ]);
     expect(windowRun.exitCode).toBe(1);
     expect(windowRun.output).toMatch(/slice\.night/);
   });
 
   it('fails loudly on a malformed night time', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-install-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-install-'));
     const configPath = join(directory, 'factory.yaml');
     await writeFile(
       configPath,
@@ -436,7 +436,7 @@ describe('deploy/install.sh dry runs', () => {
       '--config',
       configPath,
       '--prefix',
-      join(directory, 'srv-cutroom'),
+      join(directory, 'srv-cutwright'),
     ]);
     expect(run.exitCode).toBe(1);
     expect(run.output).toMatch(/slice\.night\.from/);
@@ -456,45 +456,45 @@ describe('deploy/install.sh dry runs', () => {
 
 describe('deploy/install.sh real runs', () => {
   it('moves a legacy migrator credential atomically with owner-only modes', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-install-real-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-install-real-'));
     const legacySecret = `${SECRET_SENTINEL}-migrator`;
     const { run, envFile, migratorEnvFile } = await runRealInstall(
       directory,
       [
-        'CUTROOM_DATABASE_URL=postgres-placeholder',
-        `CUTROOM_MIGRATOR_URL=${legacySecret}`,
-        'CUTROOM_EXTRA=keep-me',
+        'CUTWRIGHT_DATABASE_URL=postgres-placeholder',
+        `CUTWRIGHT_MIGRATOR_URL=${legacySecret}`,
+        'CUTWRIGHT_EXTRA=keep-me',
         '',
       ].join('\n'),
     );
     expect(run.exitCode).toBe(0);
     expect(run.output).not.toContain(legacySecret);
     await expect(readFile(envFile, 'utf8')).resolves.toBe(
-      'CUTROOM_DATABASE_URL=postgres-placeholder\nCUTROOM_EXTRA=keep-me\n',
+      'CUTWRIGHT_DATABASE_URL=postgres-placeholder\nCUTWRIGHT_EXTRA=keep-me\n',
     );
     await expect(readFile(migratorEnvFile, 'utf8')).resolves.toBe(
-      `CUTROOM_MIGRATOR_URL=${legacySecret}\n`,
+      `CUTWRIGHT_MIGRATOR_URL=${legacySecret}\n`,
     );
     expect((await stat(envFile)).mode & 0o777).toBe(0o600);
     expect((await stat(migratorEnvFile)).mode & 0o777).toBe(0o600);
     // The temp sibling is renamed in and removed on every path, so no
     // secret-bearing leftover stays beside the env file.
-    const leftovers = (await readdir(directory)).filter((entry) => entry.includes('.cutroom.'));
+    const leftovers = (await readdir(directory)).filter((entry) => entry.includes('.cutwright.'));
     expect(leftovers).toEqual([]);
   });
 
   it('empties the service env file when the migrator line was its only content', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-install-onlyline-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-install-onlyline-'));
     const legacySecret = `${SECRET_SENTINEL}-only`;
     const { run, envFile, migratorEnvFile } = await runRealInstall(
       directory,
-      `CUTROOM_MIGRATOR_URL=${legacySecret}\n`,
+      `CUTWRIGHT_MIGRATOR_URL=${legacySecret}\n`,
     );
     expect(run.exitCode).toBe(0);
     expect(run.output).not.toContain(legacySecret);
     await expect(readFile(envFile, 'utf8')).resolves.toBe('');
     await expect(readFile(migratorEnvFile, 'utf8')).resolves.toBe(
-      `CUTROOM_MIGRATOR_URL=${legacySecret}\n`,
+      `CUTWRIGHT_MIGRATOR_URL=${legacySecret}\n`,
     );
     expect((await stat(envFile)).mode & 0o777).toBe(0o600);
     expect((await stat(migratorEnvFile)).mode & 0o777).toBe(0o600);
@@ -503,7 +503,7 @@ describe('deploy/install.sh real runs', () => {
 
 describe('deploy/backup.sh', () => {
   it('dry run prints the pg_dump and media-log steps, creates nothing, and never prints the connection secret', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-backup-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-backup-'));
     const configPath = await writeFactoryConfig(directory, {
       night: 'null',
       backupMode: 'pg_dump',
@@ -512,7 +512,7 @@ describe('deploy/backup.sh', () => {
     const run = await runScript(
       [join(DEPLOY_DIR, 'backup.sh'), '--dry-run', '--config', configPath],
       {
-        CUTROOM_DATABASE_URL: SECRET_SENTINEL,
+        CUTWRIGHT_DATABASE_URL: SECRET_SENTINEL,
       },
     );
     expect(run.exitCode).toBe(0);
@@ -524,7 +524,7 @@ describe('deploy/backup.sh', () => {
   });
 
   it('dry run with external backups configured runs no database dump', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-backup-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-backup-'));
     const configPath = await writeFactoryConfig(directory, {
       night: 'null',
       backupMode: 'external',
@@ -542,7 +542,7 @@ describe('deploy/backup.sh', () => {
   });
 
   it('real external run writes the media backup log listing every media object', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-backup-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-backup-'));
     const configPath = await writeFactoryConfig(directory, {
       night: 'null',
       backupMode: 'external',
@@ -558,7 +558,7 @@ describe('deploy/backup.sh', () => {
   });
 
   it('inventories only sha256 content objects and excludes staging and temp files', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-backup-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-backup-'));
     const configPath = await writeFactoryConfig(directory, {
       night: 'null',
       backupMode: 'external',
@@ -590,7 +590,7 @@ describe('deploy/backup.sh', () => {
   });
 
   it('real pg_dump run passes the connection as PG* env parts, never prints it, and publishes dump plus completion record', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-backup-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-backup-'));
     const configPath = await writeFactoryConfig(directory, {
       night: 'null',
       backupMode: 'pg_dump',
@@ -612,11 +612,11 @@ describe('deploy/backup.sh', () => {
       ].join('\n'),
     );
     const connectionUrl =
-      'postgresql://appuser:p%40ss%3Aword@db.internal:5433/cutroom_test?sslmode=verify-full&sslrootcert=%2Fetc%2Fssl%2Fca.pem';
+      'postgresql://appuser:p%40ss%3Aword@db.internal:5433/cutwright_test?sslmode=verify-full&sslrootcert=%2Fetc%2Fssl%2Fca.pem';
     const run = await runScript([join(DEPLOY_DIR, 'backup.sh'), '--config', configPath], {
       PATH: `${binDir}:${process.env.PATH ?? ''}`,
-      CUTROOM_DATABASE_URL: connectionUrl,
-      CUTROOM_STATE_DIR: join(directory, 'state'),
+      CUTWRIGHT_DATABASE_URL: connectionUrl,
+      CUTWRIGHT_STATE_DIR: join(directory, 'state'),
       FAKE_PG_DUMP_ENV_FILE: envCapturePath,
       FAKE_PG_DUMP_ARGV_FILE: argvCapturePath,
     });
@@ -628,7 +628,7 @@ describe('deploy/backup.sh', () => {
     expect(run.output).not.toContain(connectionUrl);
     expect(run.output).not.toContain('p@ss:word');
     await expect(readFile(envCapturePath, 'utf8')).resolves.toBe(
-      'cutroom_test|appuser|p@ss:word|db.internal|5433|verify-full|/etc/ssl/ca.pem',
+      'cutwright_test|appuser|p@ss:word|db.internal|5433|verify-full|/etc/ssl/ca.pem',
     );
     const capturedArgv = await readFile(argvCapturePath, 'utf8');
     expect(capturedArgv).not.toContain('p@ss:word');
@@ -662,7 +662,7 @@ describe('deploy/backup.sh', () => {
   });
 
   it('a failing pg_dump leaves no db-*.dump behind', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-backup-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-backup-'));
     const configPath = await writeFactoryConfig(directory, {
       night: 'null',
       backupMode: 'pg_dump',
@@ -674,7 +674,7 @@ describe('deploy/backup.sh', () => {
     );
     const run = await runScript([join(DEPLOY_DIR, 'backup.sh'), '--config', configPath], {
       PATH: `${binDir}:${process.env.PATH ?? ''}`,
-      CUTROOM_DATABASE_URL: SECRET_SENTINEL,
+      CUTWRIGHT_DATABASE_URL: SECRET_SENTINEL,
     });
     expect(run.exitCode).toBe(1);
     expect(run.output).not.toContain(SECRET_SENTINEL);
@@ -684,7 +684,7 @@ describe('deploy/backup.sh', () => {
   });
 
   it('publishes nothing when the media inventory cannot be staged after a good dump', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-backup-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-backup-'));
     const configPath = await writeFactoryConfig(directory, {
       night: 'null',
       backupMode: 'pg_dump',
@@ -698,8 +698,8 @@ describe('deploy/backup.sh', () => {
     );
     const run = await runScript([join(DEPLOY_DIR, 'backup.sh'), '--config', configPath], {
       PATH: `${binDir}:${process.env.PATH ?? ''}`,
-      CUTROOM_DATABASE_URL: 'postgresql://appuser@db.internal:5432/cutroom_test',
-      CUTROOM_STATE_DIR: join(directory, 'state'),
+      CUTWRIGHT_DATABASE_URL: 'postgresql://appuser@db.internal:5432/cutwright_test',
+      CUTWRIGHT_STATE_DIR: join(directory, 'state'),
     });
     expect(run.exitCode).toBe(1);
     const backupEntries = await readdir(join(directory, 'backups'));
@@ -710,7 +710,7 @@ describe('deploy/backup.sh', () => {
   });
 
   it('reads a quoted backup directory containing spaces instead of truncating at the space', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-backup-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-backup-'));
     const quotedDir = join(directory, 'my backups');
     const configPath = join(directory, 'factory.yaml');
     await writeFile(
@@ -718,7 +718,7 @@ describe('deploy/backup.sh', () => {
       [
         'version: 1',
         'database:',
-        '  url_env: CUTROOM_DATABASE_URL',
+        '  url_env: CUTWRIGHT_DATABASE_URL',
         'backup:',
         '  mode: external',
         `  dir: "${quotedDir}"`,
@@ -729,7 +729,7 @@ describe('deploy/backup.sh', () => {
     );
     await mkdir(join(directory, 'media'), { recursive: true });
     const run = await runScript([join(DEPLOY_DIR, 'backup.sh'), '--config', configPath], {
-      CUTROOM_STATE_DIR: join(directory, 'state'),
+      CUTWRIGHT_STATE_DIR: join(directory, 'state'),
     });
     expect(run.exitCode).toBe(0);
     // The truncated-at-space directory must never be created or used.
@@ -740,7 +740,7 @@ describe('deploy/backup.sh', () => {
   });
 
   it('reads unquoted paths with an inline comment and rejects a backup dir that resolves to /', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-backup-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-backup-'));
     const backupDir = join(directory, 'backups');
     const configPath = join(directory, 'factory.yaml');
     await writeFile(
@@ -748,7 +748,7 @@ describe('deploy/backup.sh', () => {
       [
         'version: 1',
         'database:',
-        '  url_env: CUTROOM_DATABASE_URL',
+        '  url_env: CUTWRIGHT_DATABASE_URL',
         'backup:',
         '  mode: external',
         `  dir: ${backupDir}  # nightly dumps land here`,
@@ -759,7 +759,7 @@ describe('deploy/backup.sh', () => {
     );
     await mkdir(join(directory, 'media'), { recursive: true });
     const run = await runScript([join(DEPLOY_DIR, 'backup.sh'), '--config', configPath], {
-      CUTROOM_STATE_DIR: join(directory, 'state'),
+      CUTWRIGHT_STATE_DIR: join(directory, 'state'),
     });
     expect(run.exitCode).toBe(0);
     await expect(readFile(join(backupDir, 'media-backup.log'), 'utf8')).resolves.toContain(
@@ -772,7 +772,7 @@ describe('deploy/backup.sh', () => {
       [
         'version: 1',
         'database:',
-        '  url_env: CUTROOM_DATABASE_URL',
+        '  url_env: CUTWRIGHT_DATABASE_URL',
         'backup:',
         '  mode: external',
         `  dir: ${directory}/backups/../..`,
@@ -792,7 +792,7 @@ describe('deploy/backup.sh', () => {
   });
 
   it('prunes only regular old dumps, never symlinks or directories', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-backup-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-backup-'));
     const configPath = await writeFactoryConfig(directory, {
       night: 'null',
       backupMode: 'external',
@@ -815,7 +815,7 @@ describe('deploy/backup.sh', () => {
     await utimes(staleDump, longAgo, longAgo);
     await utimes(staleDir, longAgo, longAgo);
     const run = await runScript([join(DEPLOY_DIR, 'backup.sh'), '--config', configPath], {
-      CUTROOM_STATE_DIR: join(directory, 'state'),
+      CUTWRIGHT_STATE_DIR: join(directory, 'state'),
     });
     expect(run.exitCode).toBe(0);
     await expect(access(linkPath)).resolves.toBeUndefined();
@@ -825,7 +825,7 @@ describe('deploy/backup.sh', () => {
   });
 
   it('copies the accounts file into the completed backup with the same stamp, without sessions', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-backup-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-backup-'));
     const configPath = await writeFactoryConfig(directory, {
       night: 'null',
       backupMode: 'external',
@@ -839,7 +839,7 @@ describe('deploy/backup.sh', () => {
     };
     await writeFile(join(stateDir, 'accounts.json'), JSON.stringify(accounts));
     const run = await runScript([join(DEPLOY_DIR, 'backup.sh'), '--config', configPath], {
-      CUTROOM_STATE_DIR: stateDir,
+      CUTWRIGHT_STATE_DIR: stateDir,
     });
     expect(run.exitCode).toBe(0);
     const record = JSON.parse(
@@ -858,15 +858,15 @@ describe('deploy/backup.sh', () => {
   });
 
   it('fails loudly on flow-style backup config instead of running pg_dump to defaults', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-backup-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-backup-'));
     const configPath = join(directory, 'factory.yaml');
     await writeFile(
       configPath,
       [
         'version: 1',
         'database:',
-        '  url_env: CUTROOM_DATABASE_URL',
-        'backup: {mode: external, dir: /srv/cutroom/backups, retention_days: 7}',
+        '  url_env: CUTWRIGHT_DATABASE_URL',
+        'backup: {mode: external, dir: /srv/cutwright/backups, retention_days: 7}',
         `media_root: ${join(directory, 'media')}`,
         '',
       ].join('\n'),
@@ -883,14 +883,14 @@ describe('deploy/backup.sh', () => {
   });
 
   it('fails loudly when a backup key is typoed so mode does not parse', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-backup-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-backup-'));
     const configPath = join(directory, 'factory.yaml');
     await writeFile(
       configPath,
       [
         'version: 1',
         'database:',
-        '  url_env: CUTROOM_DATABASE_URL',
+        '  url_env: CUTWRIGHT_DATABASE_URL',
         'backup:',
         '  mod: external',
         `  dir: ${join(directory, 'backups')}`,
@@ -909,43 +909,43 @@ describe('deploy/backup.sh', () => {
   });
 });
 
-describe('deploy/systemd/cutroom-night.sh', () => {
+describe('deploy/systemd/cutwright-night.sh', () => {
   it('prints the set-property command for the day and night sizes in dry-run mode', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-slice-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-slice-'));
     const envFile = join(directory, 'slice.env');
     await writeFile(
       envFile,
       [
-        'CUTROOM_SLICE_DAY_CPU_QUOTA=800%',
-        'CUTROOM_SLICE_DAY_MEMORY_MAX=16G',
-        'CUTROOM_SLICE_NIGHT_CPU_QUOTA=1600%',
-        'CUTROOM_SLICE_NIGHT_MEMORY_MAX=32G',
+        'CUTWRIGHT_SLICE_DAY_CPU_QUOTA=800%',
+        'CUTWRIGHT_SLICE_DAY_MEMORY_MAX=16G',
+        'CUTWRIGHT_SLICE_NIGHT_CPU_QUOTA=1600%',
+        'CUTWRIGHT_SLICE_NIGHT_MEMORY_MAX=32G',
         '',
       ].join('\n'),
     );
-    const nightScript = join(DEPLOY_DIR, 'systemd', 'cutroom-night.sh');
-    const nightEnv = { CUTROOM_SLICE_DRY_RUN: '1', CUTROOM_SLICE_ENV: envFile };
+    const nightScript = join(DEPLOY_DIR, 'systemd', 'cutwright-night.sh');
+    const nightEnv = { CUTWRIGHT_SLICE_DRY_RUN: '1', CUTWRIGHT_SLICE_ENV: envFile };
 
     const night = await runScript([nightScript, 'night'], nightEnv);
     expect(night.exitCode).toBe(0);
     expect(night.output).toContain(
-      'systemctl set-property cutroom.slice CPUQuota=1600% MemoryMax=32G',
+      'systemctl set-property cutwright.slice CPUQuota=1600% MemoryMax=32G',
     );
 
     const day = await runScript([nightScript, 'day'], nightEnv);
     expect(day.exitCode).toBe(0);
     expect(day.output).toContain(
-      'systemctl set-property cutroom.slice CPUQuota=800% MemoryMax=16G',
+      'systemctl set-property cutwright.slice CPUQuota=800% MemoryMax=16G',
     );
 
     const dayOnlyEnvFile = join(directory, 'slice-day-only.env');
     await writeFile(
       dayOnlyEnvFile,
-      'CUTROOM_SLICE_DAY_CPU_QUOTA=800%\nCUTROOM_SLICE_DAY_MEMORY_MAX=16G\n',
+      'CUTWRIGHT_SLICE_DAY_CPU_QUOTA=800%\nCUTWRIGHT_SLICE_DAY_MEMORY_MAX=16G\n',
     );
     const noNight = await runScript([nightScript, 'night'], {
-      CUTROOM_SLICE_DRY_RUN: '1',
-      CUTROOM_SLICE_ENV: dayOnlyEnvFile,
+      CUTWRIGHT_SLICE_DRY_RUN: '1',
+      CUTWRIGHT_SLICE_ENV: dayOnlyEnvFile,
     });
     expect(noNight.exitCode).toBe(0);
     expect(noNight.output).toMatch(/no night size/i);
@@ -954,66 +954,70 @@ describe('deploy/systemd/cutroom-night.sh', () => {
 });
 
 describe('deploy units, example config and runbook', () => {
-  it('puts every service inside cutroom.slice and wires the frozen command lines', async () => {
+  it('puts every service inside cutwright.slice and wires the frozen command lines', async () => {
     const unitDir = join(DEPLOY_DIR, 'systemd');
     const entries = await readdir(unitDir);
     const services = entries.filter((entry) => entry.endsWith('.service')).sort();
-    expect(services).toContain('cutroom-serve.service');
+    expect(services).toContain('cutwright-serve.service');
     // Every real service must run inside the slice.
     const realServices = services;
     expect(realServices.length).toBeGreaterThanOrEqual(5);
     for (const service of realServices) {
       const contents = await readFile(join(unitDir, service), 'utf8');
-      expect(contents, service).toContain('Slice=cutroom.slice');
+      expect(contents, service).toContain('Slice=cutwright.slice');
     }
-    const serve = await readFile(join(unitDir, 'cutroom-serve.service'), 'utf8');
-    expect(serve).toContain('cutroom serve --config /etc/cutroom/factory.yaml');
+    const serve = await readFile(join(unitDir, 'cutwright-serve.service'), 'utf8');
+    expect(serve).toContain('cutwright serve --config /etc/cutwright/factory.yaml');
     // Account state lives outside the release symlink (fix round).
-    expect(serve).toContain('Environment=CUTROOM_STATE_DIR=/srv/cutroom/state');
-    const worker = await readFile(join(unitDir, 'cutroom-worker@.service'), 'utf8');
-    expect(worker).toContain('cutroom worker --pool %i');
+    expect(serve).toContain('Environment=CUTWRIGHT_STATE_DIR=/srv/cutwright/state');
+    const worker = await readFile(join(unitDir, 'cutwright-worker@.service'), 'utf8');
+    expect(worker).toContain('cutwright worker --pool %i');
     // The section 18 unit set ships, including the nightly export timer
     // and the agent runner (fix round).
-    expect(services).toContain('cutroom-agents.service');
-    expect(services).toContain('cutroom-export.service');
-    expect(entries).toContain('cutroom-export.timer');
-    const exportService = await readFile(join(unitDir, 'cutroom-export.service'), 'utf8');
-    expect(exportService).toContain('cutroom export --config /etc/cutroom/factory.yaml');
-    const exportTimer = await readFile(join(unitDir, 'cutroom-export.timer'), 'utf8');
-    expect(exportTimer).toContain('Unit=cutroom-export.service');
+    expect(services).toContain('cutwright-agents.service');
+    expect(services).toContain('cutwright-export.service');
+    expect(entries).toContain('cutwright-export.timer');
+    const exportService = await readFile(join(unitDir, 'cutwright-export.service'), 'utf8');
+    expect(exportService).toContain('cutwright export --config /etc/cutwright/factory.yaml');
+    const exportTimer = await readFile(join(unitDir, 'cutwright-export.timer'), 'utf8');
+    expect(exportTimer).toContain('Unit=cutwright-export.service');
     expect(exportTimer).toContain('OnCalendar=');
-    const agentsService = await readFile(join(unitDir, 'cutroom-agents.service'), 'utf8');
-    expect(agentsService).toContain('cutroom agents');
-    const backupService = await readFile(join(unitDir, 'cutroom-backup.service'), 'utf8');
+    const agentsService = await readFile(join(unitDir, 'cutwright-agents.service'), 'utf8');
+    expect(agentsService).toContain('cutwright agents');
+    const backupService = await readFile(join(unitDir, 'cutwright-backup.service'), 'utf8');
     expect(backupService).toContain('deploy/backup.sh');
     expect(backupService).toContain('UMask=0077');
     // Root-run slice helpers execute the root-owned /etc copy the
     // installer places there, never a path through current (fix round).
-    const nightService = await readFile(join(unitDir, 'cutroom-night.service'), 'utf8');
-    expect(nightService).toContain('ExecStart=/etc/cutroom/cutroom-night.sh night');
-    expect(nightService).not.toContain('ExecStart=/srv/cutroom/app/current');
-    const dayService = await readFile(join(unitDir, 'cutroom-day.service'), 'utf8');
-    expect(dayService).toContain('ExecStart=/etc/cutroom/cutroom-night.sh day');
-    expect(dayService).not.toContain('ExecStart=/srv/cutroom/app/current');
+    const nightService = await readFile(join(unitDir, 'cutwright-night.service'), 'utf8');
+    expect(nightService).toContain('ExecStart=/etc/cutwright/cutwright-night.sh night');
+    expect(nightService).not.toContain('ExecStart=/srv/cutwright/app/current');
+    const dayService = await readFile(join(unitDir, 'cutwright-day.service'), 'utf8');
+    expect(dayService).toContain('ExecStart=/etc/cutwright/cutwright-night.sh day');
+    expect(dayService).not.toContain('ExecStart=/srv/cutwright/app/current');
 
-    for (const timer of ['cutroom-night.timer', 'cutroom-day.timer', 'cutroom-backup.timer']) {
+    for (const timer of [
+      'cutwright-night.timer',
+      'cutwright-day.timer',
+      'cutwright-backup.timer',
+    ]) {
       const contents = await readFile(join(unitDir, timer), 'utf8');
       expect(contents, timer).toContain('OnCalendar=');
     }
 
-    const slice = await readFile(join(unitDir, 'cutroom.slice'), 'utf8');
+    const slice = await readFile(join(unitDir, 'cutwright.slice'), 'utf8');
     expect(slice).toContain('CPUQuota=800%');
     expect(slice).toContain('MemoryMax=16G');
   });
 
   it('ships an executable script set and a secret-free example config with day and night slice sizes', async () => {
-    for (const script of ['install.sh', 'backup.sh', join('systemd', 'cutroom-night.sh')]) {
+    for (const script of ['install.sh', 'backup.sh', join('systemd', 'cutwright-night.sh')]) {
       const stats = await stat(join(DEPLOY_DIR, script));
       expect(stats.mode & 0o111, script).not.toBe(0);
     }
     const example = await readFile(join(DEPLOY_DIR, 'factory.example.yaml'), 'utf8');
-    expect(example).toContain('url_env: CUTROOM_DATABASE_URL');
-    expect(example).toContain('migrator_url_env: CUTROOM_MIGRATOR_URL');
+    expect(example).toContain('url_env: CUTWRIGHT_DATABASE_URL');
+    expect(example).toContain('migrator_url_env: CUTWRIGHT_MIGRATOR_URL');
     expect(example).toMatch(/day:\s*\n\s*cpu: 8\s*\n\s*memory_gb: 16/);
     expect(example).toMatch(/night:\s*\n\s*cpu: 16\s*\n\s*memory_gb: 32/);
     expect(example).toMatch(/from: ["']23:00["']/);
@@ -1040,24 +1044,24 @@ describe('deploy units, example config and runbook', () => {
       expect(lowerRunbook, topic).toContain(topic);
     }
     expect(runbook).toMatch(/owner asks/i);
-    expect(runbook).toContain('CUTROOM_MIGRATOR_URL');
+    expect(runbook).toContain('CUTWRIGHT_MIGRATOR_URL');
     expect(runbook).toContain('/api/health');
     expect(runbook).not.toContain('://');
     // Fix-round contracts: separate migrator file, timers started on
     // first start, and a restore paired by its completion record
     // against a verified non-live target.
-    expect(runbook).toContain('/etc/cutroom/migrator.env');
-    expect(runbook).toContain('systemctl start cutroom-backup.timer');
+    expect(runbook).toContain('/etc/cutwright/migrator.env');
+    expect(runbook).toContain('systemctl start cutwright-backup.timer');
     expect(runbook).toContain('backup-complete');
     expect(runbook).toContain('unverified');
     expect(runbook).toContain('restore-target');
-    expect(runbook).toContain('cutroom-agents.service');
-    expect(runbook).toContain('cutroom-export.timer');
+    expect(runbook).toContain('cutwright-agents.service');
+    expect(runbook).toContain('cutwright-export.timer');
     // Upgrade moves old account state out of the release and restores
     // point the service database URL at the verified restore target.
-    expect(runbook).toContain('/srv/cutroom/app/current/.cutroom/accounts.json');
-    expect(runbook).toContain('CUTROOM_DATABASE_URL` in `/etc/cutroom/env`');
+    expect(runbook).toContain('/srv/cutwright/app/current/.cutwright/accounts.json');
+    expect(runbook).toContain('CUTWRIGHT_DATABASE_URL` in `/etc/cutwright/env`');
     expect(runbook).toContain('accounts-only copy');
-    expect(runbook).not.toContain('--dbname="$CUTROOM_MIGRATOR_URL"');
+    expect(runbook).not.toContain('--dbname="$CUTWRIGHT_MIGRATOR_URL"');
   });
 });

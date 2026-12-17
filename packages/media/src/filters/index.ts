@@ -5,7 +5,7 @@
  * `-vf`/`-af` use, and filtergraph escaping for paths and text.
  *
  * Every builder returns ffmpeg filter text and throws `CR-E3003` (a
- * `CutroomError`) on an argument ffmpeg would reject or misparse, so a
+ * `CutwrightError`) on an argument ffmpeg would reject or misparse, so a
  * bad graph fails where it is built instead of inside an ffmpeg run.
  */
 export { escapeFilterPath, escapeFilterValue } from './escape.js';

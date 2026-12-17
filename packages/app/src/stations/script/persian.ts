@@ -3,11 +3,11 @@ import type { ScriptMessageKey } from './messages.js';
 /**
  * Persian rules checked as you type in the script editor
  * (constitution C8, task P10.05): the same two error rules
- * `lintPersianText` in `@cutroom/text` applies to caption text, run
+ * `lintPersianText` in `@cutwright/text` applies to caption text, run
  * here on every keystroke so a line is never saved with a thousands
  * separator inside a Persian number or an em dash or en dash in it.
  *
- * The app may import only `@cutroom/schema` among Cutroom packages
+ * The app may import only `@cutwright/schema` among Cutwright packages
  * (`plan/architecture.md` section 2), so the rule scans mirror the
  * text package instead of importing it; the finding codes are the
  * registered CR-E5201 and CR-E5202 and the catalogue messages in
@@ -18,13 +18,13 @@ import type { ScriptMessageKey } from './messages.js';
 
 /**
  * Finding code for a thousands separator inside a Persian number
- * (registered in `@cutroom/core`).
+ * (registered in `@cutwright/core`).
  */
 export const PERSIAN_THOUSANDS_SEPARATOR_CODE = 'CR-E5201' as const;
 
 /**
  * Finding code for an em dash or en dash in user-visible text
- * (registered in `@cutroom/core`).
+ * (registered in `@cutwright/core`).
  */
 export const PERSIAN_DASH_CODE = 'CR-E5202' as const;
 

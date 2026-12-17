@@ -1,5 +1,5 @@
-import { finding, toFrame } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { finding, toFrame } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 
 import type { CheckRect } from './check/types.js';
 
@@ -9,7 +9,7 @@ import type { CheckRect } from './check/types.js';
  * produces (block boxes, matte alpha, head track rows, motion samples,
  * caption and transcript text). Each guard returns registered
  * `CR-E77xx` findings with the frame and selector the reviewer needs,
- * so `cutroom check` and future snapshot wiring share one vocabulary
+ * so `cutwright check` and future snapshot wiring share one vocabulary
  * instead of restating thresholds per caller.
  *
  * File-size reason (quality section 1): the guards share one rect,

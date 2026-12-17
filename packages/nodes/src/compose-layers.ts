@@ -2,17 +2,17 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { CutroomError, toFrame } from '@cutroom/core';
-import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
+import { CutwrightError, toFrame } from '@cutwright/core';
+import type { Asset, NodeContext, NodeKind } from '@cutwright/core';
 import {
   bundleLayerProject,
   discoverBlocks,
   generateLayerPage,
   listFolderFiles,
   runtimeBundlePath,
-} from '@cutroom/graphics';
-import type { LayerBlockSource, LayerCueInput } from '@cutroom/graphics';
-import { CueEffectSchema, IdSchema, LayerSchema } from '@cutroom/schema';
+} from '@cutwright/graphics';
+import type { LayerBlockSource, LayerCueInput } from '@cutwright/graphics';
+import { CueEffectSchema, IdSchema, LayerSchema } from '@cutwright/schema';
 import { z } from 'zod';
 
 import { processFailure } from './internal/bridge-helpers.js';
@@ -428,7 +428,7 @@ async function readJsonAsset<Parsed>(
  * roots, filtered by the preset block globs. Broken blocks stay
  * out on purpose: `blocks lint` owns manifest health, and a cue
  * naming a broken block fails generation as an unknown block
- * naming `cutroom blocks list` as the place that shows why.
+ * naming `cutwright blocks list` as the place that shows why.
  *
  * @param params - Node params naming the roots and globs.
  * @returns Block sources by manifest name.
@@ -694,7 +694,7 @@ export function createComposeLayersNode(): NodeKind<
           });
           generatedPage = bundleLayerProject(generated);
         } catch (error) {
-          if (error instanceof CutroomError) {
+          if (error instanceof CutwrightError) {
             ctx.findings.add(error.finding);
           }
           throw error;

@@ -1,9 +1,9 @@
 /**
- * Stable name of the `@cutroom/qa` package.
+ * Stable name of the `@cutwright/qa` package.
  *
  * Exported so workspace wiring and smoke tests can verify this package loaded.
  */
-export const packageName = '@cutroom/qa' as const;
+export const packageName = '@cutwright/qa' as const;
 
 export {
   CUE_OVERLAP_CODE,

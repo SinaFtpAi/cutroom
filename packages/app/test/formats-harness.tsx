@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { ProjectRole } from '@cutroom/schema';
+import type { ProjectRole } from '@cutwright/schema';
 
 import { CreatorPage, CreatorsPage } from '../src/creators/index.js';
 import { FormatPage, FormatsPage, createFormatsApiClient } from '../src/formats/index.js';

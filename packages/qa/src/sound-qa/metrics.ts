@@ -191,7 +191,7 @@ function logSpectrum(mono: Float64Array, offset: number, hann: Float64Array): Fl
  *
  * @param overrides - Partial threshold table from options.
  * @returns The complete validated threshold table.
- * @throws {CutroomError} CR-E2001 when a threshold cannot be measured.
+ * @throws {CutwrightError} CR-E2001 when a threshold cannot be measured.
  */
 export function resolveSoundQaThresholds(
   overrides?: Partial<SoundQaThresholds>,
@@ -239,7 +239,7 @@ export function resolveSoundQaThresholds(
  *
  * @param options - Raw and processed samples plus thresholds.
  * @returns The measured metrics.
- * @throws {CutroomError} CR-E2001 when thresholds are invalid or the
+ * @throws {CutwrightError} CR-E2001 when thresholds are invalid or the
  *   two sample rates disagree.
  */
 export function analyzeVoiceQuality(options: AnalyzeVoiceQualityOptions): VoiceQualityMetrics {

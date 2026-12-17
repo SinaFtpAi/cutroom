@@ -15,7 +15,7 @@ const toolsDirectory = join(repoRoot, 'py', 'tools');
 
 /**
  * Wire shape of one schema document printed by
- * `python -m cutroom_py.schema <tool>` (architecture section 6).
+ * `python -m cutwright_py.schema <tool>` (architecture section 6).
  */
 const SchemaDocumentSchema = z.strictObject({
   tool: z.string(),
@@ -616,7 +616,16 @@ function schemasMatch(
 function loadToolSchemas(tool: string): z.infer<typeof SchemaDocumentSchema> {
   const result = spawnSync(
     'uv',
-    ['run', '--frozen', '--project', `py/tools/${tool}`, 'python', '-m', 'cutroom_py.schema', tool],
+    [
+      'run',
+      '--frozen',
+      '--project',
+      `py/tools/${tool}`,
+      'python',
+      '-m',
+      'cutwright_py.schema',
+      tool,
+    ],
     { cwd: repoRoot, encoding: 'utf8', timeout: 240_000 },
   );
   expect(result.status, `schema CLI for ${tool} failed: ${result.stderr}`).toBe(0);

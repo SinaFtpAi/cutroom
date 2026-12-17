@@ -1,4 +1,4 @@
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 import { ACTION_CONFIRMATION_CODE, ACTION_CONFIRMATION_STATE_CODE } from './codes.js';
 import type { ActionServicePorts } from './ports.js';
@@ -117,10 +117,10 @@ function confirmationResumeFailure(
   error: unknown,
   child: ActionRecord,
   parentActionId: string | undefined,
-): CutroomError {
+): CutwrightError {
   const failure = failureOf(error, child.name);
   const source = failure.error.finding;
-  return new CutroomError(
+  return new CutwrightError(
     finding(source.code, {
       severity: source.severity,
       message: source.message,

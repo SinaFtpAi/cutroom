@@ -70,10 +70,10 @@ function lintFixtureAs(
 /**
  * Package dependency direction (`plan/architecture.md` section 2):
  * `schema` sits at the bottom of the stack, so it may import no other
- * Cutroom package, while `core` may import `schema`.
+ * Cutwright package, while `core` may import `schema`.
  */
 describe('package dependency direction', () => {
-  it('forbids @cutroom/schema from importing @cutroom/core', async () => {
+  it('forbids @cutwright/schema from importing @cutwright/core', async () => {
     const messages = await lintFixtureAs('schema-imports-core.ts', 'schema');
     const ruleIds = messages.map((message) => message.ruleId ?? '(no rule)').join(', ');
     expect(
@@ -82,7 +82,7 @@ describe('package dependency direction', () => {
     ).toBe(true);
   }, 60_000);
 
-  it('allows @cutroom/core to import @cutroom/schema', async () => {
+  it('allows @cutwright/core to import @cutwright/schema', async () => {
     const messages = await lintFixtureAs('core-imports-schema.ts', 'core');
     const restrictedImportMessages = messages.filter(
       (message) => message.ruleId === 'no-restricted-imports',
@@ -93,7 +93,7 @@ describe('package dependency direction', () => {
     ).toEqual([]);
   }, 60_000);
 
-  it('forbids a deep relative escape from @cutroom/schema to @cutroom/core', async () => {
+  it('forbids a deep relative escape from @cutwright/schema to @cutwright/core', async () => {
     const messages = await lintFixtureAt(
       'schema-deep-imports-core.ts',
       join('packages', 'schema', 'src', 'a', 'b', 'probe.ts'),
@@ -105,7 +105,7 @@ describe('package dependency direction', () => {
     ).toBe(true);
   }, 60_000);
 
-  it('forbids @cutroom/schema from importing @cutroom/core in a .tsx file', async () => {
+  it('forbids @cutwright/schema from importing @cutwright/core in a .tsx file', async () => {
     const messages = await lintFixtureAt(
       'schema-imports-core.ts',
       join('packages', 'schema', 'src', 'probe.tsx'),
@@ -212,7 +212,7 @@ describe('factory package dependency direction', () => {
   beforeAll(async () => {
     for (const [importer, imported] of [...ALLOWED_PAIRS, ...FORBIDDEN_PAIRS, ...COVERAGE_PAIRS]) {
       const probeSource = [
-        `import { packageName } from '@cutroom/${imported}';`,
+        `import { packageName } from '@cutwright/${imported}';`,
         '',
         '/** Direction probe; removed after linting. */',
         'export const probePackageName: string = packageName;',
@@ -248,12 +248,12 @@ describe('factory package dependency direction', () => {
     return messages;
   }
 
-  it.each(ALLOWED_PAIRS)('allows @cutroom/%s to import @cutroom/%s', (importer, imported) => {
+  it.each(ALLOWED_PAIRS)('allows @cutwright/%s to import @cutwright/%s', (importer, imported) => {
     expect(restrictedImportMessages(importer, imported)).toEqual([]);
   });
 
   it.each(COVERAGE_PAIRS)(
-    'gives @cutroom/%s a direction rule (refuses @cutroom/%s)',
+    'gives @cutwright/%s a direction rule (refuses @cutwright/%s)',
     (importer, imported) => {
       expect(
         restrictedImportMessages(importer, imported).length,
@@ -263,7 +263,7 @@ describe('factory package dependency direction', () => {
   );
 
   it.each(FORBIDDEN_PAIRS)(
-    'forbids @cutroom/%s from importing @cutroom/%s',
+    'forbids @cutwright/%s from importing @cutwright/%s',
     (importer, imported) => {
       const messages = restrictedImportMessages(importer, imported);
       expect(messages.length, 'expected a no-restricted-imports finding').toBeGreaterThan(0);

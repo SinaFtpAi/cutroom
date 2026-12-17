@@ -10,8 +10,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { CutroomError, finding } from '@cutroom/core';
-import { stringifyYamlValue } from '@cutroom/schema';
+import { CutwrightError, finding } from '@cutwright/core';
+import { stringifyYamlValue } from '@cutwright/schema';
 
 import { scaffoldBlockManifest } from '../src/manifest.js';
 import type { RegistryAdder } from '../src/registry.js';
@@ -312,14 +312,14 @@ describe('lintBlock', () => {
     });
   });
 
-  it('rejects reads of the removed Cutroom vars path at lint (P5.14)', async () => {
+  it('rejects reads of the removed Cutwright vars path at lint (P5.14)', async () => {
     await withTempDir(async (directory) => {
       const workspaceDir = join(directory, 'ws-blocks');
       const manifest = {
         ...scaffoldBlockManifest('series/counter'),
         variables: [{ id: 'anything', type: 'string' }],
       };
-      const composition = '<script>render(window.__CUTROOM__.vars);</script>\n';
+      const composition = '<script>render(window.__CUTWRIGHT__.vars);</script>\n';
       writeBlock(workspaceDir, 'series/counter', manifest, composition);
       const [block] = discoverBlocks({ workspaceBlocksDir: workspaceDir }, {}).blocks;
       if (block === undefined) {
@@ -331,7 +331,7 @@ describe('lintBlock', () => {
       // this refusal is the only finding.
       const findings = await lintBlock(block);
       expect(findings).toHaveLength(1);
-      expect(findings[0]?.message).toContain('__CUTROOM__.vars');
+      expect(findings[0]?.message).toContain('__CUTWRIGHT__.vars');
       expect(findings[0]?.hint).toContain('data-variable-values');
     });
   });
@@ -353,8 +353,8 @@ describe('lintBlock', () => {
       // and the dynamic path silences the unused check for `other`.
       const composition = [
         '<script>',
-        'const title = window.__CUTROOM__.vars.title;',
-        'const allVars = window.__CUTROOM__.vars;',
+        'const title = window.__CUTWRIGHT__.vars.title;',
+        'const allVars = window.__CUTWRIGHT__.vars;',
         'const other = allVars.other;',
         '</script>',
         '',
@@ -366,7 +366,7 @@ describe('lintBlock', () => {
       }
       const findings = await lintBlock(block);
       expect(findings).toHaveLength(2);
-      expect(findings.every((item) => item.message.includes('__CUTROOM__.vars'))).toBe(true);
+      expect(findings.every((item) => item.message.includes('__CUTWRIGHT__.vars'))).toBe(true);
     });
   });
 
@@ -807,7 +807,7 @@ describe('lintBlock', () => {
       expect(findings[0]?.message).toContain('uses Math.random');
       expect(findings[0]?.message).toContain('nondeterministic');
       expect(findings[0]?.hint).toContain('seeded');
-      expect(findings[0]?.hint).toContain('window.__CUTROOM_RUNTIME__.random(seed)()');
+      expect(findings[0]?.hint).toContain('window.__CUTWRIGHT_RUNTIME__.random(seed)()');
       expect(findings[0]?.location?.file?.endsWith('index.html')).toBe(true);
       expect(findings[0]?.location?.line).toBe(7);
       expect(findings[0]?.data).toMatchObject({ block: 'series/counter', api: 'Math.random' });
@@ -859,8 +859,8 @@ describe('lintBlock', () => {
         '</body>',
         [
           '<script>',
-          'const frame = window.__CUTROOM__.frame;',
-          'const seeded = window.__CUTROOM_RUNTIME__.random(frame)();',
+          'const frame = window.__CUTWRIGHT__.frame;',
+          'const seeded = window.__CUTWRIGHT_RUNTIME__.random(frame)();',
           '</script>',
           '</body>',
         ].join('\n'),
@@ -1284,7 +1284,7 @@ describe('lintBlock edge cases', () => {
     });
   });
 
-  it('propagates a CutroomError thrown by the hyperframes runner', async () => {
+  it('propagates a CutwrightError thrown by the hyperframes runner', async () => {
     await withTempDir(async (directory) => {
       const workspaceDir = join(directory, 'ws-blocks');
       writeBlock(
@@ -1297,7 +1297,7 @@ describe('lintBlock edge cases', () => {
       if (block === undefined) {
         throw new Error('expected one discovered block');
       }
-      const runnerError = new CutroomError(
+      const runnerError = new CutwrightError(
         finding('CR-E2001', { message: 'pnpm config is broken.' }),
       );
       const findings = await lintBlock(block, () => Promise.reject(runnerError));
@@ -1380,11 +1380,13 @@ describe('scaffold and add failure paths', () => {
     });
   });
 
-  it('propagates a CutroomError thrown by the adder and cleans up', async () => {
+  it('propagates a CutwrightError thrown by the adder and cleans up', async () => {
     await withTempDir(async (directory) => {
       const workspaceDir = join(directory, 'ws-blocks');
       const adder: RegistryAdder = () =>
-        Promise.reject(new CutroomError(finding('CR-E2001', { message: 'registry unreachable.' })));
+        Promise.reject(
+          new CutwrightError(finding('CR-E2001', { message: 'registry unreachable.' })),
+        );
       const result = await addRegistryBlock(workspaceDir, 'lt-clean-bar', adder);
       expect(result.ok).toBe(false);
       if (!result.ok) {

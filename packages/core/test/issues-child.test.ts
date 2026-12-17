@@ -13,10 +13,10 @@ const EVENTS_PER_CHILD = 12;
  * Shared workspace root passed by the parent test through the environment.
  * Absent in a normal suite run, where this file is skipped entirely.
  */
-const childWorkspaceRoot = process.env.CUTROOM_ISSUES_CHILD_ROOT;
+const childWorkspaceRoot = process.env.CUTWRIGHT_ISSUES_CHILD_ROOT;
 
 /** Per-child tag passed by the parent test, so children write distinct events. */
-const childTag = process.env.CUTROOM_ISSUES_CHILD_TAG ?? 'child';
+const childTag = process.env.CUTWRIGHT_ISSUES_CHILD_TAG ?? 'child';
 
 /**
  * Whether this process is a writer child spawned by the concurrent-append
@@ -31,7 +31,7 @@ describe.skipIf(!isWriterChild)('issue store concurrent writer child', () => {
   it('appends events into the shared store', { timeout: 60_000 }, async () => {
     const workspaceRoot = childWorkspaceRoot ?? '';
     if (workspaceRoot === '') {
-      throw new Error('writer child requires CUTROOM_ISSUES_CHILD_ROOT');
+      throw new Error('writer child requires CUTWRIGHT_ISSUES_CHILD_ROOT');
     }
     const store = new IssueStore(workspaceRoot);
     for (let iteration = 0; iteration < EVENTS_PER_CHILD; iteration += 1) {

@@ -32,9 +32,7 @@ def _synthetic_track(sample_rate: int = 22050) -> tuple[np.ndarray, list[float]]
         elif beat % 2 == 0:
             burst = np.sin(2 * np.pi * 55 * np.arange(window) / sample_rate) * envelope * 0.2
         else:
-            burst = rng.normal(0.0, 0.5, window) * np.exp(
-                -np.arange(window) / (0.03 * sample_rate)
-            )
+            burst = rng.normal(0.0, 0.5, window) * np.exp(-np.arange(window) / (0.03 * sample_rate))
         samples[start : start + window] += burst
     # A quiet high tone must never read as a kick: its band is far above 120 Hz.
     samples += 0.05 * np.sin(2 * np.pi * 3000 * times)
@@ -52,9 +50,7 @@ def test_lowband_keeps_a_55_hz_kick_and_drops_a_3_khz_tone() -> None:
     quiet_start = int(0.10 * sample_rate)
     quiet_window = low[quiet_start : quiet_start + int(0.08 * sample_rate)]
 
-    assert float(np.sqrt(np.mean(kick_window**2))) > 5 * float(
-        np.sqrt(np.mean(quiet_window**2))
-    )
+    assert float(np.sqrt(np.mean(kick_window**2))) > 5 * float(np.sqrt(np.mean(quiet_window**2)))
 
 
 def test_beat_strengths_mark_downbeat_kicks_and_backbeat_snares() -> None:
@@ -87,9 +83,9 @@ def test_negative_beat_time_clamps_to_the_signal_start_instead_of_wrapping() -> 
     sample_rate = 22050
     samples = np.zeros(int(0.04 * sample_rate), dtype=np.float32)
     tail = np.arange(int(0.02 * sample_rate))
-    samples[int(0.02 * sample_rate) :] = np.sin(
-        2 * np.pi * 55 * tail / sample_rate
-    ).astype(np.float32)
+    samples[int(0.02 * sample_rate) :] = np.sin(2 * np.pi * 55 * tail / sample_rate).astype(
+        np.float32
+    )
 
     negative_kicks, negative_snares = beat_strengths(samples, sample_rate, [-0.02])
     zero_kicks, zero_snares = beat_strengths(samples, sample_rate, [0.0])

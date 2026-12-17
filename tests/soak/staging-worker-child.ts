@@ -30,9 +30,9 @@ if (owner === '' || pool === undefined) {
   );
 }
 
-const databaseUrl = process.env.CUTROOM_DATABASE_URL;
+const databaseUrl = process.env.CUTWRIGHT_DATABASE_URL;
 if (databaseUrl === undefined || databaseUrl === '') {
-  throw new Error('staging-worker-child needs CUTROOM_DATABASE_URL in its environment.');
+  throw new Error('staging-worker-child needs CUTWRIGHT_DATABASE_URL in its environment.');
 }
 
 const database = createDatabase(databaseUrl, { poolSize: 4, queryTimeoutMillis: 0 });

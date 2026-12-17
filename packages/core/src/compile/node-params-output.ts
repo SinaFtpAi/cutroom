@@ -282,7 +282,7 @@ export function outputNodeParams(
       ) {
         throw compileError(
           'The libass caption engine needs a fonts directory to burn captions at the final encode.',
-          'Run the edit through cutroom lint or plan, which pass the install assets/fonts folder automatically, or set captions.engine to hyperframes in the preset.',
+          'Run the edit through cutwright lint or plan, which pass the install assets/fonts folder automatically, or set captions.engine to hyperframes in the preset.',
           'captions.engine',
           { captionsEngine: captions.engine },
         );

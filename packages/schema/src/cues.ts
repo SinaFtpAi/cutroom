@@ -83,7 +83,7 @@ export type CueAt = z.infer<typeof CueAtSchema>;
 /**
  * One registry component applied to a cue as an effect (task P5.13):
  * camera moves, text effects, and textures installed by
- * `cutroom blocks add` under `compositions/components/`, carried on
+ * `cutwright blocks add` under `compositions/components/`, carried on
  * the cue so the composition generator can merge them into the cue
  * scene with prefixed ids. `vars` are validated against the
  * component manifest exactly like block variables.
@@ -143,7 +143,7 @@ export const CueSchema = z
 export type Cue = z.infer<typeof CueSchema>;
 
 /**
- * A standalone cue list file, the `cues` target of `cutroom schema cues`.
+ * A standalone cue list file, the `cues` target of `cutwright schema cues`.
  */
 export const CuesSchema = z
   .array(CueSchema.describe('One graphics cue: block, anchor, layer and variables.'))

@@ -12,7 +12,7 @@ import type {
  * Action event-stream boundary (task P12.09): the frozen P12.08
  * `ActionStreamEvent` union (`action.changed`, `action.plan`,
  * `action.progress`, `action.version`) mirrored with zod because the
- * app may import only `@cutroom/schema`. Unknown keys are stripped so
+ * app may import only `@cutwright/schema`. Unknown keys are stripped so
  * a newer server adding a field does not silence every event, and a
  * malformed or unknown event type is dropped whole so a card can never
  * be half updated.

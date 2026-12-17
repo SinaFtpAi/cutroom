@@ -3,9 +3,9 @@ import { mkdir, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
-import { runBridgeNode } from '@cutroom/bridge';
-import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
-import { CutroomError, finding } from '@cutroom/core';
+import { runBridgeNode } from '@cutwright/bridge';
+import type { Asset, NodeContext, NodeKind } from '@cutwright/core';
+import { CutwrightError, finding } from '@cutwright/core';
 import { z } from 'zod';
 
 import type { BridgeRunner } from './internal/bridge-helpers.js';
@@ -80,8 +80,8 @@ const GRADE_NODE_VERSION = '1' as const;
  * Keep in step with `GradeSkinRegionPresetSchema` in
  * `packages/schema/src/preset.ts`, which spells the same geometry,
  * bounds and inside-frame refine for the preset `grade.skin_region`
- * key. The two copies stay separate because `@cutroom/nodes` does
- * not depend on `@cutroom/schema` (review P4.05 finding 8); change
+ * key. The two copies stay separate because `@cutwright/nodes` does
+ * not depend on `@cutwright/schema` (review P4.05 finding 8); change
  * the bounds or the refine in both places or neither.
  */
 export const SkinRegionSchema = z
@@ -183,12 +183,12 @@ const LUT_SNAPSHOT_NAME = 'preset-lut.cube';
  * @param sourcePath - Preset LUT path from the grade params.
  * @param tmpDir - Node temporary folder holding the snapshot.
  * @returns The snapshot path handed to the bridge as its `lut` param.
- * @throws {CutroomError} `CR-E3402` when the preset LUT does not exist
+ * @throws {CutwrightError} `CR-E3402` when the preset LUT does not exist
  *   or cannot be read, before the bridge is ever called.
  */
 async function snapshotLutFile(sourcePath: string, tmpDir: string): Promise<string> {
-  const missingLut = (): CutroomError =>
-    new CutroomError(
+  const missingLut = (): CutwrightError =>
+    new CutwrightError(
       finding('CR-E3402', {
         message: `Preset LUT file does not exist: ${sourcePath}.`,
         hint: 'Point the grade lut param at an existing .cube file, or set it to null.',
@@ -209,7 +209,7 @@ async function snapshotLutFile(sourcePath: string, tmpDir: string): Promise<stri
     await mkdir(dirname(snapshotPath), { recursive: true });
     await pipeline(createReadStream(sourcePath), createWriteStream(snapshotPath));
   } catch (error) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E3402', {
         message: `Preset LUT file could not be read: ${sourcePath}.`,
         hint: 'Point the grade lut param at a readable .cube file, or set it to null.',

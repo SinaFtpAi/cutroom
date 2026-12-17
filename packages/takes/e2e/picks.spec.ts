@@ -17,16 +17,16 @@ import { expect, test } from '@playwright/test';
 
 /**
  * End-to-end picks gate test (task P4.02, the Done-when): the real
- * `cutroom picks --open` binary starts the managed server, the
- * browser picks two takes and saves, and `cutroom picks --read`
+ * `cutwright picks --open` binary starts the managed server, the
+ * browser picks two takes and saves, and `cutwright picks --read`
  * then validates the saved choices against takes.yaml. The proxy is
  * a tiny generated clip (testsrc plus a sine tone), so clip
  * rendering runs the real ffmpeg path. The server child is stopped
  * by its exact pid from the state file.
  */
 
-/** Path of the committed cutroom binary, two levels up from this spec. */
-const BIN_PATH = join(fileURLToPath(new URL('.', import.meta.url)), '../../cli/bin/cutroom');
+/** Path of the committed cutwright binary, two levels up from this spec. */
+const BIN_PATH = join(fileURLToPath(new URL('.', import.meta.url)), '../../cli/bin/cutwright');
 
 /**
  * Allocates a currently-free loopback port for the fixture server, so
@@ -142,7 +142,7 @@ async function waitFor(check: () => boolean, description: string): Promise<void>
 test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async () => {
-  reelDir = mkdtempSync(join(tmpdir(), 'cutroom-picks-e2e-'));
+  reelDir = mkdtempSync(join(tmpdir(), 'cutwright-picks-e2e-'));
   const editDir = join(reelDir, 'edit');
   mkdirSync(editDir, { recursive: true });
   mkdirSync(join(reelDir, 'transcripts'), { recursive: true });
@@ -197,7 +197,7 @@ test.beforeAll(async () => {
 
   // Record the pid before asserting on output, so afterAll can always
   // stop the managed server even when an assertion below fails.
-  const statePath = join(reelDir, '.cutroom', 'picks-server.json');
+  const statePath = join(reelDir, '.cutwright', 'picks-server.json');
   await waitFor(() => existsSync(statePath), 'the managed server state file');
   const state = JSON.parse(readFileSync(statePath, 'utf8')) as { pid: number; url: string };
   serverPid = state.pid;
@@ -209,7 +209,7 @@ test.afterAll(async () => {
   if (serverPid > 0) {
     process.kill(serverPid, 'SIGTERM');
     await waitFor(
-      () => !existsSync(join(reelDir, '.cutroom', 'picks-server.json')),
+      () => !existsSync(join(reelDir, '.cutwright', 'picks-server.json')),
       'the managed server to stop and remove its state',
     ).catch(() => undefined);
   }
@@ -292,7 +292,7 @@ test('a refused save shows the server reason with a single period', async ({ pag
   );
 });
 
-test('cutroom picks --read validates the saved choices past the gate', async () => {
+test('cutwright picks --read validates the saved choices past the gate', async () => {
   const read = await runProgram(BIN_PATH, ['picks', reelDir, '--read'], reelDir);
   expect(read.exitCode, read.stderr).toBe(0);
   // Line 1 is now the typed other range 1.20 to 2.10: length 0.90.
@@ -352,7 +352,7 @@ test('executePlan graph waits at picks, the browser saves, then the same run res
   // validates, and resuming the SAME run id finishes downstream.
   const core = await import('../../core/src/index.js');
   const nodes = await import('../../nodes/src/index.js');
-  const graphReel = mkdtempSync(join(tmpdir(), 'cutroom-picks-graph-e2e-'));
+  const graphReel = mkdtempSync(join(tmpdir(), 'cutwright-picks-graph-e2e-'));
   let graphPid = 0;
   try {
     const graphEditDir = join(graphReel, 'edit');
@@ -545,7 +545,7 @@ test('executePlan graph waits at picks, the browser saves, then the same run res
     copyFileSync(join(workDir, 'match-node-takes.yaml'), join(graphEditDir, 'takes.yaml'));
     const opened = await runProgram(BIN_PATH, ['picks', graphReel, '--open'], graphReel);
     expect(opened.exitCode, opened.stderr).toBe(0);
-    const graphStatePath = join(graphReel, '.cutroom', 'picks-server.json');
+    const graphStatePath = join(graphReel, '.cutwright', 'picks-server.json');
     await waitFor(() => existsSync(graphStatePath), 'the graph picks server state');
     const graphState = JSON.parse(readFileSync(graphStatePath, 'utf8')) as {
       pid: number;

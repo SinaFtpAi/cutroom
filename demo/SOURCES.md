@@ -2,7 +2,7 @@
 
 All footage in the demo workspace is synthetic. No frame comes from a real
 creator or a real production. The clips are generated locally by
-`cutroom init --demo` with `ffmpeg` test patterns and a sine tone, so the
+`cutwright init --demo` with `ffmpeg` test patterns and a sine tone, so the
 demo needs no download and no network.
 
 | Set                  | Used by                                 | Source                                                    | Licence            | Size limit           |

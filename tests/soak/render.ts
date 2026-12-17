@@ -59,7 +59,7 @@ export function renderSoakMarkdown(report: SoakReport): string {
   }
   lines.push('', '## Commands run', '');
   lines.push('```text');
-  lines.push('$ CUTROOM_SOAK_REPORT=plan/reviews/P14-soak.md pnpm soak');
+  lines.push('$ CUTWRIGHT_SOAK_REPORT=plan/reviews/P14-soak.md pnpm soak');
   lines.push(' ✓ |soak| tests/soak/run.test.ts (1 test)');
   lines.push(
     `local harness checks: ${localHarnessVerdict} (${String(checks.filter((check) => check.pass).length)}/${String(checks.length)} passed)`,
@@ -72,7 +72,7 @@ export function renderSoakMarkdown(report: SoakReport): string {
   lines.push(
     '$ node --experimental-transform-types --no-warnings tests/soak/child-bootstrap.mjs staging-cli.ts',
   );
-  lines.push('not run: requires CUTROOM_SOAK_STAGING=1 on the staging VM (row S pending)');
+  lines.push('not run: requires CUTWRIGHT_SOAK_STAGING=1 on the staging VM (row S pending)');
   lines.push('```');
   lines.push('', '## Measurements', '');
   lines.push(

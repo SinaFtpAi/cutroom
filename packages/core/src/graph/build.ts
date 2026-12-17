@@ -72,7 +72,7 @@ export function findCycle(
  *
  * @param plan - Plan to order; duplicate edges are ignored.
  * @returns Node ids in execution order.
- * @throws {CutroomError} CR-E4203 when a node id repeats or an edge
+ * @throws {CutwrightError} CR-E4203 when a node id repeats or an edge
  *   names an unknown node; CR-E4202 naming the cycle when the graph
  *   cannot be ordered.
  */
@@ -171,7 +171,7 @@ export function topologicalOrder(plan: Plan): string[] {
  * @param registry - Lookup of the kinds the specs name.
  * @param options - External assets and explicit targets.
  * @returns The plan, nodes in execution order.
- * @throws {CutroomError} CR-E4201 on a port type mismatch, naming the
+ * @throws {CutwrightError} CR-E4201 on a port type mismatch, naming the
  *   expected and actual types; CR-E4202 on a dependency cycle;
  *   CR-E4203 on a duplicate node id or asset key, a missing or extra
  *   input port, or an input asset nobody produces; CR-E4204 on an

@@ -3,7 +3,7 @@ import { existsSync, statSync } from 'node:fs';
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
-import { CutroomError, FileLocks, finding } from '@cutroom/core';
+import { CutwrightError, FileLocks, finding } from '@cutwright/core';
 import {
   assertSub4kProxy,
   buildPicksManifest,
@@ -16,8 +16,8 @@ import {
   renderPicksClips,
   renderPicksPage,
   startPicksServer,
-} from '@cutroom/takes';
-import type { PicksFeedbackTarget, PicksManifest, TakesDocument } from '@cutroom/takes';
+} from '@cutwright/takes';
+import type { PicksFeedbackTarget, PicksManifest, TakesDocument } from '@cutwright/takes';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import type { PicksCommandDeps } from './picks.js';
@@ -32,9 +32,9 @@ import type { PicksServerLock } from './picks-server.js';
 import { findWorkspace } from './preset.js';
 
 /**
- * The serve mode of `cutroom picks` (task P4.02, split from the
+ * The serve mode of `cutwright picks` (task P4.02, split from the
  * command file): fixture loading, atomic artifact writes, and the
- * detached server lifecycle behind `bin/cutroom-picks-serve`. The
+ * detached server lifecycle behind `bin/cutwright-picks-serve`. The
  * command file keeps `--open`/`--status`/`--read`; this file owns
  * everything the child process runs.
  */
@@ -108,7 +108,7 @@ export function resolvePicksPaths(targetPath: string): PicksPaths | undefined {
  *   serve path records its starting state there so a concurrent
  *   `--open` sees a starting server, never an absent one.
  * @returns The document, its raw text, and the manifest.
- * @throws {CutroomError} From the takes parser, the probe, or the transcript reader.
+ * @throws {CutwrightError} From the takes parser, the probe, or the transcript reader.
  */
 export async function loadPicksFixture(
   paths: PicksPaths,
@@ -121,10 +121,10 @@ export async function loadPicksFixture(
   try {
     text = await readFile(paths.takesPath, 'utf8');
   } catch (error) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(FILE_PROBLEM_CODE, {
         message: `The takes file ${paths.takesPath} could not be read.`,
-        hint: 'Check the file path and its permissions, then run cutroom picks again.',
+        hint: 'Check the file path and its permissions, then run cutwright picks again.',
         location: { file: paths.takesPath },
         data: {
           path: paths.takesPath,
@@ -138,7 +138,7 @@ export async function loadPicksFixture(
   if (onParsed !== undefined) {
     await onParsed(document, text);
   }
-  // The one shared probe (takes over @cutroom/media): a missing proxy
+  // The one shared probe (takes over @cutwright/media): a missing proxy
   // is CR-E3001 and an unreadable one CR-E3002 at every call site.
   const probed =
     deps.probeDurationSeconds ??
@@ -180,10 +180,10 @@ async function writeTextFileAtomic(filePath: string, text: string): Promise<void
     await rename(tempPath, filePath);
   } catch (error) {
     await rm(tempPath, { force: true }).catch(() => undefined);
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(FILE_PROBLEM_CODE, {
         message: `The file ${filePath} could not be written.`,
-        hint: 'Check that the folder is writable and has enough free space, then run cutroom picks --open again.',
+        hint: 'Check that the folder is writable and has enough free space, then run cutwright picks --open again.',
         location: { file: filePath },
         data: {
           path: filePath,
@@ -302,10 +302,10 @@ async function serveMode(
     try {
       await mkdir(workDir, { recursive: true });
     } catch (error) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(FILE_PROBLEM_CODE, {
           message: `The folder ${workDir} could not be created.`,
-          hint: 'Check that the reel folder is writable and has enough free space, then run cutroom picks --open again.',
+          hint: 'Check that the reel folder is writable and has enough free space, then run cutwright picks --open again.',
           location: { file: workDir },
           data: {
             path: workDir,
@@ -396,7 +396,7 @@ async function serveMode(
 
 /**
  * Runs the serve mode for one takes target: the whole of what the
- * detached `bin/cutroom-picks-serve` child does, exported so tests
+ * detached `bin/cutwright-picks-serve` child does, exported so tests
  * drive it without a spawn and the bin stays a thin entry.
  *
  * @param args - Target path.
@@ -451,8 +451,8 @@ function picksFeedbackTarget(
     // The detached serve child's stderr is its log file, so a failed
     // feedback append is visible there without failing the save.
     onError: (error: unknown) => {
-      const reason = error instanceof CutroomError ? error.finding.message : String(error);
-      process.stderr.write(`cutroom picks: picks feedback not recorded: ${reason}\n`);
+      const reason = error instanceof CutwrightError ? error.finding.message : String(error);
+      process.stderr.write(`cutwright picks: picks feedback not recorded: ${reason}\n`);
     },
   };
 }

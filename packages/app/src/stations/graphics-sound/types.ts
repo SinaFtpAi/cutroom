@@ -4,8 +4,8 @@
  * lower-thirds) as frame spans with a shown flag, Translated by
  * the frozen `cue-toggle` direct change; music and SFX ride their
  * own lanes with mute and solo preview state. Ranges are plain
- * frame numbers because the app may import only `@cutroom/schema`
- * among Cutroom packages.
+ * frame numbers because the app may import only `@cutwright/schema`
+ * among Cutwright packages.
  */
 
 /**

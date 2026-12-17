@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Cutroom {{LAYER}} layer</title>
+<title>Cutwright {{LAYER}} layer</title>
 <style>
 {{FONT_FACES}}  * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body { width: {{WIDTH}}px; height: {{HEIGHT}}px; overflow: hidden; background: transparent; }
@@ -14,10 +14,10 @@
 {{MOUNTS}}</div>
 <script src="data.js"></script>
 <script type="module">
-  import { installCutroomRuntime } from "./runtime.js";
-  const layerData = window.CUTROOM_LAYER_DATA ?? {};
+  import { installCutwrightRuntime } from "./runtime.js";
+  const layerData = window.CUTWRIGHT_LAYER_DATA ?? {};
   const timeline = layerData.timeline ?? {};
-  installCutroomRuntime({
+  installCutwrightRuntime({
     fps: timeline.fps ?? 30,
     width: timeline.width ?? {{WIDTH}},
     height: timeline.height ?? {{HEIGHT}},

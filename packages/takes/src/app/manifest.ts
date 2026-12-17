@@ -176,7 +176,7 @@ function wordsWithin(words: readonly TimedWord[], start: number, end: number): T
  * @param words - Transcript words for the take excerpts.
  * @param durationSeconds - Proxy duration in seconds.
  * @returns The manifest.
- * @throws {CutroomError} `CR-E3701` when a take ends past the duration.
+ * @throws {CutwrightError} `CR-E3701` when a take ends past the duration.
  */
 export function buildPicksManifest(
   document: TakesDocument,

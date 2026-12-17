@@ -46,9 +46,7 @@ class TakepickCli:
         Args:
             runner: Runs ffmpeg and ffprobe. Defaults to the real subprocess runner.
         """
-        self._runner: CommandRunner = (
-            runner if runner is not None else SubprocessRunner()
-        )
+        self._runner: CommandRunner = runner if runner is not None else SubprocessRunner()
         self._loader = ConfigLoader()
 
     def run(self, argv: Sequence[str]) -> int:
@@ -63,9 +61,7 @@ class TakepickCli:
         arguments = self._parser().parse_args(list(argv))
         try:
             if arguments.command == "build":
-                return self._build(
-                    arguments.takes, clips=arguments.clips, prune=arguments.prune
-                )
+                return self._build(arguments.takes, clips=arguments.clips, prune=arguments.prune)
             if arguments.command == "serve":
                 return self._serve(arguments.takes)
             if arguments.command == "score":
@@ -86,9 +82,7 @@ class TakepickCli:
             prog="takepick",
             description="Pick the takes of a reel line by line, then read the saved choices.",
         )
-        commands = parser.add_subparsers(
-            dest="command", required=True, metavar="command"
-        )
+        commands = parser.add_subparsers(dest="command", required=True, metavar="command")
 
         build = commands.add_parser(
             "build", help="write the manifest and the page, and optionally the segments"
@@ -229,9 +223,7 @@ class TakepickCli:
         ]
 
     @staticmethod
-    def _score_row(
-        line: Line, number: int, take: Take, words: TranscriptWords
-    ) -> str:
+    def _score_row(line: Line, number: int, take: Take, words: TranscriptWords) -> str:
         """Return one readable score row.
 
         Args:
@@ -244,12 +236,8 @@ class TakepickCli:
             The row text.
         """
         excerpt = words.excerpt(take.start, take.end)
-        spans = tuple(
-            (word.start, word.end) for word in words.within(take.start, take.end)
-        )
-        result: TakeScore = score_take(
-            line.script, excerpt, spans, take.start, take.end
-        )
+        spans = tuple((word.start, word.end) for word in words.within(take.start, take.end))
+        result: TakeScore = score_take(line.script, excerpt, spans, take.start, take.end)
         reasons = ", ".join(result.reasons) or "clean"
         return (
             f"{line.id} | {number} | {result.score:.3f} | {result.coverage:.2f} | "

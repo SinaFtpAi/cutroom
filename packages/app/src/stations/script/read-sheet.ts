@@ -1,5 +1,5 @@
-import { ScriptFileSchema, normalizeScriptEntries } from '@cutroom/schema';
-import type { ScriptLine } from '@cutroom/schema';
+import { ScriptFileSchema, normalizeScriptEntries } from '@cutwright/schema';
+import type { ScriptLine } from '@cutwright/schema';
 
 import type { KeyValueStorage } from '../../session/session.js';
 
@@ -27,7 +27,7 @@ import type { KeyValueStorage } from '../../session/session.js';
  * appends the edit id (see {@link readSheetCacheKey}), so caches
  * stay per edit instead of one global value.
  */
-export const READ_SHEET_CACHE_KEY = 'cutroom.script.readSheet.v1';
+export const READ_SHEET_CACHE_KEY = 'cutwright.script.readSheet.v1';
 
 /**
  * The full cache key for one edit's read-sheet lines. The edit id

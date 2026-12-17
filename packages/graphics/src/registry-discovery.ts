@@ -1,8 +1,8 @@
 import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 
-import { finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 
 import { lintManifestSemantics, loadBlockManifest } from './manifest.js';
 import type {
@@ -82,7 +82,7 @@ export function pathExistsLexically(path: string): boolean {
 
 /**
  * Lists every `block.yaml` below a blocks root, sorted by path,
- * skipping hidden, dependency, and Cutroom state folders (a block
+ * skipping hidden, dependency, and Cutwright state folders (a block
  * folder never legitimately lives inside those).
  *
  * @param blocksRoot - Folder to walk.
@@ -105,7 +105,7 @@ function findManifestFiles(blocksRoot: string): string[] {
     for (const entry of entries) {
       if (
         entry.name === 'node_modules' ||
-        entry.name === '.cutroom' ||
+        entry.name === '.cutwright' ||
         entry.name === '.git' ||
         entry.name.startsWith('.')
       ) {

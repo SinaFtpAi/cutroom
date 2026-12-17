@@ -1,10 +1,10 @@
-import { finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 
 /**
  * Reel guards (task P7.13, R-24 lessons of 2026-12-16): the pure
  * edit-list completeness, reel-local renderer and review sign-off
- * checks `cutroom check` runs before any heavy work. Every failure is
+ * checks `cutwright check` runs before any heavy work. Every failure is
  * a registered `CR-E77xx` finding naming the line, so a reel cannot
  * ship half-planned (no layout, block, motion, sound or caption) or
  * signed off by nobody.
@@ -188,7 +188,7 @@ export function auditReelLineCompleteness(lines: readonly ReelLineRecord[]): Fin
 }
 
 /**
- * Audits edit-folder file paths for a reel-local renderer. Cutroom is
+ * Audits edit-folder file paths for a reel-local renderer. Cutwright is
  * the one pipeline (constitution C2): a reel folder that ships its
  * own `render.mjs` forks rendering per reel, so any file with that
  * exact name anywhere in the edit folder fails.
@@ -208,7 +208,7 @@ export function auditReelLocalRenderers(relativePaths: readonly string[]): Findi
     findings.push(
       finding(REEL_LOCAL_RENDERER_CODE, {
         message: `Reel folder ships its own renderer at ${filePath}.`,
-        hint: 'Delete render.mjs from the reel folder and render through the shared Cutroom pipeline with cutroom run.',
+        hint: 'Delete render.mjs from the reel folder and render through the shared Cutwright pipeline with cutwright run.',
         location: { file: filePath },
         data: { file: filePath, field: 'render.mjs' },
       }),

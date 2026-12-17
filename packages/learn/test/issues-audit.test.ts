@@ -121,7 +121,7 @@ describe('audit order, prune and weekly reminder (P13.03 c)', () => {
       expect(notification).toMatchObject({
         kind: 'issues.audit',
         ref: 'issues:audit',
-        text: 'Weekly issue audit: 2 open, 1 regressed. Run cutroom issues audit.',
+        text: 'Weekly issue audit: 2 open, 1 regressed. Run cutwright issues audit.',
         createdAt: '2026-12-15T09:00:00.000Z',
       });
     }

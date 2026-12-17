@@ -4,17 +4,17 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
-import { runBridgeNode } from '@cutroom/bridge';
-import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutroom/core';
+import type { BridgeResponse, RunBridgeOptions } from '@cutwright/bridge';
+import { runBridgeNode } from '@cutwright/bridge';
+import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutwright/core';
 import {
-  CutroomError,
+  CutwrightError,
   NodeKindRegistry,
   buildPlan,
   executePlan,
   outputAssetKey,
   plannedNodeKinds,
-} from '@cutroom/core';
+} from '@cutwright/core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -49,7 +49,7 @@ const fakeLocks: Locks = {
 let tempDirectory = '';
 
 beforeEach(() => {
-  tempDirectory = mkdtempSync(join(tmpdir(), 'cutroom-grade-'));
+  tempDirectory = mkdtempSync(join(tmpdir(), 'cutwright-grade-'));
 });
 
 afterEach(() => {
@@ -119,21 +119,21 @@ function fakeContext(
 }
 
 /**
- * Runs a promise expected to reject and returns its CutroomError.
+ * Runs a promise expected to reject and returns its CutwrightError.
  *
  * @param promise - Node execution expected to fail.
- * @returns The caught CutroomError.
+ * @returns The caught CutwrightError.
  */
-async function captureCutroomError(promise: Promise<unknown>): Promise<CutroomError> {
+async function captureCutwrightError(promise: Promise<unknown>): Promise<CutwrightError> {
   let caught: unknown = null;
   try {
     await promise;
   } catch (error) {
     caught = error;
   }
-  expect(caught).toBeInstanceOf(CutroomError);
-  if (!(caught instanceof CutroomError)) {
-    throw new Error('Expected the node execution to throw a CutroomError.');
+  expect(caught).toBeInstanceOf(CutwrightError);
+  if (!(caught instanceof CutwrightError)) {
+    throw new Error('Expected the node execution to throw a CutwrightError.');
   }
   return caught;
 }
@@ -421,7 +421,7 @@ describe('grade node kind', () => {
       });
     };
 
-    const error = await captureCutroomError(createGradeNode(runner).execute(context));
+    const error = await captureCutwrightError(createGradeNode(runner).execute(context));
 
     expect(error.finding.code).toBe('CR-E3402');
     expect(called).toBe(false);
@@ -445,7 +445,7 @@ describe('grade node kind', () => {
         tool_version: '0.1.0',
       });
 
-    const error = await captureCutroomError(createGradeNode(runner).execute(context));
+    const error = await captureCutwrightError(createGradeNode(runner).execute(context));
 
     expect(error.finding.code).toBe('CR-E3401');
     expect(findings).toEqual([toolError]);
@@ -463,7 +463,7 @@ describe('grade node kind', () => {
         tool_version: '0.1.0',
       });
 
-    const error = await captureCutroomError(createGradeNode(runner).execute(context));
+    const error = await captureCutwrightError(createGradeNode(runner).execute(context));
 
     expect(error.finding.code).toBe('CR-E2001');
     expect(error.finding.message).toContain('returned no "graded" output');
@@ -483,7 +483,7 @@ describe('grade node kind', () => {
       });
     };
 
-    const error = await captureCutroomError(createGradeNode(runner).execute(context));
+    const error = await captureCutwrightError(createGradeNode(runner).execute(context));
 
     expect(error.finding.code).toBe('CR-E2001');
     expect(called).toBe(false);
@@ -580,7 +580,7 @@ let realScratchDir = '';
 let darkClipPath = '';
 
 beforeAll(() => {
-  realScratchDir = mkdtempSync(join(tmpdir(), 'cutroom-grade-real-'));
+  realScratchDir = mkdtempSync(join(tmpdir(), 'cutwright-grade-real-'));
   darkClipPath = join(realScratchDir, 'dark.mp4');
   const generated = spawnSync(
     'ffmpeg',

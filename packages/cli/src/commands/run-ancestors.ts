@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { copyFile, mkdir, readFile, rename } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 
-import { ContentStore, cacheKey, finding, outputAssetKey } from '@cutroom/core';
+import { ContentStore, cacheKey, finding, outputAssetKey } from '@cutwright/core';
 import type {
   Asset,
   Finding,
@@ -12,8 +12,8 @@ import type {
   PortInputHash,
   Rate,
   RunState,
-} from '@cutroom/core';
-import { hashFileSha256 } from '@cutroom/nodes';
+} from '@cutwright/core';
+import { hashFileSha256 } from '@cutwright/nodes';
 
 import { RUN_ID, STALE_ANCESTOR_CODE } from './run-shared.js';
 
@@ -72,8 +72,8 @@ export async function validateFromAncestors(
     ancestorNodeIds.add(pendingNodeId);
     pendingAncestorIds.push(...(predecessorsByNodeId.get(pendingNodeId) ?? []));
   }
-  const runWorkDir = join(editDir, '.cutroom', 'runs', RUN_ID, 'work');
-  const contentStore = new ContentStore(join(editDir, '.cutroom', 'cache'));
+  const runWorkDir = join(editDir, '.cutwright', 'runs', RUN_ID, 'work');
+  const contentStore = new ContentStore(join(editDir, '.cutwright', 'cache'));
   const validatedAssetsByKey: Record<string, Asset> = { ...inputAssets };
   let staleAncestorId: string | undefined;
   let staleReason = '';

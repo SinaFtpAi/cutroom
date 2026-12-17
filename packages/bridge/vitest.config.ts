@@ -1,7 +1,7 @@
 import { configDefaults, defineConfig } from 'vitest/config';
 
 /**
- * Vitest config for `@cutroom/bridge`.
+ * Vitest config for `@cutwright/bridge`.
  *
  * Coverage collection follows `COVERAGE_ENFORCE=1` (`scripts/ci.sh` reads
  * and passes through that variable). The coverage floor from
@@ -17,7 +17,7 @@ const enforceBridgeThresholds =
 
 export default defineConfig({
   test: {
-    name: '@cutroom/bridge',
+    name: '@cutwright/bridge',
     include: ['test/**/*.test.ts'],
     exclude: [...configDefaults.exclude, '**/*.real.test.ts'],
     coverage: {

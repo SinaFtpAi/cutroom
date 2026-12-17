@@ -1,8 +1,8 @@
 import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
-import { isFourKInput, probeMedia, probeMediaDurationSeconds, run } from '@cutroom/media';
+import { CutwrightError } from '@cutwright/core';
+import { isFourKInput, probeMedia, probeMediaDurationSeconds, run } from '@cutwright/media';
 
 import { fileOperationError, inputError, runnerFailureError } from '../finding.js';
 import { CLIP_NAME_PATTERN, manifestClipFiles } from './manifest.js';
@@ -44,7 +44,7 @@ const POSTER_QUALITY = '3';
 
 /**
  * Memory cap in megabytes for one picker clip render, through the
- * capped `@cutroom/media` runner (the proxy node's budget): picker
+ * capped `@cutwright/media` runner (the proxy node's budget): picker
  * renders are machine work and must never run uncapped.
  */
 export const PICKS_CLIP_MEMORY_MB = 2048;
@@ -88,7 +88,7 @@ function sanitizeStderrTail(stderr: string): string {
 /**
  * Runs a runner, wrapping a plain rejection once: `CR-E4306` when the
  * caller's signal interrupted the run, `CR-E2001` for every other
- * plain failure. A rejection that is already a CutroomError (the real
+ * plain failure. A rejection that is already a CutwrightError (the real
  * runner wraps at the source, including its timeout `CR-E2002`)
  * passes through unchanged so failures are wrapped once.
  *
@@ -96,7 +96,7 @@ function sanitizeStderrTail(stderr: string): string {
  * @param command - Program and arguments, program first.
  * @param signal - Cancellation signal for the run, when wired.
  * @returns The standard output as text.
- * @throws {CutroomError} `CR-E4306` when interrupted; otherwise the
+ * @throws {CutwrightError} `CR-E4306` when interrupted; otherwise the
  *   runner's own wrapped code (`CR-E2001` or `CR-E2002`) or, for a
  *   plain rejection, `CR-E2001`.
  */
@@ -108,7 +108,7 @@ async function runOnce(
   try {
     return await runner(command, signal);
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       throw error;
     }
     // An aborted run is an interruption, not a program crash: the
@@ -127,7 +127,7 @@ async function runOnce(
 
 /**
  * Creates the real command runner with one timeout budget: every
- * program runs through the capped `@cutroom/media` runner
+ * program runs through the capped `@cutwright/media` runner
  * ({@link PICKS_CLIP_MEMORY_MB}), never a bare spawn, so picker
  * renders obey the machine guards like every other ffmpeg caller.
  * The factory exists so tests can inject a short timeout and pin
@@ -180,7 +180,7 @@ export function createPicksCommandRunner(
       // A memory-cap death (CR-E9101) keeps the media runner's own
       // finding, cap and hint included; every other process failure
       // is remapped to the picks runner shape (install hint) once.
-      if (error instanceof CutroomError && error.finding.code !== 'CR-E2001') {
+      if (error instanceof CutwrightError && error.finding.code !== 'CR-E2001') {
         throw error;
       }
       throw runnerFailureError(program, mediaStderrDetail(error), error, 'failed');
@@ -199,7 +199,7 @@ export function createPicksCommandRunner(
  * @returns The sanitized tail, empty when the failure kept none.
  */
 function mediaStderrDetail(error: unknown): string {
-  if (error instanceof CutroomError) {
+  if (error instanceof CutwrightError) {
     const tail = error.finding.data?.stderrTail;
     if (Array.isArray(tail)) {
       return sanitizeStderrTail(tail.map((line) => String(line)).join('\n'));
@@ -219,7 +219,7 @@ function mediaStderrDetail(error: unknown): string {
  * @param command - Program and arguments, program first.
  * @param signal - Cancellation signal; an aborted run kills the program.
  * @returns The standard output as text.
- * @throws {CutroomError} `CR-E2001` when the program fails or is
+ * @throws {CutwrightError} `CR-E2001` when the program fails or is
  *   missing; `CR-E2002` when it runs past the timeout; `CR-E4306`
  *   when the caller's signal interrupts it.
  */
@@ -232,7 +232,7 @@ export function execPicksCommand(
 
 /**
  * Reads the proxy duration in seconds through the one shared media
- * probe (`@cutroom/media`), so the CLI, the picks node and this
+ * probe (`@cutwright/media`), so the CLI, the picks node and this
  * package all report a missing proxy as `CR-E3001` and an unreadable
  * one as `CR-E3002` from the same code path (with its output cap)
  * instead of re-implementing ffprobe here.
@@ -240,7 +240,7 @@ export function execPicksCommand(
  * @param proxyPath - The proxy video file.
  * @param signal - Cancellation signal for the probe, when wired.
  * @returns The duration in seconds.
- * @throws {CutroomError} `CR-E3001` when the proxy does not exist;
+ * @throws {CutwrightError} `CR-E3001` when the proxy does not exist;
  *   `CR-E3002` when it has no readable duration.
  */
 export async function probeProxyDurationSeconds(
@@ -268,7 +268,7 @@ export interface ProxyMediaInfo {
  * @param proxyPath - The proxy video file.
  * @param signal - Cancellation signal for the probe, when wired.
  * @returns The proxy dimensions and duration.
- * @throws {CutroomError} `CR-E3001`/`CR-E3002` from the shared probe;
+ * @throws {CutwrightError} `CR-E3001`/`CR-E3002` from the shared probe;
  *   `CR-E3701` when the proxy has video dimensions but no duration.
  */
 export async function probeProxyMedia(
@@ -290,7 +290,7 @@ export async function probeProxyMedia(
  *
  * @param info - Probed proxy dimensions.
  * @param proxyPath - The proxy video file, named in the refusal.
- * @throws {CutroomError} `CR-E3701` when either dimension reaches 4K.
+ * @throws {CutwrightError} `CR-E3701` when either dimension reaches 4K.
  */
 export function assertSub4kProxy(
   info: Pick<ProxyMediaInfo, 'width' | 'height'>,
@@ -301,7 +301,7 @@ export function assertSub4kProxy(
       `The picker proxy ${proxyPath} is 4K (${String(info.width)}x${String(info.height)}), so rendering previews from it would exceed the decoder budget.`,
       { path: proxyPath, width: info.width, height: info.height },
       undefined,
-      'Use a sub-4K proxy (the proxy node output), then run cutroom picks --open again.',
+      'Use a sub-4K proxy (the proxy node output), then run cutwright picks --open again.',
     );
   }
 }
@@ -494,7 +494,7 @@ export async function renderPicksClips(
  * @param clipsDir - Folder holding the preview clips.
  * @param manifest - The manifest whose clips must be kept.
  * @returns The names of the deleted files, sorted.
- * @throws {CutroomError} `CR-E4303` when the clips folder cannot be
+ * @throws {CutwrightError} `CR-E4303` when the clips folder cannot be
  *   listed or a stale clip cannot be removed.
  */
 export async function prunePicksClips(

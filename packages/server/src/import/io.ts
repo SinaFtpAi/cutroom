@@ -1,8 +1,8 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 
 import { compareText } from '../compare-text.js';
 import { EXPORT_IO_CODE } from '../versions/codes.js';

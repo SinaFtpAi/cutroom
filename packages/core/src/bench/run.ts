@@ -8,14 +8,14 @@ import {
   type EngineDevice,
   type EngineSpec,
 } from '../engines.js';
-import { CutroomError, finding } from '../findings.js';
+import { CutwrightError, finding } from '../findings.js';
 import type { Finding } from '../findings.js';
 import { FileLocks } from '../locks.js';
 import type { LockHandle, Locks } from '../locks.js';
 import { aggregateBenchRuns } from './report.js';
 import type { BenchRunReport } from './report.js';
 import { qualityPasses } from './quality.js';
-import type { BenchRun } from '@cutroom/schema';
+import type { BenchRun } from '@cutwright/schema';
 
 /**
  * The bench orchestrator of task P8.02: runs every selected engine
@@ -229,7 +229,7 @@ async function outputBytesForPaths(outputPaths: readonly string[]): Promise<numb
  */
 function runFailureReason(error: unknown): string {
   const rawReason =
-    error instanceof CutroomError
+    error instanceof CutwrightError
       ? error.finding.message
       : error instanceof Error
         ? error.message
@@ -414,7 +414,7 @@ export async function runBench(options: RunBenchOptions): Promise<BenchRunResult
             ...findings,
             finding('CR-E4306', {
               message: 'The bench was interrupted before it finished.',
-              hint: 'Run cutroom bench again; runs already recorded in the report stand.',
+              hint: 'Run cutwright bench again; runs already recorded in the report stand.',
             }),
           ],
         };

@@ -153,7 +153,7 @@ def model_path() -> Path:
     """Returns the verified model path, downloading it on first use.
 
     The weights are never committed (constitution C7): they live in the
-    gitignored Cutroom model cache, the same cache the matte tools use.
+    gitignored Cutwright model cache, the same cache the matte tools use.
     An env override is trusted only after the same SHA-256 check, and a
     mismatch refuses instead of overwriting the user's file.
 
@@ -164,7 +164,7 @@ def model_path() -> Path:
         FaceLandmarkerWeightsError: When an override file is missing or
             fails the SHA-256 check, or the cache download fails.
     """
-    override = os.environ.get("CUTROOM_FACE_LANDMARKER_MODEL")
+    override = os.environ.get("CUTWRIGHT_FACE_LANDMARKER_MODEL")
     if override:
         path = Path(override)
         if not path.is_file():
@@ -178,7 +178,7 @@ def model_path() -> Path:
             )
             raise FaceLandmarkerWeightsError(msg)
         return path
-    return ensure_model_weights(Path.home() / ".cache" / "cutroom" / "models" / MODEL_FILE)
+    return ensure_model_weights(Path.home() / ".cache" / "cutwright" / "models" / MODEL_FILE)
 
 
 def sample_from_landmarks(

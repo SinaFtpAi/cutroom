@@ -152,13 +152,20 @@ def probe_color(path: Path) -> ColorMetadata:
         raise ValueError(f"video file not found: {path}")
     output = run_media(
         [
-            "ffprobe", "-v", "error", "-protocol_whitelist", LOCAL_PROTOCOLS,
-            "-select_streams", "V:0",
+            "ffprobe",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            LOCAL_PROTOCOLS,
+            "-select_streams",
+            "V:0",
             "-show_entries",
             "stream=index,width,height,pix_fmt,bits_per_raw_sample,color_range,color_space,"
             "color_transfer,color_primaries:stream_side_data=rotation:"
             "stream_tags:format_tags",
-            "-of", "json", str(path),
+            "-of",
+            "json",
+            str(path),
         ],
         path,
     )
@@ -206,9 +213,7 @@ def probe_color(path: Path) -> ColorMetadata:
         expected_transform=expected_transform(color_transfer, color_primaries, color_range, tags),
         tags={key: str(value) for key, value in tags.items()},
         rotation=rotation,
-        video_stream_index=(
-            stream["index"] if isinstance(stream.get("index"), int) else 0
-        ),
+        video_stream_index=(stream["index"] if isinstance(stream.get("index"), int) else 0),
     )
 
 
@@ -223,8 +228,16 @@ def media_duration_seconds(path: Path) -> float:
     """
     output = run_media(
         [
-            "ffprobe", "-v", "error", "-protocol_whitelist", LOCAL_PROTOCOLS,
-            "-show_entries", "format=duration", "-of", "json", str(path),
+            "ffprobe",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            LOCAL_PROTOCOLS,
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "json",
+            str(path),
         ],
         path,
     )
@@ -261,9 +274,18 @@ def audio_streams(path: Path) -> list[tuple[int, str]]:
         raise ValueError(f"video file not found: {path}")
     output = run_media(
         [
-            "ffprobe", "-v", "error", "-protocol_whitelist", LOCAL_PROTOCOLS,
-            "-select_streams", "a", "-show_entries", "stream=index,codec_name",
-            "-of", "json", str(path),
+            "ffprobe",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            LOCAL_PROTOCOLS,
+            "-select_streams",
+            "a",
+            "-show_entries",
+            "stream=index,codec_name",
+            "-of",
+            "json",
+            str(path),
         ],
         path,
     )
@@ -324,9 +346,18 @@ def video_frame_timestamps(path: Path, fractions: tuple[float, ...]) -> list[flo
         raise ValueError(f"video file not found: {path}")
     output = run_media(
         [
-            "ffprobe", "-v", "error", "-protocol_whitelist", LOCAL_PROTOCOLS,
-            "-select_streams", "V:0", "-show_entries", "packet=pts_time",
-            "-of", "csv=p=0", str(path),
+            "ffprobe",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            LOCAL_PROTOCOLS,
+            "-select_streams",
+            "V:0",
+            "-show_entries",
+            "packet=pts_time",
+            "-of",
+            "csv=p=0",
+            str(path),
         ],
         path,
     )

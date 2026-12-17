@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 /**
  * Temp-cache cleanup and spool limits (task P5.09 part c):
@@ -45,9 +45,9 @@ function renderFailure(
   message: string,
   data: Record<string, unknown>,
   cause?: unknown,
-): CutroomError {
+): CutwrightError {
   const built = finding(code, { message, data });
-  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+  return cause === undefined ? new CutwrightError(built) : new CutwrightError(built, { cause });
 }
 
 /**
@@ -229,7 +229,7 @@ export class BoundedSpool {
    *
    * @param dir - Folder held files are written under.
    * @param maxBytes - Byte cap; defaults to {@link SPOOL_MAX_BYTES}.
-   * @throws {CutroomError} `CR-E6204` for a non-positive cap.
+   * @throws {CutwrightError} `CR-E6204` for a non-positive cap.
    */
   constructor(dir: string, maxBytes: number = SPOOL_MAX_BYTES) {
     if (!Number.isInteger(maxBytes) || maxBytes < 1) {
@@ -272,7 +272,7 @@ export class BoundedSpool {
    *
    * @param name - Spool-relative POSIX name, such as `frames/a.png`.
    * @returns The absolute disk path.
-   * @throws {CutroomError} `CR-E6204` for an escaping name.
+   * @throws {CutwrightError} `CR-E6204` for an escaping name.
    */
   #resolveName(name: string): string {
     if (name === '' || name.startsWith('/') || name.split('/').includes('..')) {
@@ -302,7 +302,7 @@ export class BoundedSpool {
    *
    * @param name - Spool-relative POSIX name for the frame file.
    * @param data - Frame bytes to hold.
-   * @throws {CutroomError} `CR-E6203` past the cap; `CR-E6204`
+   * @throws {CutwrightError} `CR-E6203` past the cap; `CR-E6204`
    *   for a duplicate or escaping name.
    */
   async push(name: string, data: Buffer): Promise<SpoolEntry> {

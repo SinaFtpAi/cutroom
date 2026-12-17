@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { ProjectPriority, StationName } from '@cutroom/schema';
+import type { ProjectPriority, StationName } from '@cutwright/schema';
 
 import type { ProjectService } from '../projects/index.js';
 import { DEV_WORKSPACE_ID } from '../projects/index.js';
@@ -120,13 +120,13 @@ function defaultDemoDirectory(): string {
  * The seed only calls the public server services, so it runs against
  * a clean in-memory app in tests and against any database-backed app
  * once the PostgreSQL stores wire the same services. A failed seed
- * never claims success: every thrown CutroomError surfaces to the
+ * never claims success: every thrown CutwrightError surfaces to the
  * caller before the summary is returned.
  *
  * @param services - Server services the seed writes through.
  * @param options - Demo folder, workspace id, owner account and id factory.
  * @returns The seeded creators, formats, projects and edits.
- * @throws {CutroomError} From the demo loader or a service refusal.
+ * @throws {CutwrightError} From the demo loader or a service refusal.
  */
 export async function seedDemoInstance(
   services: DemoSeedServices,

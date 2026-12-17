@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { EditSchema, loadYaml } from '@cutroom/schema';
+import { EditSchema, loadYaml } from '@cutwright/schema';
 
 import { migrateCommand } from '../src/commands/migrate.js';
 import { lintCommand } from '../src/commands/lint.js';
@@ -17,7 +17,7 @@ import {
   writeWorkspaceFixture,
 } from './support.js';
 
-const fixturesRoot = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+const fixturesRoot = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 
 /** Real reels from `plan/testing.md` RW-5 and the phase P4 done-when. */
 const REELS = [
@@ -29,13 +29,13 @@ const REELS = [
   'creators/sina/reels/15-twenty-times-faster',
 ];
 
-describe('cutroom migrate against real reels 10 to 15 (@real)', () => {
+describe('cutwright migrate against real reels 10 to 15 (@real)', () => {
   it.runIf(existsSync(join(fixturesRoot, REELS[0] ?? '', 'edit', 'cut.yaml')))(
     'migrates every reel with zero errors and a clean lint',
     async () => {
       for (const reel of REELS) {
         const sourceEdit = join(fixturesRoot, reel, 'edit');
-        const target = makeTempDir('cutroom-migrate-real-');
+        const target = makeTempDir('cutwright-migrate-real-');
         try {
           writeWorkspaceFixture(target);
           mkdirSync(join(target, 'edit'), { recursive: true });

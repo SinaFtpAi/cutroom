@@ -1,6 +1,6 @@
 /**
  * Declared uploads, tus sessions and resumable chunks (P9.06): the
- * `uploads` feature of `@cutroom/server`.
+ * `uploads` feature of `@cutwright/server`.
  */
 export {
   CHUNK_CHECKSUM_MISMATCH_CODE,

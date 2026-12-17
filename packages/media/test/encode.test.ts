@@ -4,8 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { toFrame } from '@cutroom/core';
-import type { Rate } from '@cutroom/core';
+import { toFrame } from '@cutwright/core';
+import type { Rate } from '@cutwright/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { buildEncodeArgs, encodeMedia, isFourKInput } from '../src/encode.js';
@@ -34,7 +34,7 @@ const GPS_MARKER = '35.6892';
 const TITLE_MARKER = 'secret-title';
 
 /**
- * Reads the finding code out of a thrown `CutroomError`.
+ * Reads the finding code out of a thrown `CutwrightError`.
  *
  * @param error - Value caught from encode code.
  * @returns The finding code, or a description of why none was found.
@@ -404,7 +404,7 @@ describe('encodeMedia on synthetic media', () => {
   let fourKClip = '';
 
   beforeAll(() => {
-    scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-encode-'));
+    scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-encode-'));
 
     // 60 frames of 320x240 @30 with mono tone, carrying GPS location and
     // stream title metadata that delivery must strip.

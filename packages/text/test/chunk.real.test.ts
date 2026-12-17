@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { frameRange, toFrame } from '@cutroom/core';
+import { frameRange, toFrame } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
@@ -13,7 +13,7 @@ import { chunkCaptions, groupsFromOverrides, timeCaptionGroups } from '../src/in
 
 /**
  * Real-world caption tests (`@real`, `plan/testing.md` section 5):
- * fixtures stay outside the repo under `$CUTROOM_FIXTURES` (default the
+ * fixtures stay outside the repo under `$CUTWRIGHT_FIXTURES` (default the
  * Studio checkout, as `fixtures.manifest.yaml` records). These tests
  * fail explicitly, naming the missing files, when a required reel is
  * absent: a `@real` gate that silently passes without checking a reel
@@ -25,7 +25,7 @@ import { chunkCaptions, groupsFromOverrides, timeCaptionGroups } from '../src/in
  */
 
 /** Fixtures root: environment override, else the Studio default. */
-const FIXTURES_ROOT = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+const FIXTURES_ROOT = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 
 /** Sina series reels with stored captions, in order. */
 const REELS = [
@@ -120,10 +120,10 @@ function loadReel(reel: string): {
 
 /**
  * Converts stored Studio groups (`[count, text, [[phrase, tone]]]`) to
- * Cutroom edit overrides (`[count, text, { highlight: { phrase: tone } }]`).
+ * Cutwright edit overrides (`[count, text, { highlight: { phrase: tone } }]`).
  *
  * @param groups - Stored groups of one segment.
- * @returns Cutroom caption override groups.
+ * @returns Cutwright caption override groups.
  */
 function toOverrides(groups: readonly StoredGroup[]): CaptionOverrideGroup[] {
   return groups.map((group): CaptionOverrideGroup => {
@@ -153,8 +153,8 @@ function requireReel(reel: string): void {
     .filter((path) => !existsSync(path));
   expect(
     missing,
-    `real fixtures for reel ${reel} are missing under CUTROOM_FIXTURES=${FIXTURES_ROOT}; ` +
-      `set CUTROOM_FIXTURES to the Studio checkout (see fixtures.manifest.yaml): ${missing.join(', ')}`,
+    `real fixtures for reel ${reel} are missing under CUTWRIGHT_FIXTURES=${FIXTURES_ROOT}; ` +
+      `set CUTWRIGHT_FIXTURES to the Studio checkout (see fixtures.manifest.yaml): ${missing.join(', ')}`,
   ).toEqual([]);
 }
 

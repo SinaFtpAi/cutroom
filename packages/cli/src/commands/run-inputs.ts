@@ -9,10 +9,10 @@ import {
   finding,
   sourceAssetKey,
   sourceAudioAssetKey,
-} from '@cutroom/core';
-import type { Asset, Finding, Plan } from '@cutroom/core';
-import { hashFileSha256 } from '@cutroom/nodes';
-import type { Edit } from '@cutroom/schema';
+} from '@cutwright/core';
+import type { Asset, Finding, Plan } from '@cutwright/core';
+import { hashFileSha256 } from '@cutwright/nodes';
+import type { Edit } from '@cutwright/schema';
 
 import { DUMMY_HEAD_TRACK_JSON, FILE_IO_CODE, PATH_NOT_FOUND_CODE } from './run-shared.js';
 
@@ -103,8 +103,8 @@ export async function prepareRunInputs(options: {
       };
       externalHashes[audioKey] = hashed.sha256;
     }
-    const headTrackPath = join(editDir, '.cutroom', 'head-track.json');
-    await mkdir(join(editDir, '.cutroom'), { recursive: true });
+    const headTrackPath = join(editDir, '.cutwright', 'head-track.json');
+    await mkdir(join(editDir, '.cutwright'), { recursive: true });
     // Never overwrite an existing head-track file (fix round, finding
     // 7): a real track a user or a future node placed there must
     // survive every run; the centre dummy is only a first-run stand-in.
@@ -198,7 +198,7 @@ export async function prepareRunInputs(options: {
       findings: [
         finding(FILE_IO_CODE, {
           message: `Could not read or hash the run inputs under ${editDir}: ${detail}`,
-          hint: 'Check the source footage is readable and the .cutroom folder is writable, then run again.',
+          hint: 'Check the source footage is readable and the .cutwright folder is writable, then run again.',
           location: { file: editDir },
           data: { path: editDir },
         }),

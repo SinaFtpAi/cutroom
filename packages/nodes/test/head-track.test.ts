@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
-import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutroom/core';
-import { CutroomError } from '@cutroom/core';
-import type { MediaProbe } from '@cutroom/media';
+import type { BridgeResponse, RunBridgeOptions } from '@cutwright/bridge';
+import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutwright/core';
+import { CutwrightError } from '@cutwright/core';
+import type { MediaProbe } from '@cutwright/media';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type {
@@ -49,7 +49,7 @@ const fakeLocks: Locks = {
 let tempDirectory = '';
 
 beforeEach(() => {
-  tempDirectory = mkdtempSync(join(tmpdir(), 'cutroom-head-track-'));
+  tempDirectory = mkdtempSync(join(tmpdir(), 'cutwright-head-track-'));
 });
 
 afterEach(() => {
@@ -196,21 +196,21 @@ function headResponse(options: RunBridgeOptions, body: string): BridgeResponse {
 }
 
 /**
- * Runs a promise expected to reject and returns its CutroomError.
+ * Runs a promise expected to reject and returns its CutwrightError.
  *
  * @param promise - Node execution expected to fail.
- * @returns The CutroomError the execution threw.
+ * @returns The CutwrightError the execution threw.
  */
-async function captureCutroomError(promise: Promise<unknown>): Promise<CutroomError> {
+async function captureCutwrightError(promise: Promise<unknown>): Promise<CutwrightError> {
   let caught: unknown = null;
   try {
     await promise;
   } catch (error) {
     caught = error;
   }
-  expect(caught).toBeInstanceOf(CutroomError);
-  if (!(caught instanceof CutroomError)) {
-    throw new Error('Expected the node execution to throw a CutroomError.');
+  expect(caught).toBeInstanceOf(CutwrightError);
+  if (!(caught instanceof CutwrightError)) {
+    throw new Error('Expected the node execution to throw a CutwrightError.');
   }
   return caught;
 }
@@ -317,9 +317,9 @@ describe('assertHeadFrameCount', () => {
     } catch (error) {
       caught = error;
     }
-    expect(caught).toBeInstanceOf(CutroomError);
-    expect((caught as CutroomError).finding.code).toBe('CR-E3501');
-    expect((caught as CutroomError).finding.data).toMatchObject({
+    expect(caught).toBeInstanceOf(CutwrightError);
+    expect((caught as CutwrightError).finding.code).toBe('CR-E3501');
+    expect((caught as CutwrightError).finding.data).toMatchObject({
       expectedFrames: 3,
       actualFrames: 2,
     });
@@ -439,7 +439,7 @@ describe('createHeadTrackNode', () => {
     const node = createHeadTrackNode(runner);
     const { context } = fakeContext(HeadTrackParamsSchema.parse({}), { video: input });
 
-    const error = await captureCutroomError(node.execute(context));
+    const error = await captureCutwrightError(node.execute(context));
 
     expect(error.finding.code).toBe('CR-E3501');
   }, 60_000);
@@ -451,7 +451,7 @@ describe('createHeadTrackNode', () => {
     const node = createHeadTrackNode(runner, probeReporting(0));
     const { context } = fakeContext(HeadTrackParamsSchema.parse({}), { video: input });
 
-    const error = await captureCutroomError(node.execute(context));
+    const error = await captureCutwrightError(node.execute(context));
 
     expect(error.finding.code).toBe('CR-E2110');
     expect(error.finding.data).toMatchObject({ reason: 'invalid-head-document' });
@@ -460,7 +460,7 @@ describe('createHeadTrackNode', () => {
   it('fails with CR-E2110 when no video is wired', async () => {
     const node = createHeadTrackNode(() => Promise.reject(new Error('must not run')));
     const { context } = fakeContext(HeadTrackParamsSchema.parse({}), {});
-    const error = await captureCutroomError(node.execute(context));
+    const error = await captureCutwrightError(node.execute(context));
     expect(error.finding.code).toBe('CR-E2110');
   });
 
@@ -470,7 +470,7 @@ describe('createHeadTrackNode', () => {
       code: 'CR-E2111',
       severity: 'error',
       message: 'The model file is missing.',
-      hint: 'Run cutroom doctor --fix.',
+      hint: 'Run cutwright doctor --fix.',
     };
     const node = createHeadTrackNode(
       () =>
@@ -486,7 +486,7 @@ describe('createHeadTrackNode', () => {
     );
     const { context, findings } = fakeContext(HeadTrackParamsSchema.parse({}), { video: input });
 
-    const error = await captureCutroomError(node.execute(context));
+    const error = await captureCutwrightError(node.execute(context));
 
     expect(findings).toContainEqual(toolFinding);
     expect(error.finding.code).toBe('CR-E2111');

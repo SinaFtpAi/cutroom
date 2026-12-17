@@ -5,7 +5,7 @@ import { link, mkdir, open, readFile, rename, rm, unlink, writeFile } from 'node
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 import { z } from 'zod';
 
 /**
@@ -18,14 +18,14 @@ import { z } from 'zod';
  * fixed startup timeout.
  */
 
-/** State file of the managed picks server, under the reel's `.cutroom/` folder. */
+/** State file of the managed picks server, under the reel's `.cutwright/` folder. */
 export const PICKS_SERVER_STATE_FILE = 'picks-server.json';
 
 /** Ownership lock file of the managed picks server, beside the state file. */
 export const PICKS_SERVER_LOCK_FILE = 'picks-server.lock';
 
 /** Environment variable carrying the startup owner's instance id to the serve child. */
-export const PICKS_SERVER_INSTANCE_ENV = 'CUTROOM_PICKS_INSTANCE_ID';
+export const PICKS_SERVER_INSTANCE_ENV = 'CUTWRIGHT_PICKS_INSTANCE_ID';
 
 /** Finding code for a file that cannot be read or written. */
 const FILE_PROBLEM_CODE = 'CR-E8004';
@@ -148,7 +148,7 @@ export function defaultIsProcessAlive(pid: number): boolean {
  * @returns The state, or undefined when missing or malformed.
  */
 export function readPicksServerState(reelDir: string): PicksServerState | undefined {
-  const statePath = join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE);
+  const statePath = join(reelDir, '.cutwright', PICKS_SERVER_STATE_FILE);
   let parsed: unknown;
   try {
     parsed = JSON.parse(readFileSync(statePath, 'utf8')) as unknown;
@@ -182,7 +182,7 @@ export function readPicksServerState(reelDir: string): PicksServerState | undefi
 
 /**
  * Writes the managed server state file atomically (temp sibling,
- * fsynced, then renamed), creating the `.cutroom` folder when needed.
+ * fsynced, then renamed), creating the `.cutwright` folder when needed.
  *
  * @param reelDir - Reel folder.
  * @param state - The state to record.
@@ -191,7 +191,7 @@ export async function writePicksServerState(
   reelDir: string,
   state: PicksServerState,
 ): Promise<void> {
-  const statePath = join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE);
+  const statePath = join(reelDir, '.cutwright', PICKS_SERVER_STATE_FILE);
   const directory = dirname(statePath);
   const tempPath = join(directory, `.picks-server-${randomUUID()}.tmp`);
   try {
@@ -214,10 +214,10 @@ export async function writePicksServerState(
     // No temp file survives a failed write, and the failure surfaces
     // as the registered file code with the state path named.
     await rm(tempPath, { force: true }).catch(() => undefined);
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(FILE_PROBLEM_CODE, {
         message: `The picks server state ${statePath} could not be written.`,
-        hint: 'Check that the reel folder is writable and has enough free space, then run cutroom picks --open again.',
+        hint: 'Check that the reel folder is writable and has enough free space, then run cutwright picks --open again.',
         location: { file: statePath },
         data: {
           path: statePath,
@@ -246,14 +246,14 @@ export async function removePicksServerState(
 ): Promise<void> {
   const current = readPicksServerState(reelDir);
   if (current?.pid === pid && (instanceId === undefined || current.instanceId === instanceId)) {
-    const statePath = join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE);
+    const statePath = join(reelDir, '.cutwright', PICKS_SERVER_STATE_FILE);
     try {
       await rm(statePath, { force: true });
     } catch (error) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(FILE_PROBLEM_CODE, {
           message: `The picks server state ${statePath} could not be removed.`,
-          hint: 'Check that the reel folder is writable, then run cutroom picks --open again.',
+          hint: 'Check that the reel folder is writable, then run cutwright picks --open again.',
           location: { file: statePath },
           data: {
             path: statePath,
@@ -286,10 +286,10 @@ const SERVER_LOCK_POLL_INTERVAL_MS = 25;
  * taken over only while a re-read still shows that same holder.
  * Release unlinks only while the file still carries this instance.
  *
- * @param reelDir - Reel folder holding `.cutroom/`.
+ * @param reelDir - Reel folder holding `.cutwright/`.
  * @param options - Instance id, cancellation signal, liveness and poll seams.
  * @returns The held lock, naming its instance id.
- * @throws {CutroomError} `CR-E8004` when the wait is aborted or the
+ * @throws {CutwrightError} `CR-E8004` when the wait is aborted or the
  *   lock file cannot be created or removed.
  */
 export async function acquirePicksServerLock(
@@ -304,13 +304,13 @@ export async function acquirePicksServerLock(
   const instanceId = options.instanceId ?? randomUUID();
   const isAlive = options.isProcessAlive ?? defaultIsProcessAlive;
   const pollIntervalMs = options.pollIntervalMs ?? SERVER_LOCK_POLL_INTERVAL_MS;
-  const lockPath = join(reelDir, '.cutroom', PICKS_SERVER_LOCK_FILE);
+  const lockPath = join(reelDir, '.cutwright', PICKS_SERVER_LOCK_FILE);
   const holderRecord = `${JSON.stringify({ pid: process.pid, instanceId })}\n`;
-  const lockIoError = (message: string, cause?: unknown): CutroomError =>
-    new CutroomError(
+  const lockIoError = (message: string, cause?: unknown): CutwrightError =>
+    new CutwrightError(
       finding(FILE_PROBLEM_CODE, {
         message,
-        hint: 'Check that the reel folder is writable, then run cutroom picks --open again.',
+        hint: 'Check that the reel folder is writable, then run cutwright picks --open again.',
         location: { file: lockPath },
         data: { path: lockPath, instanceId },
       }),
@@ -430,7 +430,7 @@ export async function hashTakesDocumentFile(takesPath: string): Promise<string> 
  *
  * @param options - Reel folder, child pid, log path and liveness check.
  * @returns The recorded ready state.
- * @throws {CutroomError} When the child exits before recording a ready state.
+ * @throws {CutwrightError} When the child exits before recording a ready state.
  */
 export async function waitForManagedPicksServer(options: {
   reelDir: string;
@@ -452,10 +452,10 @@ export async function waitForManagedPicksServer(options: {
       return state;
     }
     if (!options.isChildAlive()) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(SERVER_START_CODE, {
           message: 'The picks server could not start.',
-          hint: `Read ${options.logPath} for the server error, fix it, then run cutroom picks --open again.`,
+          hint: `Read ${options.logPath} for the server error, fix it, then run cutwright picks --open again.`,
           data: { logPath: options.logPath, pid: options.childPid },
         }),
       );
@@ -470,20 +470,20 @@ export async function waitForManagedPicksServer(options: {
  * Injectable seams of {@link spawnManagedPicksServer}.
  */
 export interface PicksServerSpawnDeps {
-  /** Serve entry to spawn; defaults to `bin/cutroom-picks-serve` beside this package. */
+  /** Serve entry to spawn; defaults to `bin/cutwright-picks-serve` beside this package. */
   binPath?: string;
 }
 
 /**
  * The default managed-server starter: spawns the non-CLI serve entry
- * (`bin/cutroom-picks-serve`) detached, its output going to
- * `.cutroom/picks-server.log`, then waits while the child is alive
+ * (`bin/cutwright-picks-serve`) detached, its output going to
+ * `.cutwright/picks-server.log`, then waits while the child is alive
  * for its ready state.
  *
  * @param request - Takes document and reel folder to serve.
  * @param deps - Spawn seams (tests point the bin at a missing path).
  * @returns The recorded server state.
- * @throws {CutroomError} `CR-E8004` when the log folder or file cannot
+ * @throws {CutwrightError} `CR-E8004` when the log folder or file cannot
  *   be opened; otherwise when the child exits before recording state.
  */
 export async function spawnManagedPicksServer(
@@ -492,18 +492,18 @@ export async function spawnManagedPicksServer(
 ): Promise<PicksServerState> {
   const binPath =
     deps.binPath ??
-    join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'cutroom-picks-serve');
-  const logDir = join(request.reelDir, '.cutroom');
+    join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'bin', 'cutwright-picks-serve');
+  const logDir = join(request.reelDir, '.cutwright');
   const logPath = join(logDir, 'picks-server.log');
   let logFd: number;
   try {
     mkdirSync(logDir, { recursive: true });
     logFd = openSync(logPath, 'a');
   } catch (error) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(FILE_PROBLEM_CODE, {
         message: `The picks server log ${logPath} could not be opened.`,
-        hint: 'Check that the reel folder is writable and has enough free space, then run cutroom picks --open again.',
+        hint: 'Check that the reel folder is writable and has enough free space, then run cutwright picks --open again.',
         location: { file: logPath },
         data: {
           path: logPath,

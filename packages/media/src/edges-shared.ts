@@ -226,7 +226,7 @@ export function kitDecayWindow(
  * @param levelsDb - Whole-file window levels, when measured.
  * @param windowSeconds - Requested window length in seconds.
  * @returns The window length the walks use.
- * @throws {CutroomError} `CR-E3003` for a non-positive window.
+ * @throws {CutwrightError} `CR-E3003` for a non-positive window.
  */
 export function resolveLevelWindowSeconds(
   levelsDb: readonly (number | null)[] | undefined,
@@ -267,6 +267,6 @@ export function resolveLevelWindowSeconds(
  * @param options - Lead override and level windows; defaults to
  *   {@link EDGE_LEAD_SECONDS} and the span fallback.
  * @returns One planned edge pair per choice, in input order.
- * @throws {CutroomError} `CR-E3003` for an invalid range, word,
+ * @throws {CutwrightError} `CR-E3003` for an invalid range, word,
  *   duration, lead or level window.
  */

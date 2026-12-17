@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ScriptLine } from '@cutroom/schema';
+import type { ScriptLine } from '@cutwright/schema';
 
 import { ApiError } from '../src/api/client.js';
 import type { FetchLike } from '../src/api/client.js';
@@ -41,7 +41,7 @@ import {
 /**
  * The script station (task P10.05, F-111): the message catalogue
  * parity, the Persian rules checked as you type (C8, finding codes
- * CR-E5201 and CR-E5202 of `@cutroom/text`), the transcript beside
+ * CR-E5201 and CR-E5202 of `@cutwright/text`), the transcript beside
  * the script with mismatched words marked, the read sheet paging
  * and offline cache, the editor line helpers, and the script API
  * client boundary. The rendered editor, read sheet and transcript

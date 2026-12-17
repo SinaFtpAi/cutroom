@@ -6,9 +6,9 @@ Status: accepted. Date: 2026-12-14. Decision record for task P5.00
 
 ## Context
 
-Cutroom renders graphics with HyperFrames as a devDependency of
-`@cutroom/render`, exact-pinned since P0.05. D-47 (2026-12-13) says
-Cutroom uses the latest stable HyperFrames and moves the pin before any
+Cutwright renders graphics with HyperFrames as a devDependency of
+`@cutwright/render`, exact-pinned since P0.05. D-47 (2026-12-13) says
+Cutwright uses the latest stable HyperFrames and moves the pin before any
 graphics work lands on it. The existing pin was 0.10.27 (2026-12-09).
 On 2026-12-13 the latest stable (`latest` dist-tag, never a
 pre-release) was 0.10.42, published 2026-12-13. The task text named
@@ -36,7 +36,7 @@ frames, 1 worker, CPU software browser, Linux headless):
   Chrome build is identical (chrome-headless-shell
   linux-158.0.8127.107), so this is the closest cross-version frame
   match measured so far (P0.05 measured 45 dB against 0.8.93).
-- `cutroom doctor` passes with the new pin installed.
+- `cutwright doctor` passes with the new pin installed.
 - The CLI command table is unchanged (57 commands; diff: only the
   version line and the snapshot description), and
   `scripts/parity/hyperframes-commands.mjs` passes against it.
@@ -46,10 +46,10 @@ frames, 1 worker, CPU software browser, Linux headless):
 
 ## Consequences
 
-Breaking changes in 0.10.28 to 0.10.42 that Cutroom must know about:
+Breaking changes in 0.10.28 to 0.10.42 that Cutwright must know about:
 
 - 0.10.31 moved `@hyperframes/parsers/timeline-lanes-html` to
-  `@hyperframes/core/timeline-lanes-html`. Cutroom imports neither
+  `@hyperframes/core/timeline-lanes-html`. Cutwright imports neither
   subpath, so nothing to change; recorded here so a later import uses
   the new path.
 - New `check` and `lint` warnings will reach blocks and layer
@@ -60,10 +60,10 @@ Breaking changes in 0.10.28 to 0.10.42 that Cutroom must know about:
   compositions. `blocks lint` and `blocks check` map these to
   findings (P5.14, P5.09); each is listed in `plan/parity.md`.
 - From 0.10.41, render and doctor fail on Linux with no fonts instead
-  of rendering blank text. Cutroom renders only with workspace-local
+  of rendering blank text. Cutwright renders only with workspace-local
   fonts, so this turns a silent wrong render into a clear failure.
 - From 0.10.42, `doctor --json` reports local render readiness. A
-  candidate input for `cutroom doctor`, not adopted here.
+  candidate input for `cutwright doctor`, not adopted here.
 
 Standing consequences of D-47: at every phase gate the root runs
 `hyperframes upgrade --check --json`; when a newer stable exists, a

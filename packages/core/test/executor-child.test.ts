@@ -20,7 +20,7 @@ import {
  * `first-done` when its fast first node finishes, and waits for the
  * `resume` trigger file before letting the slow node complete.
  */
-const childHarnessDirectory = process.env.CUTROOM_KILL_CHILD_DIR ?? '';
+const childHarnessDirectory = process.env.CUTWRIGHT_KILL_CHILD_DIR ?? '';
 
 /** Whether this process is the kill-test child instead of the normal suite. */
 const isKillChild = childHarnessDirectory !== '';
@@ -200,7 +200,7 @@ describe.skipIf(!isKillChild)('executor kill-test child', () => {
     expect(readFileSync(join(workDirectory, 'first-video.bin'), 'utf8')).toBe('fast-video');
     expect(readFileSync(join(workDirectory, 'second-video.bin'), 'utf8')).toBe('slow-video');
     const stateText = readFileSync(
-      join(editDirectory, '.cutroom', 'runs', 'kill-run', 'state.json'),
+      join(editDirectory, '.cutwright', 'runs', 'kill-run', 'state.json'),
       'utf8',
     );
     const state = JSON.parse(stateText) as {

@@ -1,6 +1,6 @@
 """Bridge request/response models for the grade operation (task P4.05).
 
-Split out of ``cutroom_node.py`` (review P4.05 finding 10) so the
+Split out of ``cutwright_node.py`` (review P4.05 finding 10) so the
 dispatch file stays within the size guideline. The models are the
 wire contract the bridge contract test compares against the TS
 node's zod schema, so their field names, aliases and defaults must
@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from cutroom_py.protocol import Finding
+from cutwright_py.protocol import Finding
 
 __all__ = [
     "GradeRequest",

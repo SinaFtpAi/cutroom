@@ -1,13 +1,13 @@
 # openverse: openly licensed sound for the edits
 
-A Cutroom Python bridge tool that searches Openverse's audio catalogue and
+A Cutwright Python bridge tool that searches Openverse's audio catalogue and
 downloads one recording with its source record and credit line. No API key.
-It is the bridge side of `cutroom sound search` and `cutroom sound fetch`
+It is the bridge side of `cutwright sound search` and `cutwright sound fetch`
 (task P6.10), ported from the old Studio `system/tools/openverse`.
 
 ## Operations
 
-Run through the bridge (`python -m openverse.cutroom_node <operation>`):
+Run through the bridge (`python -m openverse.cutwright_node <operation>`):
 
 - `search` params: `query`, `licences` (default `["cc0", "by"]`), `limit`
   (default 10, at most 20), optional `minDurationSeconds`,
@@ -41,7 +41,7 @@ failures are `CR-E2130`; an unknown id is `CR-E2132`.
 - `src/openverse/filters.py`: duration and tag filters.
   `src/openverse/download.py`: licence gate, file names, saving.
   `src/openverse/credits.py`: the credits file lines.
-- `src/openverse/cutroom_node.py`: the bridge operations.
+- `src/openverse/cutwright_node.py`: the bridge operations.
 
 ## Licences
 

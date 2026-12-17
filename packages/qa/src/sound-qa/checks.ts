@@ -6,8 +6,8 @@ import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 
 import { LOCAL_MEDIA_PROTOCOLS } from '../media-runner.js';
 import type { MediaCommandOptions } from '../media-runner.js';
@@ -41,7 +41,7 @@ import type {
  * @param runner - Command runner.
  * @param options - Signal and memory cap.
  * @returns Decoded stereo samples.
- * @throws {CutroomError} CR-E2001 when FFmpeg fails or the file has no samples.
+ * @throws {CutwrightError} CR-E2001 when FFmpeg fails or the file has no samples.
  */
 async function decodeAudioFile(
   filePath: string,
@@ -216,7 +216,7 @@ function qualityFinding(
  *
  * @param options - Paths, chain declaration, thresholds and runner seam.
  * @returns The complete report and every registered finding.
- * @throws {CutroomError} CR-E2001 when an input or FFmpeg decode fails.
+ * @throws {CutwrightError} CR-E2001 when an input or FFmpeg decode fails.
  */
 export async function checkSoundQa(options: SoundQaOptions): Promise<SoundQaResult> {
   const thresholds = resolveSoundQaThresholds(options.thresholds);
@@ -237,7 +237,7 @@ export async function checkSoundQa(options: SoundQaOptions): Promise<SoundQaResu
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   };
   const ownsScratch = options.scratchDir === undefined;
-  const scratchDir = options.scratchDir ?? (await mkdtemp(join(tmpdir(), 'cutroom-sound-qa-')));
+  const scratchDir = options.scratchDir ?? (await mkdtemp(join(tmpdir(), 'cutwright-sound-qa-')));
   const findings: Finding[] = [...chainAudit.findings];
   try {
     await mkdir(scratchDir, { recursive: true });

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -26,12 +26,12 @@ import type { MusicParams } from '../src/music.js';
  * track bytes are hash-pinned below: it is not yet listed in
  * `fixtures.manifest.yaml` RW-4, so a substituted file must fail
  * here instead of silently changing the acceptance evidence.
- * Outputs land under `~/.cache/cutroom/real/music/`; fixtures are never
+ * Outputs land under `~/.cache/cutwright/real/music/`; fixtures are never
  * copied into the repo.
  */
 
-/** Fixtures root: `$CUTROOM_FIXTURES`, defaulting to the studio checkout. */
-const fixturesRoot = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+/** Fixtures root: `$CUTWRIGHT_FIXTURES`, defaulting to the studio checkout. */
+const fixturesRoot = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 /** Reel 06 folder under the fixtures root (RW-4). */
 const reel06Dir = join(fixturesRoot, 'creators/sina/reels/06-sqlite-postgres');
 /** The track the kit bed was looped from. */
@@ -45,7 +45,7 @@ const EXPECTED_SOURCE_BYTES = 3439012;
 /** Kit reel length in seconds the stretched case targets (`edit/music.py` total). */
 const STRETCHED_DURATION_SECONDS = 93.8;
 /** Cache folder for real-test outputs. */
-const realCacheDir = join(homedir(), '.cache/cutroom/real/music');
+const realCacheDir = join(homedir(), '.cache/cutwright/real/music');
 /** Recorded kit beat period in seconds (`edit/music.py` PERIOD). */
 const RECORDED_PERIOD_SECONDS = 0.39474;
 /** Recorded kit time of beat 0 in seconds (`edit/music.py` T0). */

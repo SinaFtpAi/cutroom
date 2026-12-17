@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { NOTE_TOPICS } from '@cutroom/schema';
-import type { NoteInput, NoteTopic } from '@cutroom/schema';
+import { NOTE_TOPICS } from '@cutwright/schema';
+import type { NoteInput, NoteTopic } from '@cutwright/schema';
 
 import { formatNumber } from '../i18n/messages.js';
 import type { AppLanguage } from '../i18n/messages.js';

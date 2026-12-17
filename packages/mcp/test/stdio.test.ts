@@ -31,7 +31,7 @@ function envelopeOf(result: Awaited<ReturnType<Client['callTool']>>): Record<str
 
 /**
  * Waits until a pid no longer exists, so the test can prove the spawned
- * `cutroom mcp` process exited after the client closed instead of
+ * `cutwright mcp` process exited after the client closed instead of
  * merely stopping answering.
  *
  * @param pid - Process identifier to watch.
@@ -53,10 +53,10 @@ async function waitForExit(pid: number, timeoutMs: number): Promise<boolean> {
   return false;
 }
 
-describe('@cutroom/mcp stdio transport', () => {
-  it('speaks JSON-RPC over bin/cutroom mcp and leaves stdout protocol-clean', async () => {
+describe('@cutwright/mcp stdio transport', () => {
+  it('speaks JSON-RPC over bin/cutwright mcp and leaves stdout protocol-clean', async () => {
     const transport = new StdioClientTransport({
-      command: join(repoRoot, 'packages', 'cli', 'bin', 'cutroom'),
+      command: join(repoRoot, 'packages', 'cli', 'bin', 'cutwright'),
       args: ['mcp', '--edit', join(repoRoot, 'examples', 'story-min')],
       cwd: repoRoot,
       stderr: 'pipe',

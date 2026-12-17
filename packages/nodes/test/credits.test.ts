@@ -3,8 +3,8 @@ import { mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Finding, Logger, Locks, NodeContext } from '@cutroom/core';
-import { CutroomError } from '@cutroom/core';
+import type { Finding, Logger, Locks, NodeContext } from '@cutwright/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
@@ -58,7 +58,7 @@ const CLICK_RECORD: AssetSourceParams = {
 let tempDirectory = '';
 
 beforeEach(() => {
-  tempDirectory = mkdtempSync(join(tmpdir(), 'cutroom-credits-'));
+  tempDirectory = mkdtempSync(join(tmpdir(), 'cutwright-credits-'));
 });
 
 afterEach(() => {
@@ -108,16 +108,16 @@ async function fakeContext(
 }
 
 /**
- * Runs a closure expected to throw a `CutroomError` and returns it.
+ * Runs a closure expected to throw a `CutwrightError` and returns it.
  *
  * @param run - Call expected to throw, or the rejected promise.
  * @returns The thrown error.
  */
-async function thrownError(run: (() => unknown) | Promise<unknown>): Promise<CutroomError> {
+async function thrownError(run: (() => unknown) | Promise<unknown>): Promise<CutwrightError> {
   try {
     await (typeof run === 'function' ? run() : run);
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error;
     }
     throw error;
@@ -191,7 +191,7 @@ describe('checkAssetSources', () => {
     expect(findings[0]?.code).toBe('CR-E7006');
     expect(findings[0]?.message).toContain('sound/sfx/click-soft.mp3');
     expect(findings[0]?.hint).toContain('asset_sources');
-    expect(findings[0]?.hint).toContain('cutroom sound fetch');
+    expect(findings[0]?.hint).toContain('cutwright sound fetch');
   });
 
   it('fails a record that omits licence, author or credit for its licence', () => {

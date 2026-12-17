@@ -8,12 +8,12 @@ import {
   AUDIO_CHAIN_MIN_LIMITER,
   AUDIO_CHAIN_MIN_LUFS,
   AUDIO_CHAIN_MIN_TRUE_PEAK_DB,
-  CutroomError,
+  CutwrightError,
   finding,
   frameToSeconds,
   toFrame,
-} from '@cutroom/core';
-import type { Asset, NodeContext, NodeKind, Rate } from '@cutroom/core';
+} from '@cutwright/core';
+import type { Asset, NodeContext, NodeKind, Rate } from '@cutwright/core';
 import {
   alimiter,
   aresample,
@@ -22,8 +22,8 @@ import {
   parseLoudnormMeasurement,
   probeMedia,
   run,
-} from '@cutroom/media';
-import type { LoudnormMeasurement, MediaProbe } from '@cutroom/media';
+} from '@cutwright/media';
+import type { LoudnormMeasurement, MediaProbe } from '@cutwright/media';
 import { z } from 'zod';
 
 import { DURATION_DECIMALS, hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
@@ -100,7 +100,7 @@ const MASTER_SAMPLE_RATE_HZ = 48000;
  * true-peak ceiling (dBTP), optional linear limiter ceiling and
  * loudness range (LU). The shape mirrors the `sound.master` preset
  * block the compiler emits for `loudness` (`lufs`, `truePeakDb`,
- * `limiter`), with the bounds imported from `@cutroom/core` so node
+ * `limiter`), with the bounds imported from `@cutwright/core` so node
  * schema and compiler share one spelling (the `audio-chain`
  * precedent, task P3.08 review finding 9). The defaults match the base
  * preset master (-14 LUFS, -1.5 dBTP, LRA 11).
@@ -220,8 +220,8 @@ function loudnessFailure(
   message: string,
   hint: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding(code, { message, hint, data }));
+): CutwrightError {
+  return new CutwrightError(finding(code, { message, hint, data }));
 }
 
 /**
@@ -276,7 +276,7 @@ function loudnormTarget(params: LoudnessParams): {
  *
  * @param options - Input, params and limiter choice.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} CR-E3003 for a loudness target outside
+ * @throws {CutwrightError} CR-E3003 for a loudness target outside
  *   ffmpeg's ranges (from the loudnorm builder).
  */
 export function buildLoudnessMeasureArgs(options: BuildLoudnessMeasureArgsOptions): string[] {
@@ -315,7 +315,7 @@ export function buildLoudnessMeasureArgs(options: BuildLoudnessMeasureArgsOption
  *
  * @param options - Input, output, params, probed streams and measurement.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} CR-E3003 for a measurement or target outside
+ * @throws {CutwrightError} CR-E3003 for a measurement or target outside
  *   ffmpeg's ranges (from the loudnorm builder).
  */
 export function buildLoudnessArgs(options: BuildLoudnessArgsOptions): string[] {
@@ -378,7 +378,7 @@ export function buildLoudnessArgs(options: BuildLoudnessArgsOptions): string[] {
  * encode cannot disagree, so tests drive this guard directly.
  *
  * @param options - Output, source, expectation and the probed output.
- * @throws {CutroomError} CR-E3101 when frames or audio disagree.
+ * @throws {CutwrightError} CR-E3101 when frames or audio disagree.
  */
 export function assertLoudnessOutput(options: AssertLoudnessOutputOptions): void {
   if (options.outputProbe.video !== null) {
@@ -430,7 +430,7 @@ export function assertLoudnessOutput(options: AssertLoudnessOutputOptions): void
  * @param trimDb - Gain change in decibels (negative).
  * @param hasVideo - True when the file carries a picture to copy.
  * @param signal - Cancellation signal forwarded to the runner.
- * @throws {CutroomError} CR-E3003 when the trim is not a finite
+ * @throws {CutwrightError} CR-E3003 when the trim is not a finite
  *   negative gain in the sane -96 to 0 dB band.
  */
 export async function applyTruePeakTrim(
@@ -449,7 +449,7 @@ export async function applyTruePeakTrim(
     );
   }
   // The volume text is built locally from the validated number
-  // because `@cutroom/media` has no volume builder yet (the `sfx`
+  // because `@cutwright/media` has no volume builder yet (the `sfx`
   // and `mix` nodes note the same gap).
   const trimText = String(Number(trimDb.toFixed(DURATION_DECIMALS)));
   const args: string[] = ['-hide_banner', '-loglevel', 'error', '-y', '-i', inputPath];
@@ -478,7 +478,7 @@ export async function applyTruePeakTrim(
  *
  * @param reportPath - Final report path under the node tmpDir.
  * @param report - Measured report values.
- * @throws {CutroomError} CR-E4303 when the report cannot be written.
+ * @throws {CutwrightError} CR-E4303 when the report cannot be written.
  */
 async function writeLoudnessReport(reportPath: string, report: LoudnessReport): Promise<void> {
   const tempPath = tempSiblingPath(reportPath);
@@ -487,7 +487,7 @@ async function writeLoudnessReport(reportPath: string, report: LoudnessReport): 
     await rename(tempPath, reportPath);
   } catch (error) {
     await rm(tempPath, { force: true }).catch(() => undefined);
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E4303', {
         message: `Could not write the loudness report file: ${reportPath}.`,
         hint: 'Check that the output directory exists, is writable and has enough free space.',
@@ -676,10 +676,10 @@ export function createLoudnessNode(): NodeKind<LoudnessParams, { report: 'json';
         await rm(tempPath, { force: true }).catch(() => undefined);
         await rm(outputPath, { force: true }).catch(() => undefined);
         await rm(reportPath, { force: true }).catch(() => undefined);
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           throw error;
         }
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not write the loudness output file: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',
@@ -698,7 +698,7 @@ export function createLoudnessNode(): NodeKind<LoudnessParams, { report: 'json';
         ({ sha256, bytes } = await hashFileSha256(outputPath));
         ({ sha256: reportSha256, bytes: reportBytes } = await hashFileSha256(reportPath));
       } catch (error) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not read the finished loudness output: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',

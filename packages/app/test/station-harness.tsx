@@ -6,7 +6,7 @@ import { createStationApiClient } from '../src/station/api.js';
 import { nextStationAfter } from '../src/station/frame.js';
 import { StationFrame } from '../src/station/StationFrame.js';
 import type { StationSummary } from '../src/station/types.js';
-import type { Note } from '@cutroom/schema';
+import type { Note } from '@cutwright/schema';
 
 /**
  * Browser harness for the station frame journeys (task P10.03):

@@ -34,9 +34,9 @@
 .script-editor-label textarea {
   min-height: 3.5rem;
   font: inherit;
-  color: var(--cutroom-text);
-  background-color: var(--cutroom-surface);
-  border: 1px solid var(--cutroom-muted);
+  color: var(--cutwright-text);
+  background-color: var(--cutwright-surface);
+  border: 1px solid var(--cutwright-muted);
   border-radius: 0.375rem;
   padding: 0.5rem;
 }
@@ -48,7 +48,7 @@
 }
 
 .script-line-empty {
-  color: var(--cutroom-danger);
+  color: var(--cutwright-danger);
 }
 
 .script-save-row {
@@ -70,8 +70,8 @@
 }
 
 .script-diff-line mark {
-  background-color: var(--cutroom-surface);
-  color: var(--cutroom-danger);
+  background-color: var(--cutwright-surface);
+  color: var(--cutwright-danger);
   border-radius: 0.25rem;
   padding-inline: 0.15rem;
 }

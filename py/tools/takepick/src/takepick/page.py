@@ -53,9 +53,7 @@ class PageWriter:
             manifest: The manifest to embed.
             path: The picks.html file to write. Its folder must exist.
         """
-        data = json.dumps(manifest.to_json(), ensure_ascii=False).replace(
-            "<", LESS_THAN_ESCAPE
-        )
+        data = json.dumps(manifest.to_json(), ensure_ascii=False).replace("<", LESS_THAN_ESCAPE)
         page = PAGE_TEMPLATE.format(
             title=html.escape(manifest.title),
             intro=html.escape(manifest.intro),

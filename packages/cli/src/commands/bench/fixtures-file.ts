@@ -1,10 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
-import { BENCH_DATA_CODE, finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import { BenchFixturesFileSchema, loadYaml, loadYamlWithSchema } from '@cutroom/schema';
-import type { BenchFixturesFile } from '@cutroom/schema';
+import { BENCH_DATA_CODE, finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import { BenchFixturesFileSchema, loadYaml, loadYamlWithSchema } from '@cutwright/schema';
+import type { BenchFixturesFile } from '@cutwright/schema';
 import { z } from 'zod';
 
 /**
@@ -15,7 +15,7 @@ import { z } from 'zod';
 
 /**
  * Resolves the fixtures root: an explicit option, then
- * `CUTROOM_FIXTURES`, then the default recorded in
+ * `CUTWRIGHT_FIXTURES`, then the default recorded in
  * `fixtures.manifest.yaml` at the repo root.
  *
  * @param repoRoot - Repo root holding the manifest.
@@ -31,8 +31,8 @@ export async function resolveFixturesRoot(
   if (explicitRoot !== undefined) {
     return resolve(explicitRoot);
   }
-  if (env.CUTROOM_FIXTURES !== undefined && env.CUTROOM_FIXTURES !== '') {
-    return resolve(env.CUTROOM_FIXTURES);
+  if (env.CUTWRIGHT_FIXTURES !== undefined && env.CUTWRIGHT_FIXTURES !== '') {
+    return resolve(env.CUTWRIGHT_FIXTURES);
   }
   try {
     const manifestText = await readFile(join(repoRoot, 'fixtures.manifest.yaml'), 'utf8');
@@ -145,7 +145,7 @@ export async function loadBenchFixturesFile(
       findings: [
         finding(BENCH_DATA_CODE, {
           message: 'Could not read bench/fixtures.yaml.',
-          hint: 'Run cutroom bench from a Cutroom checkout that has bench/fixtures.yaml.',
+          hint: 'Run cutwright bench from a Cutwright checkout that has bench/fixtures.yaml.',
           location: { file: 'bench/fixtures.yaml' },
         }),
       ],

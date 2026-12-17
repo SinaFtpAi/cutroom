@@ -1,12 +1,12 @@
-import { canonicalJson } from '@cutroom/core';
-import type { StationName } from '@cutroom/schema';
+import { canonicalJson } from '@cutwright/core';
+import type { StationName } from '@cutwright/schema';
 
 import { sha256Hex } from '../auth/service.js';
 import type { StationOutputHashes } from '../contracts/stations.js';
 
 /**
  * Canonical JSON is the frozen core serialiser
- * (`@cutroom/core`, `CR-E4501` for non-finite, undefined-array-item,
+ * (`@cutwright/core`, `CR-E4501` for non-finite, undefined-array-item,
  * bigint and circular values): re-exported under the station name so
  * existing imports keep working without a second implementation that
  * could let distinct specs collide on one hash.

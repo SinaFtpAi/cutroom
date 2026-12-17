@@ -4,17 +4,17 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { DatabaseConnection } from '@cutroom/db';
+import type { DatabaseConnection } from '@cutwright/db';
 
 import { PressureGate, Scheduler } from '../src/index.js';
 import { makeJobRow } from './fixtures.js';
 
 /**
- * Scheduler glue tests (P9.04, section 13). They mock the `@cutroom/db`
+ * Scheduler glue tests (P9.04, section 13). They mock the `@cutwright/db`
  * queue functions so each test pins exactly what the scheduler asks the
  * database to do: reclaim before claim, the pressure switch, owner and
  * clock forwarding, cancellation events and ETA persistence. The SQL
- * itself is covered by `@cutroom/db`'s own suites.
+ * itself is covered by `@cutwright/db`'s own suites.
  */
 const dbMocks = vi.hoisted(() => ({
   cancelJob: vi.fn(),
@@ -28,8 +28,8 @@ const dbMocks = vi.hoisted(() => ({
   setJobEtaSeconds: vi.fn(),
 }));
 
-vi.mock('@cutroom/db', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@cutroom/db')>();
+vi.mock('@cutwright/db', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@cutwright/db')>();
   return { ...actual, ...dbMocks };
 });
 
@@ -64,7 +64,7 @@ beforeEach(async () => {
   dbMocks.listQueuedJobs.mockResolvedValue([]);
   dbMocks.projectSlotSeconds.mockResolvedValue(new Map());
   dbMocks.setJobEtaSeconds.mockResolvedValue(true);
-  pressureRoot = await mkdtemp(join(tmpdir(), 'cutroom-scheduler-queue-'));
+  pressureRoot = await mkdtemp(join(tmpdir(), 'cutwright-scheduler-queue-'));
   const directory = join(pressureRoot, 'pressure');
   await mkdir(directory, { recursive: true });
   const idle = 'some avg10=0.00 avg60=0.00 avg300=0.00 total=0\n';

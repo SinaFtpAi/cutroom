@@ -1,8 +1,8 @@
 import { extname } from 'node:path';
 
-import { CutroomError, finding, frameToSeconds } from '@cutroom/core';
-import type { Frame, Rate } from '@cutroom/core';
-import { format as pixelFormat, isFourKInput, setpts } from '@cutroom/media';
+import { CutwrightError, finding, frameToSeconds } from '@cutwright/core';
+import type { Frame, Rate } from '@cutwright/core';
+import { format as pixelFormat, isFourKInput, setpts } from '@cutwright/media';
 
 /**
  * The compositor's pure graph builder (task P6.01, features F-45 and
@@ -258,8 +258,8 @@ function builderError(
   message: string,
   data: Record<string, unknown>,
   hint = 'Connect the composite inputs and layer files the builder needs, then run the node again.',
-): CutroomError {
-  return new CutroomError(
+): CutwrightError {
+  return new CutwrightError(
     finding('CR-E3003', {
       message,
       hint,
@@ -311,7 +311,7 @@ function layerRgbPlanes(input: string, output: string): string {
  *
  * @param options - Input paths, output path, ranges and stream shape.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} `CR-E3003` when no base path is given, a
+ * @throws {CutwrightError} `CR-E3003` when no base path is given, a
  *   behind layer is wired without the person matte, or a 4K base would
  *   decode more than one 4K stream in this pass (C9).
  */

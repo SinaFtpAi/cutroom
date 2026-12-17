@@ -1,5 +1,5 @@
-import { STATION_NAMES, defaultStationNames, resolveStationNames } from '@cutroom/schema';
-import type { Preset, ProjectRole, StationName } from '@cutroom/schema';
+import { STATION_NAMES, defaultStationNames, resolveStationNames } from '@cutwright/schema';
+import type { Preset, ProjectRole, StationName } from '@cutwright/schema';
 
 import type { FormatKind } from '../api/client.js';
 import { formatNumber } from '../i18n/messages.js';

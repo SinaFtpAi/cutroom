@@ -4,8 +4,8 @@ dist/
 coverage/
 playwright-report/
 test-results/
-.cutroom/
-.cutroom-agent/
+.cutwright/
+.cutwright-agent/
 tests/fixtures/media/out/
 
 # Lockfile: formatted by pnpm, never by Prettier

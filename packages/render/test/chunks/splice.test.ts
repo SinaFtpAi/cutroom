@@ -284,7 +284,7 @@ async function renderInto(
 }
 
 beforeAll(() => {
-  scratchDirectory = mkdtempSync(join(tmpdir(), 'cutroom-chunks-'));
+  scratchDirectory = mkdtempSync(join(tmpdir(), 'cutwright-chunks-'));
   sourcePath = join(scratchDirectory, 'reel-source.mp4');
   audioPath = join(scratchDirectory, 'mix.wav');
   runMediaTool('ffmpeg', [

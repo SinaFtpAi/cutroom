@@ -1,4 +1,4 @@
-# Cutroom quality bar
+# Cutwright quality bar
 
 "Like a strong company wrote it." This file turns that into rules a worker can follow and a reviewer can check.
 The kit rules apply on top (`rules/global/coding-standards.md`, `code-comments.md`, `technical-debt.md`,
@@ -13,7 +13,7 @@ The kit rules apply on top (`rules/global/coding-standards.md`, `code-comments.m
   no default exports, `import/no-cycle`, the package direction rule (`architecture.md` §2). Zero warnings.
 - Data crossing a boundary (file, CLI args, env, network, Python bridge, browser) is parsed with its zod schema at
   the boundary. Inside a package, types are trusted: no defensive re-validation.
-- Errors: throw only `CutroomError` with a registered finding code. Catch only where you can add context or
+- Errors: throw only `CutwrightError` with a registered finding code. Catch only where you can add context or
   recover; never swallow. Async work takes an `AbortSignal`.
 - No global state; no `process.exit` outside `packages/cli/src/main.ts`; no `console.log` outside the CLI renderer.
 - Files stay under about 300 lines; a function over about 50 lines needs a reason in its docstring.
@@ -33,7 +33,7 @@ The kit rules apply on top (`rules/global/coding-standards.md`, `code-comments.m
 
 ## 2. User experience rules (the "never feels problematic" bar)
 
-1. **Lint before work.** Anything wrong in a user file is reported by `cutroom lint` in under a second, all at once
+1. **Lint before work.** Anything wrong in a user file is reported by `cutwright lint` in under a second, all at once
    (not the first error only), sorted by file and line.
 2. **Every finding is actionable.** Message: what is wrong, in plain words. Hint: the exact fix
    ("Add `fps: 30` to `format` in presets/sina/reel.yaml" not "invalid config"). Location: file, line, column and key
@@ -46,7 +46,7 @@ The kit rules apply on top (`rules/global/coding-standards.md`, `code-comments.m
    progress events as JSON lines on stderr.
 6. **Resumable and atomic.** Interrupt anything at any moment; the next run continues; no corrupt output is ever left
    under a final name.
-7. **Helpful defaults.** A new edit from `cutroom new` passes `lint` before the user touches it.
+7. **Helpful defaults.** A new edit from `cutwright new` passes `lint` before the user touches it.
 8. **Same words everywhere.** One glossary (`docs/glossary.md`): edit, segment, shot, take, line, cue, block, layer,
    preset, workspace. Code, CLI, docs, findings and skills use only these words.
 9. **Performance budgets** (tested in CI on fixtures): `lint` < 1 s for a 2-minute reel spec; `plan` < 2 s; CLI start

@@ -1,9 +1,9 @@
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 /**
  * Finding codes the chunk pipeline raises for bad caller input. Every
  * public chunk API validates through this module so it throws a
- * registered {@link CutroomError} instead of a bare `RangeError`
+ * registered {@link CutwrightError} instead of a bare `RangeError`
  * (quality section 1).
  */
 
@@ -23,8 +23,8 @@ const INVALID_CACHE_KEY_CODE = 'CR-E4504';
 export function malformedTimelineError(
   message: string,
   data: Record<string, unknown> = {},
-): CutroomError {
-  return new CutroomError(finding(MALFORMED_TIMELINE_CODE, { message, data }));
+): CutwrightError {
+  return new CutwrightError(finding(MALFORMED_TIMELINE_CODE, { message, data }));
 }
 
 /**
@@ -38,6 +38,6 @@ export function malformedTimelineError(
 export function invalidCacheKeyError(
   message: string,
   data: Record<string, unknown> = {},
-): CutroomError {
-  return new CutroomError(finding(INVALID_CACHE_KEY_CODE, { message, data }));
+): CutwrightError {
+  return new CutwrightError(finding(INVALID_CACHE_KEY_CODE, { message, data }));
 }

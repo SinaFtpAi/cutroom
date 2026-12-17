@@ -1,9 +1,9 @@
-import { runBridgeNode } from '@cutroom/bridge';
-import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
-import { CutroomError, finding } from '@cutroom/core';
-import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
-import { EditSchema } from '@cutroom/schema';
-import type { Edit, StationName } from '@cutroom/schema';
+import { runBridgeNode } from '@cutwright/bridge';
+import type { BridgeResponse, RunBridgeOptions } from '@cutwright/bridge';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Asset, NodeContext, NodeKind } from '@cutwright/core';
+import { EditSchema } from '@cutwright/schema';
+import type { Edit, StationName } from '@cutwright/schema';
 import { z } from 'zod';
 
 import { privateBridgeOutDir, processFailure } from './internal/bridge-helpers.js';
@@ -250,8 +250,8 @@ function clipsFailure(
   message: string,
   hint: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding(code, { message, hint, data }));
+): CutwrightError {
+  return new CutwrightError(finding(code, { message, hint, data }));
 }
 
 /**
@@ -259,7 +259,7 @@ function clipsFailure(
  * the user fixes the preset instead of reading a tool log.
  *
  * @param params - Already-parsed clips params.
- * @throws {CutroomError} `CR-E4307` when the minimum is not below the maximum.
+ * @throws {CutwrightError} `CR-E4307` when the minimum is not below the maximum.
  */
 function assertValidClipsWindow(params: ClipsParams): void {
   if (params.minDurationSeconds >= params.maxDurationSeconds) {
@@ -377,7 +377,7 @@ export const clipsNode: NodeKind<ClipsParams, { candidates: 'json' }> = createCl
  * @param candidates - The candidates a person chose, in any order.
  * @param options - Preset and the single source all clips cut from.
  * @returns One built edit per candidate, sorted by candidate start.
- * @throws {CutroomError} `CR-E4307` on an empty choice, a duplicate
+ * @throws {CutwrightError} `CR-E4307` on an empty choice, a duplicate
  *   id, a negative time, a non-positive candidate or sentence range,
  *   overlapping candidates or sentences, a sentence outside its
  *   candidate, an empty preset/source field, or an edit the schema
@@ -526,7 +526,7 @@ export function buildClipReelEdits(
  * @param edit - The built edit spec to prove.
  * @param candidateId - Id of the candidate the edit came from.
  * @returns The parsed edit, with schema trimming applied.
- * @throws {CutroomError} `CR-E4307` when `EditSchema` rejects the edit.
+ * @throws {CutwrightError} `CR-E4307` when `EditSchema` rejects the edit.
  */
 function assertSchemaValidReelEdit(edit: Edit, candidateId: string): Edit {
   const parsed = EditSchema.safeParse(edit);

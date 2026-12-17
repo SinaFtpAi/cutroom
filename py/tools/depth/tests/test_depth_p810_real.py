@@ -8,17 +8,17 @@ from pathlib import Path
 from time import perf_counter
 
 import pytest
-from depth.cutroom_node import DepthRequest, depth_handler
+from depth.cutwright_node import DepthRequest, depth_handler
 from depth.dav2_onnx import DAV2_ONNX_PATH
 from depth.depth import CHECKPOINT_PATH, VDA_DIR, probe_fps, probe_frame_count
 
-from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest
+from cutwright_py.protocol import PROTOCOL_VERSION, BridgeRequest
 
 pytestmark = [
     pytest.mark.real,
     pytest.mark.skipif(
-        os.environ.get("CUTROOM_P810_REAL") != "1",
-        reason="Opt in with CUTROOM_P810_REAL=1 under the Cutroom heavy lock and a memory cap",
+        os.environ.get("CUTWRIGHT_P810_REAL") != "1",
+        reason="Opt in with CUTWRIGHT_P810_REAL=1 under the Cutwright heavy lock and a memory cap",
     ),
 ]
 
@@ -37,9 +37,19 @@ def synthetic_beat(tmp_path: Path) -> Path:
     clip = tmp_path / "beat.mp4"
     subprocess.run(
         [
-            "ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
             f"testsrc2=size={WIDTH}x{HEIGHT}:rate={FPS}:duration=3",
-            "-c:v", "libx264", "-threads", "1", str(clip),
+            "-c:v",
+            "libx264",
+            "-threads",
+            "1",
+            str(clip),
         ],
         check=True,
         capture_output=True,
@@ -105,7 +115,7 @@ def test_vda_cpu_beat(synthetic_beat: Path) -> None:
 
 def test_sam_tiny_cpu_beat(synthetic_beat: Path) -> None:
     """Trim a beat, track from its midpoint and encode the real CPU masks."""
-    from segment.cutroom_node import TrackRequest, track_handler
+    from segment.cutwright_node import TrackRequest, track_handler
     from segment.segment import SAM2_DIR, TINY_CHECKPOINT_PATH
 
     if not (SAM2_DIR / "sam2" / "build_sam.py").is_file() or not TINY_CHECKPOINT_PATH.is_file():

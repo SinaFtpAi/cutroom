@@ -1,11 +1,11 @@
 # Starter blocks (authored, task P5.11)
 
-Twenty Cutroom-authored compositions for talking-head reels: lower thirds,
+Twenty Cutwright-authored compositions for talking-head reels: lower thirds,
 counters, charts, callouts, progress bars, a logo reveal, a comment bubble,
 and checklists. They are an authored starter set covering registry-style
 categories. They are **not** HyperFrames registry installs: no registry item
 source is vendored here, and the `starter/` group name claims no registry
-provenance, so a real `cutroom blocks add <name>` install into
+provenance, so a real `cutwright blocks add <name>` install into
 `blocks/registry/<name>/` can never be silently shadowed by these copies.
 
 Each block is a standalone 1080x1920 composition with a completed

@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 
 import { z } from 'zod';
 
-import { CutroomError, finding } from './findings.js';
+import { CutwrightError, finding } from './findings.js';
 import type { Finding } from './findings.js';
 
 /**
@@ -25,18 +25,18 @@ export interface LockHandle {
 }
 
 /** Machine-wide heavy lock file path (architecture section 9). */
-export const HEAVY_LOCK_PATH = '~/.cache/cutroom/heavy.lock';
+export const HEAVY_LOCK_PATH = '~/.cache/cutwright/heavy.lock';
 
 /**
  * Shared GPU lock file path (architecture section 9). The default is
  * generic (task P14.08): an instance whose other tools already share a
- * different lock file points `CUTROOM_GPU_LOCK_PATH` at it instead of
+ * different lock file points `CUTWRIGHT_GPU_LOCK_PATH` at it instead of
  * the product naming that instance's tools folder.
  */
-export const GPU_LOCK_PATH = '~/.cache/cutroom/gpu.lock';
+export const GPU_LOCK_PATH = '~/.cache/cutwright/gpu.lock';
 
 /** Environment variable that overrides {@link GPU_LOCK_PATH} (P14.08). */
-export const GPU_LOCK_PATH_ENV_VAR = 'CUTROOM_GPU_LOCK_PATH';
+export const GPU_LOCK_PATH_ENV_VAR = 'CUTWRIGHT_GPU_LOCK_PATH';
 
 /**
  * Finding code for an edit folder already running under a live process: the
@@ -67,7 +67,7 @@ export interface FileLocksOptions {
   heavyLockPath?: string;
   /**
    * GPU lock file path; a leading `~/` expands to the home directory.
-   * When omitted, `CUTROOM_GPU_LOCK_PATH` wins over the generic default.
+   * When omitted, `CUTWRIGHT_GPU_LOCK_PATH` wins over the generic default.
    */
   gpuLockPath?: string;
   /** Called with a finding when a stale lock is taken over. */
@@ -158,9 +158,9 @@ function isMissingFile(error: unknown): boolean {
  * @param cause - The underlying failure, when there is one.
  * @returns The error to throw.
  */
-function lockIoError(message: string, cause?: unknown): CutroomError {
+function lockIoError(message: string, cause?: unknown): CutwrightError {
   const options = cause === undefined ? undefined : { cause };
-  return new CutroomError(finding(LOCK_IO_CODE, { message }), options);
+  return new CutwrightError(finding(LOCK_IO_CODE, { message }), options);
 }
 
 /**
@@ -170,7 +170,7 @@ function lockIoError(message: string, cause?: unknown): CutroomError {
  *
  * @param signal - Caller cancellation signal.
  * @param message - What the lock operation was trying to do.
- * @throws {CutroomError} CR-E4303 when the signal is already aborted.
+ * @throws {CutwrightError} CR-E4303 when the signal is already aborted.
  */
 function throwIfSignalAborted(signal: AbortSignal, message: string): void {
   if (signal.aborted) {
@@ -213,7 +213,7 @@ function expandHomePath(lockPath: string): string {
 
 /**
  * Reads the GPU lock path override from an environment map, treating an
- * unset, empty or whitespace-only `CUTROOM_GPU_LOCK_PATH` as no override
+ * unset, empty or whitespace-only `CUTWRIGHT_GPU_LOCK_PATH` as no override
  * (task P14.08). The value is a machine-local path; callers must not
  * print it into shared logs beyond the lock diagnostics themselves.
  *
@@ -229,10 +229,10 @@ export function gpuLockPathFromEnv(
 
 /**
  * Resolves the effective shared GPU lock path: the
- * `CUTROOM_GPU_LOCK_PATH` override when set, else the generic default
+ * `CUTWRIGHT_GPU_LOCK_PATH` override when set, else the generic default
  * {@link GPU_LOCK_PATH}, with `~/` expanded and the result made
  * absolute (task P14.08). The Python tools resolve the same variable
- * in `cutroom_py.gpu`, so TypeScript and Python contend on one file.
+ * in `cutwright_py.gpu`, so TypeScript and Python contend on one file.
  *
  * @param env - Environment to read the override from.
  * @returns The absolute GPU lock file path.
@@ -287,7 +287,7 @@ async function sleep(milliseconds: number): Promise<void> {
  * one GPU user across the machine, and one run per edit folder.
  *
  * The heavy and GPU locks share one protocol with the Python tools
- * (`cutroom_py.gpu`): a persistent lock file guarded by an OS `flock`
+ * (`cutwright_py.gpu`): a persistent lock file guarded by an OS `flock`
  * (R5b P2 finding 2). The file is created once and never unlinked, so
  * every contender always locks the same inode; the flock itself, not
  * the ownership record inside the file, decides who holds the lock,
@@ -324,7 +324,7 @@ export class FileLocks implements Locks {
    */
   constructor(options: FileLocksOptions = {}) {
     this.#heavyLockPath = resolve(expandHomePath(options.heavyLockPath ?? HEAVY_LOCK_PATH));
-    // An explicit option wins, then the CUTROOM_GPU_LOCK_PATH override,
+    // An explicit option wins, then the CUTWRIGHT_GPU_LOCK_PATH override,
     // then the generic default (P14.08): resolveGpuLockPath applies the
     // last two, so the constructor stays a one-line precedence chain.
     this.#gpuLockPath =
@@ -341,7 +341,7 @@ export class FileLocks implements Locks {
    *
    * @param signal - Aborts the wait when the run is interrupted.
    * @returns The held heavy lock.
-   * @throws {CutroomError} CR-E4303 when the wait is aborted or the lock
+   * @throws {CutwrightError} CR-E4303 when the wait is aborted or the lock
    *   file cannot be used.
    */
   acquireHeavy(signal: AbortSignal): Promise<LockHandle> {
@@ -350,11 +350,11 @@ export class FileLocks implements Locks {
 
   /**
    * Takes the shared GPU lock under the unified flock protocol shared
-   * with `cutroom_py.gpu_lock`, waiting while any process holds it.
+   * with `cutwright_py.gpu_lock`, waiting while any process holds it.
    *
    * @param signal - Aborts the wait when the run is interrupted.
    * @returns The held GPU lock.
-   * @throws {CutroomError} CR-E4303 when the wait is aborted or the lock
+   * @throws {CutwrightError} CR-E4303 when the wait is aborted or the lock
    *   file cannot be used.
    */
   acquireGpu(signal: AbortSignal): Promise<LockHandle> {
@@ -362,18 +362,18 @@ export class FileLocks implements Locks {
   }
 
   /**
-   * Takes the run lock of one edit folder (`<editDir>/.cutroom/lock`),
+   * Takes the run lock of one edit folder (`<editDir>/.cutwright/lock`),
    * refusing a second run while the recorded holder still lives.
    *
    * @param editDir - Edit folder whose run lock is taken.
    * @param signal - Aborts the wait when the run is interrupted.
    * @returns The held run lock.
-   * @throws {CutroomError} CR-E4301 naming the live holder's pid and host
+   * @throws {CutwrightError} CR-E4301 naming the live holder's pid and host
    *   when one holds the lock; CR-E4303 when the wait is aborted or the
    *   lock file cannot be created.
    */
   async acquireRunLock(editDir: string, signal: AbortSignal): Promise<LockHandle> {
-    const lockPath = join(resolve(editDir), '.cutroom', 'lock');
+    const lockPath = join(resolve(editDir), '.cutwright', 'lock');
     try {
       await mkdir(dirname(lockPath), { recursive: true });
     } catch (error) {
@@ -412,7 +412,7 @@ export class FileLocks implements Locks {
     }
     const liveHolder: LockHolder | null =
       contendedSnapshot.kind === 'held' ? contendedSnapshot.holder : null;
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(EDIT_RUNNING_CODE, {
         message:
           liveHolder === null
@@ -439,7 +439,7 @@ export class FileLocks implements Locks {
    * @param lockPath - Absolute lock file path to take.
    * @param signal - Aborts the wait when the run is interrupted.
    * @returns The held lock handle.
-   * @throws {CutroomError} CR-E4303 when the wait is aborted or the lock
+   * @throws {CutwrightError} CR-E4303 when the wait is aborted or the lock
    *   file cannot be used.
    */
   async #acquireFlock(lockPath: string, signal: AbortSignal): Promise<LockHandle> {
@@ -471,7 +471,7 @@ export class FileLocks implements Locks {
    * @param ownershipToken - Token written into the ownership record.
    * @param signal - Aborts a single attempt; the caller re-checks it.
    * @returns The holding child process, or null when contended.
-   * @throws {CutroomError} CR-E4303 when the lock path is not a usable
+   * @throws {CutwrightError} CR-E4303 when the lock path is not a usable
    *   file, `flock` cannot start, or an attempt never reports ready.
    */
   async #tryFlockOnce(

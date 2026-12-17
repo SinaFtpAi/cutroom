@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 
 import {
   LocalDiskMediaStore,
@@ -41,7 +41,7 @@ function thrownCodeSync(action: () => unknown): string {
   try {
     action();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error.finding.code;
     }
     throw error;
@@ -54,7 +54,7 @@ async function thrownCode(action: () => Promise<unknown>): Promise<string> {
   try {
     await action();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error.finding.code;
     }
     throw error;
@@ -158,7 +158,7 @@ describe('LocalDiskMediaStore', () => {
   let root: string;
 
   beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'cutroom-media-'));
+    root = await mkdtemp(join(tmpdir(), 'cutwright-media-'));
   });
 
   afterEach(async () => {

@@ -12,7 +12,7 @@ const FINDING_CODE_PATTERN = /^CR-[EWI]\d{4}$/;
 /**
  * One complete issue event built from caller input, mirroring the
  * section 16 `IssueEvent` wire shape so fingerprints and sync payloads
- * stay comparable with `@cutroom/core`.
+ * stay comparable with `@cutwright/core`.
  */
 export interface IssueEvent {
   /** Unique event id; minted when absent. */

@@ -17,7 +17,7 @@ export function readEnvelopeVersion(): string {
   const packagePath = fileURLToPath(new URL('../../core/package.json', import.meta.url));
   const parsed = JSON.parse(readFileSync(packagePath, 'utf8')) as { version?: unknown };
   if (typeof parsed.version !== 'string' || parsed.version === '') {
-    throw new Error('Reading the Cutroom version from packages/core/package.json failed.');
+    throw new Error('Reading the Cutwright version from packages/core/package.json failed.');
   }
   return parsed.version;
 }
@@ -225,7 +225,7 @@ function commandNameFromArgs(args: readonly string[]): string {
   if (first === 'issues' && second !== undefined) {
     return `issues ${second}`;
   }
-  return first ?? 'cutroom';
+  return first ?? 'cutwright';
 }
 
 /**
@@ -289,7 +289,7 @@ export async function finishOutcome(
  * rendered outcome and exit code: commander help/version pass through at
  * their own codes, usage errors render once as a `CR-E8001` finding with
  * its registered hint in both JSON and human mode (commander's raw error
- * text is only captured to quote the mistake), `CutroomError`s render
+ * text is only captured to quote the mistake), `CutwrightError`s render
  * their finding, and anything else becomes `CR-E0003`, with the stack
  * shown on stderr only under `--debug`.
  *
@@ -352,7 +352,7 @@ export async function handleRunError(
     // registered hint from the findings registry (quality section 2 rule 2).
     // Loaded here, as in the JSON branch this replaces, so help and
     // version paths never import the core module graph (CLI start budget).
-    const { finding } = await import('@cutroom/core');
+    const { finding } = await import('@cutwright/core');
     const usageFinding = finding('CR-E8001', { message: firstLine });
     if (fallbackGlobals.json) {
       return finishOutcome(
@@ -375,8 +375,8 @@ export async function handleRunError(
     const { EXIT_CODES } = await import('./commands.js');
     return EXIT_CODES.usageError;
   }
-  const { CutroomError, finding } = await import('@cutroom/core');
-  if (error instanceof CutroomError) {
+  const { CutwrightError, finding } = await import('@cutwright/core');
+  if (error instanceof CutwrightError) {
     if (fallbackGlobals.debug && error.stack !== undefined) {
       io.writeErr(`${error.stack}\n`);
     }

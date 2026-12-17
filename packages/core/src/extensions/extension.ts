@@ -13,14 +13,14 @@ import type { Theme } from './theme.js';
  *
  * An extension is an npm package (or a local path) named in `factory.yaml`
  * `extensions` (or the workspace config in standalone mode) that exports
- * a {@link CutroomExtension}. It gets only the interface it implements,
+ * a {@link CutwrightExtension}. It gets only the interface it implements,
  * never the database or another extension: the loader (P14.09a) hands it
  * an {@link ExtensionApi} that accepts registrations for the points it
  * declared and nothing else.
  */
 
 /**
- * Semver of the published extension API (`@cutroom/extension-api`). A
+ * Semver of the published extension API (`@cutwright/extension-api`). A
  * breaking change to any interface below moves the major version
  * (section 20); the contract tests of P14.09d are the compatibility promise.
  */
@@ -94,7 +94,7 @@ export interface ExtensionContext {
   readonly log: Logger;
   /**
    * Reads one environment variable the extension's config names (for
-   * example `bucket_env: CUTROOM_S3_BUCKET`); secrets are passed by name
+   * example `bucket_env: CUTWRIGHT_S3_BUCKET`); secrets are passed by name
    * only and the value is never logged.
    */
   env(name: string): string | undefined;
@@ -108,7 +108,7 @@ export interface ExtensionApi {
   readonly context: ExtensionContext;
   /**
    * Registers one implementation. The loader rejects a point the
-   * extension did not declare in {@link CutroomExtension.points}.
+   * extension did not declare in {@link CutwrightExtension.points}.
    */
   register<P extends ExtensionPoint>(point: P, implementation: ExtensionPointInterfaces[P]): void;
 }
@@ -116,8 +116,8 @@ export interface ExtensionApi {
 /**
  * The module shape an extension package exports.
  */
-export interface CutroomExtension {
-  /** Package name, for example `@cutroom/storage-s3`. */
+export interface CutwrightExtension {
+  /** Package name, for example `@cutwright/storage-s3`. */
   readonly name: string;
   /** The points this extension implements; it may register only these. */
   readonly points: readonly ExtensionPoint[];

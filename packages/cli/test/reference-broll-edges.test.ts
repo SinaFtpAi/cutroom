@@ -16,7 +16,7 @@ import {
 } from './support.js';
 
 /**
- * Edge tests for `cutroom reference` and `cutroom broll` (task P7.12):
+ * Edge tests for `cutwright reference` and `cutwright broll` (task P7.12):
  * the refusal and tool-failure branches the happy-path tests do not
  * reach. Each test pins the finding code and exit code a user sees when
  * a flag, an input or the tool output is wrong.
@@ -53,7 +53,7 @@ function codes(captured: ReturnType<typeof captureCli>): string[] {
 
 describe('reference refusals', () => {
   it('refuses an unsafe --name and a bad height before calling the tool', async () => {
-    const workspaceDir = makeTempDir('cutroom-reference-edge-');
+    const workspaceDir = makeTempDir('cutwright-reference-edge-');
     try {
       writeWorkspaceFixture(workspaceDir);
       const calls: ToolOptions[] = [];
@@ -80,7 +80,7 @@ describe('reference refusals', () => {
   });
 
   it('maps a fetch tool failure and a malformed record to a process finding', async () => {
-    const workspaceDir = makeTempDir('cutroom-reference-edge-');
+    const workspaceDir = makeTempDir('cutwright-reference-edge-');
     try {
       writeWorkspaceFixture(workspaceDir);
       const failed = captureCli({ cwd: workspaceDir, toolRunner: failedRunner() });
@@ -113,7 +113,7 @@ describe('reference refusals', () => {
   });
 
   it('refuses a bad crop or number flag before calling the tool', async () => {
-    const dir = makeTempDir('cutroom-reference-edge-');
+    const dir = makeTempDir('cutwright-reference-edge-');
     try {
       writeTextFile(join(dir, 'clip.mkv'), 'bytes\n');
       const calls: ToolOptions[] = [];
@@ -151,7 +151,7 @@ describe('reference refusals', () => {
   });
 
   it('refuses a missing labels file and maps a measure tool failure', async () => {
-    const dir = makeTempDir('cutroom-reference-edge-');
+    const dir = makeTempDir('cutwright-reference-edge-');
     try {
       writeTextFile(join(dir, 'clip.mkv'), 'bytes\n');
       const failed = captureCli({ cwd: dir, toolRunner: failedRunner() });
@@ -177,7 +177,7 @@ describe('reference refusals', () => {
 
 describe('broll refusals', () => {
   it('refuses folders that do not exist before calling the tool', async () => {
-    const dir = makeTempDir('cutroom-broll-edge-');
+    const dir = makeTempDir('cutwright-broll-edge-');
     try {
       const calls: ToolOptions[] = [];
       const runner: NonNullable<CliIO['toolRunner']> = (options) => {
@@ -197,7 +197,7 @@ describe('broll refusals', () => {
   });
 
   it('refuses an empty query and bad search flags', async () => {
-    const dir = makeTempDir('cutroom-broll-edge-');
+    const dir = makeTempDir('cutwright-broll-edge-');
     try {
       mkdirSync(join(dir, 'library'), { recursive: true });
       const captured = captureCli({ cwd: dir, toolRunner: emptySuccessRunner() });
@@ -227,7 +227,7 @@ describe('broll refusals', () => {
   });
 
   it('maps index and search tool failures and missing outputs to a process finding', async () => {
-    const workspaceDir = makeTempDir('cutroom-broll-edge-');
+    const workspaceDir = makeTempDir('cutwright-broll-edge-');
     try {
       writeWorkspaceFixture(workspaceDir);
       mkdirSync(join(workspaceDir, 'library'), { recursive: true });
@@ -247,7 +247,7 @@ describe('broll refusals', () => {
   });
 
   it('maps a malformed index and malformed search results to a process finding', async () => {
-    const workspaceDir = makeTempDir('cutroom-broll-edge-');
+    const workspaceDir = makeTempDir('cutwright-broll-edge-');
     try {
       writeWorkspaceFixture(workspaceDir);
       mkdirSync(join(workspaceDir, 'library'), { recursive: true });

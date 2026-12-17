@@ -1,9 +1,9 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
-import { CutroomError, finding } from '@cutroom/core';
-import { buildCappedCommand, isOutOfMemoryOutcome } from '@cutroom/media';
-import type { MemoryCapKind } from '@cutroom/media';
+import { CutwrightError, finding } from '@cutwright/core';
+import { buildCappedCommand, isOutOfMemoryOutcome } from '@cutwright/media';
+import type { MemoryCapKind } from '@cutwright/media';
 import type { Readable } from 'node:stream';
 import { processFailure } from './internal/bridge-helpers.js';
 
@@ -162,7 +162,7 @@ export interface BaseChildFailureOptions {
 export function baseChildFailure(
   outcome: BaseChildOutcome,
   options: BaseChildFailureOptions,
-): CutroomError | null {
+): CutwrightError | null {
   const tail = outcome.stderrTail.slice(-5);
   if (outcome.spawnError !== null) {
     return processFailure(
@@ -193,7 +193,7 @@ export function baseChildFailure(
     })
   ) {
     const capText = `${String(options.capMb)} MB`;
-    return new CutroomError(
+    return new CutwrightError(
       finding('CR-E9101', {
         message: `Base ${options.label} exceeded its ${capText} memory cap.`,
         hint:
@@ -229,14 +229,14 @@ export function baseChildFailure(
  * @param child - Spawned child with piped stdio.
  * @param label - Child role for the failure message, such as `decoder`.
  * @returns The stdout readable stream.
- * @throws {CutroomError} CR-E2001 when the child has no stdout pipe.
+ * @throws {CutwrightError} CR-E2001 when the child has no stdout pipe.
  */
 export function pipeStdout(child: ChildProcess, label: string): Readable {
   const stdout = child.stdout;
   if (stdout === null) {
     throw processFailure(
       `The base ${label} process has no stdout pipe.`,
-      'Re-run the base node; if it repeats, check the ffmpeg installation with cutroom doctor.',
+      'Re-run the base node; if it repeats, check the ffmpeg installation with cutwright doctor.',
       { reason: 'stdout-missing', process: label },
     );
   }
@@ -255,7 +255,7 @@ export function pipeStdout(child: ChildProcess, label: string): Readable {
  * @param capMb - Memory cap forwarded to the capped command.
  * @param kind - Cap mechanism from `detectMemoryCapKind`.
  * @returns The child process and a promise of its outcome.
- * @throws {CutroomError} CR-E2001 when no cap mechanism is available.
+ * @throws {CutwrightError} CR-E2001 when no cap mechanism is available.
  */
 export function spawnCapped(
   executable: string,
@@ -337,7 +337,7 @@ export function spawnCapped(
  * @param path - Input asset path.
  * @param label - Document name for messages, such as `camera`.
  * @returns The parsed JSON value.
- * @throws {CutroomError} CR-E4303 when the file cannot be read;
+ * @throws {CutwrightError} CR-E4303 when the file cannot be read;
  *   CR-E3503 when it is not valid JSON.
  */
 export async function readJsonDocument(path: string, label: string): Promise<unknown> {
@@ -345,7 +345,7 @@ export async function readJsonDocument(path: string, label: string): Promise<unk
   try {
     text = await readFile(path, 'utf8');
   } catch (error) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E4303', {
         message: `Could not read the ${label} file: ${path}.`,
         hint: `Check that the ${label} asset exists and is readable, then run again.`,

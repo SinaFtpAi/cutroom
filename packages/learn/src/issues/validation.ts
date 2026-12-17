@@ -37,7 +37,7 @@ export function validateIssueFingerprint(fingerprint: string): string {
     throw issueError(
       ISSUES_ARGUMENT_CODE,
       'The issue event fingerprint must be 64 lowercase hex characters.',
-      'Let Cutroom compute the fingerprint from the event, or pass a valid SHA-256 hex digest.',
+      'Let Cutwright compute the fingerprint from the event, or pass a valid SHA-256 hex digest.',
       { fingerprint },
     );
   }

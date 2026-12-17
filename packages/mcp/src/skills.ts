@@ -5,13 +5,13 @@ import { fileURLToPath } from 'node:url';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 /**
- * MCP resource support for the Cutroom skill pack (task P11.20, decision
+ * MCP resource support for the Cutwright skill pack (task P11.20, decision
  * D-45): an MCP-only agent can list and read every installed skill document
  * as a resource without the CLI installer.
  */
 
 /** URI prefix for every skill pack resource. */
-export const SKILL_PACK_URI_PREFIX = 'cutroom://skills/';
+export const SKILL_PACK_URI_PREFIX = 'cutwright://skills/';
 
 /** One markdown file served from the skill pack. */
 export interface SkillResourceFile {
@@ -34,7 +34,7 @@ export interface SkillResourceOptions {
 /**
  * Resolves the checkout root from this package's source location.
  *
- * @returns Absolute Cutroom checkout root.
+ * @returns Absolute Cutwright checkout root.
  */
 function defaultSkillsDirectory(): string {
   return join(resolve(fileURLToPath(new URL('../../../', import.meta.url))), 'skills');
@@ -83,7 +83,7 @@ export function listSkillResources(options: SkillResourceOptions = {}): SkillRes
           uri: `${SKILL_PACK_URI_PREFIX}${relativePath}`,
           relativePath,
           absolutePath: entryPath,
-          description: headingDescription(markdown, `Cutroom skill ${relativePath}`),
+          description: headingDescription(markdown, `Cutwright skill ${relativePath}`),
         });
       }
     }

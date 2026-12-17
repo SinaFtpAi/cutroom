@@ -1,5 +1,5 @@
-import { ScriptFileSchema, normalizeScriptEntries } from '@cutroom/schema';
-import type { ScriptLine } from '@cutroom/schema';
+import { ScriptFileSchema, normalizeScriptEntries } from '@cutwright/schema';
+import type { ScriptLine } from '@cutwright/schema';
 import { z } from 'zod';
 
 import { ApiError } from '../../api/client.js';

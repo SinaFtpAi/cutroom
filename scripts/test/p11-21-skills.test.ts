@@ -25,12 +25,12 @@ function readRepoFile(relativePath: string): string {
 }
 
 describe('P11.21 skill documentation regressions', () => {
-  it('attributes CR-E7006 and CR-E7007 to the credits node, not cutroom qa', () => {
-    const referenceSkill = readRepoFile('skills/cutroom-reference/SKILL.md');
-    const brollRights = readRepoFile('skills/cutroom-reference/references/broll-rights.md');
+  it('attributes CR-E7006 and CR-E7007 to the credits node, not cutwright qa', () => {
+    const referenceSkill = readRepoFile('skills/cutwright-reference/SKILL.md');
+    const brollRights = readRepoFile('skills/cutwright-reference/references/broll-rights.md');
 
     expect(referenceSkill).toContain("The `credits` node's asset-source check");
-    expect(referenceSkill).toContain('`cutroom qa` runs export QA only');
+    expect(referenceSkill).toContain('`cutwright qa` runs export QA only');
     expect(referenceSkill).not.toContain('Export QA fails a missing source record');
     expect(referenceSkill).not.toContain('report no source or licence errors');
 
@@ -41,8 +41,8 @@ describe('P11.21 skill documentation regressions', () => {
   });
 
   it('separates the missing labels path code from the measure failure code', () => {
-    const pacingStudy = readRepoFile('skills/cutroom-reference/references/pacing-study.md');
-    const referenceSkill = readRepoFile('skills/cutroom-reference/SKILL.md');
+    const pacingStudy = readRepoFile('skills/cutwright-reference/references/pacing-study.md');
+    const referenceSkill = readRepoFile('skills/cutwright-reference/SKILL.md');
 
     expect(pacingStudy).toContain('A missing video or labels path is `CR-E8002`');
     expect(pacingStudy).toContain(
@@ -58,7 +58,7 @@ describe('P11.21 skill documentation regressions', () => {
   });
 
   it('keeps HDR out of the parity suite guarantee', () => {
-    const contract = readRepoFile('skills/cutroom-blocks/references/hyperframes-contract.md');
+    const contract = readRepoFile('skills/cutwright-blocks/references/hyperframes-contract.md');
     const parityLedger = readRepoFile('plan/parity.md');
 
     expect(contract).not.toContain('motion blur, HDR, MP4/MOV/WebM/PNG');
@@ -71,7 +71,7 @@ describe('P11.21 skill documentation regressions', () => {
   });
 
   it('describes station note fields and station reopen instead of status names', () => {
-    const workflow = readRepoFile('skills/cutroom-factory/references/operator-workflow.md');
+    const workflow = readRepoFile('skills/cutwright-factory/references/operator-workflow.md');
 
     expect(workflow).not.toContain('Note statuses are `open`, `resolved` and `reopened`');
     expect(workflow).toContain('A station note has no status field');
@@ -81,15 +81,15 @@ describe('P11.21 skill documentation regressions', () => {
   });
 
   it('gives the exact pinned HyperFrames invocation for unwrapped block commands', () => {
-    const blocksSkill = readRepoFile('skills/cutroom-blocks/SKILL.md');
-    const capabilities = readRepoFile('skills/cutroom-blocks/references/capabilities.md');
-    const pinnedForm = '`pnpm --filter @cutroom/render exec hyperframes <command> ...`';
+    const blocksSkill = readRepoFile('skills/cutwright-blocks/SKILL.md');
+    const capabilities = readRepoFile('skills/cutwright-blocks/references/capabilities.md');
+    const pinnedForm = '`pnpm --filter @cutwright/render exec hyperframes <command> ...`';
 
     expect(blocksSkill).toContain(pinnedForm);
-    expect(blocksSkill).not.toContain('Run HyperFrames only through Cutroom commands, never');
+    expect(blocksSkill).not.toContain('Run HyperFrames only through Cutwright commands, never');
     expect(capabilities).toContain(pinnedForm);
     for (const command of ['measure', 'diff', 'compare', 'audio']) {
-      expect(capabilities).toContain(`pnpm --filter @cutroom/render exec hyperframes ${command}`);
+      expect(capabilities).toContain(`pnpm --filter @cutwright/render exec hyperframes ${command}`);
     }
   });
 });

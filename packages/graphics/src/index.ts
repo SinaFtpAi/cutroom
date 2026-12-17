@@ -1,14 +1,14 @@
 /**
- * Stable name of the `@cutroom/graphics` package.
+ * Stable name of the `@cutwright/graphics` package.
  *
  * Exported so workspace wiring and smoke tests can verify this package loaded.
  */
-export const packageName = '@cutroom/graphics' as const;
+export const packageName = '@cutwright/graphics' as const;
 
 export {
   compositionDeclaredVariables,
   extractCompositionVariables,
-  findCutroomVarsUses,
+  findCutwrightVarsUses,
   findNondeterministicCompositionUses,
   invalidBlockNameFinding,
   lintManifestSemantics,
@@ -20,7 +20,7 @@ export {
 export type {
   CompositionVariableExtraction,
   CompositionVariableUse,
-  CutroomVarsUse,
+  CutwrightVarsUse,
   LoadBlockManifestResult,
   NondeterministicApi,
   NondeterministicCompositionUse,

@@ -2,8 +2,8 @@ import { basename, extname } from 'node:path';
 
 import { z } from 'zod';
 
-import { loadYaml, loadYamlWithSchema } from '@cutroom/schema';
-import type { EditSound, SfxCue } from '@cutroom/schema';
+import { loadYaml, loadYamlWithSchema } from '@cutwright/schema';
+import type { EditSound, SfxCue } from '@cutwright/schema';
 
 import { isPlainRecord } from '../plain-record.js';
 import { toCoreFindings } from './cut.js';
@@ -30,7 +30,7 @@ export const OldBedSchema = z
 
 /**
  * The old loudness master block, carried by the old mix script and the
- * preset's loudness node in Cutroom.
+ * preset's loudness node in Cutwright.
  */
 export const OldMasterSchema = z
   .object({
@@ -370,7 +370,7 @@ function reportBedMix(
 
 /**
  * Reports the old loudness master settings, which belong to the preset's
- * loudness node and export preset in Cutroom.
+ * loudness node and export preset in Cutwright.
  *
  * @param file - File the master was read from, when one was read.
  * @param master - Parsed master block.

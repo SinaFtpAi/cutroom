@@ -1,12 +1,12 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 
-import { CutroomError, EXTENSION_CONFIG_INVALID_CODE, finding } from '@cutroom/extension-api';
+import { CutwrightError, EXTENSION_CONFIG_INVALID_CODE, finding } from '@cutwright/extension-api';
 import type {
   AuthIdentity,
   AuthProvider,
   AuthRoleGrant,
-  CutroomExtension,
-} from '@cutroom/extension-api';
+  CutwrightExtension,
+} from '@cutwright/extension-api';
 
 /**
  * Sample `auth` extension (P14.09d): a static user list from the
@@ -103,7 +103,7 @@ export function createStaticAuthProvider(users: readonly StaticUser[]): AuthProv
  * @param config - The extension config block.
  * @param env - Environment reader for secret names.
  * @returns The resolved users.
- * @throws {CutroomError} `CR-E9901` for a malformed users list.
+ * @throws {CutwrightError} `CR-E9901` for a malformed users list.
  */
 export function staticUsersFromConfig(
   config: Readonly<Record<string, unknown>>,
@@ -111,7 +111,7 @@ export function staticUsersFromConfig(
 ): StaticUser[] {
   const rawUsers = config.users;
   if (!Array.isArray(rawUsers)) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(EXTENSION_CONFIG_INVALID_CODE, {
         message: 'The static auth sample needs a users list in its config.',
         hint: 'Add users: [{name, displayName, secretEnv, isAdmin, disabled, roles}] to the extension config.',
@@ -125,7 +125,7 @@ export function staticUsersFromConfig(
       typeof record.secretEnv !== 'string' ||
       typeof record.displayName !== 'string'
     ) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(EXTENSION_CONFIG_INVALID_CODE, {
           message: 'Each static auth user needs name, displayName and secretEnv.',
           hint: 'Fix the users entry in the extension config of factory.yaml.',
@@ -134,7 +134,7 @@ export function staticUsersFromConfig(
     }
     const secret = env(record.secretEnv);
     if (secret === undefined) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(EXTENSION_CONFIG_INVALID_CODE, {
           message: `Environment variable ${record.secretEnv} is not set for user ${record.name}.`,
           hint: `Set ${record.secretEnv} in the server env file; the config names it but never holds its value.`,
@@ -156,8 +156,8 @@ export function staticUsersFromConfig(
 /**
  * The extension module shape the loader imports.
  */
-export const extension: CutroomExtension = {
-  name: '@cutroom/sample-auth-static',
+export const extension: CutwrightExtension = {
+  name: '@cutwright/sample-auth-static',
   points: ['auth'],
   register(api) {
     api.register(

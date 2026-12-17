@@ -1,17 +1,17 @@
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 
-import { CutroomError, EnvelopeSchema, finding } from '@cutroom/core';
+import { CutwrightError, EnvelopeSchema, finding } from '@cutwright/core';
 import type { z } from 'zod';
 
 /**
- * One validated `cutroom --json` envelope as the core boundary schema
+ * One validated `cutwright --json` envelope as the core boundary schema
  * reads it; the shape every tool result carries and every client parses.
  */
 export type CommandEnvelope = z.output<typeof EnvelopeSchema>;
 
 /**
- * Runs one `cutroom` command and returns its validated `--json` envelope.
+ * Runs one `cutwright` command and returns its validated `--json` envelope.
  * The MCP server takes this as a dependency so tests drive the real tool
  * surface offline, and the binary path never leaks into tool logic.
  */
@@ -24,7 +24,7 @@ export type CommandRunner = (
  * Environment names an agent-facing CLI child may inherit: program
  * lookup, locale, home and temp folders, and the Windows system
  * roots a child process needs to start at all, plus the documented
- * non-secret fixtures root that workspace files expand (`${CUTROOM_FIXTURES}`,
+ * non-secret fixtures root that workspace files expand (`${CUTWRIGHT_FIXTURES}`,
  * architecture section 3.1). Everything else — credentials, tokens,
  * host-specific configuration — stays in the server process. Workspace
  * env expansion (`${VAR}` under `paths` and `fixtures`) therefore
@@ -44,7 +44,7 @@ export const MCP_CHILD_ENV_KEYS = [
   'TMPDIR',
   'TEMP',
   'TMP',
-  'CUTROOM_FIXTURES',
+  'CUTWRIGHT_FIXTURES',
   'SystemRoot',
   'WINDIR',
   'PATHEXT',
@@ -75,14 +75,14 @@ export function agentChildEnvironment(
 }
 
 /**
- * Builds the runner that starts the real `cutroom` binary for one tool
+ * Builds the runner that starts the real `cutwright` binary for one tool
  * call: the same entry point a person runs, with `--json` first so the
  * envelope is the whole stdout story. The child receives only the
  * {@link MCP_CHILD_ENV_KEYS} allowlist from the server environment:
  * an MCP server is agent-facing, so inherited credentials must never
  * reach a tool subprocess or be expanded into its results.
  *
- * @param options - Repository root holding `packages/cli/bin/cutroom`,
+ * @param options - Repository root holding `packages/cli/bin/cutwright`,
  *   and the environment source the allowlist picks from.
  * @returns A runner that spawns the CLI per call.
  */
@@ -90,7 +90,7 @@ export function createSpawnRunner(options: {
   repoRoot: string;
   env?: Readonly<Record<string, string | undefined>>;
 }): CommandRunner {
-  const cliEntry = join(options.repoRoot, 'packages', 'cli', 'bin', 'cutroom');
+  const cliEntry = join(options.repoRoot, 'packages', 'cli', 'bin', 'cutwright');
   const childEnv = agentChildEnvironment(options.env ?? process.env);
   return async (argv, runOptions) =>
     new Promise<CommandEnvelope>((resolvePromise, rejectPromise) => {
@@ -111,10 +111,10 @@ export function createSpawnRunner(options: {
       });
       child.on('error', (error: Error) => {
         rejectPromise(
-          new CutroomError(
+          new CutwrightError(
             finding('CR-E8104', {
-              message: `Could not start the cutroom command: ${error.message}`,
-              hint: 'Check that the Cutroom checkout is complete, then call the tool again.',
+              message: `Could not start the cutwright command: ${error.message}`,
+              hint: 'Check that the Cutwright checkout is complete, then call the tool again.',
               data: { argv: [...argv] },
             }),
           ),
@@ -126,9 +126,9 @@ export function createSpawnRunner(options: {
           parsed = JSON.parse(stdout);
         } catch {
           rejectPromise(
-            new CutroomError(
+            new CutwrightError(
               finding('CR-E8104', {
-                message: `The cutroom command printed no JSON envelope: ${stderr.trim() || 'no output'}.`,
+                message: `The cutwright command printed no JSON envelope: ${stderr.trim() || 'no output'}.`,
                 hint: 'Run the same command in a terminal with --debug to see the failure, then call the tool again.',
                 data: { argv: [...argv] },
               }),
@@ -139,9 +139,9 @@ export function createSpawnRunner(options: {
         const envelope = EnvelopeSchema.safeParse(parsed);
         if (!envelope.success) {
           rejectPromise(
-            new CutroomError(
+            new CutwrightError(
               finding('CR-E8104', {
-                message: 'The cutroom command printed a value that is not an envelope.',
+                message: 'The cutwright command printed a value that is not an envelope.',
                 hint: 'Run the same command in a terminal to see the output, then call the tool again.',
                 data: { argv: [...argv] },
               }),

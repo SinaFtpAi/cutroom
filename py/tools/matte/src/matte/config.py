@@ -1,9 +1,9 @@
 """Validated settings, loaded from `config/matte.yaml`.
 
-Only the head-tracking settings migrated to Cutroom (task P2.10). The
+Only the head-tracking settings migrated to Cutwright (task P2.10). The
 RobustVideoMatting engine that used to live beside them is GPL-3.0 and
 constitution C6 forbids depending on GPL code, so it was not copied; the
-Cutroom matte engine is BiRefNet in the `mattehq` tool.
+Cutwright matte engine is BiRefNet in the `mattehq` tool.
 """
 
 from __future__ import annotations

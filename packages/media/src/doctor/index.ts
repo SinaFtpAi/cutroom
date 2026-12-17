@@ -1,9 +1,9 @@
 /**
- * Barrel for the doctor modules of `@cutroom/media` (task P2.11):
+ * Barrel for the doctor modules of `@cutwright/media` (task P2.11):
  * finding codes and types, pure output parsers, real probes, the
  * seventeen checks, fix application and the `runDoctorChecks`
  * orchestration. HyperFrames is probed by subprocess only (R-03);
- * this package never imports `@cutroom/render`.
+ * this package never imports `@cutwright/render`.
  */
 
 export {

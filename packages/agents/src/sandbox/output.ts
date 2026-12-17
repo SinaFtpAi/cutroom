@@ -3,10 +3,10 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 
-import { AGENT_OUTPUT_REJECTED_CODE, CutroomError, finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import { SegmentsFileSchema, loadYaml, loadYamlWithSchema } from '@cutroom/schema';
-import type { Segment, StationName } from '@cutroom/schema';
+import { AGENT_OUTPUT_REJECTED_CODE, CutwrightError, finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import { SegmentsFileSchema, loadYaml, loadYamlWithSchema } from '@cutwright/schema';
+import type { Segment, StationName } from '@cutwright/schema';
 
 import type { AgentResult, IssueEventInput } from '../adapter.js';
 import { sandboxPathProblem } from '../result.js';
@@ -22,7 +22,7 @@ import { SANDBOX_MAX_TOTAL_BYTES, readContainedSandboxFile, scanSandboxFiles } f
  * new `edit_versions` row authored `agent:<run id>`.
  *
  * Lint and storage are caller ports, in the same shape P12.01 used for
- * the job queue: Cutroom's lint lives in the CLI package (above this
+ * the job queue: Cutwright's lint lives in the CLI package (above this
  * one in the tier stack) and the database writes live in the server,
  * so this module owns the check and the caller owns those two effects.
  *
@@ -39,7 +39,7 @@ import { SANDBOX_MAX_TOTAL_BYTES, readContainedSandboxFile, scanSandboxFiles } f
  * The files a station agent may change (section 14): the edit, its
  * script, the picks and segments files, and the caption overrides,
  * which live inside `edit.yaml`. The same list every station gets;
- * `@cutroom/mcp` carries the matching list for its `--scope` guard
+ * `@cutwright/mcp` carries the matching list for its `--scope` guard
  * (it sits above this package, so the list is stated here too).
  */
 export const AGENT_STATION_ALLOWED_FILES = [
@@ -166,7 +166,7 @@ export interface AgentOutputCheckOptions {
    * Validates a structurally canonical `edit/choices.json` against
    * the picks manifest (line and question ids, take numbers and
    * ranges, answer options) and returns one finding per problem.
-   * The server supplies this from `@cutroom/takes` `validateChoices`
+   * The server supplies this from `@cutwright/takes` `validateChoices`
    * over its takes manifest, which this package cannot build (the
    * proxy duration probe lives outside the sandbox). Without it the
    * check enforces only the canonical structure; with it, a choices
@@ -194,7 +194,7 @@ interface SandboxSnapshot {
  * @param sandboxDir - Sandbox folder.
  * @param files - Regular files from one strict scan.
  * @returns The snapshot bytes and hashes.
- * @throws {CutroomError} `CR-E1104` when a file escapes the sandbox,
+ * @throws {CutwrightError} `CR-E1104` when a file escapes the sandbox,
  *   is replaced during the read, or exceeds a size limit.
  */
 async function readSandboxSnapshot(
@@ -208,7 +208,7 @@ async function readSandboxSnapshot(
     const bytes = await readContainedSandboxFile(sandboxDir, file.absolutePath);
     totalBytes += bytes.byteLength;
     if (totalBytes > SANDBOX_MAX_TOTAL_BYTES) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding('CR-E1104', {
           message: `The sandbox holds more than ${String(SANDBOX_MAX_TOTAL_BYTES)} bytes of text files.`,
           hint: 'Remove generated text from the sandbox, or raise the sandbox size limit deliberately.',
@@ -251,7 +251,7 @@ function changedPathsInSnapshot(sandbox: AgentSandbox, snapshot: SandboxSnapshot
  *
  * @param sandboxDir - Sandbox folder to scan.
  * @returns Regular files and symlink paths from {@link scanSandboxFiles}.
- * @throws {CutroomError} `CR-E1104` when the folder cannot be scanned.
+ * @throws {CutwrightError} `CR-E1104` when the folder cannot be scanned.
  */
 async function scanSandboxOrThrow(
   sandboxDir: string,
@@ -261,10 +261,10 @@ async function scanSandboxOrThrow(
     // change hidden where a lax scan never looks is still a change.
     return await scanSandboxFiles(sandboxDir, { includeHidden: true });
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       throw error;
     }
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E1104', {
         message: `The sandbox folder ${sandboxDir} cannot be read: ${error instanceof Error ? error.message : 'unknown filesystem error'}.`,
         hint: 'Recreate the sandbox and run the station again; the agent result cannot be checked without it.',
@@ -281,7 +281,7 @@ async function scanSandboxOrThrow(
  *
  * @param sandbox - Sandbox with its creation snapshot.
  * @returns Sorted sandbox-relative paths that actually changed.
- * @throws {CutroomError} `CR-E1104` when the sandbox folder cannot be scanned.
+ * @throws {CutwrightError} `CR-E1104` when the sandbox folder cannot be scanned.
  */
 export async function listSandboxChangedFiles(sandbox: AgentSandbox): Promise<string[]> {
   const { files } = await scanSandboxOrThrow(sandbox.dir);
@@ -358,7 +358,7 @@ function isPlainRecordValue(value: unknown): value is Record<string, unknown> {
 
 /**
  * Checks that a record holds exactly the expected keys, in the same
- * sense the picks consumer (`validateChoices` in `@cutroom/takes`)
+ * sense the picks consumer (`validateChoices` in `@cutwright/takes`)
  * checks its decoded body.
  *
  * @param value - Record to test.
@@ -691,7 +691,7 @@ async function rejectedVerdict(
  *
  * @param options - Sandbox, result, run identity and effect ports.
  * @returns The verdict described above.
- * @throws {CutroomError} `CR-E1104` when `runId` or `editId` is empty,
+ * @throws {CutwrightError} `CR-E1104` when `runId` or `editId` is empty,
  *   or when the sandbox folder cannot be scanned (for example, the
  *   agent deleted it).
  */
@@ -699,7 +699,7 @@ export async function checkAgentOutput(
   options: AgentOutputCheckOptions,
 ): Promise<AgentOutputVerdict> {
   if (options.runId.trim() === '' || options.editId.trim() === '') {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E1104', {
         message: 'The output check needs a run id and an edit id.',
         hint: 'Pass the agent run id and the edit id from the claimed job.',
@@ -734,7 +734,7 @@ export async function checkAgentOutput(
   try {
     snapshot = await readSandboxSnapshot(options.sandbox.dir, scan.files);
   } catch (error) {
-    if (!(error instanceof CutroomError)) {
+    if (!(error instanceof CutwrightError)) {
       throw error;
     }
     // A failed run still reports its scan-level violations; any other
@@ -781,7 +781,7 @@ export async function checkAgentOutput(
 
   // Lint reads a server-owned copy of the snapshot, never the live
   // sandbox folder a surviving writer could still mutate.
-  const snapshotDir = await mkdtemp(join(tmpdir(), 'cutroom-output-snapshot-'));
+  const snapshotDir = await mkdtemp(join(tmpdir(), 'cutwright-output-snapshot-'));
   try {
     for (const [relativePath, bytes] of snapshot.bytesByPath) {
       const destination = join(snapshotDir, ...relativePath.split('/'));

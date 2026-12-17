@@ -23,7 +23,7 @@ export const NEW_CAPTION_WORDING = 'نسخه‌ی تازه';
  * @returns The sandbox folder path; the caller removes it.
  */
 export async function makeCaptionSandbox(): Promise<string> {
-  const sandboxDir = await mkdtemp(join(tmpdir(), 'cutroom-cli-sandbox-'));
+  const sandboxDir = await mkdtemp(join(tmpdir(), 'cutwright-cli-sandbox-'));
   await writeFile(
     join(sandboxDir, 'edit.yaml'),
     `version: 1\ntitle: Demo\ncaptions:\n  overrides:\n    L01: ${OLD_CAPTION_WORDING}\n`,
@@ -74,7 +74,7 @@ export function captionJob(sandboxDir: string, overrides: Partial<AgentJob> = {}
       stills: [],
       findings: [],
     },
-    mcp: { command: 'cutroom', args: ['mcp', '--edit', sandboxDir, '--scope', 'captions'] },
+    mcp: { command: 'cutwright', args: ['mcp', '--edit', sandboxDir, '--scope', 'captions'] },
     model: 'test-model',
     account: 'main',
     maxSeconds: 60,

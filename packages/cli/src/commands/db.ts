@@ -1,9 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-import { finding } from '@cutroom/core';
-import { applyMigrations, createDatabase, migrationStatus } from '@cutroom/db';
-import { loadYaml } from '@cutroom/schema';
+import { finding } from '@cutwright/core';
+import { applyMigrations, createDatabase, migrationStatus } from '@cutwright/db';
+import { loadYaml } from '@cutwright/schema';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 
@@ -15,16 +15,16 @@ import type { CommandContext, CommandOutcome } from '../render.js';
  * for status, `database.migrator_url_env` for migrate); the value
  * itself never reaches a message, a result or argv. Migrate runs
  * with the migrator role only, and only when an operator asks (C16);
- * the runner lives in `@cutroom/db`, the one package holding SQL
+ * the runner lives in `@cutwright/db`, the one package holding SQL
  * (P9.10 fix round: the shipped installer called a `db` command the
  * CLI never registered).
  */
 
 /** Default env var name for the app database URL (`database.url_env`). */
-const DEFAULT_DATABASE_URL_ENV = 'CUTROOM_DATABASE_URL';
+const DEFAULT_DATABASE_URL_ENV = 'CUTWRIGHT_DATABASE_URL';
 
 /** Default env var name for the migrator database URL (`database.migrator_url_env`). */
-const DEFAULT_MIGRATOR_URL_ENV = 'CUTROOM_MIGRATOR_URL';
+const DEFAULT_MIGRATOR_URL_ENV = 'CUTWRIGHT_MIGRATOR_URL';
 
 /** Arguments of {@link dbMigrateCommand} and {@link dbStatusCommand}. */
 export interface DbCommandArgs {
@@ -151,10 +151,10 @@ function connectionUrlFor(
 }
 
 /**
- * `cutroom db migrate [--config <file>] [--dry-run]`: applies every
+ * `cutwright db migrate [--config <file>] [--dry-run]`: applies every
  * pending migration with the migrator role from the env var
  * factory.yaml names as `database.migrator_url_env` (default
- * `CUTROOM_MIGRATOR_URL`, held in the root-only migrator env file,
+ * `CUTWRIGHT_MIGRATOR_URL`, held in the root-only migrator env file,
  * never in the service env file). Each migration and its bookkeeping
  * row commit together, so a second run applies nothing. With
  * `--dry-run` it reports the pending migrations and applies nothing.
@@ -176,7 +176,7 @@ export async function dbMigrateCommand(
     context.env,
     envNames.migratorUrlEnv,
     command,
-    `Add ${envNames.migratorUrlEnv} by name to the root-only migrator env file (/etc/cutroom/migrator.env, mode 0600); the value is never printed.`,
+    `Add ${envNames.migratorUrlEnv} by name to the root-only migrator env file (/etc/cutwright/migrator.env, mode 0600); the value is never printed.`,
   );
   if (typeof connection !== 'string') {
     return connection;
@@ -226,7 +226,7 @@ export async function dbMigrateCommand(
       findings: [
         finding('CR-E9505', {
           message: `Database ${action} failed: ${error instanceof Error ? error.message : String(error)}`,
-          hint: 'Check the migrator connection by env var name, then run cutroom db migrate again; a failed migration applied nothing.',
+          hint: 'Check the migrator connection by env var name, then run cutwright db migrate again; a failed migration applied nothing.',
         }),
       ],
     };
@@ -236,7 +236,7 @@ export async function dbMigrateCommand(
 }
 
 /**
- * `cutroom db status [--config <file>] [--dry-run]`: reports applied
+ * `cutwright db status [--config <file>] [--dry-run]`: reports applied
  * and pending migrations without writing anything. Reads with the
  * migrator URL when it is set and falls back to the app URL otherwise;
  * the read uses `to_regclass` and never creates `schema_migrations`, so
@@ -293,7 +293,7 @@ export async function dbStatusCommand(
           : [
               finding('CR-E9505', {
                 message: `Migrations pending: ${pendingVersions.join(', ')}.`,
-                hint: 'Run cutroom db migrate with the migrator env var set (only when the instance owner asks), then check db status again.',
+                hint: 'Run cutwright db migrate with the migrator env var set (only when the instance owner asks), then check db status again.',
                 data: { pending: pendingVersions },
               }),
             ],
@@ -309,7 +309,7 @@ export async function dbStatusCommand(
       findings: [
         finding('CR-E9505', {
           message: `Could not read database migration status: ${error instanceof Error ? error.message : String(error)}`,
-          hint: 'Check the database connection by env var name, then run cutroom db status again.',
+          hint: 'Check the database connection by env var name, then run cutwright db status again.',
         }),
       ],
     };

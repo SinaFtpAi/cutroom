@@ -22,7 +22,7 @@ import {
 const workspaceExample = {
   version: 1,
   name: 'studio',
-  fixtures: '${CUTROOM_FIXTURES}',
+  fixtures: '${CUTWRIGHT_FIXTURES}',
   creators: ['demo', 'demo3', 'demo2'],
   paths: { presets: 'presets', blocks: 'blocks' },
 };
@@ -139,7 +139,7 @@ const blockExample = {
   composition: 'index.html',
 };
 
-describe('@cutroom/schema section 3 examples', () => {
+describe('@cutwright/schema section 3 examples', () => {
   it('accepts the section 3.1 workspace example verbatim', () => {
     const parsed: Workspace = WorkspaceSchema.parse(workspaceExample);
     expect(parsed.name).toBe('studio');
@@ -303,7 +303,7 @@ describe('@cutroom/schema section 3 examples', () => {
   });
 });
 
-describe('@cutroom/schema inferred types', () => {
+describe('@cutwright/schema inferred types', () => {
   it('infers the workspace, preset, edit and block shapes from the schemas', () => {
     expectTypeOf<Workspace['version']>().toEqualTypeOf<1>();
     expectTypeOf<Workspace['creators']>().toEqualTypeOf<string[]>();

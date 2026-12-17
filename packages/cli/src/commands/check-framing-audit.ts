@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
 
-import { CutroomError, flatten, rangeOf } from '@cutroom/core';
-import type { Finding, Stack, Timeline, Track } from '@cutroom/core';
-import { readMeasuredTimeline } from '@cutroom/nodes';
+import { CutwrightError, flatten, rangeOf } from '@cutwright/core';
+import type { Finding, Stack, Timeline, Track } from '@cutwright/core';
+import { readMeasuredTimeline } from '@cutwright/nodes';
 import {
   auditFirstFrameFullScale,
   auditHeadTrackGaps,
@@ -15,7 +15,7 @@ import {
   auditSingleMatteScalePerLayout,
   auditStaticHolds,
   safeZoneInSnapshotSpace,
-} from '@cutroom/qa';
+} from '@cutwright/qa';
 import type {
   CheckRect,
   ExportSafeZone,
@@ -27,7 +27,7 @@ import type {
   MotionSample,
   PageSnapshot,
   StaticHoldSpan,
-} from '@cutroom/qa';
+} from '@cutwright/qa';
 
 /** One line's audio window on the timeline, in whole frames. */
 export interface LineAudioWindow {
@@ -104,7 +104,7 @@ export async function loadLineAudioWindows(timelinePath: string): Promise<{
     const timeline = await readMeasuredTimeline(timelinePath);
     return { windows: collectAudioClipWindows(timeline), findings: [] };
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { windows: new Map(), findings: [error.finding] };
     }
     throw error;

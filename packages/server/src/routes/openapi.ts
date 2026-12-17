@@ -141,5 +141,5 @@ export function buildOpenApiDocument(routes: readonly RouteDefinition[]): OpenAp
     const existing = paths[openApiPath] ?? {};
     paths[openApiPath] = { ...existing, [route.method.toLowerCase()]: operation };
   }
-  return { openapi: '3.1.0', info: { title: 'Cutroom server API', version: '0.1.0' }, paths };
+  return { openapi: '3.1.0', info: { title: 'Cutwright server API', version: '0.1.0' }, paths };
 }

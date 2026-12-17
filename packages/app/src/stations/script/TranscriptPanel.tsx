@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { ScriptLine } from '@cutroom/schema';
+import type { ScriptLine } from '@cutwright/schema';
 
 import type { AppLanguage } from '../../i18n/messages.js';
 import { alignScriptTranscript } from './diff.js';

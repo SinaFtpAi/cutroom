@@ -20,9 +20,9 @@ import {
 } from './support.js';
 
 /**
- * Tests for `cutroom broll index` and `cutroom broll search` (task
+ * Tests for `cutwright broll index` and `cutwright broll search` (task
  * P7.12, F-69): index writes the rights-cleared library to the
- * workspace `.cutroom/broll-index.json`; search is read-only, returns
+ * workspace `.cutwright/broll-index.json`; search is read-only, returns
  * only rights-cleared candidates, and lists media excluded for
  * missing rights. The bridge runner is faked, so no filesystem scan
  * runs here; the real Python tool is covered by its pytest suite.
@@ -109,7 +109,7 @@ function fakeBrollRunner(): {
   return { runner, calls };
 }
 
-describe('cutroom broll (command table)', () => {
+describe('cutwright broll (command table)', () => {
   it('lists broll index <folders> and broll search "<query>"', () => {
     const index = COMMANDS.find((item) => item.name === 'broll index');
     const search = COMMANDS.find((item) => item.name === 'broll search');
@@ -118,9 +118,9 @@ describe('cutroom broll (command table)', () => {
   });
 });
 
-describe('cutroom broll index', () => {
-  it('writes the index into the workspace .cutroom folder', async () => {
-    const workspaceDir = makeTempDir('cutroom-broll-ws-');
+describe('cutwright broll index', () => {
+  it('writes the index into the workspace .cutwright folder', async () => {
+    const workspaceDir = makeTempDir('cutwright-broll-ws-');
     try {
       writeWorkspaceFixture(workspaceDir);
       const libraryDir = join(workspaceDir, 'library');
@@ -133,7 +133,7 @@ describe('cutroom broll index', () => {
       expect(calls[0]?.tool).toBe('broll');
       expect(calls[0]?.operation).toBe('index');
       expect(calls[0]?.params).toEqual({ roots: [libraryDir] });
-      const indexPath = join(workspaceDir, '.cutroom', 'broll-index.json');
+      const indexPath = join(workspaceDir, '.cutwright', 'broll-index.json');
       expect(pathExists(indexPath)).toBe(true);
       const document = JSON.parse(readTextFile(indexPath)) as Record<string, unknown>;
       expect(document.indexedCount).toBe(1);
@@ -141,16 +141,16 @@ describe('cutroom broll index', () => {
       expect(envelope.command).toBe('broll index');
       const result = resultRecord(envelope);
       expect(result.indexedCount).toBe(1);
-      expect(result.indexFile).toBe('.cutroom/broll-index.json');
+      expect(result.indexFile).toBe('.cutwright/broll-index.json');
     } finally {
       removeTempDir(workspaceDir);
     }
   });
 });
 
-describe('cutroom broll search', () => {
+describe('cutwright broll search', () => {
   it('searches folders given on the command line and prints licence per hit', async () => {
-    const dir = makeTempDir('cutroom-broll-search-');
+    const dir = makeTempDir('cutwright-broll-search-');
     try {
       const libraryDir = join(dir, 'library');
       mkdirSync(libraryDir, { recursive: true });
@@ -176,10 +176,10 @@ describe('cutroom broll search', () => {
   });
 
   it('searches the saved workspace index when no folders are given', async () => {
-    const workspaceDir = makeTempDir('cutroom-broll-ws-');
+    const workspaceDir = makeTempDir('cutwright-broll-ws-');
     try {
       writeWorkspaceFixture(workspaceDir);
-      const indexPath = join(workspaceDir, '.cutroom', 'broll-index.json');
+      const indexPath = join(workspaceDir, '.cutwright', 'broll-index.json');
       writeTextFile(indexPath, '{"indexedCount": 1}\n');
       const { runner, calls } = fakeBrollRunner();
       const captured = captureCli({ cwd: workspaceDir, toolRunner: runner });
@@ -201,7 +201,7 @@ describe('cutroom broll search', () => {
   });
 
   it('refuses to search with no index and no folders, without calling the tool', async () => {
-    const workspaceDir = makeTempDir('cutroom-broll-ws-');
+    const workspaceDir = makeTempDir('cutwright-broll-ws-');
     try {
       writeWorkspaceFixture(workspaceDir);
       const { runner, calls } = fakeBrollRunner();

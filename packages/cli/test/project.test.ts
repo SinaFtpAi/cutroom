@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createServerApp } from '@cutroom/server';
-import type { ServerApp } from '@cutroom/server';
+import { createServerApp } from '@cutwright/server';
+import type { ServerApp } from '@cutwright/server';
 
 import { runCli } from '../src/index.js';
 
@@ -61,14 +61,14 @@ async function seededServer(): Promise<{ baseUrl: string; userId: string; member
 function cliAgainst(baseUrl: string) {
   return captureCli({
     env: {
-      CUTROOM_SERVER_URL: baseUrl,
-      CUTROOM_USER_NAME: 'approver',
-      CUTROOM_USER_PASSWORD: PASSWORD,
+      CUTWRIGHT_SERVER_URL: baseUrl,
+      CUTWRIGHT_USER_NAME: 'approver',
+      CUTWRIGHT_USER_PASSWORD: PASSWORD,
     },
   });
 }
 
-describe('cutroom project (P9.11)', () => {
+describe('cutwright project (P9.11)', () => {
   it('creates a project, lists it, and lists and adds members with the frozen command shapes', async () => {
     const { baseUrl, userId, memberId } = await seededServer();
 
@@ -152,7 +152,7 @@ describe('cutroom project (P9.11)', () => {
   });
 
   it('refuses without a server URL, naming the flag and env var', async () => {
-    const capture = captureCli({ env: { CUTROOM_USER_NAME: 'approver' } });
+    const capture = captureCli({ env: { CUTWRIGHT_USER_NAME: 'approver' } });
     const exit = await runCli(['project', 'list', '--json'], capture.io);
     expect(exit).toBe(1);
     const envelope = parseEnvelopeJson(capture.stdoutText());

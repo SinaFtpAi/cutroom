@@ -160,10 +160,16 @@ def probe_video(path: Path) -> VideoInfo:
 
     output = _run_media(
         [
-            "ffprobe", "-v", "error", "-protocol_whitelist", LOCAL_PROTOCOLS,
+            "ffprobe",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            LOCAL_PROTOCOLS,
             "-show_entries",
             "format=duration:stream=codec_type,width,height,r_frame_rate,avg_frame_rate,duration",
-            "-of", "json", str(path),
+            "-of",
+            "json",
+            str(path),
         ],
         path,
     )
@@ -215,13 +221,15 @@ def validate_crop(crop: tuple[int, int, int, int] | None, info: VideoInfo) -> st
         return None
     x, y, width, height = crop
     outside = (
-        x < 0 or y < 0 or width < 1 or height < 1
-        or x + width > info.width or y + height > info.height
+        x < 0
+        or y < 0
+        or width < 1
+        or height < 1
+        or x + width > info.width
+        or y + height > info.height
     )
     if outside:
-        raise ReferenceMeasureError(
-            f"crop {list(crop)} must fit inside {info.width}x{info.height}"
-        )
+        raise ReferenceMeasureError(f"crop {list(crop)} must fit inside {info.width}x{info.height}")
     return f"crop={width}:{height}:{x}:{y}"
 
 
@@ -239,10 +247,19 @@ def probe_frame_pts(path: Path) -> list[float]:
     """
     output = _run_media(
         [
-            "ffprobe", "-v", "error", "-protocol_whitelist", LOCAL_PROTOCOLS,
-            "-select_streams", "V:0", "-show_frames",
-            "-show_entries", "frame=pts_time,best_effort_timestamp_time",
-            "-of", "json", str(path),
+            "ffprobe",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            LOCAL_PROTOCOLS,
+            "-select_streams",
+            "V:0",
+            "-show_frames",
+            "-show_entries",
+            "frame=pts_time,best_effort_timestamp_time",
+            "-of",
+            "json",
+            str(path),
         ],
         path,
     )
@@ -304,10 +321,22 @@ def detect_cuts(path: Path, threshold: float, frame_pts: list[float]) -> list[Sh
     """
     stderr = _run_media(
         [
-            "ffmpeg", "-nostdin", "-v", "info", "-protocol_whitelist", LOCAL_PROTOCOLS,
-            "-threads", "2", "-i", str(path),
-            "-vf", f"select='gt(scene,{threshold})',showinfo",
-            "-an", "-f", "null", "-",
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "info",
+            "-protocol_whitelist",
+            LOCAL_PROTOCOLS,
+            "-threads",
+            "2",
+            "-i",
+            str(path),
+            "-vf",
+            f"select='gt(scene,{threshold})',showinfo",
+            "-an",
+            "-f",
+            "null",
+            "-",
         ],
         path,
         capture_stderr=True,
@@ -340,9 +369,22 @@ def measure_motion_energy(
     filters.extend(["tblend=all_mode=difference", "signalstats", "metadata=mode=print:file=-"])
     stdout = _run_media(
         [
-            "ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", LOCAL_PROTOCOLS,
-            "-threads", "2", "-i", str(path),
-            "-vf", ",".join(filters), "-an", "-f", "null", "-",
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            LOCAL_PROTOCOLS,
+            "-threads",
+            "2",
+            "-i",
+            str(path),
+            "-vf",
+            ",".join(filters),
+            "-an",
+            "-f",
+            "null",
+            "-",
         ],
         path,
     )
@@ -366,9 +408,7 @@ def measure_motion_energy(
     return samples
 
 
-def detect_audio_onsets(
-    path: Path, onset_db: float, frame_pts: list[float]
-) -> list[AudioOnset]:
+def detect_audio_onsets(path: Path, onset_db: float, frame_pts: list[float]) -> list[AudioOnset]:
     """Detect audio onset times where frame RMS rises above the threshold.
 
     Args:
@@ -381,10 +421,22 @@ def detect_audio_onsets(
     """
     stdout = _run_media(
         [
-            "ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", LOCAL_PROTOCOLS,
-            "-threads", "2", "-i", str(path), "-vn",
-            "-af", "astats=metadata=1:reset=1,ametadata=mode=print:file=-",
-            "-f", "null", "-",
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            LOCAL_PROTOCOLS,
+            "-threads",
+            "2",
+            "-i",
+            str(path),
+            "-vn",
+            "-af",
+            "astats=metadata=1:reset=1,ametadata=mode=print:file=-",
+            "-f",
+            "null",
+            "-",
         ],
         path,
     )
@@ -595,10 +647,22 @@ def write_previews(
             filters.append(crop_filter)
         _run_media(
             [
-                "ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", LOCAL_PROTOCOLS,
-                "-threads", "2", "-i", str(path),
-                "-vf", ",".join(filters),
-                "-frames:v", "1", "-y", str(out_path),
+                "ffmpeg",
+                "-nostdin",
+                "-v",
+                "error",
+                "-protocol_whitelist",
+                LOCAL_PROTOCOLS,
+                "-threads",
+                "2",
+                "-i",
+                str(path),
+                "-vf",
+                ",".join(filters),
+                "-frames:v",
+                "1",
+                "-y",
+                str(out_path),
             ],
             path,
         )
@@ -706,9 +770,7 @@ def measure_reference(
     audio_onsets = detect_audio_onsets(video_path, onset_db, frame_pts) if info.has_audio else []
     labels_data = load_labels(labels_path.resolve(), frame_pts) if labels_path else []
     label_results = match_labels(labels_data, cuts, audio_onsets, frame_pts, window_seconds)
-    previews = (
-        write_previews(video_path, cuts, crop_filter, previews_dir) if previews_dir else []
-    )
+    previews = write_previews(video_path, cuts, crop_filter, previews_dir) if previews_dir else []
     return {
         "file": str(video_path),
         "video": {

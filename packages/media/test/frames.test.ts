@@ -4,8 +4,8 @@ import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { toFrame } from '@cutroom/core';
-import type { Rate } from '@cutroom/core';
+import { toFrame } from '@cutwright/core';
+import type { Rate } from '@cutwright/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { FrameServer, buildFrameDecodeArgs } from '../src/frames.js';
@@ -43,7 +43,7 @@ const ROTATED_HEIGHT = 240;
 const ROTATED_FRAME_COUNT = 30;
 
 /**
- * Reads the finding code out of a thrown `CutroomError`.
+ * Reads the finding code out of a thrown `CutwrightError`.
  *
  * @param error - Value caught from frame server code.
  * @returns The finding code, or a description of why none was found.
@@ -328,7 +328,7 @@ describe('FrameServer on synthetic clips', () => {
   let rotatedReferenceHashes: string[] = [];
 
   beforeAll(async () => {
-    scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-frames-'));
+    scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-frames-'));
     const fontFile = fontFilePath();
 
     // 320x240 @30, 90 frames, burnt-in frame numbers (the %{n} counter is

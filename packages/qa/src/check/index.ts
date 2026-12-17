@@ -1,5 +1,5 @@
 /**
- * `cutroom check` audits (task P7.01): pure page snapshot audits,
+ * `cutwright check` audits (task P7.01): pure page snapshot audits,
  * browser-side snapshot collection, safe-zone table and render media
  * audits. The CLI command wires the edit loading, layer page
  * generation and ffmpeg measurements around these exports.

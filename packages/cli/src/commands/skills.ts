@@ -11,8 +11,8 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
-import { finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { usageFinding } from '../render.js';
@@ -33,13 +33,13 @@ export type SkillAgent = (typeof SKILL_AGENTS)[number];
 /** Install scope: the user's home folders or the current project. */
 export type SkillScope = 'user' | 'project';
 
-/** One skill in the pack as `cutroom skills list` reports it. */
+/** One skill in the pack as `cutwright skills list` reports it. */
 export interface SkillListEntry {
   /** Skill folder and frontmatter name. */
   name: string;
   /** Frontmatter description. */
   description: string;
-  /** Cutroom version range the skill teaches. */
+  /** Cutwright version range the skill teaches. */
   versionRange: string;
 }
 
@@ -130,7 +130,7 @@ export function readPackSkills(context: CommandContext): SkillListEntry[] {
     entries.push({
       name: entry.name,
       description: frontmatter.description ?? '',
-      versionRange: frontmatter['cutroom-version'] ?? frontmatter.version ?? '',
+      versionRange: frontmatter['cutwright-version'] ?? frontmatter.version ?? '',
     });
   }
   return entries.sort((left, right) =>
@@ -210,7 +210,7 @@ export function resolveSkillTarget(
       return {
         agent,
         skillsDir: join(root, '.cursor', 'skills'),
-        pointerFile: join(root, '.cursor', 'rules', 'cutroom-skills.mdc'),
+        pointerFile: join(root, '.cursor', 'rules', 'cutwright-skills.mdc'),
         // Cursor has no global AGENTS.md file; its user rules live under
         // ~/.cursor/rules, where pointerFile already places the pointer.
         ...(scope === 'project' ? { instructionFile: projectAgentsFile } : {}),
@@ -294,15 +294,15 @@ function fileIoFailure(action: () => void, description: string): Finding | undef
 }
 
 /**
- * Inserts or replaces the managed Cutroom block in an agent instruction file.
+ * Inserts or replaces the managed Cutwright block in an agent instruction file.
  *
  * @param existing - Current file text, empty when absent.
  * @param block - Full marked block text.
  * @returns Updated file text.
  */
 function upsertAgentsBlock(existing: string, block: string): string {
-  const begin = '<!-- BEGIN cutroom skills -->';
-  const end = '<!-- END cutroom skills -->';
+  const begin = '<!-- BEGIN cutwright skills -->';
+  const end = '<!-- END cutwright skills -->';
   const start = existing.indexOf(begin);
   const close = existing.indexOf(end, start);
   if (start !== -1 && close !== -1) {
@@ -316,17 +316,17 @@ function upsertAgentsBlock(existing: string, block: string): string {
 
 /**
  * Builds the short instruction block that points an agent at the installed
- * Cutroom skill pack.
+ * Cutwright skill pack.
  *
  * @returns Marked Markdown block without a trailing newline.
  */
 function agentsBlock(): string {
   return [
-    '<!-- BEGIN cutroom skills -->',
-    '## Cutroom skills',
+    '<!-- BEGIN cutwright skills -->',
+    '## Cutwright skills',
     '',
-    'The Cutroom skill pack is installed for this agent. Start with the `cutroom` skill and use `cutroom skills list` to see every skill and its Cutroom version range.',
-    '<!-- END cutroom skills -->',
+    'The Cutwright skill pack is installed for this agent. Start with the `cutwright` skill and use `cutwright skills list` to see every skill and its Cutwright version range.',
+    '<!-- END cutwright skills -->',
   ].join('\n');
 }
 
@@ -339,17 +339,17 @@ function agentsBlock(): string {
  */
 function cursorPointer(target: SkillTarget, scope: SkillScope): string {
   const skillPath =
-    scope === 'user' ? '~/.cursor/skills/cutroom/SKILL.md' : '.cursor/skills/cutroom/SKILL.md';
+    scope === 'user' ? '~/.cursor/skills/cutwright/SKILL.md' : '.cursor/skills/cutwright/SKILL.md';
   return [
     '---',
-    'description: Load the Cutroom skill pack when working with Cutroom',
+    'description: Load the Cutwright skill pack when working with Cutwright',
     'globs: "**/*"',
     'alwaysApply: true',
     '---',
     '',
-    '# Cutroom skills',
+    '# Cutwright skills',
     '',
-    `Read \`${skillPath}\` first, then follow its routing table. The full pack is in \`${target.skillsDir}\`; \`cutroom skills list\` lists every skill.`,
+    `Read \`${skillPath}\` first, then follow its routing table. The full pack is in \`${target.skillsDir}\`; \`cutwright skills list\` lists every skill.`,
     '',
   ].join('\n');
 }
@@ -464,8 +464,8 @@ export function versionSatisfiesRange(cliVersion: string, range: string): boolea
 }
 
 /**
- * Runs `cutroom skills list`: every skill in the shipped pack with its
- * description and Cutroom version range.
+ * Runs `cutwright skills list`: every skill in the shipped pack with its
+ * description and Cutwright version range.
  *
  * @param context - Run context holding the checkout root.
  * @returns The list outcome.
@@ -485,7 +485,7 @@ export function skillsListCommand(context: CommandContext): CommandOutcome {
 }
 
 /**
- * Runs `cutroom skills install`: copies the pack into every selected agent's
+ * Runs `cutwright skills install`: copies the pack into every selected agent's
  * user or project skills folder, writes the managed instruction block to each
  * agent's real instruction file and optional Cursor pointer, and adds pinned
  * HyperFrames skills when asked.
@@ -530,7 +530,7 @@ export function skillsInstallCommand(
         findings: [
           finding(FILE_IO_CODE, {
             message: `The pinned HyperFrames skills could not be read: ${error instanceof Error ? error.message : String(error)}`,
-            hint: 'Run pnpm install --frozen-lockfile, then run cutroom skills install again.',
+            hint: 'Run pnpm install --frozen-lockfile, then run cutwright skills install again.',
             data: { reason: 'hyperframes-skills-unreadable' },
           }),
         ],
@@ -603,7 +603,7 @@ export function skillsInstallCommand(
     },
     findings: [],
     humanLines: [
-      `Installed ${String(packSkills.length)} Cutroom skills for ${resolvedAgents.agents.join(', ')} (${scope}).`,
+      `Installed ${String(packSkills.length)} Cutwright skills for ${resolvedAgents.agents.join(', ')} (${scope}).`,
       ...(hyperframesVersion === undefined
         ? []
         : [`Added pinned HyperFrames ${hyperframesVersion} skills.`]),
@@ -613,7 +613,7 @@ export function skillsInstallCommand(
 }
 
 /**
- * Runs `cutroom skills check`: compares installed skill version ranges with
+ * Runs `cutwright skills check`: compares installed skill version ranges with
  * the running CLI and warns when an installed skill excludes this version.
  *
  * Size reason (quality section 1): the per-agent scan, warning finding and
@@ -656,15 +656,15 @@ export function skillsCheckCommand(
         return { command, findings: [...findings, readFailure] };
       }
       const frontmatter = parseSkillFrontmatter(markdown);
-      const versionRange = frontmatter['cutroom-version'] ?? frontmatter.version ?? '';
+      const versionRange = frontmatter['cutwright-version'] ?? frontmatter.version ?? '';
       const ok = versionRange !== '' && versionSatisfiesRange(cliVersion, versionRange);
       installedSkills.push({ name: packSkill.name, versionRange, ok });
       if (!ok) {
         findings.push(
           finding(SKILL_VERSION_WARNING_CODE, {
             message: `Installed skill ${packSkill.name} for ${agent} has version range '${versionRange || 'none'}', which does not include CLI ${cliVersion}.`,
-            hint: `Run cutroom skills install --agent ${agent} --scope ${resolvedScope.scope} to update the installed skills.`,
-            location: { file: skillFile, keyPath: 'cutroom-version' },
+            hint: `Run cutwright skills install --agent ${agent} --scope ${resolvedScope.scope} to update the installed skills.`,
+            location: { file: skillFile, keyPath: 'cutwright-version' },
             data: { agent, skill: packSkill.name, versionRange, cliVersion },
           }),
         );
@@ -684,8 +684,8 @@ export function skillsCheckCommand(
     findings,
     humanLines: [
       upToDate
-        ? `Installed Cutroom skills match CLI ${cliVersion}.`
-        : `Installed Cutroom skills differ from CLI ${cliVersion}; run cutroom skills install.`,
+        ? `Installed Cutwright skills match CLI ${cliVersion}.`
+        : `Installed Cutwright skills differ from CLI ${cliVersion}; run cutwright skills install.`,
     ],
   };
 }

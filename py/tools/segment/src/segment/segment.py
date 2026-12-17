@@ -1,7 +1,7 @@
 """Track one object through a clip with Meta SAM 2.1, from click points and/or a box.
 
 Usage (from this folder, under the GPU lock):
-    flock ~/.cache/cutroom/gpu.lock uv run segment <clip.mp4> <out_mask.mp4> \
+    flock ~/.cache/cutwright/gpu.lock uv run segment <clip.mp4> <out_mask.mp4> \
         --point X,Y [--point X,Y ...] [--box X1,Y1,X2,Y2] [--frame N]
 
 At least one of --point or --box is required. --point is repeatable; every
@@ -20,7 +20,7 @@ masks run forward from frame N to the end, and backward from N to the
 start when N > 0.
 
 SAM 2 itself is not packaged here: setup.sh clones it at a pinned commit
-into ``~/.cache/cutroom/models/segment/sam2`` and downloads the 0.9 GB
+into ``~/.cache/cutwright/models/segment/sam2`` and downloads the 0.9 GB
 checkpoint next to it. torch and SAM are imported lazily inside
 :func:`track_clip`, so importing this module never loads the ML stack.
 """
@@ -70,7 +70,7 @@ __all__ = [
     "write_mask_video",
 ]
 
-MODELS_DIR: Path = Path.home() / ".cache" / "cutroom" / "models" / "segment"
+MODELS_DIR: Path = Path.home() / ".cache" / "cutwright" / "models" / "segment"
 """Model cache holding the SAM 2 clone and the checkpoint (setup.sh)."""
 
 SAM2_DIR: Path = MODELS_DIR / "sam2"
@@ -338,9 +338,7 @@ def parse_box(text: str) -> NDArray[Any]:
     return np.array([float(v) for v in parts], dtype=np.float32)
 
 
-def trim_clip(
-    source: Path, out: Path, *, start_frame: int, frame_count: int, fps: float
-) -> Path:
+def trim_clip(source: Path, out: Path, *, start_frame: int, frame_count: int, fps: float) -> Path:
     """Cut one cue range out of a clip into its own small file.
 
     Tracking runs per beat (task P8.10): only the frames a cue needs
@@ -459,9 +457,7 @@ def track_clip(
             state = predictor.init_state(
                 str(folder), offload_video_to_cpu=True, offload_state_to_cpu=True
             )
-            points_array = (
-                np.array(points, dtype=np.float32) if points else None
-            )
+            points_array = np.array(points, dtype=np.float32) if points else None
             labels_array = np.ones(len(points), dtype=np.int32) if points else None
             predictor.add_new_points_or_box(
                 state,
@@ -487,13 +483,8 @@ def track_clip(
 
     write_mask_video(masks, count, width, height, fps, out)
     empty = sum(1 for index in range(count) if index not in masks or not masks[index].any())
-    emit(
-        f"tracked_frames={processed} frames_without_mask={empty} "
-        f"propagate_seconds={elapsed:.1f}"
-    )
-    return TrackReport(
-        frames=count, seconds=elapsed, device=device, frames_without_mask=empty
-    )
+    emit(f"tracked_frames={processed} frames_without_mask={empty} propagate_seconds={elapsed:.1f}")
+    return TrackReport(frames=count, seconds=elapsed, device=device, frames_without_mask=empty)
 
 
 def main(argv: list[str] | None = None) -> int:

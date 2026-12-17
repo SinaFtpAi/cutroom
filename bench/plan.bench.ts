@@ -16,7 +16,7 @@ import {
  */
 describe('performance budget: plan', () => {
   it('plans a 2-minute reel spec with a median under 2000 ms', async () => {
-    const fixtureDir = makeTempDir('cutroom-bench-plan-');
+    const fixtureDir = makeTempDir('cutwright-bench-plan-');
     try {
       writeTwoMinuteFixture(fixtureDir);
       const runPlan = async (): Promise<void> => {

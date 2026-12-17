@@ -3,8 +3,8 @@ import type { FrameSelection } from '../player/types.js';
 /**
  * App-side shapes for the timeline (task P10.04, split b). Lanes
  * carry segments, shots, captions and cues as frame spans at the
- * edit rate; notes arrive as stored `@cutroom/schema` notes and are
- * reduced to marks here. The app may import only `@cutroom/schema`,
+ * edit rate; notes arrive as stored `@cutwright/schema` notes and are
+ * reduced to marks here. The app may import only `@cutwright/schema`,
  * so timeline spans are plain frame numbers, parsed and clamped at
  * the boundary in `./timeline.js`.
  */

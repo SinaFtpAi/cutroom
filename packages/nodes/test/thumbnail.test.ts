@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, Finding, NodeContext, Rate } from '@cutroom/core';
-import { CutroomError } from '@cutroom/core';
+import type { Asset, Finding, NodeContext, Rate } from '@cutwright/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -133,14 +133,14 @@ function fileAsset(path: string): Asset {
 /**
  * Runs a builder expected to throw and returns the thrown error.
  *
- * @param run - Call expected to throw a `CutroomError`.
+ * @param run - Call expected to throw a `CutwrightError`.
  * @returns The thrown error.
  */
-function thrownError(run: () => unknown): CutroomError {
+function thrownError(run: () => unknown): CutwrightError {
   try {
     run();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error;
     }
     throw error;
@@ -159,7 +159,7 @@ function makeContext(
   params: ThumbnailParams,
   inputs: Record<string, Asset>,
 ): { ctx: NodeContext<ThumbnailParams>; tmpDir: string } {
-  const root = mkdtempSync(join(tmpdir(), 'cutroom-thumbnail-ctx-'));
+  const root = mkdtempSync(join(tmpdir(), 'cutwright-thumbnail-ctx-'));
   const tmpDir = join(root, 'tmp');
   mkdirSync(tmpDir, { recursive: true });
   const findings: Finding[] = [];
@@ -185,7 +185,7 @@ function makeContext(
 }
 
 beforeAll(() => {
-  scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-thumbnail-'));
+  scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-thumbnail-'));
   tinyClip = join(scratchDir, 'tiny.mp4');
   generateClip(
     [

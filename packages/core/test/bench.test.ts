@@ -29,7 +29,7 @@ import {
 } from '../src/index.js';
 
 /**
- * Tests for `cutroom bench` core logic (task P8.02): sequential runs
+ * Tests for `cutwright bench` core logic (task P8.02): sequential runs
  * under the machine locks, timing and quality recording, aggregation
  * into the canonical report entries task P8.01 resolution reads, and
  * the pure quality scorers. A fake engine pair proves the fastest
@@ -198,7 +198,7 @@ describe('word scorers', () => {
 
 describe('runBench with a fake engine pair', () => {
   it('records timed runs, aggregates entries and never chooses the failing engine', async () => {
-    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-core-'));
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-core-'));
     try {
       // Wide separations (250 ms / 50 ms / 5 ms) keep the ranking
       // stable when the machine is busy: the measured walls are
@@ -294,7 +294,7 @@ describe('runBench with a fake engine pair', () => {
   });
 
   it('omits qualityPass for ok-but-unscored runs and never fails lint on a skipped-only report', async () => {
-    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-unscored-'));
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-unscored-'));
     try {
       const unscored = await runBench({
         registry: FAKE_REGISTRY,
@@ -330,7 +330,7 @@ describe('runBench with a fake engine pair', () => {
   });
 
   it('reads false only for a measured failure: a failed run beside a measured pass fails the entry', async () => {
-    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-failedrun-'));
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-failedrun-'));
     try {
       const fixtures: readonly ResolvedBenchFixture[] = [
         { id: 'f1', path: '/a.mov', durationSeconds: 10 },
@@ -360,7 +360,7 @@ describe('runBench with a fake engine pair', () => {
   });
 
   it('skips fixtures a node does not apply to without overturning a passing manifest result', async () => {
-    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-apply-'));
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-apply-'));
     try {
       const fixtures: readonly ResolvedBenchFixture[] = [
         {
@@ -411,7 +411,7 @@ describe('runBench with a fake engine pair', () => {
   });
 
   it('measures fallback CPU seconds on the wall-time scale for a busy runner', async () => {
-    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-cpu-'));
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-cpu-'));
     try {
       const busyRunner: BenchEngineRunner = () => {
         const deadline = Date.now() + 250;
@@ -449,7 +449,7 @@ describe('runBench with a fake engine pair', () => {
   });
 
   it('records a throwing runner as a failed run and keeps the bench going', async () => {
-    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-throw-'));
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-throw-'));
     try {
       const runner: BenchEngineRunner = (request) => {
         if (request.spec.name === 'fast-failed') {
@@ -495,7 +495,7 @@ describe('runBench with a fake engine pair', () => {
   });
 
   it('aggregates the worst measured quality across fixtures', async () => {
-    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-agg-'));
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-agg-'));
     try {
       const fixtures: readonly ResolvedBenchFixture[] = [
         { id: 'f1', path: '/a.mov', durationSeconds: 10 },
@@ -550,7 +550,7 @@ describe('extractTranscriptWords', () => {
 
 describe('runBench measurements and guards', () => {
   it('holds the GPU lock for a cuda-only engine and sums outputPaths sizes', async () => {
-    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-gpu-'));
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-gpu-'));
     try {
       const firstOutput = join(scratchDir, 'first.wav');
       const secondOutput = join(scratchDir, 'second.wav');
@@ -607,7 +607,7 @@ describe('runBench measurements and guards', () => {
 
 describe('writeBenchReportFile', () => {
   it('writes bench/<host>.json atomically and reads back through the P8.01 loader', async () => {
-    const benchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-write-'));
+    const benchDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-write-'));
     try {
       const report = {
         host: 'test-host--CPU 3000',
@@ -639,7 +639,7 @@ describe('writeBenchReportFile', () => {
   });
 
   it('refuses a report that fails the bench schema with the registered code', async () => {
-    const benchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-invalid-'));
+    const benchDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-invalid-'));
     try {
       let thrownCode: string | undefined;
       try {
@@ -716,7 +716,7 @@ describe('mergeBenchReports', () => {
 
 describe('writeBenchMarkdownFile', () => {
   it('writes the table beside the JSON report and names unmeasured fields', async () => {
-    const benchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-md-'));
+    const benchDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-md-'));
     try {
       const writtenPath = await writeBenchMarkdownFile(benchDir, {
         host: 'test-host--CPU 3000',
@@ -754,7 +754,7 @@ describe('writeBenchMarkdownFile', () => {
   });
 
   it('throws the bench IO code when the Markdown folder cannot be created', async () => {
-    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-bench-md-fail-'));
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-bench-md-fail-'));
     try {
       const blockedPath = join(scratchDir, 'not-a-folder');
       writeFileSync(blockedPath, 'plain file');

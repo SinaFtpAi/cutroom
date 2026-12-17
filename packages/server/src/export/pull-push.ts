@@ -3,9 +3,9 @@ import { basename, join, relative } from 'node:path';
 
 import { z } from 'zod';
 
-import { CutroomError, finding } from '@cutroom/core';
-import { EditSchema, loadYamlWithSchema, stringifyYamlValue } from '@cutroom/schema';
-import type { Actor } from '@cutroom/schema';
+import { CutwrightError, finding } from '@cutwright/core';
+import { EditSchema, loadYamlWithSchema, stringifyYamlValue } from '@cutwright/schema';
+import type { Actor } from '@cutwright/schema';
 
 import { EXPORT_IO_CODE, PULL_FOLDER_CODE } from '../versions/codes.js';
 import type { VersionService } from '../versions/service.js';
@@ -73,20 +73,20 @@ export interface PushResult {
  * @param message - What is wrong.
  * @param hint - How to fix it.
  * @param data - Optional context.
- * @returns The CutroomError.
+ * @returns The CutwrightError.
  */
 function pullFolderError(
   message: string,
   hint: string,
   data?: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(
+): CutwrightError {
+  return new CutwrightError(
     finding(PULL_FOLDER_CODE, { message, hint, ...(data !== undefined ? { data } : {}) }),
   );
 }
 
 /**
- * Recursively looks for pulled edit folders (`.cutroom/pull.json`) under
+ * Recursively looks for pulled edit folders (`.cutwright/pull.json`) under
  * one workspace's `creators` tree.
  *
  * @param directory - Folder to walk.
@@ -106,7 +106,7 @@ async function findPullFolders(directory: string, depth: number): Promise<string
   const markerFiles = entries.filter(
     (entry) => entry.isFile() && entry.name === PULL_MARKER_FILE_NAME,
   );
-  if (markerFiles.length > 0 && basename(directory) === '.cutroom') {
+  if (markerFiles.length > 0 && basename(directory) === '.cutwright') {
     return [join(directory, '..')];
   }
   const found: string[] = [];
@@ -120,14 +120,14 @@ async function findPullFolders(directory: string, depth: number): Promise<string
 
 /**
  * Locates the single pulled edit folder under one push target: the
- * target itself when it holds `.cutroom/pull.json`, else the one
+ * target itself when it holds `.cutwright/pull.json`, else the one
  * `creators/...` edit folder below a pulled workspace folder.
  *
  * @param directory - Push folder (edit folder or workspace folder).
  * @returns Absolute edit folder path.
  */
 async function locatePulledEdit(directory: string): Promise<string> {
-  const directMarker = join(directory, '.cutroom', PULL_MARKER_FILE_NAME);
+  const directMarker = join(directory, '.cutwright', PULL_MARKER_FILE_NAME);
   try {
     await readFile(directMarker, 'utf8');
     return directory;
@@ -140,7 +140,7 @@ async function locatePulledEdit(directory: string): Promise<string> {
       found.length === 0
         ? `No pulled edit was found under ${directory}.`
         : `Found ${String(found.length)} pulled edits under ${directory}.`,
-      'Pull an edit with cutroom pull <edit-id> <dir>, then push that one edit folder or workspace folder.',
+      'Pull an edit with cutwright pull <edit-id> <dir>, then push that one edit folder or workspace folder.',
       { directory, count: found.length },
     );
   }
@@ -150,7 +150,7 @@ async function locatePulledEdit(directory: string): Promise<string> {
 /**
  * Pulls one edit (and its format when linked) from the version store
  * into a standalone folder in the `spec.md` section 1.1 layout. The
- * edit's `.cutroom/pull.json` records the base version so a later push
+ * edit's `.cutwright/pull.json` records the base version so a later push
  * can refuse a stale base. Media is never copied.
  *
  * @param versions - Source version service.
@@ -173,7 +173,7 @@ export async function pullEdit(
     files.push(relativePath);
   };
 
-  let workspaceName = 'cutroom';
+  let workspaceName = 'cutwright';
   let creatorSlugForFormat = meta.creatorSlug;
   if (meta.formatId !== null) {
     const format = await versions.requireFormat(meta.formatId);
@@ -221,7 +221,7 @@ export async function pullEdit(
     folder: basename(editFolder),
   };
   await write(
-    `${editFolder}/.cutroom/${PULL_MARKER_FILE_NAME}`,
+    `${editFolder}/.cutwright/${PULL_MARKER_FILE_NAME}`,
     `${JSON.stringify(marker, null, 2)}\n`,
   );
   return {
@@ -252,7 +252,7 @@ export async function pushEdit(
   options: { actor: Actor; reason?: string | undefined },
 ): Promise<PushResult> {
   const editDir = await locatePulledEdit(directory);
-  const markerPath = join(editDir, '.cutroom', PULL_MARKER_FILE_NAME);
+  const markerPath = join(editDir, '.cutwright', PULL_MARKER_FILE_NAME);
   let markerText: string;
   try {
     markerText = await readFile(markerPath, 'utf8');
@@ -292,7 +292,7 @@ export async function pushEdit(
   });
   if (!loaded.ok) {
     const first = loaded.findings[0];
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(EXPORT_IO_CODE, {
         message: `Edit file ${specPath} is invalid: ${first?.message ?? 'schema check failed'}.`,
         hint: `${first?.hint ?? 'Fix the edit file to match the edit schema.'} Fix the file, then push again.`,

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 /**
  * Inputs of one issue fingerprint (architecture section 16), mirrored
- * from `@cutroom/core`: `sha256(canonicalJSON({code, nodeKind,
+ * from `@cutwright/core`: `sha256(canonicalJSON({code, nodeKind,
  * nodeVersion, presetFamily, message: normalise(message)}))`.
  */
 export interface IssueFingerprintInput {

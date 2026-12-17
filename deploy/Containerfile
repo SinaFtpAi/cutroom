@@ -1,15 +1,15 @@
 # syntax=docker/dockerfile:1.9@sha256:fe40cf4e92cd0c467be2cfc30657a680ae2398318afd50b0c80585784c604f28
-# Cutroom factory container image (task P14.02).
+# Cutwright factory container image (task P14.02).
 #
 # One image serves the server, the three worker pools and the agent
 # runner (deploy/compose.yaml). It mirrors the systemd layout of
-# architecture.md section 18: code under /srv/cutroom/app/current and
-# data under /srv/cutroom/{media,cache,export,backups}, so a host can
+# architecture.md section 18: code under /srv/cutwright/app/current and
+# data under /srv/cutwright/{media,cache,export,backups}, so a host can
 # move between the systemd install (P9.10) and this image without
 # changing factory.yaml paths.
 #
 # Build from the repo root:
-#   docker build -f deploy/Containerfile -t cutroom:local .
+#   docker build -f deploy/Containerfile -t cutwright:local .
 #
 # Secrets are never baked in: the image carries no credential value.
 # Database URLs and passwords arrive at run time per service from the
@@ -81,7 +81,7 @@ RUN bash setup.sh --fonts-only && (cd py && uv sync --all-packages)
 # The server serves the Vite bundle from packages/app/dist
 # (packages/server/src/static.ts); dist is gitignored, so a clean build
 # context never contains it and the bundle is built here, in-image.
-RUN pnpm --filter @cutroom/app build
+RUN pnpm --filter @cutwright/app build
 
 FROM node:22-trixie-slim@sha256:8aab0e10f343ab58893adc2250a47ec2bd1d3bf0d255e2d971a3045abbaea4e1
 
@@ -94,27 +94,27 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 
 # The runtime user owns only the section 18 data folders; the
-# application code under /srv/cutroom/app stays root-owned, so a
-# compromised app process cannot rewrite its own code. /srv/cutroom/home
+# application code under /srv/cutwright/app stays root-owned, so a
+# compromised app process cannot rewrite its own code. /srv/cutwright/home
 # is where agent CLIs keep their own credential stores per operator.
-RUN groupadd --system cutroom \
-  && useradd --system --gid cutroom --create-home --home-dir /srv/cutroom/home cutroom
+RUN groupadd --system cutwright \
+  && useradd --system --gid cutwright --create-home --home-dir /srv/cutwright/home cutwright
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.5@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff /uv /usr/local/bin/uv
 COPY --from=build /opt/uv/python /opt/uv/python
 
-WORKDIR /srv/cutroom/app/current
-COPY --from=build /build/ /srv/cutroom/app/current/
+WORKDIR /srv/cutwright/app/current
+COPY --from=build /build/ /srv/cutwright/app/current/
 
-RUN ln -s /srv/cutroom/app/current/packages/cli/bin/cutroom /usr/local/bin/cutroom \
-  && mkdir -p /srv/cutroom/media /srv/cutroom/cache /srv/cutroom/export /srv/cutroom/backups \
-  && chown -R cutroom:cutroom /srv/cutroom/media /srv/cutroom/cache /srv/cutroom/export /srv/cutroom/backups /srv/cutroom/home
+RUN ln -s /srv/cutwright/app/current/packages/cli/bin/cutwright /usr/local/bin/cutwright \
+  && mkdir -p /srv/cutwright/media /srv/cutwright/cache /srv/cutwright/export /srv/cutwright/backups \
+  && chown -R cutwright:cutwright /srv/cutwright/media /srv/cutwright/cache /srv/cutwright/export /srv/cutwright/backups /srv/cutwright/home
 
-USER cutroom
+USER cutwright
 
 EXPOSE 4310
 
 # Default command is the factory server; compose overrides it per
 # service (worker pools, agents). The listen address is pinned by
-# CUTROOM_SERVE_HOST / CUTROOM_SERVE_PORT in compose, not by a flag.
-CMD ["cutroom", "serve", "--config", "/etc/cutroom/factory.yaml"]
+# CUTWRIGHT_SERVE_HOST / CUTWRIGHT_SERVE_PORT in compose, not by a flag.
+CMD ["cutwright", "serve", "--config", "/etc/cutwright/factory.yaml"]

@@ -1,1 +1,1 @@
-"""Rights-cleared B-roll library index and search for Cutroom edits (P7.12)."""
+"""Rights-cleared B-roll library index and search for Cutwright edits (P7.12)."""

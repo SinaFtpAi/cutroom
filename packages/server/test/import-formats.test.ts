@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { stringifyYamlValue } from '@cutroom/schema';
+import { stringifyYamlValue } from '@cutwright/schema';
 
 import {
   ExportService,
@@ -34,7 +34,7 @@ afterEach(() => {
  * @returns Its absolute path.
  */
 function tempDir(): string {
-  const directory = mkdtempSync(join(tmpdir(), 'cutroom-import-formats-'));
+  const directory = mkdtempSync(join(tmpdir(), 'cutwright-import-formats-'));
   tempDirs.push(directory);
   return directory;
 }

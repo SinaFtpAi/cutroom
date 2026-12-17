@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { CutroomError, finding } from '../findings.js';
+import { CutwrightError, finding } from '../findings.js';
 import type { Logger } from '../graph.js';
 import { EXTENSION_CONFIG_INVALID_CODE } from './extension.js';
 import type { ExtensionPoint, ExtensionPointInterfaces } from './extension.js';
@@ -116,11 +116,11 @@ export class ExtensionRegistry {
  *
  * @param value - The parsed YAML value under `extensions`.
  * @returns The validated entries.
- * @throws {CutroomError} `CR-E9901` for any malformed entry.
+ * @throws {CutwrightError} `CR-E9901` for any malformed entry.
  */
 export function parseExtensionConfigEntries(value: unknown): ExtensionConfigEntry[] {
   if (!Array.isArray(value)) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(EXTENSION_CONFIG_INVALID_CODE, {
         message: 'The extensions config must be a list of entries.',
       }),
@@ -130,7 +130,7 @@ export function parseExtensionConfigEntries(value: unknown): ExtensionConfigEntr
     const parsed = ExtensionConfigEntrySchema.safeParse(entry);
     if (!parsed.success) {
       const first = parsed.error.issues[0];
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(EXTENSION_CONFIG_INVALID_CODE, {
           message: `Extension config entry ${String(index)} is invalid: ${first?.message ?? 'invalid entry'}.`,
           data: { index },

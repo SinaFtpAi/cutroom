@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type { JobPool } from '@cutroom/db';
+import type { JobPool } from '@cutwright/db';
 
 import { throwSchedulerConfigError } from './slots.js';
 

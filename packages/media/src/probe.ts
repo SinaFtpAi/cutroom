@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 
-import { CutroomError, secondsToFrame, toFrame } from '@cutroom/core';
-import type { Finding, Frame, Rate } from '@cutroom/core';
+import { CutwrightError, secondsToFrame, toFrame } from '@cutwright/core';
+import type { Finding, Frame, Rate } from '@cutwright/core';
 import { z } from 'zod';
 
 /**
@@ -238,8 +238,8 @@ type FfprobeFormat = z.infer<typeof FormatSchema>;
  * @param filePath - Missing file path.
  * @returns The error to throw.
  */
-function missingFileError(filePath: string): CutroomError {
-  return new CutroomError({
+function missingFileError(filePath: string): CutwrightError {
+  return new CutwrightError({
     code: MISSING_FILE_CODE,
     severity: 'error',
     message: `Media file not found: ${filePath}.`,
@@ -262,8 +262,8 @@ function unreadableMediaError(
   detail: string,
   data?: Record<string, unknown>,
   cause?: unknown,
-): CutroomError {
-  return new CutroomError(
+): CutwrightError {
+  return new CutwrightError(
     {
       code: UNREADABLE_MEDIA_CODE,
       severity: 'error',
@@ -520,7 +520,7 @@ function durationFramesOf(
  * @param filePath - Path the document was probed from, for results and errors.
  * @param raw - Unparsed JSON value, as `JSON.parse` produced it.
  * @returns The probe result.
- * @throws {CutroomError} CR-E3002 when the document is not ffprobe
+ * @throws {CutwrightError} CR-E3002 when the document is not ffprobe
  *   streams/format JSON, or carries no streams at all.
  */
 export function parseProbeOutput(filePath: string, raw: unknown): MediaProbe {
@@ -698,7 +698,7 @@ function errnoCodeOf(error: unknown): string | null {
  *
  * @param signal - Caller cancellation signal, when given.
  * @param filePath - File that was about to be probed.
- * @throws {CutroomError} CR-E3002 when the signal has aborted.
+ * @throws {CutwrightError} CR-E3002 when the signal has aborted.
  */
 function throwIfAborted(signal: AbortSignal | undefined, filePath: string): void {
   if (signal?.aborted === true) {
@@ -713,7 +713,7 @@ function throwIfAborted(signal: AbortSignal | undefined, filePath: string): void
  * @param options - Optional cancellation signal.
  * @returns The probe result, including the CR-I3001 info finding when
  *   Apple Log detection is `unknown` for a video stream.
- * @throws {CutroomError} CR-E3001 when the file does not exist;
+ * @throws {CutwrightError} CR-E3001 when the file does not exist;
  *   CR-E3002 when it exists but cannot be read as media (corrupt input,
  *   ffprobe failure or absence, oversized output, or aborted probe).
  */
@@ -777,7 +777,7 @@ export async function probeMedia(
 /**
  * Reads only the duration in seconds of one media file: the shared
  * probe every caller that needs just a duration (the picks proxy
- * probes in `@cutroom/takes`, `@cutroom/nodes` and `@cutroom/cli`)
+ * probes in `@cutwright/takes`, `@cutwright/nodes` and `@cutwright/cli`)
  * goes through, so the missing-file and unreadable-media codes and
  * messages stay identical at every site instead of being
  * re-implemented per caller.
@@ -785,7 +785,7 @@ export async function probeMedia(
  * @param filePath - Media file to probe.
  * @param options - Optional cancellation signal.
  * @returns The duration in seconds.
- * @throws {CutroomError} `CR-E3001` when the file does not exist;
+ * @throws {CutwrightError} `CR-E3001` when the file does not exist;
  *   `CR-E3002` when it exists but has no readable duration (or the
  *   probe itself fails or is aborted).
  */

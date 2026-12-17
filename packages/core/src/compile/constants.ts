@@ -14,7 +14,7 @@ export const COMPILE_ERROR_CODE = 'CR-E4601' as const;
  * Default voice-chain highpass cutoff in hertz for the `audio-chain`
  * node: every shot runs `highpass=f=80`. This is the chain cutoff, not
  * the preset music-bed highpass. Named here because core cannot import
- * `@cutroom/nodes`, where the node default carries the same value.
+ * `@cutwright/nodes`, where the node default carries the same value.
  */
 export const AUDIO_CHAIN_DEFAULT_HIGHPASS_HZ = 80;
 
@@ -49,7 +49,7 @@ export const AUDIO_CHAIN_DEFAULT_LOUDNESS_RANGE_LU = 11;
  * values outside the range the node accepts instead of emitting
  * params that fail CR-E3003 after the upstream work (task P3.08
  * review, finding 5). These exported constants are the single
- * source: the node schema in `@cutroom/nodes` imports them instead
+ * source: the node schema in `@cutwright/nodes` imports them instead
  * of respelling the literals (task P3.08 review round 2, finding 9).
  */
 export const AUDIO_CHAIN_MIN_LUFS = -70;
@@ -91,7 +91,7 @@ export const MIX_MAX_HIGHPASS_HZ = 20_000;
  * `DRAFT_DEFAULT_HEIGHT_PX`, `DRAFT_DEFAULT_ENCODE_PRESET` and
  * `FINAL_DEFAULT_ENCODE_PRESET` in `packages/render/src/profile.ts`
  * (and the defaults in `packages/nodes/src/encode.ts`): core must
- * mirror `resolveRenderProfile` here because `@cutroom/render`
+ * mirror `resolveRenderProfile` here because `@cutwright/render`
  * depends on core, so core cannot import the resolver itself.
  */
 export const RENDER_DRAFT_HEIGHT_PX = 720;
@@ -173,7 +173,7 @@ export interface CompileOptions {
    */
   workspaceDir?: string;
   /**
-   * Absolute built-in `blocks/` folder of the Cutroom checkout, when
+   * Absolute built-in `blocks/` folder of the Cutwright checkout, when
    * known, so compose-layers discovers the shipped blocks beside the
    * workspace blocks.
    */
@@ -222,11 +222,11 @@ export interface CompileOptions {
  * variable at that folder instead of the product assuming the
  * checkout layout.
  */
-export const FONTS_DIR_ENV_VAR = 'CUTROOM_FONTS_DIR';
+export const FONTS_DIR_ENV_VAR = 'CUTWRIGHT_FONTS_DIR';
 
 /**
  * Reads the fonts folder override from an environment map, treating
- * an unset, empty or whitespace-only `CUTROOM_FONTS_DIR` as no
+ * an unset, empty or whitespace-only `CUTWRIGHT_FONTS_DIR` as no
  * override (task P14.08).
  *
  * @param env - Environment to read the override from.
@@ -241,7 +241,7 @@ export function fontsDirFromEnv(
 
 /**
  * Resolves the effective install fonts folder: the
- * `CUTROOM_FONTS_DIR` override when set (made absolute), else
+ * `CUTWRIGHT_FONTS_DIR` override when set (made absolute), else
  * `assets/fonts` below the install root (task P14.08).
  *
  * @param repoRoot - Install root holding the default `assets/fonts`.

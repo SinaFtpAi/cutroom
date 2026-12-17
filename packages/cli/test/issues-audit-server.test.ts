@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { IssueStore, makeIssueEvent } from '@cutroom/core';
+import { IssueStore, makeIssueEvent } from '@cutwright/core';
 
 import { ISSUE_SERVER_AUDIT_CODE } from '../src/commands/issues-vocabulary.js';
 import { IssuesAuditResultSchema, runCli } from '../src/index.js';
@@ -25,9 +25,9 @@ import {
   seedWorkspaceIssues,
 } from './issues-server-helpers.js';
 
-describe('cutroom issues audit (P13.03)', () => {
+describe('cutwright issues audit (P13.03)', () => {
   it('audits the workspace issues file locally, grouped by fingerprint', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-audit-local-');
+    const workspaceDirectory = makeTempDir('cutwright-audit-local-');
     try {
       writeWorkspaceFixture(workspaceDirectory);
       const seeded = await seedWorkspaceIssues(workspaceDirectory);
@@ -53,7 +53,7 @@ describe('cutroom issues audit (P13.03)', () => {
   });
 
   it('prints open issues from the server grouped and ordered regressed, count, last seen', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-audit-server-');
+    const workspaceDirectory = makeTempDir('cutwright-audit-server-');
     try {
       const calls: { url: string; init: RequestInit | undefined }[] = [];
       const fakeFetch: typeof fetch = (input, init) => {
@@ -105,7 +105,7 @@ describe('cutroom issues audit (P13.03)', () => {
         ['issues', 'audit', '--server', SERVER_URL, '--json'],
         workspaceDirectory,
         fakeFetch,
-        { CUTROOM_TOKEN: TEST_TOKEN },
+        { CUTWRIGHT_TOKEN: TEST_TOKEN },
       );
       expect(exitCode).toBe(0);
       expect(calls).toHaveLength(1);
@@ -129,7 +129,7 @@ describe('cutroom issues audit (P13.03)', () => {
   });
 
   it('orders server audit rows by last seen instant across mixed UTC offsets', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-audit-offsets-');
+    const workspaceDirectory = makeTempDir('cutwright-audit-offsets-');
     try {
       const fakeFetch: typeof fetch = () =>
         Promise.resolve(
@@ -162,7 +162,7 @@ describe('cutroom issues audit (P13.03)', () => {
         ['issues', 'audit', '--server', SERVER_URL, '--json'],
         workspaceDirectory,
         fakeFetch,
-        { CUTROOM_TOKEN: TEST_TOKEN },
+        { CUTWRIGHT_TOKEN: TEST_TOKEN },
       );
       expect(exitCode).toBe(0);
       const parsed = IssuesAuditResultSchema.parse(
@@ -175,7 +175,7 @@ describe('cutroom issues audit (P13.03)', () => {
   });
 
   it('prints human audit lines ordered with the regressed marker', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-audit-human-');
+    const workspaceDirectory = makeTempDir('cutwright-audit-human-');
     try {
       writeWorkspaceFixture(workspaceDirectory);
       await seedWorkspaceIssues(workspaceDirectory);
@@ -195,7 +195,7 @@ describe('cutroom issues audit (P13.03)', () => {
   });
 
   it('prints the server issue id in human audit lines so close can use it', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-audit-human-server-');
+    const workspaceDirectory = makeTempDir('cutwright-audit-human-server-');
     try {
       const fakeFetch: typeof fetch = () =>
         Promise.resolve(
@@ -220,7 +220,7 @@ describe('cutroom issues audit (P13.03)', () => {
         ['issues', 'audit', '--server', SERVER_URL],
         workspaceDirectory,
         fakeFetch,
-        { CUTROOM_TOKEN: TEST_TOKEN },
+        { CUTWRIGHT_TOKEN: TEST_TOKEN },
       );
       expect(exitCode).toBe(0);
       expect(captured.stdoutText()).toContain('REGRESSED');
@@ -231,7 +231,7 @@ describe('cutroom issues audit (P13.03)', () => {
   });
 
   it('refuses a server audit without a token or a reachable server', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-audit-refuse-');
+    const workspaceDirectory = makeTempDir('cutwright-audit-refuse-');
     try {
       let called = false;
       const fakeFetch: typeof fetch = () => {
@@ -252,7 +252,7 @@ describe('cutroom issues audit (P13.03)', () => {
         ['issues', 'audit', '--server', SERVER_URL, '--json'],
         workspaceDirectory,
         () => Promise.resolve(jsonResponse({ ok: false, findings: [] }, 500)),
-        { CUTROOM_TOKEN: TEST_TOKEN },
+        { CUTWRIGHT_TOKEN: TEST_TOKEN },
       );
       expect(serverError.exitCode).toBe(1);
       const errorEnvelope = parseEnvelopeJson(serverError.captured.stdoutText());
@@ -263,13 +263,13 @@ describe('cutroom issues audit (P13.03)', () => {
   });
 
   it('maps server transport, envelope and result failures to CR-E9810', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-audit-failures-');
+    const workspaceDirectory = makeTempDir('cutwright-audit-failures-');
     try {
       const unreachable = await runWithFetch(
         ['issues', 'audit', '--server', `${SERVER_URL}/`, '--json'],
         workspaceDirectory,
         () => Promise.reject(new Error('network down')),
-        { CUTROOM_TOKEN: TEST_TOKEN },
+        { CUTWRIGHT_TOKEN: TEST_TOKEN },
       );
       expect(unreachable.exitCode).toBe(1);
       expect(parseEnvelopeJson(unreachable.captured.stdoutText()).findings[0]?.code).toBe(
@@ -280,7 +280,7 @@ describe('cutroom issues audit (P13.03)', () => {
         ['issues', 'audit', '--server', SERVER_URL, '--json'],
         workspaceDirectory,
         () => Promise.resolve(jsonResponse({ hello: 'world' })),
-        { CUTROOM_TOKEN: TEST_TOKEN },
+        { CUTWRIGHT_TOKEN: TEST_TOKEN },
       );
       expect(badEnvelope.exitCode).toBe(1);
       expect(parseEnvelopeJson(badEnvelope.captured.stdoutText()).findings[0]?.code).toBe(
@@ -294,7 +294,7 @@ describe('cutroom issues audit (P13.03)', () => {
           Promise.resolve(
             jsonResponse({ ok: true, command: 'issues.list', result: { issues: 'nope' } }),
           ),
-        { CUTROOM_TOKEN: TEST_TOKEN },
+        { CUTWRIGHT_TOKEN: TEST_TOKEN },
       );
       expect(badResult.exitCode).toBe(1);
       expect(parseEnvelopeJson(badResult.captured.stdoutText()).findings[0]?.code).toBe(
@@ -311,7 +311,7 @@ describe('cutroom issues audit (P13.03)', () => {
               findings: [{ code: 'CR-E9807', message: 'No such issue.', hint: 'Check the id.' }],
             }),
           ),
-        { CUTROOM_TOKEN: TEST_TOKEN },
+        { CUTWRIGHT_TOKEN: TEST_TOKEN },
       );
       expect(refused.exitCode).toBe(1);
       const refusedEnvelope = parseEnvelopeJson(refused.captured.stdoutText());
@@ -326,7 +326,7 @@ describe('cutroom issues audit (P13.03)', () => {
   });
 
   it('flags local idea groups as needing the owner verdict in json and human audit', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-audit-idea-');
+    const workspaceDirectory = makeTempDir('cutwright-audit-idea-');
     try {
       writeWorkspaceFixture(workspaceDirectory);
       const seeded = await seedWorkspaceIssues(workspaceDirectory);

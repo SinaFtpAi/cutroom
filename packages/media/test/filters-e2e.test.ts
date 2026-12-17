@@ -108,7 +108,7 @@ Dialogue: 0,0:00:00.00,0:00:00.80,Default,,0,0,,Hello
  */
 describe('filtergraph end to end on synthetic media', () => {
   it('runs a built graph and preserves the 30 input frames', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'cutroom-filters-e2e-'));
+    const dir = await mkdtemp(join(tmpdir(), 'cutwright-filters-e2e-'));
     try {
       const graph = new FilterGraph();
       graph.chain(
@@ -202,7 +202,7 @@ describe('filtergraph end to end on synthetic media', () => {
   }, 60_000);
 
   it('renders ASS captions from a path with a space, brackets and an apostrophe', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'cutroom-filters-ass-'));
+    const dir = await mkdtemp(join(tmpdir(), 'cutwright-filters-ass-'));
     try {
       const clipsDir = join(dir, "creator's clips [v1]");
       await mkdir(clipsDir, { recursive: true });

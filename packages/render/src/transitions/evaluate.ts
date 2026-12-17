@@ -122,7 +122,7 @@ function endpointState(progress: number): TransitionFrameState {
  * @param progress - Linear progress; clamped into `[0, 1]`.
  * @param direction - Travel direction for slide and wipe.
  * @returns Panel state at that progress.
- * @throws {CutroomError} `CR-E6204` when progress is not finite.
+ * @throws {CutwrightError} `CR-E6204` when progress is not finite.
  */
 export function transitionStateAt(
   kind: TransitionKind,
@@ -220,7 +220,7 @@ export function transitionStateAt(
  *
  * @param spec - Transition on a segment join.
  * @returns The window frames, end exclusive.
- * @throws {CutroomError} `CR-E6204` for an invalid spec.
+ * @throws {CutwrightError} `CR-E6204` for an invalid spec.
  */
 export function transitionWindowFrames(spec: TimelineTransitionSpec): TransitionWindow {
   return validateTransitionSpec(spec);
@@ -234,7 +234,7 @@ export function transitionWindowFrames(spec: TimelineTransitionSpec): Transition
  * @param spec - Transition on a segment join.
  * @param frame - Timeline frame to evaluate.
  * @returns Progress in `[0, 1]`.
- * @throws {CutroomError} `CR-E6204` for an invalid spec or frame.
+ * @throws {CutwrightError} `CR-E6204` for an invalid spec or frame.
  */
 export function transitionProgressAtFrame(spec: TimelineTransitionSpec, frame: number): number {
   requireTransitionFrame(frame, 'Frame');
@@ -259,7 +259,7 @@ export function transitionProgressAtFrame(spec: TimelineTransitionSpec, frame: n
  * @param spec - Transition on a segment join.
  * @param frame - Timeline frame to evaluate.
  * @returns Panel state at that frame.
- * @throws {CutroomError} `CR-E6204` for an invalid spec or frame.
+ * @throws {CutwrightError} `CR-E6204` for an invalid spec or frame.
  */
 export function transitionStateAtFrame(
   spec: TimelineTransitionSpec,

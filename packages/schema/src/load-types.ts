@@ -1,7 +1,7 @@
 /**
  * Severity of a load finding. Only errors are produced while loading; the
  * other levels exist so this shape stays compatible with `Finding` in
- * `@cutroom/core` without importing that package (the dependency rule in
+ * `@cutwright/core` without importing that package (the dependency rule in
  * `plan/architecture.md` section 2 forbids `schema` importing `core`).
  */
 export type LoadFindingSeverity = 'error' | 'warning' | 'info';
@@ -22,7 +22,7 @@ export interface LoadFindingLocation {
 
 /**
  * One problem found while loading a YAML file, shaped exactly like the
- * `Finding` interface in `@cutroom/core` so callers can use it there
+ * `Finding` interface in `@cutwright/core` so callers can use it there
  * without any conversion. `location` always carries the line and column
  * when the parser or the CST could supply them.
  */
@@ -50,7 +50,7 @@ export interface LoadYamlOptions {
    * Key paths at or below which `${VAR}` expansion is allowed. The
    * default is `fixtures` and `paths`, the only places
    * `plan/architecture.md` section 3.1 allows expansion (in
-   * `cutroom.workspace.yaml`). Pass an empty list to allow it nowhere.
+   * `cutwright.workspace.yaml`). Pass an empty list to allow it nowhere.
    */
   envAllowedKeyPaths?: readonly string[];
 }

@@ -1,8 +1,8 @@
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CutroomError, finding } from '@cutroom/core';
-import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
-import { isFourKInput, probeMedia, run } from '@cutroom/media';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Asset, NodeContext, NodeKind } from '@cutwright/core';
+import { isFourKInput, probeMedia, run } from '@cutwright/media';
 import { displayedSize, hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
 
 import { assertOverlayOutput, buildCardPrepareArgs, buildOverlayArgs } from './overlay-args.js';
@@ -215,10 +215,10 @@ export function createOverlayNode(): NodeKind<OverlayParams, { video: 'video' }>
         await rm(outputPath, { force: true }).catch(() => undefined);
         await rm(preparedTempPath, { force: true }).catch(() => undefined);
         await rm(preparedCardPath, { force: true }).catch(() => undefined);
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           throw error;
         }
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not write the overlay output file: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',
@@ -234,7 +234,7 @@ export function createOverlayNode(): NodeKind<OverlayParams, { video: 'video' }>
       try {
         ({ sha256, bytes } = await hashFileSha256(outputPath));
       } catch (error) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not read the finished overlay output: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',

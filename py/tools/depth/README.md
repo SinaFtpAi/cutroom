@@ -14,7 +14,7 @@ Only the **Small** model is used (`video_depth_anything_vits.pth`, 28.4M paramet
 
 ## The pieces
 
-- `setup.sh`: clones upstream at the pinned commit into `~/.cache/cutroom/models/depth/vda`, checks the Small licence, downloads the checkpoint into `~/.cache/cutroom/models/depth/checkpoints` and checks its pinned SHA-256, links that folder into the clone, then syncs the `ml` extra here. In Cutroom the bridge operation `depth` runs the same clone as a subprocess.
+- `setup.sh`: clones upstream at the pinned commit into `~/.cache/cutwright/models/depth/vda`, checks the Small licence, downloads the checkpoint into `~/.cache/cutwright/models/depth/checkpoints` and checks its pinned SHA-256, links that folder into the clone, then syncs the `ml` extra here. In Cutwright the bridge operation `depth` runs the same clone as a subprocess.
 - `run.sh`: runs the upstream `run.py` with `--encoder vits --input_size 518` (fp16 by default). Extra flags go to `run.py` unchanged.
 - `pyproject.toml`: the Python env (Python 3.12, torch 2.14.1 and torchvision 0.29.1 from the CUDA 12.6 index, as in `matte`).
 
@@ -31,7 +31,7 @@ bash py/tools/depth/setup.sh
 Always under the shared GPU lock:
 
 ```bash
-flock ~/.cache/cutroom/gpu.lock bash py/tools/depth/run.sh <input.mp4> <output_dir> [--max_res 1920] [--grayscale]
+flock ~/.cache/cutwright/gpu.lock bash py/tools/depth/run.sh <input.mp4> <output_dir> [--max_res 1920] [--grayscale]
 ```
 
 Output in `<output_dir>`, named after the input:

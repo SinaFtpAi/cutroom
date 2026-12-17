@@ -23,7 +23,7 @@ import { SHA256_PATTERN } from './types.js';
  *
  * @param input - Kind, kind version, params, input hashes and tools.
  * @returns The lowercase hex SHA-256 cache key for `input`.
- * @throws {CutroomError} CR-E4501 when `params` is not plain JSON data
+ * @throws {CutwrightError} CR-E4501 when `params` is not plain JSON data
  *   with finite numbers; CR-E4504 when `rate` is not a positive
  *   integer ratio.
  */
@@ -57,7 +57,7 @@ export function cacheKey(input: CacheKeyInput): string {
  *
  * @param rate - Candidate rate to validate and reduce.
  * @returns The reduced rate.
- * @throws {CutroomError} CR-E4504 when either part is not a positive
+ * @throws {CutwrightError} CR-E4504 when either part is not a positive
  *   whole number.
  */
 export function normalizeRate(rate: Rate): Rate {
@@ -97,7 +97,7 @@ export function normalizeRate(rate: Rate): Rate {
  * @param startFrame - First frame of the range, inclusive.
  * @param endFrame - Frame after the range, exclusive.
  * @returns Lowercase hex SHA-256 of the range's frame hashes.
- * @throws {CutroomError} CR-E4504 when the bounds are not a positive
+ * @throws {CutwrightError} CR-E4504 when the bounds are not a positive
  *   whole-number span inside the layer, or a hash in range is not a
  *   64 character lowercase hex SHA-256.
  */
@@ -150,7 +150,7 @@ export function frameRangeDigest(
  *
  * @param handle - Open file handle to write to.
  * @param chunk - Bytes to write completely.
- * @throws {CutroomError} CR-E4503 when a write fails or makes no
+ * @throws {CutwrightError} CR-E4503 when a write fails or makes no
  *   progress.
  */
 export async function writeAllToFileHandle(handle: FileHandle, chunk: Uint8Array): Promise<void> {

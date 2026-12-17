@@ -2,8 +2,8 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 
 import {
   buildBlockMount,
@@ -70,7 +70,7 @@ function compositionSizeOf(
  * @param block - Block to stage; it must carry a loaded manifest.
  * @param stagingDir - Folder to stage into; created when missing.
  * @returns The staged host and composition paths with the sample values used.
- * @throws {CutroomError} When the block has no manifest, its
+ * @throws {CutwrightError} When the block has no manifest, its
  *   composition escapes the block folder or is missing, or the
  *   staging copy cannot be read or written.
  */
@@ -79,10 +79,10 @@ export function prepareDevPreviewStaging(
   stagingDir: string,
 ): DevPreviewStaging {
   if (block.manifest === undefined) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(INVALID_VALUE_CODE, {
         message: `Block '${block.name}' has no valid manifest, so it cannot be staged for a dev preview.`,
-        hint: `Fix ${block.manifestFile} first (cutroom blocks lint names every problem), then run the command again.`,
+        hint: `Fix ${block.manifestFile} first (cutwright blocks lint names every problem), then run the command again.`,
         location: { file: block.manifestFile },
         data: { block: block.name },
       }),
@@ -91,7 +91,7 @@ export function prepareDevPreviewStaging(
   const manifest = block.manifest;
   const compositionFileInside = compositionPathInsideBlock(block);
   if (compositionFileInside === undefined) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(INVALID_VALUE_CODE, {
         message: `Composition '${manifest.composition}' for block '${block.name}' does not resolve inside its block folder.`,
         hint: `Point composition in ${block.manifestFile} at a file inside ${block.directory}.`,
@@ -101,7 +101,7 @@ export function prepareDevPreviewStaging(
     );
   }
   if (!existsSync(compositionFileInside)) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(PATH_NOT_FOUND_CODE, {
         message: `Composition '${manifest.composition}' for block '${block.name}' was not found.`,
         hint: `Create ${compositionFileInside}, or fix the composition key in ${block.manifestFile}.`,
@@ -115,7 +115,7 @@ export function prepareDevPreviewStaging(
     cpSync(block.directory, stagingDir, { recursive: true });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(FILE_IO_CODE, {
         message: `Cannot stage block '${block.name}' into ${stagingDir}: ${detail}`,
         hint: 'Check the block folder path and its permissions, then run the command again.',
@@ -134,7 +134,7 @@ export function prepareDevPreviewStaging(
     compositionText = readFileSync(compositionFile, 'utf8');
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(FILE_IO_CODE, {
         message: `Cannot read staged composition ${compositionFile}: ${detail}`,
         hint: 'Check the block folder and its permissions, then run the command again.',
@@ -183,7 +183,7 @@ export function prepareDevPreviewStaging(
     '<html lang="en">',
     '<head><meta charset="utf-8"></head>',
     '<body>',
-    `<div id="root" data-composition-id="cutroom-dev-root" data-start="0" data-duration="${String(durationSeconds)}" data-width="${String(hostWidth)}" data-height="${String(hostHeight)}" data-no-timeline>`,
+    `<div id="root" data-composition-id="cutwright-dev-root" data-start="0" data-duration="${String(durationSeconds)}" data-width="${String(hostWidth)}" data-height="${String(hostHeight)}" data-no-timeline>`,
     `  ${mount}`,
     '</div>',
     '</body>',
@@ -203,7 +203,7 @@ export function prepareDevPreviewStaging(
 }
 
 /**
- * Maps one HyperFrames check finding onto a Cutroom finding carrying
+ * Maps one HyperFrames check finding onto a Cutwright finding carrying
  * its `Fix:` line (task P5.14): the severity passes through (unknown
  * severities read as errors, so a check failure never downgrades to a
  * note), the code and section ride along as data, and a file inside
@@ -213,12 +213,12 @@ export function prepareDevPreviewStaging(
  * host or `compositions/<name>.html` for the composition) rebase
  * under the block folder the same way, and a finding on the generated
  * staging host maps onto the composition it mounts, because the host
- * is Cutroom's own scaffolding and the fix belongs in the block.
+ * is Cutwright's own scaffolding and the fix belongs in the block.
  *
  * @param block - Block being checked.
  * @param item - One HyperFrames check finding.
  * @param stagedDir - Staging folder the check ran against.
- * @returns The mapped Cutroom finding.
+ * @returns The mapped Cutwright finding.
  */
 function hyperframesCheckFinding(
   block: LoadedBlock,
@@ -268,7 +268,7 @@ function hyperframesCheckFinding(
     hint:
       item.fixHint !== undefined && item.fixHint !== ''
         ? `Fix: ${item.fixHint}`
-        : `Fix this in ${reportedFile}, then run cutroom blocks check again.`,
+        : `Fix this in ${reportedFile}, then run cutwright blocks check again.`,
     location: {
       file: reportedFile,
       ...(item.line !== undefined ? { line: item.line } : {}),
@@ -287,7 +287,7 @@ function hyperframesCheckFinding(
  * Checks one block with `hyperframes check` (task P5.14): the block
  * is staged as a preview project with sample variables, the injected
  * runner runs the pinned CLI against it, and every finding it
- * reports maps onto a Cutroom finding carrying the `Fix:` line. Only
+ * reports maps onto a Cutwright finding carrying the `Fix:` line. Only
  * HyperFrames check findings come back; manifest and variable lint
  * stay with {@link lintBlock}, exactly as `blocks lint` and
  * `blocks check` are separate commands.
@@ -304,14 +304,14 @@ export async function checkBlock(
     return [];
   }
   const compositionFile = compositionPathInsideBlock(block) ?? block.manifestFile;
-  const stagedDir = mkdtempSync(join(tmpdir(), 'cutroom-blocks-check-'));
+  const stagedDir = mkdtempSync(join(tmpdir(), 'cutwright-blocks-check-'));
   let outcome: HyperframesCheckOutcome;
   try {
     const staging = prepareDevPreviewStaging(block, stagedDir);
     outcome = await runner(staging.stagingDir, block);
   } catch (error) {
     removeCreatedBlockDir(stagedDir);
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return [error.finding];
     }
     const detail = error instanceof Error ? error.message : String(error);
@@ -320,7 +320,7 @@ export async function checkBlock(
         'hyperframes check',
         `for block '${block.name}'`,
         { detail },
-        'Run cutroom doctor to fix the local setup, then run cutroom blocks check again.',
+        'Run cutwright doctor to fix the local setup, then run cutwright blocks check again.',
         { file: compositionFile },
       ),
     ];
@@ -332,7 +332,7 @@ export async function checkBlock(
         'hyperframes check',
         `for block '${block.name}'`,
         outcome,
-        'Run cutroom doctor to fix the local setup, then run cutroom blocks check again.',
+        'Run cutwright doctor to fix the local setup, then run cutwright blocks check again.',
         { file: compositionFile },
       ),
     ];
@@ -342,7 +342,7 @@ export async function checkBlock(
     findings.push(
       finding(INVALID_VALUE_CODE, {
         message: `hyperframes check failed for block '${block.name}' without reporting a finding.`,
-        hint: `Run cutroom blocks check ${block.name} yourself to see the failure, then fix the composition.`,
+        hint: `Run cutwright blocks check ${block.name} yourself to see the failure, then fix the composition.`,
         location: { file: compositionFile },
         data: { block: block.name },
       }),
@@ -371,13 +371,13 @@ export async function runBlockDev(
   runner: BlockDevRunner,
 ): Promise<RunBlockDevResult> {
   const compositionFile = compositionPathInsideBlock(block) ?? block.manifestFile;
-  const stagedDir = mkdtempSync(join(tmpdir(), 'cutroom-blocks-dev-'));
+  const stagedDir = mkdtempSync(join(tmpdir(), 'cutwright-blocks-dev-'));
   let staging: DevPreviewStaging;
   try {
     staging = prepareDevPreviewStaging(block, stagedDir);
   } catch (error) {
     removeCreatedBlockDir(stagedDir);
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { ok: false, findings: [error.finding] };
     }
     const detail = error instanceof Error ? error.message : String(error);
@@ -388,7 +388,7 @@ export async function runBlockDev(
           'hyperframes dev preview',
           `for block '${block.name}'`,
           { detail },
-          'Run cutroom doctor to fix the local setup, then run cutroom blocks dev again.',
+          'Run cutwright doctor to fix the local setup, then run cutwright blocks dev again.',
           { file: compositionFile },
         ),
       ],
@@ -399,7 +399,7 @@ export async function runBlockDev(
     outcome = await runner(mode, staging.stagingDir, block);
   } catch (error) {
     removeCreatedBlockDir(stagedDir);
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { ok: false, findings: [error.finding] };
     }
     const detail = error instanceof Error ? error.message : String(error);
@@ -414,7 +414,7 @@ export async function runBlockDev(
           'hyperframes dev preview',
           `for block '${block.name}'`,
           outcome,
-          'Run cutroom doctor to fix the local setup, then run cutroom blocks dev again.',
+          'Run cutwright doctor to fix the local setup, then run cutwright blocks dev again.',
           { file: compositionFile },
         ),
       ],

@@ -1,4 +1,4 @@
-import type { StorageBackend } from '@cutroom/core';
+import type { StorageBackend } from '@cutwright/core';
 
 import type { MediaMirror } from '../media/store.js';
 

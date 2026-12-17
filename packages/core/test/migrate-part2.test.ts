@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { BlockManifestSchema, loadYamlWithSchema } from '@cutroom/schema';
+import { BlockManifestSchema, loadYamlWithSchema } from '@cutwright/schema';
 
 import {
   readOldCaptions,
@@ -30,7 +30,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
  * @returns The reel folder path.
  */
 function makeReel(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'cutroom-migrate-part2-'));
+  const dir = mkdtempSync(join(tmpdir(), 'cutwright-migrate-part2-'));
   tempDirs.push(dir);
   mkdirSync(join(dir, 'edit'), { recursive: true });
   return dir;

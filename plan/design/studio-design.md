@@ -1,12 +1,12 @@
-# Cutroom app design spec (P10.00)
+# Cutwright app design spec (P10.00)
 
-The design system and page layouts for the Cutroom app: the one web app every operator, project, format and station uses (`factory.md` sections 2 to 4c, decisions D-16, D-29, D-32, D-33, D-36, D-39, D-42). This file plus the static mock in `mock/` are the contract the P10 tasks build against. Sina reviews the built app in P10.13; there is no approval gate on this spec (D-39).
+The design system and page layouts for the Cutwright app: the one web app every operator, project, format and station uses (`factory.md` sections 2 to 4c, decisions D-16, D-29, D-32, D-33, D-36, D-39, D-42). This file plus the static mock in `mock/` are the contract the P10 tasks build against. Sina reviews the built app in P10.13; there is no approval gate on this spec (D-39).
 
 - **Spec:** this file, `plan/design/studio-design.md`.
 - **Mock:** `plan/design/mock/` (`index.html`, `tokens.css`, `styles.css`, `app.js`), static files with no build step. Open `mock/index.html` in a browser.
 - **Coverage check:** `node plan/design/mock/check-mock.mjs` fails if a page, a theme token, a breakpoint or a translation key is missing in either language.
 
-A note on the filename: it is the name P10.00 prescribes. The contents are the generic Cutroom default theme (constitution C17). Nothing in the spec, the mock or the token names names a person, a company, a creator or a host. Studio, the company instance, later supplies its own theme values and logo only (section 2); it does not fork the layout.
+A note on the filename: it is the name P10.00 prescribes. The contents are the generic Cutwright default theme (constitution C17). Nothing in the spec, the mock or the token names names a person, a company, a creator or a host. Studio, the company instance, later supplies its own theme values and logo only (section 2); it does not fork the layout.
 
 ## 1. Principles
 
@@ -246,7 +246,7 @@ Budgets are pass or fail numbers with a measurement method, per task P10.00. All
 
 | Budget | Limit | How it is measured |
 |---|---|---|
-| First load | Under 1.5 s to interactive on a local network, cold browser cache | Performance timing on `#/inbox` after sign-in, served by `cutroom serve` on the same machine or the same LAN; the shell, inbox route code and tokens must fit the asset budget below |
+| First load | Under 1.5 s to interactive on a local network, cold browser cache | Performance timing on `#/inbox` after sign-in, served by `cutwright serve` on the same machine or the same LAN; the shell, inbox route code and tokens must fit the asset budget below |
 | Asset weight | Shell HTML, CSS and JS at most 300 KB gzipped total; each station route at most 120 KB gzipped more; no font download for Latin; Persian fonts at most 120 KB total for the two weights in use, served as WOFF2 with `font-display: swap` (the static mock links the repo's TTF files, which are larger) | Built asset sizes reported by the P10.01 build; station code splits per station so the takes route never pays for the captions editor |
 | Station switch | Under 150 ms from activating a station link to the station frame painted (player surface may still load) | Click-to-paint timing in Playwright, warm cache, local server; the shell stays mounted, station chunks prefetch on idle and on hover of the station strip |
 | Interaction response | Under 100 ms for direct actions to acknowledge (approve, pick a take, nudge), with the server result following through the event stream | Playwright timing on the P10 journeys; optimistic state is allowed only where the server event confirms or rolls back in words |

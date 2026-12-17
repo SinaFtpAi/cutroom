@@ -1,9 +1,9 @@
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CutroomError, finding } from '@cutroom/core';
-import type { Asset, NodeContext, NodeKind, Rate } from '@cutroom/core';
-import { encodeMedia, probeMedia, run } from '@cutroom/media';
-import { renderChunked } from '@cutroom/render';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Asset, NodeContext, NodeKind, Rate } from '@cutwright/core';
+import { encodeMedia, probeMedia, run } from '@cutwright/media';
+import { renderChunked } from '@cutwright/render';
 import { displayedSize, hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
 
 import type { EncodeFinalParams } from './encode-final-args.js';
@@ -266,10 +266,10 @@ export function createEncodeFinalNode(): NodeKind<EncodeFinalParams, { video: 'v
         await rm(outputPath, { force: true }).catch(() => undefined);
         await rm(captionedPath, { force: true }).catch(() => undefined);
         await rm(tempSiblingPath(captionedPath), { force: true }).catch(() => undefined);
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           throw error;
         }
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not write the final encode output file: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',
@@ -289,7 +289,7 @@ export function createEncodeFinalNode(): NodeKind<EncodeFinalParams, { video: 'v
       try {
         ({ sha256, bytes } = await hashFileSha256(outputPath));
       } catch (error) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not read the finished final encode output: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',

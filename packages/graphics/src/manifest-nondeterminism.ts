@@ -13,7 +13,7 @@ import {
  * see, so `blocks lint` refuses all of them (finding code
  * `CR-E6102`, registered by the P5.02 review fix) and blocks derive
  * values from the frame and the seeded runtime stream
- * `window.__CUTROOM_RUNTIME__.random(seed)` instead. The bare
+ * `window.__CUTWRIGHT_RUNTIME__.random(seed)` instead. The bare
  * `Date()` call form is the wall-clock read the task's "no `Date`"
  * bullet covers; it is reported as `Date()` and deduped against the
  * `new Date` form that also contains it.

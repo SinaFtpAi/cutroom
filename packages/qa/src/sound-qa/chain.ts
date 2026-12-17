@@ -2,8 +2,8 @@
  * Voice chain audit: compares the preset-declared chain with the chain a
  * run applied and reports swap and forbidden-enhancer failures.
  */
-import { finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 
 import { SOUND_QA_CHECK_CODES } from './types.js';
 import type { SoundQaCheck, VoiceChainAudit, VoiceChainAuditInput } from './types.js';

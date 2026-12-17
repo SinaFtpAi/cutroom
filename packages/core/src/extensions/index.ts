@@ -1,6 +1,6 @@
 /**
  * Extension point interfaces (`plan/architecture.md` sections 14 and 19).
- * `@cutroom/extension-api` publishes this folder; `@cutroom/agents`
+ * `@cutwright/extension-api` publishes this folder; `@cutwright/agents`
  * re-exports the agent runner contract from it.
  */
 export {
@@ -38,7 +38,7 @@ export {
   isExtensionPoint,
 } from './extension.js';
 export type {
-  CutroomExtension,
+  CutwrightExtension,
   ExtensionApi,
   ExtensionContext,
   ExtensionPoint,

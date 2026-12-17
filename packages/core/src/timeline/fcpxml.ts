@@ -393,8 +393,8 @@ function collectAssets(
  * @param timeline - Timeline to write.
  * @param options - Frame size and media URL mapping.
  * @returns The FCPXML text, ending with a newline.
- * @throws {CutroomError} CR-E4102 when the timeline is invalid.
- * @throws {CutroomError} CR-E8301 when the frame size is not a positive
+ * @throws {CutwrightError} CR-E4102 when the timeline is invalid.
+ * @throws {CutwrightError} CR-E8301 when the frame size is not a positive
  *   whole pixel count.
  */
 export function writeFcpxml(timeline: Timeline, options: FcpxmlOptions = {}): string {

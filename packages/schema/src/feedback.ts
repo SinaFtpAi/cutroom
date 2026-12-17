@@ -84,7 +84,7 @@ export type FeedbackEventRange = z.infer<typeof FeedbackEventRangeSchema>;
 /**
  * One feedback event (architecture section 11, `feedback_events`):
  * one note, direct change, redo or approval, recorded in standalone
- * mode as one line of `<workspace>/.cutroom/feedback.jsonl` and on a
+ * mode as one line of `<workspace>/.cutwright/feedback.jsonl` and on a
  * server as one `feedback_events` row. Field names follow the JSONL
  * event style of section 16 (`edit` for `edit_id`, `at` for
  * `created_at`). `text` is required for notes and, when supplied on

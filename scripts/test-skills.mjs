@@ -2,7 +2,7 @@
 /**
  * Skill command tester (task P11.10, `plan/skills.md`).
  *
- * Extracts fenced `cutroom ...` commands from each skill `SKILL.md` and
+ * Extracts fenced `cutwright ...` commands from each skill `SKILL.md` and
  * `references/*.md`, then runs each from `examples/` with `--json` added.
  * A non-zero exit fails unless the line ends with `# expect-fail`, which
  * instead asserts failure. Exits 0 only when every command behaves as its
@@ -64,7 +64,7 @@ function collectSkillFiles(directory) {
 }
 
 /**
- * Parse fenced code blocks and extract lines that invoke `cutroom`.
+ * Parse fenced code blocks and extract lines that invoke `cutwright`.
  *
  * @param {string} markdown - Markdown document text.
  * @param {string} file - Display path used in failure reports.
@@ -94,7 +94,7 @@ export function extractSkillCommands(markdown, file) {
       }
     }
     const trimmed = line.trim();
-    if (!/^cutroom(?:\s|$)/u.test(trimmed)) {
+    if (!/^cutwright(?:\s|$)/u.test(trimmed)) {
       continue;
     }
     let command = trimmed;
@@ -151,7 +151,7 @@ function commandHasJsonFlag(command) {
 }
 
 /**
- * Add `--json` after the `cutroom` program word unless the command already
+ * Add `--json` after the `cutwright` program word unless the command already
  * passes it; placing it there keeps pipes and quoted arguments valid.
  *
  * @param {string} command - Extracted shell command line.
@@ -161,12 +161,12 @@ export function withJsonFlag(command) {
   if (commandHasJsonFlag(command)) {
     return command;
   }
-  return command.replace(/^cutroom(?=\s|$)/u, 'cutroom --json');
+  return command.replace(/^cutwright(?=\s|$)/u, 'cutwright --json');
 }
 
 /**
  * Run one command from the examples folder with the selected CLI first on
- * `PATH`, so `cutroom` exercises the workspace binary, not a global install.
+ * `PATH`, so `cutwright` exercises the workspace binary, not a global install.
  *
  * @param {string} command - Command line to execute.
  * @param {{examplesDir: string, binPath: string}} options - Run folders and CLI path.
@@ -236,7 +236,7 @@ function parseOptions(args) {
   const options = {
     skillsDir: resolve(join(repoRoot, 'skills')),
     examplesDir: resolve(join(repoRoot, 'examples')),
-    binPath: resolve(join(repoRoot, 'packages', 'cli', 'bin', 'cutroom')),
+    binPath: resolve(join(repoRoot, 'packages', 'cli', 'bin', 'cutwright')),
   };
   const optionFlag = {
     '--skills': 'skillsDir',
@@ -270,7 +270,7 @@ function main() {
       throw new Error(`examples directory not found: ${options.examplesDir}`);
     }
     if (!existsSync(options.binPath) || !statSync(options.binPath).isFile()) {
-      throw new Error(`cutroom binary not found: ${options.binPath}`);
+      throw new Error(`cutwright binary not found: ${options.binPath}`);
     }
     const skillFiles = collectSkillFiles(options.skillsDir);
     const skillParent = dirname(options.skillsDir);
@@ -281,7 +281,7 @@ function main() {
     }
     if (commands.length === 0) {
       console.error(
-        `skill commands: no fenced cutroom commands found in ${options.skillsDir} ` +
+        `skill commands: no fenced cutwright commands found in ${options.skillsDir} ` +
           '(looked for SKILL.md and references/*.md)',
       );
       process.exitCode = 1;

@@ -143,7 +143,7 @@ export function registerCoreCommands(
     .option('--read', 'Validate the saved choices against takes.yaml and print them')
     .option('--status', 'Show the picks server and gate status');
   // No --serve flag: the detached child --open spawns runs through the
-  // non-CLI bin/cutroom-picks-serve entry, so the frozen picks
+  // non-CLI bin/cutwright-picks-serve entry, so the frozen picks
   // interface above stays exactly as registered.
   addGlobalOptions(picksCmd);
   picksCmd.action(async (pathArg: unknown, _options: unknown, command: Command) => {
@@ -225,7 +225,7 @@ export function registerCoreCommands(
     // A malformed `--jobs` token is a usage error refused here,
     // before the edit is even located or loaded (finding 13).
     if (jobsValue !== undefined && parseJobsToken(jobsValue) === undefined) {
-      const { finding } = await import('@cutroom/core');
+      const { finding } = await import('@cutwright/core');
       recordOutcome(command, {
         command: 'run',
         findings: [
@@ -240,7 +240,7 @@ export function registerCoreCommands(
     }
     const profileValue = globals.values.profile;
     if (profileValue !== undefined && profileValue !== 'draft' && profileValue !== 'final') {
-      const { finding } = await import('@cutroom/core');
+      const { finding } = await import('@cutwright/core');
       recordOutcome(command, {
         command: 'run',
         findings: [
@@ -283,7 +283,7 @@ export function registerCoreCommands(
     // A malformed `--slots` token is a usage error refused here,
     // before any database work starts (the run --jobs precedent).
     if (slotsValue !== undefined && parseJobsToken(slotsValue) === undefined) {
-      const { finding } = await import('@cutroom/core');
+      const { finding } = await import('@cutwright/core');
       recordOutcome(command, {
         command: 'worker',
         findings: [

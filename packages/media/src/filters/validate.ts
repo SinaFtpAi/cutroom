@@ -1,4 +1,4 @@
-import type { Rate } from '@cutroom/core';
+import type { Rate } from '@cutwright/core';
 
 import { escapeFilterValue } from './escape.js';
 import { invalidFilterArgumentError } from './errors.js';
@@ -34,7 +34,7 @@ function invalidValueError(label: string, expectation: string, value: unknown): 
  * @param value - Number to format.
  * @param label - Argument name for error messages.
  * @returns The formatted number.
- * @throws {CutroomError} `CR-E3003` when the value is not a finite number.
+ * @throws {CutwrightError} `CR-E3003` when the value is not a finite number.
  */
 export function formatFilterNumber(value: number, label: string): string {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -52,7 +52,7 @@ export function formatFilterNumber(value: number, label: string): string {
  * @param value - Count to format.
  * @param label - Argument name for error messages.
  * @returns The formatted integer.
- * @throws {CutroomError} `CR-E3003` when the value is not a positive whole number.
+ * @throws {CutwrightError} `CR-E3003` when the value is not a positive whole number.
  */
 export function formatPositiveInteger(value: number, label: string): string {
   if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
@@ -67,7 +67,7 @@ export function formatPositiveInteger(value: number, label: string): string {
  * @param value - Count to format.
  * @param label - Argument name for error messages.
  * @returns The formatted integer.
- * @throws {CutroomError} `CR-E3003` when the value is not a whole number at or above zero.
+ * @throws {CutwrightError} `CR-E3003` when the value is not a whole number at or above zero.
  */
 export function formatNonNegativeInteger(value: number, label: string): string {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
@@ -86,7 +86,7 @@ export function formatNonNegativeInteger(value: number, label: string): string {
  * @param max - Largest allowed value.
  * @param label - Argument name for error messages.
  * @returns The formatted integer.
- * @throws {CutroomError} `CR-E3003` when the value is not a whole number in range.
+ * @throws {CutwrightError} `CR-E3003` when the value is not a whole number in range.
  */
 export function formatIntegerInRange(
   value: number,
@@ -109,7 +109,7 @@ export function formatIntegerInRange(
  * @param max - Largest allowed value.
  * @param label - Argument name for error messages.
  * @returns The formatted number.
- * @throws {CutroomError} `CR-E3003` when the value is not finite or is out of range.
+ * @throws {CutwrightError} `CR-E3003` when the value is not finite or is out of range.
  */
 export function formatNumberInRange(
   value: number,
@@ -134,7 +134,7 @@ export function formatNumberInRange(
  * @param value - Number to format.
  * @param label - Argument name for error messages.
  * @returns The formatted number.
- * @throws {CutroomError} `CR-E3003` when the value is not finite or is not above zero.
+ * @throws {CutwrightError} `CR-E3003` when the value is not finite or is not above zero.
  */
 export function formatPositiveNumber(value: number, label: string): string {
   const formatted = formatFilterNumber(value, label);
@@ -150,7 +150,7 @@ export function formatPositiveNumber(value: number, label: string): string {
  * @param value - Number to format.
  * @param label - Argument name for error messages.
  * @returns The formatted number.
- * @throws {CutroomError} `CR-E3003` when the value is not finite or is negative.
+ * @throws {CutwrightError} `CR-E3003` when the value is not finite or is negative.
  */
 export function formatNonNegativeNumber(value: number, label: string): string {
   const formatted = formatFilterNumber(value, label);
@@ -168,7 +168,7 @@ export function formatNonNegativeNumber(value: number, label: string): string {
  * @param value - String to check.
  * @param label - Argument name for error messages.
  * @returns The same string.
- * @throws {CutroomError} `CR-E3003` when the value is not a non-empty string.
+ * @throws {CutwrightError} `CR-E3003` when the value is not a non-empty string.
  */
 export function assertNonEmptyString(value: string, label: string): string {
   if (typeof value !== 'string' || value.length === 0) {
@@ -190,7 +190,7 @@ export function assertNonEmptyString(value: string, label: string): string {
  * @param pattern - Allowed token shape.
  * @param example - Example valid value for the hint.
  * @returns The same token.
- * @throws {CutroomError} `CR-E3003` when the token does not match.
+ * @throws {CutwrightError} `CR-E3003` when the token does not match.
  */
 export function assertToken(
   value: string,
@@ -218,7 +218,7 @@ export function assertToken(
  * @param allowed - Values ffmpeg accepts.
  * @param label - Argument name for error messages.
  * @returns The same value narrowed to the allowed union.
- * @throws {CutroomError} `CR-E3003` when the value is not allowed.
+ * @throws {CutwrightError} `CR-E3003` when the value is not allowed.
  */
 export function assertOneOf<T extends string>(
   value: string,
@@ -242,7 +242,7 @@ export function assertOneOf<T extends string>(
  * @param rate - Rational rate to format.
  * @param label - Argument name for error messages.
  * @returns The formatted rate.
- * @throws {CutroomError} `CR-E3003` when either part is not a positive whole number.
+ * @throws {CutwrightError} `CR-E3003` when either part is not a positive whole number.
  */
 export function formatRate(rate: Rate, label: string): string {
   const candidate: unknown = rate;
@@ -267,7 +267,7 @@ export function formatRate(rate: Rate, label: string): string {
  * @param value - Dimension value.
  * @param label - Argument name for error messages.
  * @returns The formatted or escaped dimension text.
- * @throws {CutroomError} `CR-E3003` when a numeric dimension is not a
+ * @throws {CutwrightError} `CR-E3003` when a numeric dimension is not a
  *   positive whole number, or a string dimension is empty.
  */
 export function formatSizeDimension(value: number | string, label: string): string {
@@ -286,7 +286,7 @@ export function formatSizeDimension(value: number | string, label: string): stri
  * @param value - Dimension value.
  * @param label - Argument name for error messages.
  * @returns The formatted or escaped dimension text.
- * @throws {CutroomError} `CR-E3003` when a numeric dimension is zero, a
+ * @throws {CutwrightError} `CR-E3003` when a numeric dimension is zero, a
  *   non-integer, or below -2.
  */
 export function formatScaleDimension(value: number | string, label: string): string {
@@ -311,7 +311,7 @@ export function formatScaleDimension(value: number | string, label: string): str
  * @param value - Offset or expression value.
  * @param label - Argument name for error messages.
  * @returns The formatted or escaped argument text.
- * @throws {CutroomError} `CR-E3003` when a numeric value is not finite
+ * @throws {CutwrightError} `CR-E3003` when a numeric value is not finite
  *   or a string value is empty or unrepresentable.
  */
 export function formatValueArg(value: number | string, label: string): string {

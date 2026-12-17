@@ -1,4 +1,4 @@
-// Builds the single import-free Cutroom runtime bundle.
+// Builds the single import-free Cutwright runtime bundle.
 //
 // D-49 split the runtime source into cohesive sibling modules, but a
 // layer page copies one `runtime.js` file beside its blocks, so the

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { stringifyYamlValue } from '@cutroom/schema';
+import { stringifyYamlValue } from '@cutwright/schema';
 
 import {
   buildBlockMount,
@@ -14,11 +14,11 @@ import {
   sampleVariableValues,
 } from '../src/generator.js';
 import {
-  findCutroomVarsUses,
+  findCutwrightVarsUses,
   scaffoldBlockManifest,
   scaffoldCompositionHtml,
 } from '../src/manifest.js';
-import { createCutroomContext } from '../runtime/src/index.js';
+import { createCutwrightContext } from '../runtime/src/index.js';
 import type { CatalogRunner, HyperframesCheckRunner, RegistryAdder } from '../src/registry.js';
 import {
   addRegistryBlock,
@@ -40,17 +40,17 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
  * Pins the HyperFrames-native variable path (task P5.14): cue variables
  * reach a block only through HyperFrames (`data-variable-values` on the
  * host, `data-var-*`, `var(--id)`, read back with `getVariables()`), so
- * a registry block works unmodified; `window.__CUTROOM__` keeps timing
+ * a registry block works unmodified; `window.__CUTWRIGHT__` keeps timing
  * data only and a block still reading the removed vars path fails
  * `blocks lint` with a finding that names the fix; catalog search works
  * offline from the cached manifest (words tier unless the user opts
  * into the on-device tier); `blocks check` maps HyperFrames findings
- * to Cutroom findings carrying the `Fix:` line; `blocks add` accepts
+ * to Cutwright findings carrying the `Fix:` line; `blocks add` accepts
  * components as well as blocks; `blocks dev` previews a block with
  * sample variables.
  */
 
-/** One registry-style composition: native bindings only, no Cutroom host. */
+/** One registry-style composition: native bindings only, no Cutwright host. */
 const REGISTRY_COMPOSITION = [
   '<!doctype html>',
   `<html data-composition-variables='[{"id":"title","type":"string","label":"Title","default":"Hello"},{"id":"percent","type":"number","label":"Percent","default":10}]'>`,
@@ -119,7 +119,7 @@ function discoverRegistryBlock(blocksRoot: string) {
 
 describe('native variables (P5.14)', () => {
   it('keeps timing data only in the runtime context', () => {
-    const context = createCutroomContext({ fps: 30, width: 1080, height: 1920 });
+    const context = createCutwrightContext({ fps: 30, width: 1080, height: 1920 });
     expect('vars' in context).toBe(false);
     expect(Object.keys(context).sort()).toEqual([
       'camera',
@@ -139,7 +139,7 @@ describe('native variables (P5.14)', () => {
       const blocksRoot = join(directory, 'ws-blocks');
       writeRegistryBlock(blocksRoot, REGISTRY_COMPOSITION);
       const block = discoverRegistryBlock(blocksRoot);
-      // The block as installed lints clean with no Cutroom host at all.
+      // The block as installed lints clean with no Cutwright host at all.
       expect(await lintBlock(block)).toEqual([]);
 
       // The generator's host mount carries the cue values natively.
@@ -159,7 +159,7 @@ describe('native variables (P5.14)', () => {
 
       // HyperFrames layers those host values over the declared defaults;
       // the vm harness hands them back through getVariables() exactly as
-      // the runtime does, with no __CUTROOM__ installed at all.
+      // the runtime does, with no __CUTWRIGHT__ installed at all.
       const harness = loadTimelineFromCompositionText(
         REGISTRY_COMPOSITION,
         'registry/reg-card',
@@ -176,12 +176,12 @@ describe('native variables (P5.14)', () => {
       const blocksRoot = join(directory, 'ws-blocks');
       const legacyComposition = REGISTRY_COMPOSITION.replace(
         'const percentValue = scopedVars.percent ?? 10;',
-        'const percentValue = window.__CUTROOM__?.vars?.percent ?? 10;',
+        'const percentValue = window.__CUTWRIGHT__?.vars?.percent ?? 10;',
       );
       writeRegistryBlock(blocksRoot, legacyComposition);
       const block = discoverRegistryBlock(blocksRoot);
       const findings = await lintBlock(block);
-      const varsFindings = findings.filter((item) => item.message.includes('__CUTROOM__.vars'));
+      const varsFindings = findings.filter((item) => item.message.includes('__CUTWRIGHT__.vars'));
       expect(varsFindings.length).toBeGreaterThan(0);
       expect(varsFindings[0]?.hint).toContain('data-variable-values');
       expect(varsFindings[0]?.hint).toContain('getVariables()');
@@ -192,20 +192,20 @@ describe('native variables (P5.14)', () => {
   it('finds removed-vars reads in code only, not in comments or strings', () => {
     const text = [
       '<script>',
-      '// window.__CUTROOM__.vars inside a comment is prose, not a read',
-      'const fromTitle = window.__CUTROOM__.vars.title;',
-      'const label = "window.__CUTROOM__.vars inside a string";',
-      "const fromPercent = window.__CUTROOM__?.vars?.['percent'];",
+      '// window.__CUTWRIGHT__.vars inside a comment is prose, not a read',
+      'const fromTitle = window.__CUTWRIGHT__.vars.title;',
+      'const label = "window.__CUTWRIGHT__.vars inside a string";',
+      "const fromPercent = window.__CUTWRIGHT__?.vars?.['percent'];",
       '</script>',
       '',
     ].join('\n');
-    const uses = findCutroomVarsUses(text);
+    const uses = findCutwrightVarsUses(text);
     expect(uses.map((use) => use.line)).toEqual([3, 5]);
   });
 
   it('scaffolds compositions without the removed vars path', () => {
     const html = scaffoldCompositionHtml('series/counter', scaffoldBlockManifest('series/counter'));
-    expect(html).not.toContain('__CUTROOM__.vars');
+    expect(html).not.toContain('__CUTWRIGHT__.vars');
     expect(html).toContain('data-var-text="title"');
   });
 
@@ -463,7 +463,7 @@ describe('native variables (P5.14)', () => {
             'pnpm',
             [
               '--filter',
-              '@cutroom/render',
+              '@cutwright/render',
               'exec',
               'hyperframes',
               'snapshot',

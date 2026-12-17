@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 
 import { chunkCacheKey, chunkRangeDigest } from '../../src/chunks/key.js';
@@ -59,14 +59,14 @@ describe('chunkRangeDigest', () => {
   it('refuses a layer with fewer hashes than the range end', () => {
     expect(() =>
       chunkRangeDigest(captionHashes.slice(0, 70), { startFrame: 60, endFrame: 90 }),
-    ).toThrow(CutroomError);
+    ).toThrow(CutwrightError);
   });
 
   it('refuses a malformed frame hash', () => {
     const malformed = [...captionHashes];
     malformed[75] = 'not-a-hash';
     expect(() => chunkRangeDigest(malformed, { startFrame: 60, endFrame: 90 })).toThrow(
-      CutroomError,
+      CutwrightError,
     );
   });
 });
@@ -181,7 +181,7 @@ describe('chunkCacheKey', () => {
         layers: {},
         tools,
       }),
-    ).toThrow(CutroomError);
+    ).toThrow(CutwrightError);
   });
 
   it('rejects a malformed range', () => {
@@ -194,6 +194,6 @@ describe('chunkCacheKey', () => {
         layers: { captions: captionHashes },
         tools,
       }),
-    ).toThrow(CutroomError);
+    ).toThrow(CutwrightError);
   });
 });

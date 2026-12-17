@@ -76,7 +76,7 @@ export interface OverlayOptions {
  * @param options - Placement, lifetime and output format.
  * @returns Filter text such as
  *   `overlay=x=(W-w)/2:y=720:shortest=1:enable='between(t,12.5,20)'`.
- * @throws {CutroomError} `CR-E3003` when an enum value is unknown or
+ * @throws {CutwrightError} `CR-E3003` when an enum value is unknown or
  *   the enable expression is empty.
  */
 export function overlay(options: OverlayOptions = {}): string {
@@ -129,7 +129,7 @@ export interface AlphamergeOptions {
  *
  * @param options - Optional framesync lifetime options.
  * @returns Filter text such as `alphamerge` or `alphamerge=shortest=1`.
- * @throws {CutroomError} `CR-E3003` when the EOF action is unknown.
+ * @throws {CutwrightError} `CR-E3003` when the EOF action is unknown.
  */
 export function alphamerge(options: AlphamergeOptions = {}): string {
   const parts: string[] = [];
@@ -181,7 +181,7 @@ export interface ConcatOptions {
  *
  * @param options - Segment and stream counts.
  * @returns Filter text such as `concat=n=2:v=1:a=1`.
- * @throws {CutroomError} `CR-E3003` when segments is not positive, a
+ * @throws {CutwrightError} `CR-E3003` when segments is not positive, a
  *   stream count is negative, or both stream counts are zero.
  */
 export function concat(options: ConcatOptions): string {
@@ -260,7 +260,7 @@ export interface CropScaleZoomOptions {
  *   for a constant zoom, or
  *   `scale=w=iw*(1+0.01*n):h=ih*(1+0.01*n):flags=lanczos:eval=frame,crop=640:360:(iw-ow)/2:(ih-oh)/2`
  *   for an expression zoom.
- * @throws {CutroomError} `CR-E3003` when a numeric zoom is not above
+ * @throws {CutwrightError} `CR-E3003` when a numeric zoom is not above
  *   zero, an output dimension is invalid, a centre is empty, or the
  *   scale flags token is malformed.
  */

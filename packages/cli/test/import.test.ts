@@ -32,7 +32,7 @@ afterEach(() => {
  */
 function dataFileEnv(root: string): { dataFile: string; env: Record<string, string> } {
   const dataFile = join(root, 'datastore.json');
-  return { dataFile, env: { CUTROOM_DATA_FILE: dataFile } };
+  return { dataFile, env: { CUTWRIGHT_DATA_FILE: dataFile } };
 }
 
 /**
@@ -54,9 +54,9 @@ function writeValidFixture(root: string): void {
   writeTextFile(join(folder, 'playbook.md'), `# Fixture playbook\n\n${withRubric}`);
 }
 
-describe('cutroom import --formats (P11.14)', () => {
+describe('cutwright import --formats (P11.14)', () => {
   it('imports the demo formats once, then reports every format unchanged', async () => {
-    const root = makeTempDir('cutroom-cli-import-');
+    const root = makeTempDir('cutwright-cli-import-');
     tempDirs.push(root);
     const { env } = dataFileEnv(root);
     const demoDir = join(repoRoot, 'demo');
@@ -77,7 +77,7 @@ describe('cutroom import --formats (P11.14)', () => {
   });
 
   it('dry run prints the plan and writes nothing', async () => {
-    const root = makeTempDir('cutroom-cli-import-dry-');
+    const root = makeTempDir('cutwright-cli-import-dry-');
     tempDirs.push(root);
     writeValidFixture(root);
     const { env } = dataFileEnv(root);
@@ -97,7 +97,7 @@ describe('cutroom import --formats (P11.14)', () => {
   });
 
   it('refuses a broken playbook with a shape finding and exit code 1', async () => {
-    const root = makeTempDir('cutroom-cli-import-broken-');
+    const root = makeTempDir('cutwright-cli-import-broken-');
     tempDirs.push(root);
     const folder = join(root, 'formats', 'fixture', 'reel');
     writeTextFile(join(folder, 'preset.yaml'), 'version: 1\ncreator:\n  id: fixture\n');
@@ -116,7 +116,7 @@ describe('cutroom import --formats (P11.14)', () => {
   });
 
   it('reports a usage finding when --formats is missing', async () => {
-    const root = makeTempDir('cutroom-cli-import-usage-');
+    const root = makeTempDir('cutwright-cli-import-usage-');
     tempDirs.push(root);
     const { env } = dataFileEnv(root);
 

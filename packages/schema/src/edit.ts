@@ -31,7 +31,7 @@ export type EditSource = z.infer<typeof SourceSchema>;
  * fields are optional at this schema boundary on purpose: an
  * incomplete record must still parse so export QA can fail it with a
  * finding that names the missing field instead of a bare schema error.
- * A record fetched with `cutroom sound fetch` carries all of them.
+ * A record fetched with `cutwright sound fetch` carries all of them.
  */
 export const AssetSourceSchema = z
   .strictObject({

@@ -22,13 +22,13 @@ import {
  * user file must carry a description, and the base-preset defaults from
  * `plan/architecture.md` section 3.2 must be annotated as JSON Schema
  * `default` values. Regenerate the committed files with
- * `UPDATE_JSON_SCHEMAS=1 pnpm --filter @cutroom/schema test` after
+ * `UPDATE_JSON_SCHEMAS=1 pnpm --filter @cutwright/schema test` after
  * changing a schema, then review the diff like any other change.
  */
 const schemasDirectory = fileURLToPath(new URL('../../../schemas/', import.meta.url));
 
 /**
- * The schema kinds in canonical order, matching the `cutroom schema`
+ * The schema kinds in canonical order, matching the `cutwright schema`
  * argument list in `packages/cli/src/commands.ts`.
  */
 const expectedKinds: JsonSchemaKind[] = ['workspace', 'preset', 'edit', 'block', 'cues'];

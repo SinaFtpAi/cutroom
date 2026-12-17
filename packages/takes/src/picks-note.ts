@@ -1,6 +1,6 @@
-import { FeedbackStore, makeFeedbackEvent } from '@cutroom/core';
-import type { FeedbackStoreOptions } from '@cutroom/core';
-import type { FeedbackEvent, FeedbackEventRange } from '@cutroom/schema';
+import { FeedbackStore, makeFeedbackEvent } from '@cutwright/core';
+import type { FeedbackStoreOptions } from '@cutwright/core';
+import type { FeedbackEvent, FeedbackEventRange } from '@cutwright/schema';
 
 /**
  * Station name stamped on every event these writers record: picks
@@ -103,15 +103,15 @@ function factoryOptionsFrom(options: PicksFeedbackOptions | undefined): {
  * `direct-change` event at the takes station whose topic is the
  * script line and whose `responseDiff` names the line, the take now
  * picked and the take it replaced, then appends it as one line to
- * `<workspace>/.cutroom/feedback.jsonl` (task P7.10 done criteria).
+ * `<workspace>/.cutwright/feedback.jsonl` (task P7.10 done criteria).
  * When the caller gives no text, the writer synthesises one sentence
  * from the line and take ids.
  *
- * @param workspaceDirectory - Workspace folder owning `.cutroom`.
+ * @param workspaceDirectory - Workspace folder owning `.cutwright`.
  * @param change - The picks change to record.
  * @param options - Append signal and event id/timestamp overrides.
  * @returns The recorded event.
- * @throws {CutroomError} CR-E4706 when the change does not satisfy
+ * @throws {CutwrightError} CR-E4706 when the change does not satisfy
  *   the section 11 schema; CR-E4705 when the append fails.
  */
 export async function recordPicksChange(
@@ -151,14 +151,14 @@ export async function recordPicksChange(
  * Records one picks note as one standalone feedback event: builds a
  * `note` event at the takes station (topic defaults to the script
  * line the note is about) and appends it as one line to
- * `<workspace>/.cutroom/feedback.jsonl`. The core factory refuses a
+ * `<workspace>/.cutwright/feedback.jsonl`. The core factory refuses a
  * note with blank text (CR-E4706) before anything is written.
  *
- * @param workspaceDirectory - Workspace folder owning `.cutroom`.
+ * @param workspaceDirectory - Workspace folder owning `.cutwright`.
  * @param note - The picks note to record.
  * @param options - Append signal and event id/timestamp overrides.
  * @returns The recorded event.
- * @throws {CutroomError} CR-E4706 when the note text is blank or the
+ * @throws {CutwrightError} CR-E4706 when the note text is blank or the
  *   event fails the section 11 schema; CR-E4705 when the append fails.
  */
 export async function recordPicksNote(

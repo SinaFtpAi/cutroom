@@ -1,4 +1,4 @@
-import type { Asset, FindingSink, Logger, PortType } from '@cutroom/core';
+import type { Asset, FindingSink, Logger, PortType } from '@cutwright/core';
 
 import type { BridgeRunner } from './bridge-helpers.js';
 import { bridgeOperationFailure, forwardBridgeLog, throwToolFailure } from './bridge-helpers.js';
@@ -81,7 +81,7 @@ export interface SingleOutputBridgeRunOptions {
  *
  * @param options - Tool, operation, ports, params, folders and sinks.
  * @returns The single produced asset, keyed by its SHA-256.
- * @throws {CutroomError} The first error finding on tool failure, or
+ * @throws {CutwrightError} The first error finding on tool failure, or
  *   `CR-E2001` when a successful response names no output file.
  */
 export async function runSingleOutputBridgeOperation(

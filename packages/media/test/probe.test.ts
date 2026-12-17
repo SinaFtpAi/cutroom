@@ -27,8 +27,8 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const makeScript = join(repoRoot, 'tests', 'fixtures', 'media', 'make.sh');
 
 /**
- * Reads the finding code out of a thrown `CutroomError` without importing
- * `@cutroom/core` here, so this file already fails only on the missing
+ * Reads the finding code out of a thrown `CutwrightError` without importing
+ * `@cutwright/core` here, so this file already fails only on the missing
  * `probe.ts` before the implementation lands.
  *
  * @param error - Value caught from probe code.
@@ -346,7 +346,7 @@ describe('probeMedia with synthetic media', () => {
   let corruptClip = '';
 
   beforeAll(() => {
-    scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-probe-media-'));
+    scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-probe-media-'));
     mediaDir = join(scratchDir, 'media-out');
 
     const makeRun = spawnSync('bash', [makeScript, mediaDir], { cwd: repoRoot, timeout: 300_000 });

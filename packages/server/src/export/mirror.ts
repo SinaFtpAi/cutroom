@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { copyFile, mkdir, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 import { GIT_MIRROR_CODE } from '../versions/codes.js';
 
@@ -38,15 +38,15 @@ interface GitOutput {
  * @param mirrorPath - Configured mirror path.
  * @param detail - What failed, without a URL.
  * @param cause - Underlying error, when known.
- * @returns The CutroomError.
+ * @returns The CutwrightError.
  */
-function mirrorError(mirrorPath: string, detail: string, cause?: unknown): CutroomError {
+function mirrorError(mirrorPath: string, detail: string, cause?: unknown): CutwrightError {
   const built = finding(GIT_MIRROR_CODE, {
     message: `The git mirror at ${mirrorPath} ${detail}.`,
     hint: 'Point export.git_mirror at a writable git working tree, or leave it null to skip the mirror.',
     data: { mirrorPath },
   });
-  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+  return cause === undefined ? new CutwrightError(built) : new CutwrightError(built, { cause });
 }
 
 /**
@@ -97,7 +97,7 @@ function gitExitError(args: readonly string[], code: number): Error {
  * @param cwd - Mirror working tree.
  * @param detail - What failed, for the finding.
  * @returns Exit code and output streams.
- * @throws {CutroomError} `CR-E9635` when git cannot spawn or times out.
+ * @throws {CutwrightError} `CR-E9635` when git cannot spawn or times out.
  */
 async function runGitResult(
   args: readonly string[],
@@ -119,7 +119,7 @@ async function runGitResult(
  * @param cwd - Mirror working tree.
  * @param detail - What failed, for the finding.
  * @returns The successful git output.
- * @throws {CutroomError} `CR-E9635` when git cannot spawn, times out or exits non-zero.
+ * @throws {CutwrightError} `CR-E9635` when git cannot spawn, times out or exits non-zero.
  */
 async function runGitChecked(
   args: readonly string[],
@@ -178,7 +178,7 @@ export async function mirrorExportToGit(
     'could not list its tracked files',
   );
   const expected = new Set(files);
-  const managedRoots = ['presets/', 'formats/', 'creators/', 'cutroom.workspace.yaml'];
+  const managedRoots = ['presets/', 'formats/', 'creators/', 'cutwright.workspace.yaml'];
   const tracked = listed.stdout.split('\0').filter((path) => path !== '');
   for (const path of tracked) {
     if (!managedRoots.some((root) => path === root || path.startsWith(root))) {
@@ -215,9 +215,9 @@ export async function mirrorExportToGit(
     await runGitChecked(
       [
         '-c',
-        'user.name=Cutroom',
+        'user.name=Cutwright',
         '-c',
-        'user.email=cutroom@localhost',
+        'user.email=cutwright@localhost',
         'commit',
         '--quiet',
         '-m',

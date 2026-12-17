@@ -163,7 +163,7 @@ export interface LoadedTimeline {
  *   `window.__hyperframes.getVariables()`: the values the host mount
  *   carries in `data-variable-values`, layered over the declared
  *   defaults exactly as the HyperFrames runtime resolves them (task
- *   P5.14). No Cutroom vars object is installed, so a block still
+ *   P5.14). No Cutwright vars object is installed, so a block still
  *   reading the removed path sees nothing here and fails its test.
  * @param missingIds - Ids whose lookup must return null.
  * @param boundTextOverrides - Cue-bound text by `data-var-text` id,

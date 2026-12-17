@@ -1,5 +1,5 @@
-import { CutroomError, finding } from '@cutroom/core';
-import { suggest } from '@cutroom/schema';
+import { CutwrightError, finding } from '@cutwright/core';
+import { suggest } from '@cutwright/schema';
 
 import type { AgentBudgets, AgentPauseReason, IssueEventInput } from './adapter.js';
 
@@ -37,8 +37,8 @@ export function agentConfigError(
   message: string,
   hint: string,
   data?: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(
+): CutwrightError {
+  return new CutwrightError(
     finding(code, {
       message,
       hint,
@@ -172,7 +172,7 @@ export function rejectUnknownConfigKeys(
  *
  * @param value - The parsed `agents.budgets` block.
  * @returns The validated budgets.
- * @throws {CutroomError} CR-E1101 to CR-E1104 at the offending key path.
+ * @throws {CutwrightError} CR-E1101 to CR-E1104 at the offending key path.
  */
 export function parseAgentBudgets(value: unknown): AgentBudgets {
   const record = asConfigRecord(value, 'agents.budgets');
@@ -260,7 +260,7 @@ export type BudgetCheck =
  * @param budgets - The configured per-edit and per-day limits.
  * @param counts - Runs already started for the edit and today.
  * @returns Allowed, or blocked with the reason and its issue event.
- * @throws {CutroomError} `CR-E1104` when a count is negative or not finite.
+ * @throws {CutwrightError} `CR-E1104` when a count is negative or not finite.
  */
 export function checkAgentBudgets(budgets: AgentBudgets, counts: AgentRunCounts): BudgetCheck {
   for (const [name, count] of [

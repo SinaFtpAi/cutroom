@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { buildConcatList, buildSpliceArgs, renderChunked } from '../../src/chunks/splice.js';
@@ -38,7 +38,7 @@ const settings = {
 const tools = { ffmpeg: '6.1.1', x264: 'core 164 r3107' } as const;
 
 beforeAll(() => {
-  scratchDirectory = mkdtempSync(join(tmpdir(), 'cutroom-splice-unit-'));
+  scratchDirectory = mkdtempSync(join(tmpdir(), 'cutwright-splice-unit-'));
 });
 
 afterAll(() => {
@@ -59,11 +59,11 @@ describe('buildConcatList', () => {
   });
 
   it('refuses an empty list with a registered finding', () => {
-    expect(() => buildConcatList({ chunkPaths: [] })).toThrow(CutroomError);
+    expect(() => buildConcatList({ chunkPaths: [] })).toThrow(CutwrightError);
     try {
       buildConcatList({ chunkPaths: [] });
     } catch (error) {
-      expect((error as CutroomError).finding.code).toBe('CR-E4102');
+      expect((error as CutwrightError).finding.code).toBe('CR-E4102');
     }
   });
 });
@@ -103,7 +103,7 @@ describe('buildSpliceArgs', () => {
         outputPath: '/out/final.mp4',
         durationSeconds: 0,
       }),
-    ).toThrow(CutroomError);
+    ).toThrow(CutwrightError);
   });
 });
 
@@ -186,7 +186,7 @@ describe('renderChunked orchestration', () => {
       profile: 'final',
       execute: () => Promise.reject(new Error('encoder exploded')),
     };
-    await expect(renderChunked(failureOptions)).rejects.toBeInstanceOf(CutroomError);
+    await expect(renderChunked(failureOptions)).rejects.toBeInstanceOf(CutwrightError);
     expect(existsSync(failureOptions.outputPath)).toBe(false);
   });
 

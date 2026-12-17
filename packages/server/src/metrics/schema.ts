@@ -3,7 +3,7 @@ import { z } from 'zod';
 /**
  * Zod result schema for `GET /api/metrics` (P13.07, F-135;
  * `plan/factory.md` section 10). It mirrors the metrics report types in
- * `@cutroom/learn` so the OpenAPI document and the contract tests pin
+ * `@cutwright/learn` so the OpenAPI document and the contract tests pin
  * the same shape the handler answers with.
  */
 

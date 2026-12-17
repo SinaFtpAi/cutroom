@@ -1,5 +1,5 @@
 /*
- * Cutroom app mock styles (P10.00). Components use tokens.css only:
+ * Cutwright app mock styles (P10.00). Components use tokens.css only:
  * no raw colours, radii, shadows or z-index values. Layout uses
  * logical properties (margin-inline-start, inset-inline-start and
  * friends) so the same stylesheet works in LTR and RTL; flipped

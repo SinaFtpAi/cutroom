@@ -3,10 +3,10 @@ import { createReadStream, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
-import { CutroomError, finding, toFrame } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import { loudnormMeasure, parseLoudnormMeasurement, probeMedia, run } from '@cutroom/media';
-import type { MediaProbe } from '@cutroom/media';
+import { CutwrightError, finding, toFrame } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import { loudnormMeasure, parseLoudnormMeasurement, probeMedia, run } from '@cutwright/media';
+import type { MediaProbe } from '@cutwright/media';
 import {
   CHECK_LOUDNESS_CODE,
   CHECK_MEDIA_FAILED_CODE,
@@ -14,9 +14,9 @@ import {
   auditMediaEdges,
   meanAbsoluteDifference,
   meanLuma,
-} from '@cutroom/qa';
-import type { MediaEdgeSample } from '@cutroom/qa';
-import type { Preset } from '@cutroom/schema';
+} from '@cutwright/qa';
+import type { MediaEdgeSample } from '@cutwright/qa';
+import type { Preset } from '@cutwright/schema';
 
 import type { CommandContext } from '../render.js';
 import {
@@ -201,7 +201,7 @@ export async function mediaAuditFindings(
     }
     return { findings, auditedFinal: finalPath, durationFrames };
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       const duration = durationFrames === undefined ? {} : { durationFrames };
       // Silent audio fails the loudnorm report parser; keep the
       // loudness pre-check code rather than the process failure code.

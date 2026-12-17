@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import type { Finding } from '@cutroom/core';
+import type { Finding } from '@cutwright/core';
 
 import { COMMANDS } from '../src/commands.js';
 import type { CliIO } from '../src/index.js';
@@ -22,7 +22,7 @@ import {
 } from './support.js';
 
 /**
- * Tests for `cutroom sound search` and `cutroom sound fetch` (task
+ * Tests for `cutwright sound search` and `cutwright sound fetch` (task
  * P6.10, F-59): search asks the Openverse bridge tool for openly
  * licensed sound and prints each hit with its credit; fetch lands the
  * file in the workspace `sound/sfx/` library with its credit appended
@@ -134,7 +134,7 @@ function refusingSoundRunner(): {
   return { runner, calls };
 }
 
-describe('cutroom sound (command table)', () => {
+describe('cutwright sound (command table)', () => {
   it('lists sound search with --licence and sound fetch <id>', () => {
     const search = COMMANDS.find((item) => item.name === 'sound search');
     const fetch = COMMANDS.find((item) => item.name === 'sound fetch');
@@ -144,7 +144,7 @@ describe('cutroom sound (command table)', () => {
   });
 });
 
-describe('cutroom sound search', () => {
+describe('cutwright sound search', () => {
   it('prints hits with their licence and credit in an envelope', async () => {
     const { runner, calls } = fakeSoundRunner();
     const captured = captureCli({ soundRunner: runner });
@@ -207,9 +207,9 @@ describe('cutroom sound search', () => {
   });
 });
 
-describe('cutroom sound fetch', () => {
+describe('cutwright sound fetch', () => {
   it('lands the fetched file in the library with its credit in credits.txt', async () => {
-    const workspaceDir = makeTempDir('cutroom-sound-ws-');
+    const workspaceDir = makeTempDir('cutwright-sound-ws-');
     try {
       writeWorkspaceFixture(workspaceDir);
       const { runner, calls } = fakeSoundRunner();
@@ -238,7 +238,7 @@ describe('cutroom sound fetch', () => {
   });
 
   it('credits the file only once when fetched twice', async () => {
-    const workspaceDir = makeTempDir('cutroom-sound-ws-');
+    const workspaceDir = makeTempDir('cutwright-sound-ws-');
     try {
       writeWorkspaceFixture(workspaceDir);
       const { runner } = fakeSoundRunner();
@@ -256,11 +256,11 @@ describe('cutroom sound fetch', () => {
   });
 
   it('passes a real search-output file to fetch --from (P6.10 fix round)', async () => {
-    const workspaceDir = makeTempDir('cutroom-sound-ws-');
+    const workspaceDir = makeTempDir('cutwright-sound-ws-');
     try {
       writeWorkspaceFixture(workspaceDir);
       // Exactly the document `sound search` writes/prints: a bare list
-      // of Cutroom hit documents, fileUrl included.
+      // of Cutwright hit documents, fileUrl included.
       const savedPath = join(workspaceDir, 'saved-hits.json');
       writeTextFile(savedPath, `${JSON.stringify([SEARCH_HIT])}\n`);
       const { runner, calls } = fakeSoundRunner();
@@ -280,7 +280,7 @@ describe('cutroom sound fetch', () => {
   });
 
   it('writes nothing when the tool refuses the licence', async () => {
-    const workspaceDir = makeTempDir('cutroom-sound-ws-');
+    const workspaceDir = makeTempDir('cutwright-sound-ws-');
     try {
       writeWorkspaceFixture(workspaceDir);
       const { runner } = refusingSoundRunner();
@@ -296,7 +296,7 @@ describe('cutroom sound fetch', () => {
   });
 
   it('refuses to fetch outside a workspace and never calls the tool', async () => {
-    const emptyDir = makeTempDir('cutroom-sound-empty-');
+    const emptyDir = makeTempDir('cutwright-sound-empty-');
     try {
       const { runner, calls } = fakeSoundRunner();
       const captured = captureCli({ cwd: emptyDir, soundRunner: runner });
@@ -312,7 +312,7 @@ describe('cutroom sound fetch', () => {
   });
 
   it('refuses to overwrite a library file that holds different bytes', async () => {
-    const workspaceDir = makeTempDir('cutroom-sound-ws-');
+    const workspaceDir = makeTempDir('cutwright-sound-ws-');
     try {
       writeWorkspaceFixture(workspaceDir);
       const landed = join(workspaceDir, 'sound', 'sfx', FETCHED_NAME);

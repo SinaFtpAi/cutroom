@@ -6,19 +6,19 @@ import {
   CACHE_CORRUPT_CODE,
   CACHE_IO_CODE,
   ContentStore,
-  CutroomError,
+  CutwrightError,
   finding,
-} from '@cutroom/core';
-import type { Finding, PruneReport, VerifyReport } from '@cutroom/core';
-import { CACHE_SIZE_LIMIT_BYTES } from '@cutroom/media';
+} from '@cutwright/core';
+import type { Finding, PruneReport, VerifyReport } from '@cutwright/core';
+import { CACHE_SIZE_LIMIT_BYTES } from '@cutwright/media';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { resolveWorkspaceDir, usageFinding } from '../render.js';
 
 /**
- * `cutroom cache stats|prune [--max-size <size>] [--yes]|verify`
+ * `cutwright cache stats|prune [--max-size <size>] [--yes]|verify`
  * (task P7.08, feature F-04): exposes the workspace content-addressed
- * store from `@cutroom/core` as the architecture section 7 commands.
+ * store from `@cutwright/core` as the architecture section 7 commands.
  * Stats reports blob and action-index counts without modifying disk;
  * prune deletes least-recently-used action entries and unreferenced
  * blobs down to a size limit and refuses to run without `--yes`
@@ -53,7 +53,7 @@ const SIZE_UNIT_BYTES: Readonly<Record<string, number>> = {
 /** Size units for {@link formatBytes}, smallest first. */
 const FORMAT_UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB'] as const;
 
-/** Result of `cutroom cache stats --json`. */
+/** Result of `cutwright cache stats --json`. */
 interface CacheStats {
   cacheDir: string;
   blobs: number;
@@ -63,9 +63,9 @@ interface CacheStats {
   totalBytes: number;
 }
 
-/** Result of `cutroom cache verify --json`. */
+/** Result of `cutwright cache verify --json`. */
 type CacheVerifyResult = VerifyReport & { cacheDir: string };
-/** Result of `cutroom cache prune --json`. */
+/** Result of `cutwright cache prune --json`. */
 type CachePruneResult = PruneReport & { cacheDir: string; maxBytes: number };
 
 /** Tests whether an error is Node's missing-file outcome (`ENOENT`). */
@@ -93,9 +93,9 @@ function cacheIoError(
   path: string,
   data: Record<string, unknown>,
   cause: unknown,
-): CutroomError {
+): CutwrightError {
   const causeText = cause instanceof Error && cause.message !== '' ? ` ${cause.message}` : '';
-  return new CutroomError(
+  return new CutwrightError(
     finding(CACHE_IO_CODE, {
       message: `${action} failed for ${path}.${causeText}`,
       location: { file: path },
@@ -232,14 +232,14 @@ async function readCacheStats(store: ContentStore): Promise<CacheStats> {
 
 /** Turns a thrown cache error into its outcome; unknown errors rethrow. */
 function errorOutcome(command: string, error: unknown): CommandOutcome {
-  if (error instanceof CutroomError) {
+  if (error instanceof CutwrightError) {
     return { command, findings: [error.finding] };
   }
   throw error;
 }
 
 /**
- * Runs `cutroom cache stats`: reports the workspace cache folder's blob
+ * Runs `cutwright cache stats`: reports the workspace cache folder's blob
  * and action counts and byte totals without modifying anything.
  *
  * @param context - Run context (cwd, workspace, signal).
@@ -271,7 +271,7 @@ export async function cacheStatsCommand(context: CommandContext): Promise<Comman
 }
 
 /**
- * Runs `cutroom cache prune [--max-size <size>] --yes`: deletes
+ * Runs `cutwright cache prune [--max-size <size>] --yes`: deletes
  * least-recently-used action entries and unreferenced blobs down to the
  * byte limit. A missing `--yes` or malformed size is a usage error
  * (`CR-E8001`) that leaves the cache untouched; the default limit is
@@ -293,7 +293,7 @@ export async function cachePruneCommand(
         usageFinding(
           command,
           'Pruning deletes cached entries and needs --yes.',
-          'Check cutroom cache stats first, then pass --max-size 20G --yes to prune.',
+          'Check cutwright cache stats first, then pass --max-size 20G --yes to prune.',
           { flag: '--yes' },
         ),
       ],
@@ -342,7 +342,7 @@ export async function cachePruneCommand(
 }
 
 /**
- * Runs `cutroom cache verify`: re-hashes every blob and re-parses every
+ * Runs `cutwright cache verify`: re-hashes every blob and re-parses every
  * action entry, reporting clean counts or a `CR-E4502` finding naming
  * the corrupt blobs, corrupt actions and missing blobs it found.
  *

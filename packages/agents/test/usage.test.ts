@@ -1,4 +1,4 @@
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 
 import type { AgentAdapter, AgentLadders, AgentUsageStore, UsageWindow } from '../src/index.js';
@@ -111,7 +111,7 @@ describe('agent usage (P12.04)', () => {
       try {
         validateUsageWindow(window);
       } catch (error) {
-        code = error instanceof CutroomError ? error.finding.code : 'other';
+        code = error instanceof CutwrightError ? error.finding.code : 'other';
       }
       expect(code).toBe('CR-E1104');
     }
@@ -130,7 +130,7 @@ describe('agent usage (P12.04)', () => {
     try {
       validateUsageWindow(zeroLimit);
     } catch (error) {
-      code = error instanceof CutroomError ? error.finding.code : 'other';
+      code = error instanceof CutwrightError ? error.finding.code : 'other';
     }
     expect(code).toBe('CR-E1104');
   });

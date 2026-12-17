@@ -2,9 +2,9 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { probeMedia } from '@cutroom/media';
-import { buildCutTimeline } from '@cutroom/nodes';
-import type { PlannedSegment } from '@cutroom/nodes';
+import { probeMedia } from '@cutwright/media';
+import { buildCutTimeline } from '@cutwright/nodes';
+import type { PlannedSegment } from '@cutwright/nodes';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { runCli } from '../src/index.js';
@@ -31,7 +31,7 @@ let workspaceDir = '';
 let editDir = '';
 
 beforeAll(() => {
-  workspaceDir = makeTempDir('cutroom-stills-');
+  workspaceDir = makeTempDir('cutwright-stills-');
   writeWorkspaceFixture(workspaceDir, {
     editYaml: [
       'version: 1',
@@ -127,7 +127,7 @@ afterAll(() => {
 /**
  * Runs the CLI in the fixture workspace, capturing stdout.
  *
- * @param args - Arguments after `cutroom`.
+ * @param args - Arguments after `cutwright`.
  * @returns The exit code and everything written to stdout.
  */
 async function runStills(args: readonly string[]): Promise<{ exitCode: number; stdout: string }> {
@@ -144,7 +144,7 @@ async function runStills(args: readonly string[]): Promise<{ exitCode: number; s
   return { exitCode, stdout };
 }
 
-describe('cutroom stills (P3.09)', () => {
+describe('cutwright stills (P3.09)', () => {
   it('captures stills at seconds, frames, cuts and anchors', async () => {
     const { exitCode, stdout } = await runStills([
       'stills',
@@ -187,7 +187,7 @@ describe('cutroom stills (P3.09)', () => {
   });
 
   it('refuses when no rendered final exists yet', async () => {
-    const bareDir = makeTempDir('cutroom-stills-bare-');
+    const bareDir = makeTempDir('cutwright-stills-bare-');
     try {
       writeWorkspaceFixture(bareDir);
       let stdout = '';
@@ -208,7 +208,7 @@ describe('cutroom stills (P3.09)', () => {
   });
 
   it('refuses an anchor still when the edit declares no markers', async () => {
-    const bareDir = makeTempDir('cutroom-stills-nomarkers-');
+    const bareDir = makeTempDir('cutwright-stills-nomarkers-');
     try {
       writeWorkspaceFixture(bareDir);
       const { copyFileSync, mkdirSync } = await import('node:fs');
@@ -241,7 +241,7 @@ describe('cutroom stills (P3.09)', () => {
     // spanning timeline frames 0-20 and L02 starting at frame 20,
     // while the declared edit spans put the cut at frame 30. The
     // final was built from the measured edges, so stills follow them.
-    const bareDir = makeTempDir('cutroom-stills-measured-');
+    const bareDir = makeTempDir('cutwright-stills-measured-');
     try {
       writeWorkspaceFixture(bareDir, {
         editYaml: [
@@ -321,7 +321,7 @@ describe('cutroom stills (P3.09)', () => {
   }, 180_000);
 
   it('refuses cut stills when no measured timeline sits beside the final (finding 15)', async () => {
-    const bareDir = makeTempDir('cutroom-stills-no-timeline-');
+    const bareDir = makeTempDir('cutwright-stills-no-timeline-');
     try {
       writeWorkspaceFixture(bareDir);
       mkdirSync(join(bareDir, 'renders'), { recursive: true });
@@ -346,7 +346,7 @@ describe('cutroom stills (P3.09)', () => {
   }, 180_000);
 
   it('refuses a final with no readable frame rate instead of guessing one (finding 12)', async () => {
-    const bareDir = makeTempDir('cutroom-stills-corrupt-');
+    const bareDir = makeTempDir('cutwright-stills-corrupt-');
     try {
       writeWorkspaceFixture(bareDir);
       mkdirSync(join(bareDir, 'renders'), { recursive: true });
@@ -391,7 +391,7 @@ describe('cutroom stills (P3.09)', () => {
   }, 180_000);
 
   it('resolves the published generation once: video and timeline from the same pointer (finding 5)', async () => {
-    const bareDir = makeTempDir('cutroom-stills-generation-');
+    const bareDir = makeTempDir('cutwright-stills-generation-');
     try {
       writeWorkspaceFixture(bareDir);
       const generationDir = join(bareDir, 'renders/generations/gen-1');
@@ -429,7 +429,7 @@ describe('cutroom stills (P3.09)', () => {
   }, 180_000);
 
   it('ignores a generation pointer escaping the edit folder and falls back to the legacy pair', async () => {
-    const bareDir = makeTempDir('cutroom-stills-escape-');
+    const bareDir = makeTempDir('cutwright-stills-escape-');
     try {
       writeWorkspaceFixture(bareDir);
       mkdirSync(join(bareDir, 'renders'), { recursive: true });
@@ -465,8 +465,8 @@ describe('cutroom stills (P3.09)', () => {
 
   it('runs overlapping stills from two edit directories under the heavy lock (finding 9)', async () => {
     const bareDirs = [
-      makeTempDir('cutroom-stills-overlap-a-'),
-      makeTempDir('cutroom-stills-overlap-b-'),
+      makeTempDir('cutwright-stills-overlap-a-'),
+      makeTempDir('cutwright-stills-overlap-b-'),
     ];
     try {
       for (const bareDir of bareDirs) {

@@ -2,13 +2,13 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
+import type { Asset, NodeContext, NodeKind } from '@cutwright/core';
 import {
   buildPicksManifest,
   parseTakesYaml,
   probeProxyDurationSeconds,
   validateChoices,
-} from '@cutroom/takes';
+} from '@cutwright/takes';
 import { z } from 'zod';
 
 import { errorDetail, processFailure, stampJsonAsset } from './internal/bridge-helpers.js';
@@ -21,7 +21,7 @@ import { matchInputFailure } from './match-takes-silence.js';
  * until the owner has picked takes on the picks page; when the run
  * continues past the gate, `execute` re-validates the saved
  * `edit/choices.json` against `takes.yaml` (the same checks
- * `cutroom picks --read` runs) and stamps it as the run's choices
+ * `cutwright picks --read` runs) and stamps it as the run's choices
  * asset, so a stale or hand-broken choices file can never flow into
  * the cut unnoticed.
  *
@@ -82,13 +82,13 @@ export type PicksDurationProbe = (proxyPath: string, signal: AbortSignal) => Pro
  * Injectable seams of the `picks` node kind.
  */
 export interface PicksNodeDeps {
-  /** Proxy duration probe; defaults to ffprobe through `@cutroom/media`. */
+  /** Proxy duration probe; defaults to ffprobe through `@cutwright/media`. */
   probeDurationSeconds?: PicksDurationProbe;
 }
 
 /**
- * The default duration probe: the one shared probe in `@cutroom/takes`
- * over `@cutroom/media` (a missing proxy is `CR-E3001`, an unreadable
+ * The default duration probe: the one shared probe in `@cutwright/takes`
+ * over `@cutwright/media` (a missing proxy is `CR-E3001`, an unreadable
  * one `CR-E3002`), so this node, the CLI and the takes app probe
  * identically. Defined as a named function so the seam default below
  * stays a plain reference.
@@ -145,7 +145,7 @@ export function createPicksNode(
       if (!existsSync(choicesPath)) {
         throw matchInputFailure(
           'No choices are saved yet, so the picks gate is still waiting.',
-          'Run cutroom picks --open, pick one take per line and save, then run cutroom picks --read to validate the choices.',
+          'Run cutwright picks --open, pick one take per line and save, then run cutwright picks --read to validate the choices.',
           { reason: 'gate-waiting', choicesPath },
         );
       }
@@ -156,7 +156,7 @@ export function createPicksNode(
       } catch (error) {
         throw processFailure(
           `The takes file ${takesPath} could not be read.`,
-          'Run the match-takes node again so takes.yaml exists, then validate the choices with cutroom picks --read.',
+          'Run the match-takes node again so takes.yaml exists, then validate the choices with cutwright picks --read.',
           { path: takesPath, detail: errorDetail(error) },
           error,
         );
@@ -184,7 +184,7 @@ export function createPicksNode(
       } catch (error) {
         throw processFailure(
           `The choices file ${choicesPath} could not be read.`,
-          'Check that the choices file exists and is readable, then run cutroom picks --read.',
+          'Check that the choices file exists and is readable, then run cutwright picks --read.',
           { path: choicesPath, detail: errorDetail(error) },
           error,
         );
@@ -195,7 +195,7 @@ export function createPicksNode(
       } catch (error) {
         throw matchInputFailure(
           `The choices file ${choicesPath} is not valid JSON.`,
-          'Save the choices again on the picks page, or fix the JSON, then run cutroom picks --read.',
+          'Save the choices again on the picks page, or fix the JSON, then run cutwright picks --read.',
           { path: choicesPath, detail: errorDetail(error) },
           error,
         );

@@ -1,7 +1,7 @@
 import { mkdir, readFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { probeMedia, run as runMediaProcess } from '@cutroom/media';
+import { probeMedia, run as runMediaProcess } from '@cutwright/media';
 
 import {
   BoundedSpool,
@@ -350,7 +350,7 @@ interface SpoolBoundRunOptions {
  *
  * @param options - Invocation and spool bound.
  * @returns The child outcome, when the spool stayed inside.
- * @throws {CutroomError} `CR-E6203` past the spool cap.
+ * @throws {CutwrightError} `CR-E6203` past the spool cap.
  */
 async function runRenderWithSpoolBound(
   options: SpoolBoundRunOptions,
@@ -516,7 +516,7 @@ async function assertLayerOutput(
  * @param request - Render request with its runner seam.
  * @returns The run record (output, workers, spool peak, cleanup,
  *   and parsed `@hf-` lines).
- * @throws {CutroomError} `CR-E6202` check failure; `CR-E6201`
+ * @throws {CutwrightError} `CR-E6202` check failure; `CR-E6201`
  *   render failure; `CR-E6203` spool overflow; `CR-E6204`
  *   invalid argument; `CR-E3101` output frame mismatch.
  */

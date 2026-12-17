@@ -2,8 +2,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { IssueStore, makeEnvelopeSchema, makeIssueEvent } from '@cutroom/core';
-import type { IssueEvent } from '@cutroom/schema';
+import { IssueStore, makeEnvelopeSchema, makeIssueEvent } from '@cutwright/core';
+import type { IssueEvent } from '@cutwright/schema';
 
 import { IssuesListResultSchema, runCli } from '../src/index.js';
 import {
@@ -20,7 +20,7 @@ import {
 /**
  * Reads the single line of a workspace issues file as a parsed event.
  *
- * @param workspaceDirectory - Workspace holding `.cutroom/issues.jsonl`.
+ * @param workspaceDirectory - Workspace holding `.cutwright/issues.jsonl`.
  * @returns The parsed event record.
  */
 async function readSingleIssueLine(workspaceDirectory: string): Promise<IssueEvent> {
@@ -80,9 +80,9 @@ async function seedIssuesFile(workspaceDirectory: string): Promise<{
   };
 }
 
-describe('cutroom report (P7.09)', () => {
+describe('cutwright report (P7.09)', () => {
   it('appends one schema-valid event line to the workspace issues file', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-report-test-');
+    const workspaceDirectory = makeTempDir('cutwright-report-test-');
     try {
       writeWorkspaceFixture(workspaceDirectory);
       const captured = captureCli({ cwd: workspaceDirectory });
@@ -102,7 +102,7 @@ describe('cutroom report (P7.09)', () => {
       expect(event.text).toBe('The render took ten minutes.');
       expect(event.id).toBe(result.id);
       expect(event.fingerprint).toBe(result.fingerprint);
-      const fileText = readTextFile(join(workspaceDirectory, '.cutroom', 'issues.jsonl'));
+      const fileText = readTextFile(join(workspaceDirectory, '.cutwright', 'issues.jsonl'));
       expect(fileText.trim().split('\n')).toHaveLength(1);
     } finally {
       removeTempDir(workspaceDirectory);
@@ -110,7 +110,7 @@ describe('cutroom report (P7.09)', () => {
   });
 
   it('records --edit and an integer --at as the event frame', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-report-at-test-');
+    const workspaceDirectory = makeTempDir('cutwright-report-at-test-');
     try {
       writeWorkspaceFixture(workspaceDirectory);
       const captured = captureCli({ cwd: workspaceDirectory });
@@ -128,7 +128,7 @@ describe('cutroom report (P7.09)', () => {
   });
 
   it('records a fractional --at in seconds under data', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-report-sec-test-');
+    const workspaceDirectory = makeTempDir('cutwright-report-sec-test-');
     try {
       writeWorkspaceFixture(workspaceDirectory);
       const captured = captureCli({ cwd: workspaceDirectory });
@@ -146,7 +146,7 @@ describe('cutroom report (P7.09)', () => {
   });
 
   it('refuses an unknown kind with CR-E8001 and writes nothing', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-report-kind-test-');
+    const workspaceDirectory = makeTempDir('cutwright-report-kind-test-');
     try {
       writeWorkspaceFixture(workspaceDirectory);
       const captured = captureCli({ cwd: workspaceDirectory });
@@ -156,14 +156,14 @@ describe('cutroom report (P7.09)', () => {
       const capturedEnvelope = parseEnvelopeJson(captured.stdoutText());
       expect(capturedEnvelope.findings[0]?.code).toBe('CR-E8001');
       expect(capturedEnvelope.findings[0]?.message).toContain('oops');
-      expect(pathExists(join(workspaceDirectory, '.cutroom', 'issues.jsonl'))).toBe(false);
+      expect(pathExists(join(workspaceDirectory, '.cutwright', 'issues.jsonl'))).toBe(false);
     } finally {
       removeTempDir(workspaceDirectory);
     }
   });
 
   it('refuses report text that is only whitespace', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-report-empty-test-');
+    const workspaceDirectory = makeTempDir('cutwright-report-empty-test-');
     try {
       writeWorkspaceFixture(workspaceDirectory);
       const captured = captureCli({ cwd: workspaceDirectory });
@@ -177,7 +177,7 @@ describe('cutroom report (P7.09)', () => {
   });
 
   it('fails with CR-E8002 when no workspace is found', async () => {
-    const emptyDirectory = makeTempDir('cutroom-report-nowhere-test-');
+    const emptyDirectory = makeTempDir('cutwright-report-nowhere-test-');
     try {
       const captured = captureCli({ cwd: emptyDirectory });
       const exitCode = await runCli(['report', 'crash', 'It broke.', '--json'], captured.io);
@@ -190,9 +190,9 @@ describe('cutroom report (P7.09)', () => {
   });
 });
 
-describe('cutroom issues list and show (P7.09)', () => {
+describe('cutwright issues list and show (P7.09)', () => {
   it('lists groups by fingerprint with counts, and validates against its schema', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-issues-list-test-');
+    const workspaceDirectory = makeTempDir('cutwright-issues-list-test-');
     try {
       writeWorkspaceFixture(workspaceDirectory);
       const seeded = await seedIssuesFile(workspaceDirectory);
@@ -230,7 +230,7 @@ describe('cutroom issues list and show (P7.09)', () => {
   });
 
   it('prints near-duplicates under each group in human mode', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-issues-human-test-');
+    const workspaceDirectory = makeTempDir('cutwright-issues-human-test-');
     try {
       writeWorkspaceFixture(workspaceDirectory);
       await seedIssuesFile(workspaceDirectory);
@@ -245,7 +245,7 @@ describe('cutroom issues list and show (P7.09)', () => {
   });
 
   it('shows the events of one fingerprint group', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-issues-show-test-');
+    const workspaceDirectory = makeTempDir('cutwright-issues-show-test-');
     try {
       writeWorkspaceFixture(workspaceDirectory);
       const seeded = await seedIssuesFile(workspaceDirectory);
@@ -265,7 +265,7 @@ describe('cutroom issues list and show (P7.09)', () => {
   });
 
   it('shows a single event by its event id', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-issues-show-id-test-');
+    const workspaceDirectory = makeTempDir('cutwright-issues-show-id-test-');
     try {
       writeWorkspaceFixture(workspaceDirectory);
       await seedIssuesFile(workspaceDirectory);
@@ -282,7 +282,7 @@ describe('cutroom issues list and show (P7.09)', () => {
   });
 
   it('fails with CR-E4703 for an unknown issue id', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-issues-missing-test-');
+    const workspaceDirectory = makeTempDir('cutwright-issues-missing-test-');
     try {
       writeWorkspaceFixture(workspaceDirectory);
       await seedIssuesFile(workspaceDirectory);
@@ -297,7 +297,7 @@ describe('cutroom issues list and show (P7.09)', () => {
   });
 
   it('shows a group by the 12-character prefix issues list prints', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-issues-prefix-test-');
+    const workspaceDirectory = makeTempDir('cutwright-issues-prefix-test-');
     try {
       writeWorkspaceFixture(workspaceDirectory);
       const seeded = await seedIssuesFile(workspaceDirectory);
@@ -316,7 +316,7 @@ describe('cutroom issues list and show (P7.09)', () => {
   });
 
   it('refuses a prefix shorter than 8 characters', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-issues-short-prefix-test-');
+    const workspaceDirectory = makeTempDir('cutwright-issues-short-prefix-test-');
     try {
       writeWorkspaceFixture(workspaceDirectory);
       const seeded = await seedIssuesFile(workspaceDirectory);
@@ -333,7 +333,7 @@ describe('cutroom issues list and show (P7.09)', () => {
   });
 
   it('refuses an ambiguous prefix and lists the matching fingerprints', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-issues-ambiguous-test-');
+    const workspaceDirectory = makeTempDir('cutwright-issues-ambiguous-test-');
     try {
       writeWorkspaceFixture(workspaceDirectory);
       const store = new IssueStore(workspaceDirectory);
@@ -375,7 +375,7 @@ describe('cutroom issues list and show (P7.09)', () => {
   });
 
   it('lists an empty result for a workspace with no events yet', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-issues-empty-test-');
+    const workspaceDirectory = makeTempDir('cutwright-issues-empty-test-');
     try {
       writeWorkspaceFixture(workspaceDirectory);
       const captured = captureCli({ cwd: workspaceDirectory });

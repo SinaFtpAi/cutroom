@@ -351,7 +351,7 @@ function renderReferenceIndex() {
     '',
     '- [Edit spec reference](spec.md): `edit.yaml` keys from `schemas/edit.schema.json`.',
     '- [Preset reference](preset.md): preset keys and annotated defaults from `schemas/preset.schema.json`.',
-    '- [Workspace reference](workspace.md): `cutroom.workspace.yaml` keys from `schemas/workspace.schema.json`.',
+    '- [Workspace reference](workspace.md): `cutwright.workspace.yaml` keys from `schemas/workspace.schema.json`.',
     '- [Cues reference](cues.md): standalone cue list keys from `schemas/cues.schema.json`.',
     '- [Block manifest reference](block.md): `block.yaml` keys from `schemas/block.schema.json`.',
     '',
@@ -366,7 +366,7 @@ function renderReferenceIndex() {
 /**
  * Builds every generated reference page for one repository root.
  *
- * @param {string} repoRoot - Cutroom repository root.
+ * @param {string} repoRoot - Cutwright repository root.
  * @returns {Record<string, string>} Page text keyed by repo-relative path.
  */
 export function renderReferenceDocs(repoRoot) {

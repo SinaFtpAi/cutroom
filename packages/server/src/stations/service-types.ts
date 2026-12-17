@@ -1,5 +1,5 @@
-import type { FrameRange } from '@cutroom/core';
-import type { StationKind, StationName } from '@cutroom/schema';
+import type { FrameRange } from '@cutwright/core';
+import type { StationKind, StationName } from '@cutwright/schema';
 
 import type { EventHub } from '../events/hub.js';
 import type { StationFeedbackSink } from './feedback.js';

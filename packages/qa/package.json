@@ -1,5 +1,5 @@
 {
-  "name": "@cutroom/qa",
+  "name": "@cutwright/qa",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -13,9 +13,9 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@cutroom/core": "workspace:*",
-    "@cutroom/media": "workspace:*",
-    "@cutroom/text": "workspace:*",
+    "@cutwright/core": "workspace:*",
+    "@cutwright/media": "workspace:*",
+    "@cutwright/text": "workspace:*",
     "zod": "^4.6.7"
   }
 }

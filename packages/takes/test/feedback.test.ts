@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { FeedbackEventSchema } from '@cutroom/schema';
+import { FeedbackEventSchema } from '@cutwright/schema';
 
 import { recordPicksChange, recordPicksNote } from '../src/index.js';
 
@@ -18,7 +18,7 @@ const tempRoots: string[] = [];
  * @returns The absolute temp root path.
  */
 async function makeTempWorkspace(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), 'cutroom-takes-feedback-'));
+  const root = await mkdtemp(join(tmpdir(), 'cutwright-takes-feedback-'));
   tempRoots.push(root);
   return root;
 }
@@ -26,11 +26,11 @@ async function makeTempWorkspace(): Promise<string> {
 /**
  * Reads the non-empty lines of one workspace feedback file.
  *
- * @param workspaceRoot - Workspace root owning `.cutroom/feedback.jsonl`.
+ * @param workspaceRoot - Workspace root owning `.cutwright/feedback.jsonl`.
  * @returns The file lines, without trailing empty entries.
  */
 function readFeedbackLines(workspaceRoot: string): string[] {
-  return readFileSync(join(workspaceRoot, '.cutroom', 'feedback.jsonl'), 'utf8')
+  return readFileSync(join(workspaceRoot, '.cutwright', 'feedback.jsonl'), 'utf8')
     .split('\n')
     .filter((line) => line.trim() !== '');
 }

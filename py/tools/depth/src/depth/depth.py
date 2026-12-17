@@ -1,7 +1,7 @@
 """Video Depth Anything (Small model) depth for one video, via the upstream clone.
 
 The upstream code is not packaged in this repo: setup.sh clones it at a
-pinned commit into ``~/.cache/cutroom/models/depth/vda`` and downloads
+pinned commit into ``~/.cache/cutwright/models/depth/vda`` and downloads
 the Small checkpoint (Apache-2.0) next to it. :func:`run_depth` runs the
 clone's ``run.py`` as a subprocess with this tool's Python, exactly like
 the Studio ``run.sh``, and reports the two videos it writes:
@@ -45,7 +45,7 @@ __all__ = [
     "trim_clip",
 ]
 
-MODELS_DIR: Path = Path.home() / ".cache" / "cutroom" / "models" / "depth"
+MODELS_DIR: Path = Path.home() / ".cache" / "cutwright" / "models" / "depth"
 """Model cache holding the upstream clone and the Small checkpoint."""
 
 VDA_DIR: Path = MODELS_DIR / "vda"
@@ -193,9 +193,7 @@ def probe_fps(source: Path) -> float:
     return float(rate)
 
 
-def trim_clip(
-    source: Path, out: Path, *, start_frame: int, frame_count: int, fps: float
-) -> Path:
+def trim_clip(source: Path, out: Path, *, start_frame: int, frame_count: int, fps: float) -> Path:
     """Cut one cue range out of a clip into its own small file.
 
     Depth runs per beat (task P8.10): only the frames a cue needs are

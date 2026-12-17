@@ -1,7 +1,7 @@
 import { mkdir, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import type { Frame, Rate } from '@cutroom/core';
+import type { Frame, Rate } from '@cutwright/core';
 import { computeWorkerSizing } from 'hyperframes/api';
 
 import {
@@ -32,7 +32,7 @@ import type { HyperframesRunner, LayerRenderFormat } from './layer-types.js';
  * @param totalFrames - Frames being rendered.
  * @param requested - Explicit worker count, when the preset sets one.
  * @returns Worker count to pass as `--workers`.
- * @throws {CutroomError} `CR-E6204` for invalid inputs.
+ * @throws {CutwrightError} `CR-E6204` for invalid inputs.
  */
 export function resolveLayerWorkers(totalFrames: number, requested?: number): number {
   requireWhole(totalFrames, 'Layer render frame count', 1);
@@ -69,7 +69,7 @@ export interface FrameRangePlan {
  * @param endFrame - First frame after the range, exclusive.
  * @param workers - Maximum number of ranges.
  * @returns Balanced ranges in order; empty ranges dropped.
- * @throws {CutroomError} `CR-E6204` for an empty or reversed range.
+ * @throws {CutwrightError} `CR-E6204` for an empty or reversed range.
  */
 export function planFrameRanges(
   startFrame: number,
@@ -150,7 +150,7 @@ export interface BuildLayerRenderArgsOptions {
  *
  * @param options - Render shape.
  * @returns CLI arguments after the binary.
- * @throws {CutroomError} `CR-E6204` for an invalid range.
+ * @throws {CutwrightError} `CR-E6204` for an invalid range.
  */
 export function buildLayerRenderArgs(options: BuildLayerRenderArgsOptions): string[] {
   requireWhole(options.workers, 'Layer render worker count', 1);
@@ -242,7 +242,7 @@ export function buildFrontSnapshotArgs(options: BuildFrontSnapshotArgsOptions): 
 
 /**
  * Request for capturing exact-time stills of one HyperFrames project
- * through Cutroom's snapshot wrapper.
+ * through Cutwright's snapshot wrapper.
  */
 export interface SnapshotProjectRequest {
   /** Project folder holding `index.html`. */
@@ -263,16 +263,16 @@ export interface SnapshotProjectRequest {
 
 /**
  * Captures stills of one HyperFrames project at exact times through
- * Cutroom's snapshot wrapper: builds the pinned arguments with
+ * Cutwright's snapshot wrapper: builds the pinned arguments with
  * {@link buildFrontSnapshotArgs}, runs the pinned CLI with telemetry
  * off on the injected runner (default: the capped system runner), and
  * returns each still keyed by `at-<time>s.png`. Parity and QA tests use
- * this wrapper so still capture never bypasses Cutroom's snapshot
+ * this wrapper so still capture never bypasses Cutwright's snapshot
  * contract.
  *
  * @param request - Project, times, output folder, and runner options.
  * @returns Rendered still paths keyed by `at-<time>s.png`.
- * @throws {CutroomError} `CR-E6201` when the snapshot run fails or a still is missing.
+ * @throws {CutwrightError} `CR-E6201` when the snapshot run fails or a still is missing.
  */
 export async function snapshotProjectStills(
   request: SnapshotProjectRequest,

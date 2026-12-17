@@ -3,10 +3,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
-import type { Asset, Finding, NodeContext, Timeline } from '@cutroom/core';
-import { toFrame } from '@cutroom/core';
-import { probeMedia } from '@cutroom/media';
+import type { BridgeResponse, RunBridgeOptions } from '@cutwright/bridge';
+import type { Asset, Finding, NodeContext, Timeline } from '@cutwright/core';
+import { toFrame } from '@cutwright/core';
+import { probeMedia } from '@cutwright/media';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { AlignParamsSchema, createAlignNode } from '../src/align.js';
@@ -24,8 +24,8 @@ import { OverlayParamsSchema, overlayNode } from '../src/overlay.js';
 import { PunchParamsSchema, punchNode } from '../src/punch.js';
 import { TranscribeParamsSchema, createTranscribeNode } from '../src/transcribe.js';
 // Test-only relative import (the house precedent in
-// `packages/render/test/story-captions.test.ts`): `@cutroom/nodes` has
-// no `@cutroom/text` dependency, and only this test needs the real ASS
+// `packages/render/test/story-captions.test.ts`): `@cutwright/nodes` has
+// no `@cutwright/text` dependency, and only this test needs the real ASS
 // generator (task P3.08 review, finding 6).
 import { buildAssScript } from '../../text/src/ass.js';
 
@@ -101,7 +101,7 @@ function fileAsset(path: string, type: Asset['type']): Asset {
  * @returns The context.
  */
 function makeContext<P>(params: P, inputs: Record<string, Asset>): NodeContext<P> {
-  const root = mkdtempSync(join(tmpdir(), 'cutroom-story-pipeline-ctx-'));
+  const root = mkdtempSync(join(tmpdir(), 'cutwright-story-pipeline-ctx-'));
   const tmpDir = join(root, 'tmp');
   const outDir = join(root, 'out');
   mkdirSync(tmpDir, { recursive: true });
@@ -285,7 +285,7 @@ function extractStill(path: string, frameNumber: number, stillPath: string): num
 }
 
 beforeAll(() => {
-  scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-story-pipeline-'));
+  scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-story-pipeline-'));
   sourceVideo = join(scratchDir, 'story-source.mp4');
   cardPng = join(scratchDir, 'card.png');
   runFfmpeg(
@@ -499,7 +499,7 @@ describe('story pipeline (P3.08)', () => {
     );
 
     // Libass captions for the whole timeline, generated through the
-    // real `@cutroom/text` ASS builder (task P3.08 review, finding 6)
+    // real `@cutwright/text` ASS builder (task P3.08 review, finding 6)
     // and burned by encode-final. The hyperframes caption path has no
     // executing node yet (assigned to P5.04/P5.09/P6.01 by R-15), so
     // this test pins only the libass burn.

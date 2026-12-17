@@ -1,6 +1,6 @@
-import { canonicalJson } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import type { StationKind } from '@cutroom/schema';
+import { canonicalJson } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import type { StationKind } from '@cutwright/schema';
 
 import { compareText } from '../compare-text.js';
 import { DEV_WORKSPACE_ID } from '../projects/index.js';
@@ -23,7 +23,7 @@ export interface ImportFormatsOptions {
   dryRun?: boolean | undefined;
   /** Owning workspace id for newly created formats; the dev workspace by default. */
   workspaceId?: string | undefined;
-  /** Workspace name stamped on newly created formats; `cutroom` by default. */
+  /** Workspace name stamped on newly created formats; `cutwright` by default. */
   workspaceName?: string | undefined;
   /** Run the playbook shape check on loaded formats; default true. */
   validatePlaybookShape?: boolean | undefined;
@@ -153,7 +153,7 @@ async function writeFormatVersion(
       creatorId: source.creatorSlug,
       kind: source.kind,
       creatorSlug: source.creatorSlug,
-      workspaceName: options.workspaceName ?? 'cutroom',
+      workspaceName: options.workspaceName ?? 'cutwright',
     });
     await versions.publishFormatVersion(createdFormat.id, versionInput);
     return createdFormat.id;
@@ -181,7 +181,7 @@ async function writeFormatVersion(
  * @param directory - Workspace folder or formats folder to read.
  * @param options - Dry run, workspace id and workspace name knobs.
  * @returns The import summary with every finding.
- * @throws {CutroomError} Only when an existing format cannot be read
+ * @throws {CutwrightError} Only when an existing format cannot be read
  *   back or a write is refused by the version service.
  */
 export async function importFormats(

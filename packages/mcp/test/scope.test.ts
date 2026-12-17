@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -21,8 +21,8 @@ describe('MCP scope', () => {
       parseStationScope('editor');
       expect.unreachable('an unknown station must throw');
     } catch (error) {
-      expect(error).toBeInstanceOf(CutroomError);
-      expect((error as CutroomError).finding.code).toBe('CR-E8001');
+      expect(error).toBeInstanceOf(CutwrightError);
+      expect((error as CutwrightError).finding.code).toBe('CR-E8001');
     }
   });
 
@@ -31,11 +31,11 @@ describe('MCP scope', () => {
     expect(resolveScopedPath(scope, 'renders/final.mp4', '/work/edit')).toBe(
       '/work/edit/renders/final.mp4',
     );
-    expect(() => resolveScopedPath(scope, '../other', '/work/edit')).toThrowError(CutroomError);
+    expect(() => resolveScopedPath(scope, '../other', '/work/edit')).toThrowError(CutwrightError);
     // A sibling whose name starts with the edit name is still outside it.
     expect(() =>
       resolveScopedPath({ editDir: '/work/edit' }, '/work/edit-two/a', '/'),
-    ).toThrowError(CutroomError);
+    ).toThrowError(CutwrightError);
   });
 
   it('leaves every path alone when the server has no edit scope', () => {
@@ -51,7 +51,7 @@ describe('MCP scope', () => {
   });
 
   it('refuses a symlink inside the edit that points outside it', () => {
-    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-mcp-scope-'));
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-mcp-scope-'));
     try {
       const editDir = join(scratchDir, 'edit');
       const outsideDir = join(scratchDir, 'outside');
@@ -71,8 +71,8 @@ describe('MCP scope', () => {
           resolveScopedPath(scope, candidate, '/');
           expect.unreachable(`${candidate} must refuse as outside the edit`);
         } catch (error) {
-          expect(error).toBeInstanceOf(CutroomError);
-          expect((error as CutroomError).finding.code).toBe('CR-E8101');
+          expect(error).toBeInstanceOf(CutwrightError);
+          expect((error as CutwrightError).finding.code).toBe('CR-E8101');
         }
       }
       // A symlink to a folder inside the edit itself stays allowed
@@ -89,7 +89,7 @@ describe('MCP scope', () => {
   });
 
   it('matches station files through canonical paths and refuses escapes', () => {
-    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-mcp-station-'));
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-mcp-station-'));
     try {
       const editDir = join(scratchDir, 'edit');
       const outsideDir = join(scratchDir, 'outside');

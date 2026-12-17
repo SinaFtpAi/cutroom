@@ -1,8 +1,8 @@
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { CutroomError, finding, frameToSeconds } from '@cutroom/core';
-import type { Asset, Frame, NodeContext, NodeKind, Rate } from '@cutroom/core';
+import { CutwrightError, finding, frameToSeconds } from '@cutwright/core';
+import type { Asset, Frame, NodeContext, NodeKind, Rate } from '@cutwright/core';
 import {
   alphamerge as alphamergeFilter,
   format as pixelFormatFilter,
@@ -13,8 +13,8 @@ import {
   setpts,
   split as splitFilter,
   unsharp,
-} from '@cutroom/media';
-import type { MediaProbe } from '@cutroom/media';
+} from '@cutwright/media';
+import type { MediaProbe } from '@cutwright/media';
 import { z } from 'zod';
 
 import {
@@ -150,8 +150,8 @@ const FINISH_NODE_VERSION = '1' as const;
  * Keep in step with `FinishBlurRegionPresetSchema` in
  * `packages/schema/src/preset.ts`, which spells the same geometry,
  * bounds and inside-frame refine for the preset `blur_region` key.
- * The two copies stay separate because `@cutroom/nodes` does not
- * depend on `@cutroom/schema` (review P4.05 finding 8); change the
+ * The two copies stay separate because `@cutwright/nodes` does not
+ * depend on `@cutwright/schema` (review P4.05 finding 8); change the
  * bounds or the refine in both places or neither.
  */
 export const FinishRegionSchema = z
@@ -249,8 +249,8 @@ function finishFailure(
   message: string,
   hint: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding(code, { message, hint, data }));
+): CutwrightError {
+  return new CutwrightError(finding(code, { message, hint, data }));
 }
 
 /**
@@ -282,7 +282,7 @@ function requireStrength(value: number, field: string): void {
  * @param sourceWidth - Displayed source width in pixels.
  * @param sourceHeight - Displayed source height in pixels.
  * @returns The pixel rectangle for `drawbox`.
- * @throws {CutroomError} CR-E3003 when a fraction is outside its
+ * @throws {CutwrightError} CR-E3003 when a fraction is outside its
  *   range, the region leaves the frame, or a side rounds below 2 px.
  */
 function blurRegionPixels(
@@ -401,7 +401,7 @@ function vignetteFilterText(strength: number): string {
  *
  * @param options - Input, output, params and probed sizes.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} CR-E3003 for invalid sizes, strengths,
+ * @throws {CutwrightError} CR-E3003 for invalid sizes, strengths,
  *   seed, radii or blur region; CR-E3101 for a zero frame count;
  *   CR-E1001 for an invalid frame or rate (from the time conversion).
  */
@@ -654,7 +654,7 @@ export interface AssertFinishOutputOptions {
  * so tests drive this guard directly.
  *
  * @param options - Output, source, expectations and the probed output.
- * @throws {CutroomError} CR-E3101 when frames, codec or size disagree.
+ * @throws {CutwrightError} CR-E3101 when frames, codec or size disagree.
  */
 export function assertFinishOutput(options: AssertFinishOutputOptions): void {
   const actualFrames = Number(options.outputProbe.durationFrames);
@@ -787,10 +787,10 @@ export function createFinishNode(): NodeKind<FinishParams, { video: 'video' }> {
       } catch (error) {
         await rm(tempPath, { force: true }).catch(() => undefined);
         await rm(outputPath, { force: true }).catch(() => undefined);
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           throw error;
         }
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not write the finish output file: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',
@@ -806,7 +806,7 @@ export function createFinishNode(): NodeKind<FinishParams, { video: 'video' }> {
       try {
         ({ sha256, bytes } = await hashFileSha256(outputPath));
       } catch (error) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not read the finished finish output: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',

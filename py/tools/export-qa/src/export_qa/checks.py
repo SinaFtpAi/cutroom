@@ -7,7 +7,7 @@ and orientation, frame rate, pixel format, colour tags, head and
 tail black or frozen frames, the audio stream, and integrated
 loudness and true peak. It answers "is this file ready to deliver"
 with a named check list; mapping failed checks to bridge findings
-lives in :mod:`export_qa.cutroom_node`, so the check logic stays
+lives in :mod:`export_qa.cutwright_node`, so the check logic stays
 usable (and testable with a fake command runner) without the
 bridge envelope.
 

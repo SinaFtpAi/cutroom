@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { CutroomError } from '../../core/src/index.js';
+import { CutwrightError } from '../../core/src/index.js';
 import type { HyperframesRunner, LayerRenderRequest } from '../src/layer.js';
 import {
   buildFrontEncodeArgs,
@@ -42,7 +42,7 @@ const scratchDirs: string[] = [];
  * @returns The folder path.
  */
 function scratchDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'cutroom-layer-'));
+  const dir = mkdtempSync(join(tmpdir(), 'cutwright-layer-'));
   scratchDirs.push(dir);
   return dir;
 }
@@ -337,8 +337,8 @@ describe('worker sizing and frame ranges', () => {
     const auto = resolveLayerWorkers(90);
     expect(Number.isInteger(auto)).toBe(true);
     expect(auto).toBeGreaterThanOrEqual(1);
-    expect(() => resolveLayerWorkers(0)).toThrow(CutroomError);
-    expect(() => resolveLayerWorkers(90, 0)).toThrow(CutroomError);
+    expect(() => resolveLayerWorkers(0)).toThrow(CutwrightError);
+    expect(() => resolveLayerWorkers(90, 0)).toThrow(CutwrightError);
   });
 
   it('splits a range into balanced, gap-free worker ranges', () => {
@@ -351,7 +351,7 @@ describe('worker sizing and frame ranges', () => {
       { startFrame: 0, endFrame: 1 },
       { startFrame: 1, endFrame: 2 },
     ]);
-    expect(() => planFrameRanges(20, 20, 2)).toThrow(CutroomError);
+    expect(() => planFrameRanges(20, 20, 2)).toThrow(CutwrightError);
   });
 });
 
@@ -395,8 +395,8 @@ describe('renderLayer', () => {
     const { runner, calls } = fakeRunner({ renderFrames: 30, checkExitCode: 1 });
     const { request } = makeRequest({ runner });
     const error = await renderLayer(request).catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(CutroomError);
-    if (error instanceof CutroomError) {
+    expect(error).toBeInstanceOf(CutwrightError);
+    if (error instanceof CutwrightError) {
       expect(error.finding.code).toBe('CR-E6202');
       expect(error.finding.message).toContain('Text overflows its frame box.');
       expect(error.finding.data?.checkIssues).toEqual(['Text overflows its frame box.']);
@@ -411,8 +411,8 @@ describe('renderLayer', () => {
     const { runner } = fakeRunner({ renderFrames: 30, renderExitCode: 1 });
     const { request } = makeRequest({ runner });
     const error = await renderLayer(request).catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(CutroomError);
-    if (error instanceof CutroomError) {
+    expect(error).toBeInstanceOf(CutwrightError);
+    if (error instanceof CutwrightError) {
       expect(error.finding.code).toBe('CR-E6201');
       expect(error.finding.data?.diagnosticCode).toBe('CAPTURE_FAILED');
     }
@@ -421,7 +421,7 @@ describe('renderLayer', () => {
   it('rejects a rendered movie with the wrong frame count', async () => {
     const { runner } = fakeRunner({ renderFrames: 12 });
     const { request } = makeRequest({ runner });
-    await expect(renderLayer(request)).rejects.toBeInstanceOf(CutroomError);
+    await expect(renderLayer(request)).rejects.toBeInstanceOf(CutwrightError);
   });
 
   it('renders only front keyframes, holds them, and encodes exact frames', async () => {
@@ -516,8 +516,8 @@ describe('renderLayer', () => {
     const { runner } = fakeRunner({ renderFrames: 30, pngFrames: 12 });
     const { request } = makeRequest({ runner, format: 'png-sequence' });
     const error = await renderLayer(request).catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(CutroomError);
-    if (error instanceof CutroomError) {
+    expect(error).toBeInstanceOf(CutwrightError);
+    if (error instanceof CutwrightError) {
       expect(error.finding.code).toBe('CR-E3101');
       expect(error.finding.data?.expectedFrameCount).toBe(30);
       expect(error.finding.data?.actualFrameCount).toBe(12);
@@ -530,8 +530,8 @@ describe('renderLayer', () => {
     const { runner } = fakeRunner({ renderFrames: 30 });
     const { request } = makeRequest({ runner, spoolMaxBytes: 8 });
     const error = await renderLayer(request).catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(CutroomError);
-    if (error instanceof CutroomError) {
+    expect(error).toBeInstanceOf(CutwrightError);
+    if (error instanceof CutwrightError) {
       expect(error.finding.code).toBe('CR-E6203');
       expect(error.finding.data?.maxBytes).toBe(8);
       expect(Number(error.finding.data?.spoolBytes)).toBeGreaterThan(8);
@@ -540,7 +540,7 @@ describe('renderLayer', () => {
 });
 
 describe('snapshotProjectStills', () => {
-  it('captures exact-time stills through Cutroom snapshot args, telemetry-off env and runner seam', async () => {
+  it('captures exact-time stills through Cutwright snapshot args, telemetry-off env and runner seam', async () => {
     const { root, projectDir } = makeRequest();
     const outDir = join(root, 'stills');
     const { runner, calls } = fakeRunner({ renderFrames: 1 });
@@ -581,8 +581,8 @@ describe('snapshotProjectStills', () => {
       outDir: join(root, 'stills-fail'),
       runner: failing,
     }).catch((caught: unknown) => caught);
-    expect(failed).toBeInstanceOf(CutroomError);
-    if (failed instanceof CutroomError) {
+    expect(failed).toBeInstanceOf(CutwrightError);
+    if (failed instanceof CutwrightError) {
       expect(failed.finding.code).toBe('CR-E6201');
       expect(failed.finding.message).toContain('snapshot blew up');
     }
@@ -602,8 +602,8 @@ describe('snapshotProjectStills', () => {
       outDir: join(root, 'stills-empty'),
       runner: silent,
     }).catch((caught: unknown) => caught);
-    expect(missing).toBeInstanceOf(CutroomError);
-    if (missing instanceof CutroomError) {
+    expect(missing).toBeInstanceOf(CutwrightError);
+    if (missing instanceof CutwrightError) {
       expect(missing.finding.code).toBe('CR-E6201');
       expect(missing.finding.message).toContain('did not write a still');
     }

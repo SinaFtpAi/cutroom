@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 
 import {
   FileUploadStore,
@@ -55,8 +55,8 @@ async function thrownFinding(action: () => Promise<unknown>): Promise<{
 
 /** Narrows one thrown value to its finding code and data, failing on anything else. */
 function findingOf(error: unknown): { code: string; data: Record<string, unknown> | undefined } {
-  if (!(error instanceof CutroomError)) {
-    throw new Error(`Expected a Cutroom finding, got ${String(error)}`);
+  if (!(error instanceof CutwrightError)) {
+    throw new Error(`Expected a Cutwright finding, got ${String(error)}`);
   }
   return { code: error.finding.code, data: error.finding.data };
 }
@@ -80,8 +80,8 @@ describe('UploadService', () => {
   let service: UploadService;
 
   beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'cutroom-upload-media-'));
-    stagingDir = await mkdtemp(join(tmpdir(), 'cutroom-upload-staging-'));
+    root = await mkdtemp(join(tmpdir(), 'cutwright-upload-media-'));
+    stagingDir = await mkdtemp(join(tmpdir(), 'cutwright-upload-staging-'));
     media = new LocalDiskMediaStore(root);
     disk = new FakeDiskSpace();
     service = new UploadService(media, new InMemoryUploadStore(), {
@@ -502,7 +502,7 @@ describe('UploadService', () => {
   });
 
   it('checks the media filesystem and charges both copies when promotion doubles them', async () => {
-    const mediaDir = await mkdtemp(join(tmpdir(), 'cutroom-upload-media-root-'));
+    const mediaDir = await mkdtemp(join(tmpdir(), 'cutwright-upload-media-root-'));
     const stagingDisk = new FakeDiskSpace();
     const mediaDisk = new FakeDiskSpace();
     try {
@@ -647,7 +647,7 @@ describe('UploadService', () => {
 
 describe('FileUploadStore across a restart', () => {
   it('resumes an in-flight tus session from the persisted record and sweeps orphans', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-upload-restart-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-upload-restart-'));
     const stagingDir = join(directory, 'staging');
     const filesPath = join(directory, 'uploads.json');
     const media = new LocalDiskMediaStore(join(directory, 'media'));
@@ -700,7 +700,7 @@ describe('FileUploadStore across a restart', () => {
   });
 
   it('completes a promotion that stored media and deleted staging before the record committed', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-upload-crash-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-upload-crash-'));
     const stagingDir = join(directory, 'staging');
     const filesPath = join(directory, 'uploads.json');
     const mediaRoot = join(directory, 'media');
@@ -756,7 +756,7 @@ describe('FileUploadStore across a restart', () => {
   });
 
   it('persists every record when creates land in parallel', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-upload-parallel-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-upload-parallel-'));
     const filesPath = join(directory, 'uploads.json');
     const store = new FileUploadStore(filesPath, { stagingDir: join(directory, 'staging') });
     const tusIds = Array.from({ length: 12 }, () => randomUUID());
@@ -788,7 +788,7 @@ describe('FileUploadStore across a restart', () => {
 
   it('fails loudly with CR-E9618 on corrupt records and leaves staged bytes untouched', async () => {
     for (const corruptText of ['[{"tusId": "broken', '{"records": []}']) {
-      const directory = await mkdtemp(join(tmpdir(), 'cutroom-upload-corrupt-'));
+      const directory = await mkdtemp(join(tmpdir(), 'cutwright-upload-corrupt-'));
       const stagingDir = join(directory, 'staging');
       const filesPath = join(directory, 'uploads.json');
       await mkdir(stagingDir, { recursive: true });
@@ -808,7 +808,7 @@ describe('FileUploadStore across a restart', () => {
   });
 
   it('fails loudly with CR-E9618 when the records path is unreadable and keeps staged bytes', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-upload-unreadable-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-upload-unreadable-'));
     const stagingDir = join(directory, 'staging');
     const filesPath = join(directory, 'uploads.json');
     await mkdir(stagingDir, { recursive: true });

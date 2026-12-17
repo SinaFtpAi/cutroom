@@ -1,10 +1,10 @@
-import type { Preset, StationName } from '@cutroom/schema';
+import type { Preset, StationName } from '@cutwright/schema';
 
 import type { FormatKind } from '../api/client.js';
 
 /**
  * App-side views of formats and their versions (task P10.14). The app
- * may import only `@cutroom/schema`, so these plain data shapes mirror
+ * may import only `@cutwright/schema`, so these plain data shapes mirror
  * the format rows of `plan/architecture.md` section 11 and are parsed
  * at the boundary in `./api.js`. The P9.13 routes answer with the
  * narrow row (id, workspace, creator, kind, head) today, so optional

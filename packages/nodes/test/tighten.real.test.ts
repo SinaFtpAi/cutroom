@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { measureSilences, speechSpansFromSilences } from '@cutroom/media';
+import { measureSilences, speechSpansFromSilences } from '@cutwright/media';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -16,11 +16,11 @@ import { planTightenedReel } from '../src/tighten.js';
  * must keep every word with every gap inside the preset ranges.
  * This is the task's Done-when: "reel 15 cut keeps all words and its
  * gaps fall in range". The measurement runs in memory and the test
- * writes nothing; fixtures stay under `$CUTROOM_FIXTURES`.
+ * writes nothing; fixtures stay under `$CUTWRIGHT_FIXTURES`.
  */
 
-/** Fixtures root: `$CUTROOM_FIXTURES`, defaulting to the studio checkout. */
-const fixturesRoot = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+/** Fixtures root: `$CUTWRIGHT_FIXTURES`, defaulting to the studio checkout. */
+const fixturesRoot = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 /** Reel 15 folder under the fixtures root. */
 const reel15Dir = join(fixturesRoot, 'creators/sina/reels/15-twenty-times-faster');
 /** The kit-tightened voice track of the shipped reel. */

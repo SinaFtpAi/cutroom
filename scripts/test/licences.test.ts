@@ -296,7 +296,7 @@ describe('checkPythonLicences', () => {
     ).toEqual([]);
   });
 
-  it('fails an UNKNOWN licence for a third-party package but ignores first-party cutroom-py', async () => {
+  it('fails an UNKNOWN licence for a third-party package but ignores first-party cutwright-py', async () => {
     const checker = await loadLicenceCheckerModule();
     const violations = checker.checkPythonLicences(
       [{ Name: 'mystery-package', Version: '1.0.0', License: 'UNKNOWN' }],
@@ -306,7 +306,7 @@ describe('checkPythonLicences', () => {
     expect(violations[0]?.packageName).toBe('mystery-package');
     expect(
       checker.checkPythonLicences(
-        [{ Name: 'cutroom-py', Version: '0.1.0', License: 'UNKNOWN' }],
+        [{ Name: 'cutwright-py', Version: '0.1.0', License: 'UNKNOWN' }],
         allowList,
       ),
     ).toEqual([]);
@@ -314,7 +314,14 @@ describe('checkPythonLicences', () => {
 
   it('ignores first-party py/tools workspace packages with no stated licence', async () => {
     const checker = await loadLicenceCheckerModule();
-    for (const name of ['align', 'cutroom-echo', 'depth', 'mattehq', 'transcribe', 'voiceclean']) {
+    for (const name of [
+      'align',
+      'cutwright-echo',
+      'depth',
+      'mattehq',
+      'transcribe',
+      'voiceclean',
+    ]) {
       expect(
         checker.checkPythonLicences(
           [{ Name: name, Version: '0.1.0', License: 'UNKNOWN' }],

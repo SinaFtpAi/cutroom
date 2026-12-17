@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
-import { CutroomError, finding as buildFinding } from '@cutroom/core';
+import { CutwrightError, finding as buildFinding } from '@cutwright/core';
 
 import { portInUseError } from '../finding.js';
 import { recordChoicesFeedback, savedLineChoices } from './choices-feedback.js';
@@ -214,7 +214,7 @@ function readBody(request: IncomingMessage): Promise<Buffer> {
  *
  * @param options - Manifest, clip folder, choices path and port.
  * @returns The running server handle.
- * @throws {CutroomError} `CR-E4308` when the port is already taken (a
+ * @throws {CutwrightError} `CR-E4308` when the port is already taken (a
  *   picks server is already running); `CR-E2001` for any other listen
  *   failure. A page-asset read failure is `CR-E4303`.
  */
@@ -231,7 +231,7 @@ export async function startPicksServer(options: PicksServerOptions): Promise<Pic
           // A finding from below (for example an unreadable saved
           // choices file) keeps its reason text at a 500 instead of
           // collapsing to a bare "Internal error".
-          const body = error instanceof CutroomError ? error.finding.message : 'Internal error';
+          const body = error instanceof CutwrightError ? error.finding.message : 'Internal error';
           sendText(response, 500, body);
         } else {
           response.destroy();
@@ -250,10 +250,10 @@ export async function startPicksServer(options: PicksServerOptions): Promise<Pic
         return;
       }
       rejectPromise(
-        new CutroomError(
+        new CutwrightError(
           buildFinding('CR-E2001', {
             message: `Cannot listen on ${BIND_ADDRESS}:${String(options.port)}: ${error.message}`,
-            hint: 'Check the port in takes.yaml, then run cutroom picks --open again.',
+            hint: 'Check the port in takes.yaml, then run cutwright picks --open again.',
             data: { address: BIND_ADDRESS, port: options.port, code: error.code ?? 'unknown' },
           }),
           { cause: error },
@@ -434,7 +434,7 @@ async function handleChoicesPost(
     previousLines = await previousLineChoices(options);
     await writeChoices(options.choicesPath, choices);
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       // A validation refusal is the page's 400 with its reason; a
       // filesystem failure is a server problem, answered 500 but
       // still with the finding's reason text, never a bare status.

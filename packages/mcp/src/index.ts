@@ -1,6 +1,6 @@
 /**
- * The `@cutroom/mcp` package: the stdio MCP server whose tools mirror the
- * `cutroom` commands, plus the edit and station scope that bounds what a
+ * The `@cutwright/mcp` package: the stdio MCP server whose tools mirror the
+ * `cutwright` commands, plus the edit and station scope that bounds what a
  * scoped server may read and write (task P7.04, feature F-63).
  */
 export { MCP_CHILD_ENV_KEYS, agentChildEnvironment, createSpawnRunner } from './runner.js';

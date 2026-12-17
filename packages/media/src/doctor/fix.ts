@@ -1,4 +1,4 @@
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 
 import { run } from '../spawn.js';
 import { hyperframesTelemetryEnv } from './checks.js';
@@ -56,7 +56,7 @@ export function renderFixCommand(action: DoctorFixAction): string {
 
 /**
  * Default fix runner: spawns through the media {@link run} helper and
- * maps its `CutroomError` failures back to a non-zero exit code, so
+ * maps its `CutwrightError` failures back to a non-zero exit code, so
  * {@link applyDoctorFixes} keeps one outcome shape for real and fake
  * runners alike.
  *
@@ -73,7 +73,7 @@ async function defaultFixRunner(
   try {
     // The browser-download fix spawns the pinned HyperFrames CLI, so it
     // carries the telemetry switches like every other HyperFrames child
-    // Cutroom makes (constitution C15).
+    // Cutwright makes (constitution C15).
     const env = args.includes('hyperframes') ? hyperframesTelemetryEnv(process.env) : undefined;
     const result = await run(command, args, {
       ...(cwd === undefined ? {} : { cwd }),
@@ -81,7 +81,7 @@ async function defaultFixRunner(
     });
     return result.exitCode ?? 1;
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       const exitCode = error.finding.data?.exitCode;
       return typeof exitCode === 'number' ? exitCode : 1;
     }

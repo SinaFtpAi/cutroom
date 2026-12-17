@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 /**
  * Memory-capped process spawning (task P2.02, architecture section 9):
@@ -121,7 +121,7 @@ export interface CappedCommand {
 
 /**
  * What one successful {@link run} observed. Failures are thrown as
- * {@link CutroomError}, never returned, so a caller cannot forget to
+ * {@link CutwrightError}, never returned, so a caller cannot forget to
  * check the exit status.
  */
 export interface SpawnResult {
@@ -381,8 +381,8 @@ export function resetMemoryCapDetection(): void {
  * @param data - Structured detail for the finding.
  * @returns The error to throw.
  */
-function invalidOptionError(message: string, data: Record<string, unknown>): CutroomError {
-  return new CutroomError(finding(INVALID_RUN_OPTION_CODE, { message, data }));
+function invalidOptionError(message: string, data: Record<string, unknown>): CutwrightError {
+  return new CutwrightError(finding(INVALID_RUN_OPTION_CODE, { message, data }));
 }
 
 /**
@@ -398,9 +398,9 @@ function processFailedError(
   message: string,
   data: Record<string, unknown>,
   cause?: unknown,
-): CutroomError {
+): CutwrightError {
   const options = cause === undefined ? undefined : { cause };
-  return new CutroomError(finding(PROCESS_FAILED_CODE, { message, data }), options);
+  return new CutwrightError(finding(PROCESS_FAILED_CODE, { message, data }), options);
 }
 
 /**
@@ -422,9 +422,9 @@ function memoryLimitError(
     signal: string | null;
     stderrTail: readonly string[];
   },
-): CutroomError {
+): CutwrightError {
   const capText = `${String(memoryMb)} MB`;
-  return new CutroomError(
+  return new CutwrightError(
     finding(MEMORY_LIMIT_CODE, {
       message: `Process exceeded its ${capText} memory cap: ${cmd}.`,
       hint:
@@ -449,7 +449,7 @@ function memoryLimitError(
  *
  * @param options - Caller options as supplied.
  * @returns The normalised memory cap (null when uncapped) and grace.
- * @throws {CutroomError} CR-E4305 naming the offending option.
+ * @throws {CutwrightError} CR-E4305 naming the offending option.
  */
 function normaliseRunOptions(options: RunOptions): {
   memoryMb: number | null;
@@ -694,7 +694,7 @@ function signalAborted(signal: AbortSignal | undefined): boolean {
  * @param args - Arguments without the executable; secrets go in `env`.
  * @param options - Cap, cancellation, cwd, env, input, stderr lines.
  * @returns The observed successful outcome.
- * @throws {CutroomError} CR-E4305 for an invalid cap or grace;
+ * @throws {CutwrightError} CR-E4305 for an invalid cap or grace;
  *   CR-E9101 when the cap kills the child; CR-E2001 for every other
  *   failure, with argv, exit code, signal and stderr tail in `data`.
  */

@@ -3,7 +3,7 @@ import { mkdir, readFile, readdir, stat, statfs, unlink, writeFile } from 'node:
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { CutroomError, resolveFontsDir, resolveGpuLockPath } from '@cutroom/core';
+import { CutwrightError, resolveFontsDir, resolveGpuLockPath } from '@cutwright/core';
 import { z } from 'zod';
 
 import { detectMemoryCapKind, run } from '../spawn.js';
@@ -78,7 +78,7 @@ function dataNumber(data: Record<string, unknown> | undefined, key: string): num
 
 /**
  * Runs one probe command through {@link run} and captures its outcome
- * as data: success gives stdout, a `CutroomError` gives the exit code
+ * as data: success gives stdout, a `CutwrightError` gives the exit code
  * and stderr tail from its finding data, and anything else is a spawn
  * failure (null). The timeout aborts through the spawn signal, so a
  * hung probe counts as absent instead of hanging doctor.
@@ -105,7 +105,7 @@ async function captureCommand(
     });
     return { exitCode: result.exitCode ?? 1, stdout: result.stdout, stderrTail: result.stderrTail };
   } catch (error) {
-    if (!(error instanceof CutroomError)) {
+    if (!(error instanceof CutwrightError)) {
       return null;
     }
     const stderrTail = error.finding.data?.stderrTail;
@@ -263,7 +263,7 @@ export async function probeOpenRouterKeyPresent(
  * reports `manifestPresent: false` so the check fails kindly.
  *
  * @param repoRoot - Repo root holding `scripts/fonts.json`.
- * @param fontsDir - Resolved fonts folder override (`CUTROOM_FONTS_DIR`
+ * @param fontsDir - Resolved fonts folder override (`CUTWRIGHT_FONTS_DIR`
  *   or the install `assets/fonts`); defaults to the manifest target.
  * @returns Font presence and hash state by file name.
  */
@@ -336,12 +336,12 @@ export function createRealDoctorProbes(options: {
   const { repoRoot } = options;
   const env: NodeJS.ProcessEnv = { ...process.env, ...options.env };
   // Every HyperFrames child carries the telemetry switches (C15), so
-  // the doctor's telemetry probe checks the same environment Cutroom
+  // the doctor's telemetry probe checks the same environment Cutwright
   // uses everywhere else.
   const hyperframesEnv = hyperframesTelemetryEnv(env);
   const hyperframesArgs = (extra: readonly string[]): readonly string[] => [
     '--filter',
-    '@cutroom/render',
+    '@cutwright/render',
     'exec',
     'hyperframes',
     ...extra,
@@ -495,7 +495,7 @@ export function createRealDoctorProbes(options: {
     },
     cacheSizeBytes: async () => {
       try {
-        return await computeDirectorySize(join(homedir(), '.cache', 'cutroom'));
+        return await computeDirectorySize(join(homedir(), '.cache', 'cutwright'));
       } catch {
         return null;
       }
@@ -503,8 +503,8 @@ export function createRealDoctorProbes(options: {
     // Ensures both lock directories exist (see probeLockDirWritable)
     // and probes writability; creating them here is intentional.
     lockDirWritable: async () => {
-      const heavyDirectory = join(homedir(), '.cache', 'cutroom');
-      // The GPU lock directory follows the same CUTROOM_GPU_LOCK_PATH
+      const heavyDirectory = join(homedir(), '.cache', 'cutwright');
+      // The GPU lock directory follows the same CUTWRIGHT_GPU_LOCK_PATH
       // config as the locks themselves (task P14.08), so doctor probes
       // the folder the runs will actually contend on.
       const gpuDirectory = dirname(resolveGpuLockPath(env));

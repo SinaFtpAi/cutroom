@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { ACTION_REGISTRY } from '@cutroom/server';
+import { ACTION_REGISTRY } from '@cutwright/server';
 
 import {
   actionCliBindings,
@@ -29,7 +29,7 @@ describe('CLI action bindings and command (P12.08)', () => {
       const binding = bindings.find((candidate) => candidate.action === definition.name);
       expect(binding, definition.name).toBeDefined();
       expect(binding?.command).toBe('action');
-      expect(binding?.usage).toContain(`cutroom action ${definition.name}`);
+      expect(binding?.usage).toContain(`cutwright action ${definition.name}`);
       expect(binding?.options.map((option) => option.flag)).not.toContain('--actor');
       expect(binding?.options.map((option) => option.flag)).not.toContain('--role');
       if (definition.destructive || definition.publish) {
@@ -169,7 +169,7 @@ describe('CLI action bindings and command (P12.08)', () => {
     expect(outcome.findings.map((finding) => finding.code)).toEqual(['CR-E9356']);
   });
 
-  it('builds the server transport from CUTROOM_TOKEN and posts only the input', async () => {
+  it('builds the server transport from CUTWRIGHT_TOKEN and posts only the input', async () => {
     const calls: { url: string; init: RequestInit }[] = [];
     vi.stubGlobal('fetch', (url: unknown, init?: RequestInit) => {
       calls.push({ url: String(url), init: init ?? {} });
@@ -188,8 +188,8 @@ describe('CLI action bindings and command (P12.08)', () => {
       const executor = createServerActionExecutor({
         cwd: process.cwd(),
         env: {
-          CUTROOM_SERVER_URL: 'http://server.example///',
-          CUTROOM_TOKEN: 'server-token',
+          CUTWRIGHT_SERVER_URL: 'http://server.example///',
+          CUTWRIGHT_TOKEN: 'server-token',
         },
         repoRoot: process.cwd(),
         signal: controller.signal,
@@ -244,7 +244,7 @@ describe('CLI action bindings and command (P12.08)', () => {
     try {
       const executor = createServerActionExecutor({
         cwd: process.cwd(),
-        env: { CUTROOM_SERVER_URL: 'http://server.example' },
+        env: { CUTWRIGHT_SERVER_URL: 'http://server.example' },
         repoRoot: process.cwd(),
       });
       const result = await executor?.({
@@ -266,7 +266,7 @@ describe('CLI action bindings and command (P12.08)', () => {
     try {
       const executor = createServerActionExecutor({
         cwd: process.cwd(),
-        env: { CUTROOM_SERVER_URL: 'http://server.example' },
+        env: { CUTWRIGHT_SERVER_URL: 'http://server.example' },
         repoRoot: process.cwd(),
       });
       const result = await executor?.({
@@ -277,13 +277,13 @@ describe('CLI action bindings and command (P12.08)', () => {
       expect(result?.ok).toBe(false);
       expect(result?.findings?.map((finding) => finding.code)).toEqual(['CR-E9356']);
       expect(result?.findings?.[0]?.message).toContain('connection refused');
-      expect(result?.findings?.[0]?.hint).toContain('CUTROOM_TOKEN');
+      expect(result?.findings?.[0]?.hint).toContain('CUTWRIGHT_TOKEN');
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  it('ignores the old CUTROOM_SESSION_TOKEN variable', async () => {
+  it('ignores the old CUTWRIGHT_SESSION_TOKEN variable', async () => {
     const inits: RequestInit[] = [];
     vi.stubGlobal('fetch', (_url: unknown, init?: RequestInit) => {
       inits.push(init ?? {});
@@ -296,8 +296,8 @@ describe('CLI action bindings and command (P12.08)', () => {
       const executor = createServerActionExecutor({
         cwd: process.cwd(),
         env: {
-          CUTROOM_SERVER_URL: 'http://server.example',
-          CUTROOM_SESSION_TOKEN: 'old-token',
+          CUTWRIGHT_SERVER_URL: 'http://server.example',
+          CUTWRIGHT_SESSION_TOKEN: 'old-token',
         },
         repoRoot: process.cwd(),
       });
@@ -317,7 +317,7 @@ describe('CLI action bindings and command (P12.08)', () => {
     expect(
       createServerActionExecutor({
         cwd: process.cwd(),
-        env: { CUTROOM_SERVER_URL: '   ' },
+        env: { CUTWRIGHT_SERVER_URL: '   ' },
         repoRoot: process.cwd(),
       }),
     ).toBeUndefined();

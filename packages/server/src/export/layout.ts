@@ -2,15 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
-import type { StationKind } from '@cutroom/schema';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { StationKind } from '@cutwright/schema';
 
 import { EXPORT_IO_CODE } from '../versions/codes.js';
 import { filesystemErrorCode } from '../versions/fs-errors.js';
 import { editFolderName, kindFolderFor } from '../versions/slug.js';
 
 /** Workspace file name written at the export root. */
-export const WORKSPACE_FILE_NAME = 'cutroom.workspace.yaml';
+export const WORKSPACE_FILE_NAME = 'cutwright.workspace.yaml';
 
 /** Preset file path for one creator and kind (`spec.md` section 1.1). */
 export function presetRelativePath(creatorSlug: string, kind: StationKind): string {
@@ -52,7 +52,7 @@ export function editSpecRelativePath(editFolder: string): string {
   return `${editFolder}/edit.yaml`;
 }
 
-/** Pull marker file path inside an edit folder (`.cutroom/` is technical). */
+/** Pull marker file path inside an edit folder (`.cutwright/` is technical). */
 export const PULL_MARKER_FILE_NAME = 'pull.json';
 
 /**
@@ -61,15 +61,15 @@ export const PULL_MARKER_FILE_NAME = 'pull.json';
  * @param path - Path that failed.
  * @param detail - What failed.
  * @param cause - Underlying error.
- * @returns The CutroomError.
+ * @returns The CutwrightError.
  */
-export function exportIoError(path: string, detail: string, cause?: unknown): CutroomError {
+export function exportIoError(path: string, detail: string, cause?: unknown): CutwrightError {
   const built = finding(EXPORT_IO_CODE, {
     message: `The export path ${path} ${detail}.`,
     hint: `Check the folder path and its permissions, then run the command again.`,
     data: { path },
   });
-  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+  return cause === undefined ? new CutwrightError(built) : new CutwrightError(built, { cause });
 }
 
 /**

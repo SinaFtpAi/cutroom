@@ -1,8 +1,8 @@
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 
-import { CutroomError, finding, frameToSeconds, secondsToFrame } from '@cutroom/core';
-import type { Frame, Rate } from '@cutroom/core';
+import { CutwrightError, finding, frameToSeconds, secondsToFrame } from '@cutwright/core';
+import type { Frame, Rate } from '@cutwright/core';
 
 import { setparams } from './filters/index.js';
 import { probeMedia } from './probe.js';
@@ -50,7 +50,7 @@ import { run } from './spawn.js';
 
 /**
  * Finding code for a frame-count mismatch (registered in
- * `@cutroom/core`; used here for every encode expectation failure so
+ * `@cutwright/core`; used here for every encode expectation failure so
  * callers see one code for "the encode did not produce the frames the
  * caller asked for").
  */
@@ -61,7 +61,7 @@ const OUTPUT_WRITE_FAILED_CODE = 'CR-E4303';
 
 /**
  * Finding code for an invalid encode option (registered in
- * `@cutroom/core`, shared with the spawn runner): {@link encodeMedia}
+ * `@cutwright/core`, shared with the spawn runner): {@link encodeMedia}
  * requires a memory cap, so a missing one is a caller bug caught
  * before anything is spawned (R5b P2 finding 4).
  */
@@ -168,8 +168,8 @@ export interface BuildEncodeArgsOptions {
  * @param data - Structured detail (preset, paths, expected/actual counts).
  * @returns The error to throw.
  */
-function frameCountMismatchError(message: string, data: Record<string, unknown>): CutroomError {
-  return new CutroomError(finding(FRAME_COUNT_MISMATCH_CODE, { message, data }));
+function frameCountMismatchError(message: string, data: Record<string, unknown>): CutwrightError {
+  return new CutwrightError(finding(FRAME_COUNT_MISMATCH_CODE, { message, data }));
 }
 
 /**
@@ -185,7 +185,7 @@ function presetStreamError(
   preset: EncodePreset,
   inputPath: string,
   requirement: string,
-): CutroomError {
+): CutwrightError {
   return frameCountMismatchError(
     `Preset ${preset} needs ${requirement}, but ${inputPath} has none.`,
     { preset, inputPath, requirement },
@@ -217,7 +217,7 @@ export function isFourKInput(width: number | null, height: number | null): boole
  * @param frameCount - Exact frames the output must contain.
  * @param frameRate - Rate the frames are measured at.
  * @returns The expected duration in seconds.
- * @throws {CutroomError} CR-E1001 for an invalid frame or rate;
+ * @throws {CutwrightError} CR-E1001 for an invalid frame or rate;
  *   CR-E3101 when the frame count is below 1.
  */
 function expectedDurationSeconds(preset: EncodePreset, frameCount: Frame, frameRate: Rate): number {
@@ -348,7 +348,7 @@ function presetAudioArgs(preset: EncodePreset, includeAudio: boolean): string[] 
  *
  * @param options - Input, output, preset, frame expectation and probed streams.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} CR-E3101 when the preset's required streams
+ * @throws {CutwrightError} CR-E3101 when the preset's required streams
  *   are absent or the frame count is below 1; CR-E1001 (from the time
  *   conversion) for a fractional frame count or malformed rate.
  */
@@ -441,7 +441,7 @@ interface VerificationInput {
  *
  * @param verification - Paths, preset, expectation and cancellation.
  * @returns The verified frame count.
- * @throws {CutroomError} CR-E3101 when the count (or audio duration)
+ * @throws {CutwrightError} CR-E3101 when the count (or audio duration)
  *   does not match the expectation; whatever `probeMedia` throws when
  *   the temp file cannot be probed at all.
  */
@@ -520,7 +520,7 @@ async function verifiedFrameCount(verification: VerificationInput): Promise<numb
  *
  * @param options - Input, output, preset, frame expectation, cap and signal.
  * @returns The verified encode outcome, including the exact argv that ran.
- * @throws {CutroomError} CR-E3001/CR-E3002 from probing the input;
+ * @throws {CutwrightError} CR-E3001/CR-E3002 from probing the input;
  *   CR-E3101 when the preset cannot run on the input streams or the
  *   encoded frame count or probed frame rate differs from the
  *   request; CR-E1001 for an invalid frame count or rate; CR-E2001
@@ -534,7 +534,7 @@ export async function encodeMedia(options: EncodeOptions): Promise<EncodeResult>
   // callers that omit it (R5b P2 finding 4).
   const requestedMemoryMb = options.memoryMb as unknown as number | undefined;
   if (requestedMemoryMb === undefined) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(INVALID_ENCODE_OPTION_CODE, {
         message: 'Encode requires a memory cap in megabytes.',
         hint: 'Pass memoryMb to encodeMedia, for example memoryMb: 4096.',
@@ -590,10 +590,10 @@ export async function encodeMedia(options: EncodeOptions): Promise<EncodeResult>
     // No half-written output survives a failure (C4): drop the temp
     // file (it may not exist if the runner never started) and rethrow.
     await rm(tempPath, { force: true }).catch(() => undefined);
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       throw error;
     }
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(OUTPUT_WRITE_FAILED_CODE, {
         message: `Could not write the encoded output file: ${outputPath}.`,
         hint: 'Check that the output directory exists, is writable and has enough free space.',

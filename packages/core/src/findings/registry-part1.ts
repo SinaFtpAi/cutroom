@@ -6,7 +6,7 @@ export const FINDINGS_PART_1: Record<string, FindingRegistryEntry> = {
   'CR-E0001': {
     severity: 'error',
     title: 'Not implemented yet',
-    hint: 'This part of Cutroom is not implemented yet; check the task that owns it.',
+    hint: 'This part of Cutwright is not implemented yet; check the task that owns it.',
   },
   'CR-E0002': {
     severity: 'error',
@@ -84,7 +84,7 @@ export const FINDINGS_PART_1: Record<string, FindingRegistryEntry> = {
   'CR-E1212': {
     severity: 'error',
     title: 'Engine failed its bench quality check on this host',
-    hint: 'Pick another engine for this node, or rerun cutroom bench and fix the engine quality first.',
+    hint: 'Pick another engine for this node, or rerun cutwright bench and fix the engine quality first.',
   },
   'CR-E1213': {
     severity: 'error',
@@ -193,7 +193,7 @@ export const FINDINGS_PART_1: Record<string, FindingRegistryEntry> = {
   'CR-E2132': {
     severity: 'error',
     title: 'Openverse recording was not found',
-    hint: 'Run cutroom sound search again and fetch an id it printed, or save the search results and pass --from.',
+    hint: 'Run cutwright sound search again and fetch an id it printed, or save the search results and pass --from.',
   },
   // Reference study codes (E214x, registered by P7.12).
   'CR-E2140': {
@@ -204,18 +204,18 @@ export const FINDINGS_PART_1: Record<string, FindingRegistryEntry> = {
   'CR-E2141': {
     severity: 'error',
     title: 'Reference measure failed',
-    hint: 'Check the video file and any labels file, then run cutroom reference measure again.',
+    hint: 'Check the video file and any labels file, then run cutwright reference measure again.',
   },
   // B-roll library codes (E215x, registered by P7.12).
   'CR-E2150': {
     severity: 'error',
     title: 'B-roll index failed',
-    hint: 'Run cutroom broll index with folders that exist, then run again.',
+    hint: 'Run cutwright broll index with folders that exist, then run again.',
   },
   'CR-E2151': {
     severity: 'error',
     title: 'B-roll search has nothing to search',
-    hint: 'Run cutroom broll index <folders> first, or pass --folder <dir> to this search.',
+    hint: 'Run cutwright broll index <folders> first, or pass --folder <dir> to this search.',
   },
   'CR-I2110': {
     severity: 'info',
@@ -292,7 +292,7 @@ export const FINDINGS_PART_1: Record<string, FindingRegistryEntry> = {
   'CR-E4302': {
     severity: 'error',
     title: 'Run state is corrupt',
-    hint: 'Delete the run state file under .cutroom/runs and run again; completed nodes rerun from the cache.',
+    hint: 'Delete the run state file under .cutwright/runs and run again; completed nodes rerun from the cache.',
   },
   'CR-E4303': {
     severity: 'error',
@@ -322,21 +322,21 @@ export const FINDINGS_PART_1: Record<string, FindingRegistryEntry> = {
   'CR-E4308': {
     severity: 'error',
     title: 'Picks server port is already in use',
-    hint: 'Stop the other picks server (cutroom picks --status shows it), then run cutroom picks --open again.',
+    hint: 'Stop the other picks server (cutwright picks --status shows it), then run cutwright picks --open again.',
   },
   'CR-I4301': {
     severity: 'info',
     title: 'Stale lock taken over',
     hint: 'Nothing to fix; the lock belonged to a process that is no longer running.',
   },
-  // Human-gate info (I43xx, registered by P3.09 for `cutroom run` exit 3).
+  // Human-gate info (I43xx, registered by P3.09 for `cutwright run` exit 3).
   'CR-I4307': {
     severity: 'info',
     title: 'Run is waiting for a human',
     hint: 'Complete the gate named in the finding, then run the command again.',
   },
   // Story pass-through and camera warnings (W43xx, registered by the
-  // P3.09 fix round for `cutroom run` on stories).
+  // P3.09 fix round for `cutwright run` on stories).
   'CR-W4308': {
     severity: 'warning',
     title: 'Story node kind is not implemented yet and was passed through unchanged',
@@ -350,7 +350,7 @@ export const FINDINGS_PART_1: Record<string, FindingRegistryEntry> = {
   'CR-E4401': {
     severity: 'error',
     title: 'Node kind is not implemented',
-    hint: 'Use a node kind that Cutroom implements, or implement the missing kind first.',
+    hint: 'Use a node kind that Cutwright implements, or implement the missing kind first.',
   },
   // Cache and canonical JSON errors (E45xx, registered by P1.08).
   'CR-E4501': {
@@ -361,7 +361,7 @@ export const FINDINGS_PART_1: Record<string, FindingRegistryEntry> = {
   'CR-E4502': {
     severity: 'error',
     title: 'Cache entry is corrupt',
-    hint: 'Run cutroom cache prune to remove the corrupt entry, then run again.',
+    hint: 'Run cutwright cache prune to remove the corrupt entry, then run again.',
   },
   'CR-E4503': {
     severity: 'error',
@@ -383,7 +383,7 @@ export const FINDINGS_PART_1: Record<string, FindingRegistryEntry> = {
   'CR-E8001': {
     severity: 'error',
     title: 'Invalid command line',
-    hint: 'Run cutroom <command> --help for the exact arguments and flags.',
+    hint: 'Run cutwright <command> --help for the exact arguments and flags.',
   },
   'CR-E8002': {
     severity: 'error',
@@ -393,7 +393,7 @@ export const FINDINGS_PART_1: Record<string, FindingRegistryEntry> = {
   'CR-E8003': {
     severity: 'error',
     title: 'Workspace already exists',
-    hint: 'Choose another folder, or run cutroom lint in the folder that already has a workspace.',
+    hint: 'Choose another folder, or run cutwright lint in the folder that already has a workspace.',
   },
   'CR-E8004': {
     severity: 'error',
@@ -404,13 +404,13 @@ export const FINDINGS_PART_1: Record<string, FindingRegistryEntry> = {
   'CR-W8401': {
     severity: 'warning',
     title: 'Installed skill version differs from the CLI',
-    hint: 'Run cutroom skills install for this agent and scope to update the installed Cutroom skills.',
+    hint: 'Run cutwright skills install for this agent and scope to update the installed Cutwright skills.',
   },
   // Machine and doctor errors (E9xxx).
   'CR-E9001': {
     severity: 'error',
     title: 'Required tool is missing or too old',
-    hint: 'Install the tool with the command in the finding, then run cutroom doctor again.',
+    hint: 'Install the tool with the command in the finding, then run cutwright doctor again.',
   },
   'CR-E9002': {
     severity: 'error',
@@ -420,7 +420,7 @@ export const FINDINGS_PART_1: Record<string, FindingRegistryEntry> = {
   'CR-I9001': {
     severity: 'info',
     title: 'Optional tool is not available',
-    hint: 'Install it only if you need it; Cutroom has a CPU fallback without it.',
+    hint: 'Install it only if you need it; Cutwright has a CPU fallback without it.',
   },
   'CR-I9002': {
     severity: 'info',
@@ -436,47 +436,47 @@ export const FINDINGS_PART_1: Record<string, FindingRegistryEntry> = {
   'CR-E9110': {
     severity: 'error',
     title: 'Node.js is missing or below the required minimum',
-    hint: 'Install Node.js with the install command in the finding, then run cutroom doctor again.',
+    hint: 'Install Node.js with the install command in the finding, then run cutwright doctor again.',
   },
   'CR-E9111': {
     severity: 'error',
     title: 'pnpm is missing or below the required minimum',
-    hint: 'Install pnpm with the install command in the finding, then run cutroom doctor again.',
+    hint: 'Install pnpm with the install command in the finding, then run cutwright doctor again.',
   },
   'CR-E9112': {
     severity: 'error',
     title: 'uv is missing or below the required minimum',
-    hint: 'Install uv with the install command in the finding, then run cutroom doctor again.',
+    hint: 'Install uv with the install command in the finding, then run cutwright doctor again.',
   },
   'CR-E9113': {
     severity: 'error',
     title: 'Python environments do not match uv.lock',
-    hint: 'Run uv sync --all-packages in the py/ directory, or run cutroom doctor --fix.',
+    hint: 'Run uv sync --all-packages in the py/ directory, or run cutwright doctor --fix.',
   },
   'CR-E9114': {
     severity: 'error',
     title: 'ffmpeg is missing or below the required minimum',
-    hint: 'Install ffmpeg with the install command in the finding, then run cutroom doctor again.',
+    hint: 'Install ffmpeg with the install command in the finding, then run cutwright doctor again.',
   },
   'CR-E9115': {
     severity: 'error',
     title: 'ffmpeg is missing a required encoder',
-    hint: 'Install an ffmpeg build that provides libx264, libvpx-vp9, aac and prores_ks, then run cutroom doctor again.',
+    hint: 'Install an ffmpeg build that provides libx264, libvpx-vp9, aac and prores_ks, then run cutwright doctor again.',
   },
   'CR-E9116': {
     severity: 'error',
     title: 'HyperFrames is missing or not the pinned version',
-    hint: 'Run pnpm install --frozen-lockfile in the repo root, or run cutroom doctor --fix.',
+    hint: 'Run pnpm install --frozen-lockfile in the repo root, or run cutwright doctor --fix.',
   },
   'CR-E9117': {
     severity: 'error',
     title: 'The HyperFrames headless browser does not launch',
-    hint: 'Run pnpm --filter @cutroom/render exec hyperframes browser ensure to download the headless browser.',
+    hint: 'Run pnpm --filter @cutwright/render exec hyperframes browser ensure to download the headless browser.',
   },
   'CR-E9118': {
     severity: 'error',
     title: 'A pinned font is missing or has the wrong hash',
-    hint: 'Run bash setup.sh --fonts-only to fetch the pinned fonts, or run cutroom doctor --fix.',
+    hint: 'Run bash setup.sh --fonts-only to fetch the pinned fonts, or run cutwright doctor --fix.',
   },
   'CR-W9119': {
     severity: 'warning',
@@ -486,7 +486,7 @@ export const FINDINGS_PART_1: Record<string, FindingRegistryEntry> = {
   'CR-W9120': {
     severity: 'warning',
     title: 'Torch CUDA is unavailable in the matte environment',
-    hint: 'Run uv sync --extra ml in py/tools/mattehq, or run cutroom doctor --fix; matte falls back to the CPU meanwhile.',
+    hint: 'Run uv sync --extra ml in py/tools/mattehq, or run cutwright doctor --fix; matte falls back to the CPU meanwhile.',
   },
   'CR-W9121': {
     severity: 'warning',
@@ -496,22 +496,22 @@ export const FINDINGS_PART_1: Record<string, FindingRegistryEntry> = {
   'CR-E9122': {
     severity: 'error',
     title: 'No memory cap mechanism works on this machine',
-    hint: 'Install systemd and util-linux on Ubuntu, then run cutroom doctor again.',
+    hint: 'Install systemd and util-linux on Ubuntu, then run cutwright doctor again.',
   },
   'CR-E9123': {
     severity: 'error',
     title: 'Free disk space is below the doctor minimum',
-    hint: 'Free disk space, for example by pruning the Cutroom cache, then run cutroom doctor again.',
+    hint: 'Free disk space, for example by pruning the Cutwright cache, then run cutwright doctor again.',
   },
   'CR-W9124': {
     severity: 'warning',
-    title: 'The Cutroom cache is over its size limit',
-    hint: 'Run cutroom cache prune --max-size 20G --yes to prune the cache to its limit.',
+    title: 'The Cutwright cache is over its size limit',
+    hint: 'Run cutwright cache prune --max-size 20G --yes to prune the cache to its limit.',
   },
   'CR-E9125': {
     severity: 'error',
     title: 'A lock directory cannot be created or written',
-    hint: 'Create the lock directories named in the finding and make them writable, then run cutroom doctor again.',
+    hint: 'Create the lock directories named in the finding and make them writable, then run cutwright doctor again.',
   },
   'CR-W9126': {
     severity: 'warning',
@@ -521,18 +521,18 @@ export const FINDINGS_PART_1: Record<string, FindingRegistryEntry> = {
   'CR-E9127': {
     severity: 'error',
     title: 'HyperFrames telemetry is not switched off',
-    hint: 'Check that Cutroom passes HYPERFRAMES_NO_TELEMETRY=1 and DO_NOT_TRACK=1 in every HyperFrames child environment, then run cutroom doctor again.',
+    hint: 'Check that Cutwright passes HYPERFRAMES_NO_TELEMETRY=1 and DO_NOT_TRACK=1 in every HyperFrames child environment, then run cutwright doctor again.',
   },
   // Bench data and report errors (E92xx, registered by P8.02 for
-  // `cutroom bench` in core/src/bench).
+  // `cutwright bench` in core/src/bench).
   'CR-E9220': {
     severity: 'error',
     title: 'Bench fixture or report data is invalid',
-    hint: 'Fix bench/fixtures.yaml or delete the invalid bench report, then run cutroom bench again.',
+    hint: 'Fix bench/fixtures.yaml or delete the invalid bench report, then run cutwright bench again.',
   },
   'CR-E9221': {
     severity: 'error',
     title: 'Bench report could not be written',
-    hint: 'Check the bench folder path and its permissions, then run cutroom bench again.',
+    hint: 'Check the bench folder path and its permissions, then run cutwright bench again.',
   },
 };

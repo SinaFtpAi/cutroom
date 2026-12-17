@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
-import type { BlockManifest } from '@cutroom/schema';
+import { CutwrightError } from '@cutwright/core';
+import type { BlockManifest } from '@cutwright/schema';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -74,7 +74,7 @@ function writeMediaStore(mediaRoot: string): void {
 }
 
 /**
- * Runs a function expecting a CutroomError and returns its finding
+ * Runs a function expecting a CutwrightError and returns its finding
  * code, failing the test when nothing (or something else) throws.
  *
  * @param run - Function expected to throw.
@@ -84,12 +84,12 @@ function thrownFindingCode(run: () => unknown): string {
   try {
     run();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error.finding.code;
     }
     throw error;
   }
-  throw new Error('expected the call to throw a CutroomError');
+  throw new Error('expected the call to throw a CutwrightError');
 }
 
 describe('media variables (P5.13)', () => {

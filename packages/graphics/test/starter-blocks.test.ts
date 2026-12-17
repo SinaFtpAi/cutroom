@@ -21,7 +21,7 @@ import { withHeavyProcessGuards } from './support.js';
 
 /**
  * Pins the starter set statically (task P5.11, as corrected by the P5.11
- * review): twenty Cutroom-authored talking-head blocks under
+ * review): twenty Cutwright-authored talking-head blocks under
  * `blocks/starter/` that discover and lint clean, carry Persian-safe
  * text variables whose defaults agree across every copy, and ship a
  * golden still each. Seek behaviour lives in `starter-motion.test.ts` and
@@ -146,11 +146,11 @@ describe('starter set (P5.11)', () => {
     expect(blocks.map((block) => block.name)).toEqual(EXPECTED_BLOCK_NAMES);
   });
 
-  // This test pins Cutroom manifest lint only. HyperFrames lint itself is
+  // This test pins Cutwright manifest lint only. HyperFrames lint itself is
   // pinned exactly by the CLI `blocks lint` test in
   // `packages/cli/test/blocks.test.ts`, which runs the real runner over
   // the scaffold plus these twenty blocks (P5.11 review finding 8).
-  it('lints every starter block clean at the Cutroom manifest level', async () => {
+  it('lints every starter block clean at the Cutwright manifest level', async () => {
     for (const block of discoverStarterBlocks()) {
       const findings = await lintBlock(block);
       expect(findings, block.name).toEqual([]);
@@ -258,9 +258,9 @@ describe('starter set (P5.11)', () => {
       // `<var>RawValue = scopedVars.<id> ?? <declared default>` next
       // to `<var>Target = finitePercent(<var>RawValue) ?? <fallback>`:
       // the native mount value wins, then the declared default (task
-      // P5.14: the removed Cutroom vars path is gone, so no starter
+      // P5.14: the removed Cutwright vars path is gone, so no starter
       // script may mention it at all).
-      expect(compositionText, block.name).not.toContain('__CUTROOM__.vars');
+      expect(compositionText, block.name).not.toContain('__CUTWRIGHT__.vars');
       const fallbackPattern =
         /const (\w+)RawValue = scopedVars\.(\w+) \?\? ([\d.]+);\s*const \1Target = finitePercent\(\1RawValue\) \?\? ([\d.]+);/g;
       const matches = [...compositionText.matchAll(fallbackPattern)];
@@ -400,7 +400,7 @@ describe('starter set (P5.11)', () => {
     // the heavy lock through the memory-capped runner with the CPU
     // browser configuration (`--no-browser-gpu`, one worker).
     const sourceDir = join(REPO_ROOT, 'blocks/starter/question-card');
-    const workDir = mkdtempSync(join(tmpdir(), 'cutroom-starter-render-'));
+    const workDir = mkdtempSync(join(tmpdir(), 'cutwright-starter-render-'));
     try {
       const blockDir = join(workDir, 'question-card');
       cpSync(sourceDir, blockDir, {
@@ -418,7 +418,7 @@ describe('starter set (P5.11)', () => {
             'pnpm',
             [
               '--filter',
-              '@cutroom/render',
+              '@cutwright/render',
               'exec',
               'hyperframes',
               'render',
@@ -478,7 +478,7 @@ describe('starter set (P5.11)', () => {
         // plus the FSI/PDI isolation marks around the Latin run.
         const browserPathResult = await runGuarded(
           'pnpm',
-          ['--filter', '@cutroom/render', 'exec', 'hyperframes', 'browser', 'path'],
+          ['--filter', '@cutwright/render', 'exec', 'hyperframes', 'browser', 'path'],
           { cwd: REPO_ROOT, timeoutMs: 60_000, memoryMb: 1024 },
         );
         const browserPath = browserPathResult.stdout.trim().split('\n').at(-1) ?? '';

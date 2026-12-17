@@ -1,4 +1,4 @@
-import type { ProjectRole } from '@cutroom/schema';
+import type { ProjectRole } from '@cutwright/schema';
 
 import type { ProposalsMessageKey } from './messages.js';
 import { REPLAYABLE_PROPOSAL_KINDS } from './types.js';

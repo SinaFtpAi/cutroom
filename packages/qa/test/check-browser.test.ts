@@ -40,7 +40,7 @@ afterAll(() => {
  * @returns Absolute folder path.
  */
 function scratchDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'cutroom-check-test-'));
+  const dir = mkdtempSync(join(tmpdir(), 'cutwright-check-test-'));
   scratch.push(dir);
   return dir;
 }
@@ -179,7 +179,7 @@ describe('check browser audits', () => {
       { mode: 0o755 },
     );
     const profilesBefore = readdirSync(tmpdir()).filter((name) =>
-      name.startsWith('cutroom-check-profile-'),
+      name.startsWith('cutwright-check-profile-'),
     );
     await expect(
       openCheckBrowser({
@@ -204,7 +204,7 @@ describe('check browser audits', () => {
     const profileDir = readFileSync(profileFile, 'utf8');
     expect(existsSync(profileDir)).toBe(false);
     const profilesAfter = readdirSync(tmpdir()).filter((name) =>
-      name.startsWith('cutroom-check-profile-'),
+      name.startsWith('cutwright-check-profile-'),
     );
     expect(profilesAfter.length).toBeLessThanOrEqual(profilesBefore.length);
   }, 30_000);
@@ -227,7 +227,7 @@ describe('check browser audits', () => {
       { mode: 0o755 },
     );
     const profilesBefore = readdirSync(tmpdir()).filter((name) =>
-      name.startsWith('cutroom-check-profile-'),
+      name.startsWith('cutwright-check-profile-'),
     );
     await expect(
       openCheckBrowser({
@@ -260,7 +260,7 @@ describe('check browser audits', () => {
     const profileDir = readFileSync(profileFile, 'utf8');
     expect(existsSync(profileDir)).toBe(false);
     const profilesAfter = readdirSync(tmpdir()).filter((name) =>
-      name.startsWith('cutroom-check-profile-'),
+      name.startsWith('cutwright-check-profile-'),
     );
     expect(profilesAfter.length).toBeLessThanOrEqual(profilesBefore.length);
   }, 30_000);
@@ -268,7 +268,7 @@ describe('check browser audits', () => {
   it('removes the temp profile when the static server cannot start', async () => {
     const dir = scratchDir();
     const profilesBefore = readdirSync(tmpdir()).filter((name) =>
-      name.startsWith('cutroom-check-profile-'),
+      name.startsWith('cutwright-check-profile-'),
     );
     await expect(
       openCheckBrowser({
@@ -278,7 +278,7 @@ describe('check browser audits', () => {
       }),
     ).rejects.toThrow();
     const profilesAfter = readdirSync(tmpdir()).filter((name) =>
-      name.startsWith('cutroom-check-profile-'),
+      name.startsWith('cutwright-check-profile-'),
     );
     expect(profilesAfter.length).toBeLessThanOrEqual(profilesBefore.length);
   }, 30_000);

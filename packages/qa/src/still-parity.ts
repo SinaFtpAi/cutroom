@@ -1,5 +1,5 @@
-import { finding, toFrame } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { finding, toFrame } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 
 import { compareImages } from './compare.js';
 import type { CompareRunOptions } from './compare.js';
@@ -44,7 +44,7 @@ export interface StillParityOptions extends CompareRunOptions {
  *
  * @param options - Frame, both picture paths, floor and runner options.
  * @returns One parity finding when the pictures differ, else none.
- * @throws {CutroomError} CR-E3001 or CR-E3002 from the image comparison
+ * @throws {CutwrightError} CR-E3001 or CR-E3002 from the image comparison
  *   when either picture cannot be read or compared.
  */
 export async function checkStillParity(options: StillParityOptions): Promise<Finding[]> {
@@ -89,7 +89,7 @@ export function browserCrashToFinding(error: unknown, frame?: number): Finding {
   const detail = error instanceof Error ? error.message : String(error);
   return finding(STILL_BROWSER_CRASH_CODE, {
     message: `The check browser crashed during still capture: ${detail}`,
-    hint: 'Run bash setup.sh so HyperFrames has a working Chrome browser, then run cutroom check again; missing stills are never skipped silently.',
+    hint: 'Run bash setup.sh so HyperFrames has a working Chrome browser, then run cutwright check again; missing stills are never skipped silently.',
     ...(frame === undefined ? {} : { location: { frame: toFrame(Math.max(0, frame)) } }),
     data: {
       ...(frame === undefined ? {} : { frame }),

@@ -1,5 +1,5 @@
-import type { AgentAdapterName } from '@cutroom/core';
-import type { StationName } from '@cutroom/schema';
+import type { AgentAdapterName } from '@cutwright/core';
+import type { StationName } from '@cutwright/schema';
 
 import type { JudgeBundle, JudgeScoreRecorder } from '../../../learn/src/judge/index.js';
 

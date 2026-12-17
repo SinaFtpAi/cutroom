@@ -5,7 +5,7 @@ import {
   validateTransitionSpec,
 } from './model.js';
 import type { TimelineTransitionSpec, TransitionDirection, TransitionKind } from './model.js';
-import type { Rate } from '@cutroom/core';
+import type { Rate } from '@cutwright/core';
 
 /**
  * ffmpeg `xfade` mapping for timeline transitions (task P5.10):
@@ -36,7 +36,7 @@ function formatFilterSeconds(seconds: number): string {
  * @param kind - Transition kind.
  * @param direction - Travel direction for slide and wipe.
  * @returns The `xfade` transition name, or null for a cut.
- * @throws {CutroomError} `CR-E6204` for blur, which `xfade` cannot do.
+ * @throws {CutwrightError} `CR-E6204` for blur, which `xfade` cannot do.
  */
 export function ffmpegXfadeTransition(
   kind: TransitionKind,
@@ -75,7 +75,7 @@ export function ffmpegXfadeTransition(
  * @param spec - Transition on a segment join.
  * @param rate - Timeline frame rate.
  * @returns The filter text, or null for a hard cut.
- * @throws {CutroomError} `CR-E6204` for an invalid spec, rate, or a
+ * @throws {CutwrightError} `CR-E6204` for an invalid spec, rate, or a
  *   blur transition.
  */
 export function buildXfadeFilter(spec: TimelineTransitionSpec, rate: Rate): string | null {

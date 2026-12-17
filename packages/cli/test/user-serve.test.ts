@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { FileAccountStore, createServerApp } from '@cutroom/server';
+import { FileAccountStore, createServerApp } from '@cutwright/server';
 
 import { runCli } from '../src/index.js';
 import type { CliIO } from '../src/index.js';
@@ -22,7 +22,7 @@ const tempDirs: string[] = [];
 
 /** Creates one temp directory and tracks it for cleanup. */
 function tempDir(): string {
-  const directory = makeTempDir('cutroom-user-serve-');
+  const directory = makeTempDir('cutwright-user-serve-');
   tempDirs.push(directory);
   return directory;
 }
@@ -35,7 +35,7 @@ afterEach(() => {
 
 /**
  * Builds capture IO whose environment points the account store at one
- * file inside `directory`, so `cutroom user` and `cutroom serve --dev`
+ * file inside `directory`, so `cutwright user` and `cutwright serve --dev`
  * tests share the dev accounts the way the real commands do.
  *
  * @param directory - Fixture folder holding the accounts file.
@@ -46,19 +46,19 @@ function accountsCapture(
   directory: string,
   extraEnv: Readonly<Record<string, string | undefined>> = {},
 ) {
-  const accountsFile = join(directory, '.cutroom', 'accounts.json');
+  const accountsFile = join(directory, '.cutwright', 'accounts.json');
   const capture = captureCli({
     cwd: directory,
-    env: { CUTROOM_ACCOUNTS_FILE: accountsFile, ...extraEnv },
+    env: { CUTWRIGHT_ACCOUNTS_FILE: accountsFile, ...extraEnv },
   });
   return { capture, accountsFile };
 }
 
-describe('cutroom user (P9.03)', () => {
-  it('adds a user from CUTROOM_USER_PASSWORD and lists it without the hash', async () => {
+describe('cutwright user (P9.03)', () => {
+  it('adds a user from CUTWRIGHT_USER_PASSWORD and lists it without the hash', async () => {
     const directory = tempDir();
     const { capture } = accountsCapture(directory, {
-      CUTROOM_USER_PASSWORD: 'a-password-that-is-long-enough',
+      CUTWRIGHT_USER_PASSWORD: 'a-password-that-is-long-enough',
     });
     const addExit = await runCli(['user', 'add', 'nadia', '--json'], capture.io);
     expect(addExit).toBe(0);
@@ -75,22 +75,22 @@ describe('cutroom user (P9.03)', () => {
     expect(listCapture.stdoutText()).not.toContain('a-password-that-is-long-enough');
   });
 
-  it('keeps accounts in CUTROOM_STATE_DIR when set, outside any release folder', async () => {
+  it('keeps accounts in CUTWRIGHT_STATE_DIR when set, outside any release folder', async () => {
     const directory = tempDir();
     const stateDir = join(directory, 'state');
     const env = {
-      CUTROOM_STATE_DIR: stateDir,
-      CUTROOM_USER_PASSWORD: 'a-password-that-is-long-enough',
+      CUTWRIGHT_STATE_DIR: stateDir,
+      CUTWRIGHT_USER_PASSWORD: 'a-password-that-is-long-enough',
     };
     const add = captureCli({ cwd: directory, env });
     expect(await runCli(['user', 'add', 'nadia', '--json'], add.io)).toBe(0);
     // The store landed in the state directory, not under the cwd
-    // release-style `.cutroom` folder (fix round).
+    // release-style `.cutwright` folder (fix round).
     const { existsSync } = await import('node:fs');
     expect(existsSync(join(stateDir, 'accounts.json'))).toBe(true);
-    expect(existsSync(join(directory, '.cutroom', 'accounts.json'))).toBe(false);
+    expect(existsSync(join(directory, '.cutwright', 'accounts.json'))).toBe(false);
 
-    const list = captureCli({ cwd: directory, env: { CUTROOM_STATE_DIR: stateDir } });
+    const list = captureCli({ cwd: directory, env: { CUTWRIGHT_STATE_DIR: stateDir } });
     expect(await runCli(['user', 'list', '--json'], list.io)).toBe(0);
     const users = parseEnvelopeJson(list.stdoutText()).result as { name: string }[];
     expect(users.map((user) => user.name)).toEqual(['nadia']);
@@ -98,7 +98,7 @@ describe('cutroom user (P9.03)', () => {
 
   it('refuses a duplicate user name with CR-E9508', async () => {
     const directory = tempDir();
-    const env = { CUTROOM_USER_PASSWORD: 'a-password-that-is-long-enough' };
+    const env = { CUTWRIGHT_USER_PASSWORD: 'a-password-that-is-long-enough' };
     await runCli(['user', 'add', 'nadia', '--json'], accountsCapture(directory, env).capture.io);
     const second = accountsCapture(directory, env).capture;
     const exit = await runCli(['user', 'add', 'nadia', '--json'], second.io);
@@ -107,14 +107,14 @@ describe('cutroom user (P9.03)', () => {
     expect(envelope.findings[0]?.code).toBe('CR-E9508');
   });
 
-  it('refuses to add a user without CUTROOM_USER_PASSWORD', async () => {
+  it('refuses to add a user without CUTWRIGHT_USER_PASSWORD', async () => {
     const directory = tempDir();
     const { capture } = accountsCapture(directory);
     const exit = await runCli(['user', 'add', 'nadia', '--json'], capture.io);
     expect(exit).toBe(1);
     const envelope = parseEnvelopeJson(capture.stdoutText());
     expect(envelope.findings[0]?.code).toBe('CR-E9505');
-    expect(envelope.findings[0]?.hint).toContain('CUTROOM_USER_PASSWORD');
+    expect(envelope.findings[0]?.hint).toContain('CUTWRIGHT_USER_PASSWORD');
   });
 
   it('changes a password, after which only the new one signs in', async () => {
@@ -122,12 +122,12 @@ describe('cutroom user (P9.03)', () => {
     const { accountsFile } = accountsCapture(directory);
     await runCli(
       ['user', 'add', 'nadia', '--json'],
-      accountsCapture(directory, { CUTROOM_USER_PASSWORD: 'a-password-that-is-long-enough' })
+      accountsCapture(directory, { CUTWRIGHT_USER_PASSWORD: 'a-password-that-is-long-enough' })
         .capture.io,
     );
     const changeExit = await runCli(
       ['user', 'password', 'nadia', '--json'],
-      accountsCapture(directory, { CUTROOM_USER_PASSWORD: 'a-brand-new-password-123456' }).capture
+      accountsCapture(directory, { CUTWRIGHT_USER_PASSWORD: 'a-brand-new-password-123456' }).capture
         .io,
     );
     expect(changeExit).toBe(0);
@@ -154,7 +154,7 @@ describe('cutroom user (P9.03)', () => {
   it('reports an unknown user on password change as CR-E9507', async () => {
     const directory = tempDir();
     const { capture } = accountsCapture(directory, {
-      CUTROOM_USER_PASSWORD: 'a-brand-new-password-123456',
+      CUTWRIGHT_USER_PASSWORD: 'a-brand-new-password-123456',
     });
     const exit = await runCli(['user', 'password', 'ghost', '--json'], capture.io);
     expect(exit).toBe(1);
@@ -191,7 +191,7 @@ function writeProdFactoryConfig(directory: string): {
     [
       'version: 1',
       'database:',
-      '  url_env: CUTROOM_TEST_DATABASE_URL',
+      '  url_env: CUTWRIGHT_TEST_DATABASE_URL',
       '  pool_size: 3',
       `media_root: ${mediaDir}`,
       'disk_reserve_gb: 0',
@@ -205,7 +205,7 @@ function writeProdFactoryConfig(directory: string): {
   return { configPath, mediaDir, backupDir };
 }
 
-describe('cutroom serve (P9.03)', () => {
+describe('cutwright serve (P9.03)', () => {
   it('refuses conflicting serve mode flags', async () => {
     const directory = tempDir();
     const { capture } = accountsCapture(directory);
@@ -219,7 +219,7 @@ describe('cutroom serve (P9.03)', () => {
     expect(envelope.findings[0]?.message).toContain('--local');
   });
 
-  it('serves local mode by default, answers API requests without login and persists under .cutroom/local across a restart', async () => {
+  it('serves local mode by default, answers API requests without login and persists under .cutwright/local across a restart', async () => {
     const directory = tempDir();
     const port = 43993;
     const baseUrl = `http://127.0.0.1:${String(port)}`;
@@ -242,8 +242,8 @@ describe('cutroom serve (P9.03)', () => {
         },
         cwd: directory,
         env: {
-          CUTROOM_SERVE_PORT: String(port),
-          CUTROOM_SERVE_HOST: '127.0.0.1',
+          CUTWRIGHT_SERVE_PORT: String(port),
+          CUTWRIGHT_SERVE_HOST: '127.0.0.1',
         },
         signal: controller.signal,
       };
@@ -304,7 +304,7 @@ describe('cutroom serve (P9.03)', () => {
       const editBody = (await editResponse.json()) as { result: { id: string } };
       editId = editBody.result.id;
 
-      const projectsFile = join(directory, '.cutroom', 'local', 'projects.json');
+      const projectsFile = join(directory, '.cutwright', 'local', 'projects.json');
       expect(readFileSync(projectsFile, 'utf8')).toContain('CLI local series');
       expect(readFileSync(projectsFile, 'utf8')).toContain(editId);
     } finally {
@@ -340,7 +340,7 @@ describe('cutroom serve (P9.03)', () => {
 
   it('answers /api/health under --dev and stops on abort with code 130', async () => {
     const directory = tempDir();
-    const accountsFile = join(directory, '.cutroom', 'accounts.json');
+    const accountsFile = join(directory, '.cutwright', 'accounts.json');
     const port = 43991;
     const controller = new AbortController();
     let stdout = '';
@@ -353,9 +353,9 @@ describe('cutroom serve (P9.03)', () => {
       },
       cwd: directory,
       env: {
-        CUTROOM_ACCOUNTS_FILE: accountsFile,
-        CUTROOM_SERVE_PORT: String(port),
-        CUTROOM_SERVE_HOST: '127.0.0.1',
+        CUTWRIGHT_ACCOUNTS_FILE: accountsFile,
+        CUTWRIGHT_SERVE_PORT: String(port),
+        CUTWRIGHT_SERVE_HOST: '127.0.0.1',
       },
       signal: controller.signal,
     };
@@ -420,11 +420,11 @@ describe('cutroom serve (P9.03)', () => {
     const configPath = join(directory, 'factory.yaml');
     writeTextFile(
       configPath,
-      ['version: 1', 'database:', '  url_env: CUTROOM_TEST_DATABASE_URL', ''].join('\n'),
+      ['version: 1', 'database:', '  url_env: CUTWRIGHT_TEST_DATABASE_URL', ''].join('\n'),
     );
     const capture = captureCli({
       cwd: directory,
-      env: { CUTROOM_TEST_DATABASE_URL: 'postgres://127.0.0.1:1/cutroom' },
+      env: { CUTWRIGHT_TEST_DATABASE_URL: 'postgres://127.0.0.1:1/cutwright' },
     });
     const exit = await runCli(['serve', '--config', configPath, '--json'], capture.io);
     expect(exit).toBe(1);
@@ -442,25 +442,25 @@ describe('cutroom serve (P9.03)', () => {
     const envelope = parseEnvelopeJson(capture.stdoutText());
     expect(envelope.findings[0]?.code).toBe('CR-E9505');
     // The env var is named, its (absent) value never printed.
-    expect(envelope.findings[0]?.message).toContain('CUTROOM_TEST_DATABASE_URL');
+    expect(envelope.findings[0]?.message).toContain('CUTWRIGHT_TEST_DATABASE_URL');
   });
 
   it('refuses production serving when an advertised factory config key has an invalid value', async () => {
     const baseConfig = [
       'version: 1',
       'database:',
-      '  url_env: CUTROOM_TEST_DATABASE_URL',
+      '  url_env: CUTWRIGHT_TEST_DATABASE_URL',
       '  listen: direct',
       'instance: {name: demo, language: en, theme: default}',
       'slice:',
       '  day: {cpu: 8, memory_gb: 16}',
       '  night: {cpu: 16, memory_gb: 32, from: "23:00", to: "07:00"}',
       'pressure: {cpu_some_avg10: 40, memory_some_avg10: 10, io_some_avg10: 30}',
-      'export: {dir: /srv/cutroom/export, git_mirror: null}',
+      'export: {dir: /srv/cutwright/export, git_mirror: null}',
       'backup:',
       '  mode: pg_dump',
       '  retention_days: 14',
-      'media_root: /srv/cutroom/media',
+      'media_root: /srv/cutwright/media',
       '',
     ];
     const cases: { name: string; replace: [string, string]; expected: string }[] = [
@@ -494,8 +494,8 @@ describe('cutroom serve (P9.03)', () => {
       {
         name: 'export',
         replace: [
-          'export: {dir: /srv/cutroom/export, git_mirror: null}',
-          'export: {dir: /srv/cutroom/export, git_mirror: 7}',
+          'export: {dir: /srv/cutwright/export, git_mirror: null}',
+          'export: {dir: /srv/cutwright/export, git_mirror: 7}',
         ],
         expected: 'export.git_mirror',
       },
@@ -512,7 +512,7 @@ describe('cutroom serve (P9.03)', () => {
       writeTextFile(configPath, text);
       const capture = captureCli({
         cwd: directory,
-        env: { CUTROOM_TEST_DATABASE_URL: 'postgres://127.0.0.1:1/cutroom' },
+        env: { CUTWRIGHT_TEST_DATABASE_URL: 'postgres://127.0.0.1:1/cutwright' },
       });
       const exit = await runCli(['serve', '--config', configPath, '--json'], capture.io);
       expect(exit, testCase.name).toBe(1);
@@ -524,7 +524,7 @@ describe('cutroom serve (P9.03)', () => {
 
   it('serves production health from factory.yaml: pools, disk reserve and backup probe are real', async () => {
     const directory = tempDir();
-    const accountsFile = join(directory, '.cutroom', 'accounts.json');
+    const accountsFile = join(directory, '.cutwright', 'accounts.json');
     const { configPath } = writeProdFactoryConfig(directory);
     const port = 43992;
     const controller = new AbortController();
@@ -538,12 +538,12 @@ describe('cutroom serve (P9.03)', () => {
       },
       cwd: directory,
       env: {
-        CUTROOM_ACCOUNTS_FILE: accountsFile,
-        CUTROOM_SERVE_PORT: String(port),
-        CUTROOM_SERVE_HOST: '127.0.0.1',
+        CUTWRIGHT_ACCOUNTS_FILE: accountsFile,
+        CUTWRIGHT_SERVE_PORT: String(port),
+        CUTWRIGHT_SERVE_HOST: '127.0.0.1',
         // Closed port: the database probe must answer down, fast, and
         // the connection secret must never reach the health body.
-        CUTROOM_TEST_DATABASE_URL: 'postgres://cutroom:test-password@127.0.0.1:1/cutroom',
+        CUTWRIGHT_TEST_DATABASE_URL: 'postgres://cutwright:test-password@127.0.0.1:1/cutwright',
       },
       signal: controller.signal,
     };

@@ -1,1 +1,1 @@
-"""Video Depth Anything small-model depth (depth) for Cutroom parallax."""
+"""Video Depth Anything small-model depth (depth) for Cutwright parallax."""

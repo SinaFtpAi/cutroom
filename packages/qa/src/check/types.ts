@@ -1,7 +1,7 @@
-import type { Frame } from '@cutroom/core';
+import type { Frame } from '@cutwright/core';
 
 /**
- * Shared types for the `cutroom check` page and media audits (task
+ * Shared types for the `cutwright check` page and media audits (task
  * P7.01). The pages are generated HyperFrames layer pages (or fixture
  * HTML pages in tests); the browser session turns each sampled frame
  * into a {@link PageSnapshot}, and the pure audit functions turn those
@@ -120,7 +120,7 @@ export interface PageHeadTrack {
 
 /**
  * Optional render-pipeline framing measurements a checked page
- * publishes on `window.__CUTROOM_FRAMING__`. DOM elements carry boxes
+ * publishes on `window.__CUTWRIGHT_FRAMING__`. DOM elements carry boxes
  * and font sizes; matte alpha, the head track, matte scale, background
  * treatment, first-frame scale, static holds and motion samples come
  * from the render side and are absent when no measurement exists, so

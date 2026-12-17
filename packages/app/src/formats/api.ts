@@ -1,4 +1,4 @@
-import { PresetSchema, StationNameSchema } from '@cutroom/schema';
+import { PresetSchema, StationNameSchema } from '@cutwright/schema';
 import { z } from 'zod';
 
 import { ApiError } from '../api/client.js';

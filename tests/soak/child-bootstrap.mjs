@@ -1,5 +1,5 @@
 // Launches one TypeScript soak child with the same `.js` -> `.ts` resolver
-// the Cutroom CLI bin registers, so child processes run the real workspace
+// the Cutwright CLI bin registers, so child processes run the real workspace
 // packages without a build step. Usage:
 //   node --experimental-transform-types --no-warnings child-bootstrap.mjs <main.ts> [args...]
 import { existsSync } from 'node:fs';

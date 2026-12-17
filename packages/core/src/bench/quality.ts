@@ -2,7 +2,7 @@ import type { EngineQualitySpec } from '../engines.js';
 import { isPlainRecord } from '../plain-record.js';
 
 /**
- * Quality scoring for `cutroom bench` (task P8.02): which side of a
+ * Quality scoring for `cutwright bench` (task P8.02): which side of a
  * threshold passes for each registry metric, and the transcript
  * scorers a bench runner feeds with the words it produced. A metric
  * with no measured value never passes, so an engine the bench could

@@ -1,7 +1,7 @@
 /**
  * App-side dashboard shapes (task P13.09; `plan/factory.md` section 10
  * and `plan/architecture.md` section 11). The app may import only
- * `@cutroom/schema` among Cutroom packages, so the metrics report the
+ * `@cutwright/schema` among Cutwright packages, so the metrics report the
  * server sends is mirrored here and parsed at the boundary in
  * `./api.js`. The older P9.10 route answered named numbers only; that
  * shape is kept as `legacyMetrics` so the dashboard still loads.

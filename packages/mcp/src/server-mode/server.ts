@@ -1,4 +1,4 @@
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 import { connectStdioTransport, refusalResult } from '../transport.js';
@@ -63,7 +63,7 @@ function registerTool(server: McpServer, tool: ServerModeToolSpec, client: Serve
           isError: !result.ok,
         };
       } catch (error) {
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           return refusalResult(tool.name, [error.finding]);
         }
         throw error;
@@ -83,7 +83,7 @@ function registerTool(server: McpServer, tool: ServerModeToolSpec, client: Serve
  */
 export function createServerModeMcpServer(options: ServerModeMcpServerOptions): McpServer {
   const client = options.client ?? createServerModeClient(options);
-  const server = new McpServer({ name: 'cutroom', version: '0.1.0' });
+  const server = new McpServer({ name: 'cutwright', version: '0.1.0' });
   for (const tool of SERVER_MODE_TOOLS) {
     registerTool(server, tool, client);
   }
@@ -93,7 +93,7 @@ export function createServerModeMcpServer(options: ServerModeMcpServerOptions): 
 /**
  * Starts the server-mode server on stdio, the transport an MCP client
  * uses. It resolves when the client closes the connection, so
- * `cutroom mcp --server <url>` stays alive for exactly one session.
+ * `cutwright mcp --server <url>` stays alive for exactly one session.
  *
  * @param options - Base URL, token, fetch override or ready client.
  * @returns A promise that settles when the transport closes.

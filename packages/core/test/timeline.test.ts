@@ -16,7 +16,7 @@ import type {
   Transition,
 } from '../src/index.js';
 import {
-  CutroomError,
+  CutwrightError,
   append,
   assertValidTimeline,
   createClip,
@@ -146,7 +146,7 @@ function numberInput(value: unknown): number {
 }
 
 /**
- * Runs an invalid timeline call and asserts it throws a CutroomError carrying
+ * Runs an invalid timeline call and asserts it throws a CutwrightError carrying
  * the expected CR-E41xx code with a severity, message and hint (C4).
  *
  * @param run - The invalid call expected to throw.
@@ -159,8 +159,8 @@ function expectTimelineError(run: () => unknown, code: string): void {
   } catch (error) {
     caughtError = error;
   }
-  expect(caughtError).toBeInstanceOf(CutroomError);
-  if (caughtError instanceof CutroomError) {
+  expect(caughtError).toBeInstanceOf(CutwrightError);
+  if (caughtError instanceof CutwrightError) {
     expect(caughtError.finding.code).toBe(code);
     expect(caughtError.finding.severity).toBe('error');
     expect(caughtError.finding.message.length).toBeGreaterThan(0);
@@ -1000,7 +1000,7 @@ describe('validation', () => {
     expect(validateStack(stackInput(null)).map((finding) => finding.code)).toEqual(['CR-E4102']);
   });
 
-  it('throws the first finding from assertValidTimeline as a CutroomError', () => {
+  it('throws the first finding from assertValidTimeline as a CutwrightError', () => {
     const transition = createTransition('dissolve', 'SMPTE_Dissolve', 12, 12);
     const bad = createTimeline('sample', RATE_30, [
       createTrack('V1', [transition, mediaClip('A', 0, 90, 'footage/a.mov')]),
@@ -1053,16 +1053,16 @@ describe('OTIO writer', () => {
     });
   });
 
-  it('puts Cutroom extras in metadata.cutroom: the rate and each clip kind', () => {
+  it('puts Cutwright extras in metadata.cutwright: the rate and each clip kind', () => {
     const parts = sampleParts();
     const json = toOtioJson(parts.timeline);
-    expect(fieldOf(json.metadata, 'cutroom')).toEqual({ rate: { num: 30, den: 1 } });
+    expect(fieldOf(json.metadata, 'cutwright')).toEqual({ rate: { num: 30, den: 1 } });
     const trackV1 = otioTrackByName(json, 'V1');
-    expect(fieldOf(otioChildByName(trackV1, 'A').metadata, 'cutroom')).toEqual({
+    expect(fieldOf(otioChildByName(trackV1, 'A').metadata, 'cutwright')).toEqual({
       kind: 'media',
     });
     const adjustmentTrack = otioTrackByName(json, 'adjustment');
-    expect(fieldOf(otioChildByName(adjustmentTrack, 'grade').metadata, 'cutroom')).toEqual({
+    expect(fieldOf(otioChildByName(adjustmentTrack, 'grade').metadata, 'cutwright')).toEqual({
       kind: 'adjustment',
     });
   });
@@ -1133,7 +1133,7 @@ describe('OTIO writer', () => {
     const clip = mediaClip('A', 0, 30000, 'footage/a.mov');
     const timeline = createTimeline('ntsc', { num: 30000, den: 1001 }, [createTrack('V1', [clip])]);
     const json = toOtioJson(timeline);
-    expect(fieldOf(json.metadata, 'cutroom')).toEqual({ rate: { num: 30000, den: 1001 } });
+    expect(fieldOf(json.metadata, 'cutwright')).toEqual({ rate: { num: 30000, den: 1001 } });
     const clipJson = otioChildByName(otioTrackByName(json, 'V1'), 'A');
     const durationJson = fieldOf(fieldOf(clipJson, 'source_range'), 'duration');
     expect(fieldOf(durationJson, 'rate')).toBeCloseTo(30000 / 1001, 12);
@@ -1152,7 +1152,7 @@ describe('OTIO writer', () => {
   it('matches the committed OTIO fixture the Python contract test loads', () => {
     const parts = sampleParts();
     const fixturePath = new URL(
-      '../../../py/cutroom_py/tests/fixtures/sample_timeline.otio',
+      '../../../py/cutwright_py/tests/fixtures/sample_timeline.otio',
       import.meta.url,
     );
     const fixtureText = readFileSync(fixturePath, 'utf8');

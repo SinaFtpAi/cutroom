@@ -8,14 +8,14 @@
  */
 
 :root {
-  --cutroom-control-h: 2.25rem;
-  --cutroom-touch-target: 2.75rem;
-  --cutroom-radius: 0.5rem;
-  --cutroom-motion-fast: 120ms;
+  --cutwright-control-h: 2.25rem;
+  --cutwright-touch-target: 2.75rem;
+  --cutwright-radius: 0.5rem;
+  --cutwright-motion-fast: 120ms;
   /* Height the sticky top bar can take when it wraps onto several
    * rows at phone width, plus breathing room (design spec section 4:
    * the top bar is sticky in every band). */
-  --cutroom-header-clearance: 11rem;
+  --cutwright-header-clearance: 11rem;
 }
 
 *,
@@ -27,9 +27,9 @@
 body {
   margin: 0;
   min-block-size: 100vh;
-  background-color: var(--cutroom-background);
-  color: var(--cutroom-text);
-  font-family: var(--cutroom-font-sans);
+  background-color: var(--cutwright-background);
+  color: var(--cutwright-text);
+  font-family: var(--cutwright-font-sans);
   font-size: 1rem;
   line-height: 1.55;
 }
@@ -45,9 +45,9 @@ html[lang='fa'] body {
   inset-inline-start: 0.5rem;
   z-index: 90;
   padding: 0.5rem 0.85rem;
-  border-radius: var(--cutroom-radius);
-  background-color: var(--cutroom-primary);
-  color: var(--cutroom-on-primary);
+  border-radius: var(--cutwright-radius);
+  background-color: var(--cutwright-primary);
+  color: var(--cutwright-on-primary);
   font-weight: 600;
   transform: translateY(-200%);
 }
@@ -58,7 +58,7 @@ html[lang='fa'] body {
 
 /* A single visible focus ring (design spec section 9) in both themes. */
 :focus-visible {
-  outline: 2px solid var(--cutroom-primary);
+  outline: 2px solid var(--cutwright-primary);
   outline-offset: 2px;
 }
 
@@ -76,10 +76,10 @@ html[lang='fa'] body {
   align-items: center;
   gap: 0.5rem 1rem;
   padding: 0.5rem 1rem;
-  background-color: var(--cutroom-surface);
-  border-block-end: 1px solid var(--cutroom-border);
-  color: var(--cutroom-text);
-  font-family: var(--cutroom-font-sans);
+  background-color: var(--cutwright-surface);
+  border-block-end: 1px solid var(--cutwright-border);
+  color: var(--cutwright-text);
+  font-family: var(--cutwright-font-sans);
   position: sticky;
   inset-block-start: 0;
   z-index: 30;
@@ -89,8 +89,8 @@ main {
   max-inline-size: 90rem;
   margin-inline: auto;
   padding: 1.5rem;
-  color: var(--cutroom-text);
-  font-family: var(--cutroom-font-sans);
+  color: var(--cutwright-text);
+  font-family: var(--cutwright-font-sans);
   scroll-margin-block-start: 4.5rem;
 }
 
@@ -102,7 +102,7 @@ main:focus {
  * viewport, a skip-link jump, keyboard focus) stops below the
  * sticky top bar instead of sliding underneath it. */
 * {
-  scroll-margin-block-start: var(--cutroom-header-clearance);
+  scroll-margin-block-start: var(--cutwright-header-clearance);
 }
 
 h1,
@@ -135,7 +135,7 @@ li {
 }
 
 a {
-  color: var(--cutroom-primary);
+  color: var(--cutwright-primary);
   text-underline-offset: 0.15em;
 }
 
@@ -151,23 +151,23 @@ select,
 textarea {
   font-family: inherit;
   font-size: 1rem;
-  color: var(--cutroom-text);
-  background-color: var(--cutroom-surface);
-  border: 1px solid var(--cutroom-muted);
+  color: var(--cutwright-text);
+  background-color: var(--cutwright-surface);
+  border: 1px solid var(--cutwright-muted);
   border-radius: 0.375rem;
   padding: 0.35rem 0.6rem;
-  min-block-size: var(--cutroom-control-h);
+  min-block-size: var(--cutwright-control-h);
 }
 
 button {
   cursor: pointer;
   transition:
-    background-color var(--cutroom-motion-fast) ease,
-    border-color var(--cutroom-motion-fast) ease;
+    background-color var(--cutwright-motion-fast) ease,
+    border-color var(--cutwright-motion-fast) ease;
 }
 
 button:hover:not(:disabled) {
-  border-color: var(--cutroom-primary);
+  border-color: var(--cutwright-primary);
 }
 
 button:disabled,
@@ -175,20 +175,20 @@ input:disabled,
 select:disabled,
 textarea:disabled {
   cursor: not-allowed;
-  border-color: var(--cutroom-border);
-  color: var(--cutroom-muted);
+  border-color: var(--cutwright-border);
+  color: var(--cutwright-muted);
 }
 
 button[type='submit'],
 [data-testid='station-approve']:not(:disabled) {
-  background-color: var(--cutroom-primary);
-  border-color: var(--cutroom-primary);
-  color: var(--cutroom-on-primary);
+  background-color: var(--cutwright-primary);
+  border-color: var(--cutwright-primary);
+  color: var(--cutwright-on-primary);
 }
 
 button[type='submit']:hover:not(:disabled),
 [data-testid='station-approve']:hover:not(:disabled) {
-  border-color: var(--cutroom-primary);
+  border-color: var(--cutwright-primary);
 }
 
 textarea {
@@ -203,7 +203,7 @@ nav {
 }
 
 nav a {
-  color: var(--cutroom-primary);
+  color: var(--cutwright-primary);
 }
 
 nav[data-testid='app-nav'] {
@@ -248,9 +248,9 @@ section label {
 [data-testid='upload-list'] li {
   padding: 0.6rem 0.75rem;
   margin-block-end: 0.5rem;
-  background-color: var(--cutroom-surface);
-  border: 1px solid var(--cutroom-border);
-  border-radius: var(--cutroom-radius);
+  background-color: var(--cutwright-surface);
+  border: 1px solid var(--cutwright-border);
+  border-radius: var(--cutwright-radius);
 }
 
 [data-testid='station-strip'] {
@@ -262,14 +262,14 @@ section label {
 [data-testid='station-strip'] li {
   padding: 0.6rem 0.75rem;
   margin-block-end: 0.5rem;
-  background-color: var(--cutroom-surface);
-  border: 1px solid var(--cutroom-border);
-  border-inline-start: 4px solid var(--cutroom-muted);
-  border-radius: var(--cutroom-radius);
+  background-color: var(--cutwright-surface);
+  border: 1px solid var(--cutwright-border);
+  border-inline-start: 4px solid var(--cutwright-muted);
+  border-radius: var(--cutwright-radius);
 }
 
 [data-testid='station-strip'] li[aria-current='step'] {
-  border-inline-start-color: var(--cutroom-primary);
+  border-inline-start-color: var(--cutwright-primary);
 }
 
 [data-testid='player'],
@@ -293,17 +293,17 @@ section label {
 }
 
 [data-testid='timeline-track'] {
-  min-block-size: var(--cutroom-touch-target);
-  border: 1px solid var(--cutroom-border);
+  min-block-size: var(--cutwright-touch-target);
+  border: 1px solid var(--cutwright-border);
   border-radius: 0.375rem;
-  background-color: var(--cutroom-surface);
+  background-color: var(--cutwright-surface);
 }
 
 progress {
   inline-size: min(16rem, 100%);
   block-size: 1rem;
   vertical-align: middle;
-  accent-color: var(--cutroom-primary);
+  accent-color: var(--cutwright-primary);
 }
 
 input[type='file'] {
@@ -315,7 +315,7 @@ input[type='file'] {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  color: var(--cutroom-muted);
+  color: var(--cutwright-muted);
 }
 
 .loading-state::before {
@@ -323,7 +323,7 @@ input[type='file'] {
   inline-size: 6rem;
   block-size: 0.75rem;
   border-radius: 999px;
-  background-color: var(--cutroom-border);
+  background-color: var(--cutwright-border);
   animation: skeleton-pulse 1.2s ease-in-out infinite;
 }
 
@@ -339,9 +339,9 @@ input[type='file'] {
 }
 
 [role='alert'] {
-  color: var(--cutroom-danger);
-  background-color: var(--cutroom-surface);
-  border: 1px solid var(--cutroom-danger);
+  color: var(--cutwright-danger);
+  background-color: var(--cutwright-surface);
+  border: 1px solid var(--cutwright-danger);
   border-radius: 0.375rem;
   padding: 0.5rem 1rem;
 }
@@ -362,7 +362,7 @@ input[type='file'] {
   input:not([type='checkbox']):not([type='radio']),
   select,
   textarea {
-    min-block-size: var(--cutroom-touch-target);
+    min-block-size: var(--cutwright-touch-target);
   }
 
   a:not(.skip-link),

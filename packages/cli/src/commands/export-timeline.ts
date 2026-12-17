@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import {
-  CutroomError,
+  CutwrightError,
   collectDroppedFeatures,
   createClip,
   createTimeline,
@@ -18,10 +18,10 @@ import {
   writeEdl,
   writeFcpxml,
   writeOtio,
-} from '@cutroom/core';
-import type { Clip, DroppedFeature, DroppedFeatureKind, Finding, Timeline } from '@cutroom/core';
-import { readMeasuredTimeline, timelineVideoSpans } from '@cutroom/nodes';
-import type { Edit } from '@cutroom/schema';
+} from '@cutwright/core';
+import type { Clip, DroppedFeature, DroppedFeatureKind, Finding, Timeline } from '@cutwright/core';
+import { readMeasuredTimeline, timelineVideoSpans } from '@cutwright/nodes';
+import type { Edit } from '@cutwright/schema';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { resolveFinalGeneration } from '../render.js';
@@ -60,7 +60,7 @@ const DROP_WORDS: Readonly<Record<DroppedFeatureKind, string>> = {
 };
 
 /**
- * Arguments of `cutroom export-timeline [path] [--format otio|edl|fcpxml]`.
+ * Arguments of `cutwright export-timeline [path] [--format otio|edl|fcpxml]`.
  */
 export interface ExportTimelineArgs {
   /** Edit folder, its `edit.yaml`, or the workspace to export from. */
@@ -85,7 +85,7 @@ export interface ExportTimelineDrop {
 }
 
 /**
- * Result value of `cutroom export-timeline --json`.
+ * Result value of `cutwright export-timeline --json`.
  */
 export interface ExportTimelineResult {
   /** Format written. */
@@ -299,7 +299,7 @@ async function writeAtomic(path: string, text: string): Promise<void> {
 }
 
 /**
- * Runs `cutroom export-timeline [path] [--format otio|edl|fcpxml]`: writes
+ * Runs `cutwright export-timeline [path] [--format otio|edl|fcpxml]`: writes
  * the cut-only interchange file under `<edit>/edit/timeline.<ext>`. It
  * prefers the measured `edit/timeline.json` the run wrote when present,
  * otherwise builds the declared timeline from the edit segments. Every
@@ -403,7 +403,7 @@ export async function exportTimelineCommand(
     await mkdir(dirname(outputPath), { recursive: true });
     await writeAtomic(outputPath, text);
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { command, findings: [error.finding] };
     }
     return {

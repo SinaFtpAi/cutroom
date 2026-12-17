@@ -1,5 +1,5 @@
-import { NoteSchema, StationNameSchema, StationStateSchema } from '@cutroom/schema';
-import type { Note, NoteInput, StationState } from '@cutroom/schema';
+import { NoteSchema, StationNameSchema, StationStateSchema } from '@cutwright/schema';
+import type { Note, NoteInput, StationState } from '@cutwright/schema';
 import { z } from 'zod';
 
 import { ApiError } from '../api/client.js';

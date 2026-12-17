@@ -4,16 +4,16 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { cp, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
-import type { Plan, RunOutcome } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Plan, RunOutcome } from '@cutwright/core';
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { enqueueJob, readMigrations } from '@cutroom/db';
-import type { Database, JobRow } from '@cutroom/db';
-import { EventHub, StaticProjectMemberships } from '@cutroom/server';
-import type { StoredStreamEvent } from '@cutroom/server';
+import { enqueueJob, readMigrations } from '@cutwright/db';
+import type { Database, JobRow } from '@cutwright/db';
+import { EventHub, StaticProjectMemberships } from '@cutwright/server';
+import type { StoredStreamEvent } from '@cutwright/server';
 
 import {
   createWorkerRunExecutor,
@@ -46,7 +46,7 @@ import {
 let workspaceDir = '';
 
 beforeEach(() => {
-  workspaceDir = makeTempDir('cutroom-worker-');
+  workspaceDir = makeTempDir('cutwright-worker-');
 });
 
 afterEach(() => {
@@ -178,7 +178,7 @@ describe('worker command validation', () => {
   it('reports a missing database URL by environment name only', async () => {
     const outcome = await workerCommand({ pool: 'light' }, workerContext());
     expect(outcome.findings[0]?.code).toBe('CR-E9603');
-    expect(outcome.findings[0]?.message).toContain('CUTROOM_DATABASE_URL');
+    expect(outcome.findings[0]?.message).toContain('CUTWRIGHT_DATABASE_URL');
   });
 
   it('wires worker --help and a refusal envelope through runCli', async () => {
@@ -334,7 +334,7 @@ describe('worker CLI executor', () => {
     const executor = createWorkerRunExecutor(
       workerContext({
         runExecutor: () => {
-          throw new CutroomError(
+          throw new CutwrightError(
             finding('CR-E4304', { message: 'Node "ingest" failed.', data: { node: 'ingest' } }),
           );
         },
@@ -355,10 +355,10 @@ describe('worker CLI executor', () => {
   });
 });
 
-const databaseUrl = process.env.CUTROOM_TEST_DATABASE_URL;
+const databaseUrl = process.env.CUTWRIGHT_TEST_DATABASE_URL;
 
 describe.skipIf(databaseUrl === undefined)(
-  'story-min through a worker on a live PostgreSQL (skipped unless CUTROOM_TEST_DATABASE_URL is set)',
+  'story-min through a worker on a live PostgreSQL (skipped unless CUTWRIGHT_TEST_DATABASE_URL is set)',
   () => {
     it('runs examples/story-min end to end through a worker against a test database', async () => {
       const schema = `test_${randomBytes(6).toString('hex')}`;
@@ -441,7 +441,7 @@ describe.skipIf(databaseUrl === undefined)(
         const outcome = await workerCommand(
           { pool: 'light', owner: 'worker-cli-test' },
           workerContext({
-            env: { CUTROOM_DATABASE_URL: databaseUrl },
+            env: { CUTWRIGHT_DATABASE_URL: databaseUrl },
             signal: stop.signal,
             runExecutor: stubExecutor(),
             json: true,

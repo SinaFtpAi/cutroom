@@ -34,7 +34,7 @@ export type { FakeAdapterOptions, FakeScenario, FakeScenarioChange } from './fak
  * every change validates, so a scenario that cannot apply leaves the
  * sandbox byte-identical and reports `failed`. A malformed fixture (bad
  * YAML, unknown key, two operations on one change) is a fixture-author
- * bug and throws a typed {@link CutroomError} instead of a result.
+ * bug and throws a typed {@link CutwrightError} instead of a result.
  */
 
 /**
@@ -44,7 +44,7 @@ export type { FakeAdapterOptions, FakeScenario, FakeScenarioChange } from './fak
  *
  * @param options - Adapter options as given by the caller.
  * @returns The scenario file path to load.
- * @throws {CutroomError} `CR-E1103` when neither source is named.
+ * @throws {CutwrightError} `CR-E1103` when neither source is named.
  */
 function resolveScenarioPath(options: FakeAdapterOptions): string {
   if (options.scenarioPath !== undefined) {

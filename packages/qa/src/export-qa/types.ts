@@ -2,7 +2,7 @@
  * Shared export QA constants, delivery target, report types and ffprobe
  * schemas.
  */
-import type { Finding } from '@cutroom/core';
+import type { Finding } from '@cutwright/core';
 import { z } from 'zod';
 
 import type {

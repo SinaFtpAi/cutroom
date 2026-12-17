@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs';
 import { copyFile, mkdir } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 
-import { CutroomError, NodeKindRegistry, finding, plannedRegistry } from '@cutroom/core';
-import type { AnyNodeKind, Asset, NodeContext, NodeKind, PortType } from '@cutroom/core';
+import { CutwrightError, NodeKindRegistry, finding, plannedRegistry } from '@cutwright/core';
+import type { AnyNodeKind, Asset, NodeContext, NodeKind, PortType } from '@cutwright/core';
 import {
   alignNode,
   audioChainNode,
@@ -42,7 +42,7 @@ import {
   voiceCleanNode,
   voiceEnhanceNode,
   hashFileSha256,
-} from '@cutroom/nodes';
+} from '@cutwright/nodes';
 import { z } from 'zod';
 
 import { FILE_IO_CODE, INTERNAL_ERROR_CODE } from './run-shared.js';
@@ -66,12 +66,12 @@ function storyPassThroughKind(
   const inputPort = inputEntries[0];
   const outputPort = outputEntries[0];
   if (inputPort === undefined || outputPort === undefined) {
-    // Only CutroomError reaches users (quality section 1), even for this
+    // Only CutwrightError reaches users (quality section 1), even for this
     // internal wiring failure; CR-E0003 names it without a stack trace.
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(INTERNAL_ERROR_CODE, {
         message: `Planned kind "${plannedKind.kind}" has no ports to pass through.`,
-        hint: 'This is an internal Cutroom error; rerun with --debug and report what you ran.',
+        hint: 'This is an internal Cutwright error; rerun with --debug and report what you ran.',
         data: { kind: plannedKind.kind },
       }),
     );
@@ -89,10 +89,10 @@ function storyPassThroughKind(
     async execute(ctx: NodeContext<Record<string, unknown>>): Promise<Record<string, Asset>> {
       const input = ctx.inputs[inputName];
       if (input === undefined) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding(INTERNAL_ERROR_CODE, {
             message: `Pass-through kind "${plannedKind.kind}" has no input "${inputName}".`,
-            hint: 'This is an internal Cutroom error; rerun with --debug and report what you ran.',
+            hint: 'This is an internal Cutwright error; rerun with --debug and report what you ran.',
             data: { kind: plannedKind.kind, input: inputName },
           }),
         );
@@ -110,7 +110,7 @@ function storyPassThroughKind(
         hashed = await hashFileSha256(outputPath);
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
-        throw new CutroomError(
+        throw new CutwrightError(
           finding(FILE_IO_CODE, {
             message: `Pass-through kind "${plannedKind.kind}" could not copy its input to ${outputPath}: ${detail}`,
             hint: 'Check the run folders are writable and have enough free space, then run again.',
@@ -167,7 +167,7 @@ const RUN_REAL_KINDS = [
   chaptersNode,
   thumbnailNode,
   exportQaNode,
-  // P6.09 reel wiring: every implemented reel kind from @cutroom/nodes
+  // P6.09 reel wiring: every implemented reel kind from @cutwright/nodes
   // is registered so a compiled reel plan executes its real node
   // instead of stopping at a planned placeholder (fix round, finding
   // 1). Only the absent P6.07/P6.08 review-tail kinds stay planned.
@@ -206,7 +206,7 @@ export const RUN_IMPLEMENTED_KIND_NAMES: ReadonlySet<string> = new Set(
 
 /**
  * Builds the registry a real run executes: the implemented node kinds
- * from `@cutroom/nodes` over the planned placeholders for the kinds
+ * from `@cutwright/nodes` over the planned placeholders for the kinds
  * whose tasks have not landed. A planned kind stops the run with
  * CR-E4401 naming it, instead of fabricating output - except on
  * stories and YouTube edits, where single-port planned kinds pass through
@@ -298,7 +298,7 @@ export function passThroughProcessingRequested(
  * is best-effort: a missing tool records `unknown`, and the nodes
  * needing it fail on their own finding afterwards.
  *
- * @param repoRoot - Cutroom checkout root holding `py/`.
+ * @param repoRoot - Cutwright checkout root holding `py/`.
  * @returns Tool name to version line, for executor and plan explain.
  */
 export function toolVersions(repoRoot: string): Record<string, string> {

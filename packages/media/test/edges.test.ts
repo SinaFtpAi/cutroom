@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import {
@@ -224,7 +224,7 @@ describe('planChoiceEdges', () => {
   it('refuses an inverted choice range instead of planning crossing edges', () => {
     expect(() =>
       planChoiceEdges([{ id: 'L04', startSeconds: 2.5, endSeconds: 2.0 }], [], SILENCES, 6),
-    ).toThrowError(CutroomError);
+    ).toThrowError(CutwrightError);
   });
 });
 
@@ -637,15 +637,15 @@ describe('measureLevelWindowsDb', () => {
 
   it('refuses a window that is not a whole number of samples', async () => {
     await expect(measureLevelWindowsDb('take.wav', { windowSeconds: 0 })).rejects.toThrowError(
-      CutroomError,
+      CutwrightError,
     );
     await expect(measureLevelWindowsDb('take.wav', { windowSeconds: 0.0201 })).rejects.toThrowError(
-      CutroomError,
+      CutwrightError,
     );
   });
 
   it('measures 20 ms windows over a tone burst and drops the partial tail window', async () => {
-    scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-levels-'));
+    scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-levels-'));
     const tonePath = join(scratchDir, 'tone.wav');
     const generation = spawnSync(
       'ffmpeg',
@@ -715,7 +715,7 @@ describe('edge traces', () => {
   });
 
   it('measures the trace of a real tone onset on the raw audio', async () => {
-    scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-edges-'));
+    scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-edges-'));
     const tonePath = join(scratchDir, 'tone.wav');
     const generation = spawnSync(
       'ffmpeg',

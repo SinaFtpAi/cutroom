@@ -1,8 +1,8 @@
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CutroomError, finding } from '@cutroom/core';
-import type { Asset, NodeContext, NodeKind, Rate } from '@cutroom/core';
-import { probeMedia, run } from '@cutroom/media';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Asset, NodeContext, NodeKind, Rate } from '@cutwright/core';
+import { probeMedia, run } from '@cutwright/media';
 import { readMeasuredTimeline } from './audio-chain.js';
 import { displayedSize, hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
 
@@ -204,10 +204,10 @@ export function createPunchNode(): NodeKind<PunchParams, { video: 'video' }> {
       } catch (error) {
         await rm(tempPath, { force: true }).catch(() => undefined);
         await rm(outputPath, { force: true }).catch(() => undefined);
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           throw error;
         }
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not write the punch output file: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',
@@ -223,7 +223,7 @@ export function createPunchNode(): NodeKind<PunchParams, { video: 'video' }> {
       try {
         ({ sha256, bytes } = await hashFileSha256(outputPath));
       } catch (error) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not read the finished punch output: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',

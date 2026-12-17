@@ -2,7 +2,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import type { Frame, FrameRange, Rate } from '../src/index.js';
 import {
-  CutroomError,
+  CutwrightError,
   RATE_23_976,
   RATE_29_97,
   RATE_59_94,
@@ -86,7 +86,7 @@ function rangeOf(start: number, end: number): FrameRange {
 }
 
 /**
- * Runs an invalid call and asserts it throws a CR-E1001 CutroomError with a
+ * Runs an invalid call and asserts it throws a CR-E1001 CutwrightError with a
  * message and a hint (task P1.02: the code is registered by P1.03).
  *
  * @param run - The invalid call expected to throw.
@@ -98,8 +98,8 @@ function expectInvalidTime(run: () => unknown): void {
   } catch (error) {
     caughtError = error;
   }
-  expect(caughtError).toBeInstanceOf(CutroomError);
-  if (caughtError instanceof CutroomError) {
+  expect(caughtError).toBeInstanceOf(CutwrightError);
+  if (caughtError instanceof CutwrightError) {
     expect(caughtError.finding.code).toBe('CR-E1001');
     expect(caughtError.finding.severity).toBe('error');
     expect(caughtError.finding.message.length).toBeGreaterThan(0);
@@ -354,8 +354,8 @@ describe('secondsToFrame', () => {
     } catch (error) {
       caughtError = error;
     }
-    expect(caughtError).toBeInstanceOf(CutroomError);
-    if (caughtError instanceof CutroomError) {
+    expect(caughtError).toBeInstanceOf(CutwrightError);
+    if (caughtError instanceof CutwrightError) {
       expect(caughtError.finding.message).toContain('-1');
     }
   });

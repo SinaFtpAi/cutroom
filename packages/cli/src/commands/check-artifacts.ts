@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 
-import { frameToSeconds, loadRunState, secondsToFrame, toFrame } from '@cutroom/core';
-import type { Rate } from '@cutroom/core';
-import type { CueTimelineWord } from '@cutroom/graphics';
+import { frameToSeconds, loadRunState, secondsToFrame, toFrame } from '@cutwright/core';
+import type { Rate } from '@cutwright/core';
+import type { CueTimelineWord } from '@cutwright/graphics';
 
 import { CHECK_RUN_ID } from './check-shared.js';
 import type { DeclaredSegmentSpan } from './stills.js';
@@ -190,7 +190,7 @@ export function readJsonArtifact(filePath: string): unknown {
  * run from the run state's recorded output paths. Later records win
  * when a run persisted more than one artifact of the same kind.
  *
- * @param editDir - Edit folder holding `.cutroom/runs/`.
+ * @param editDir - Edit folder holding `.cutwright/runs/`.
  * @returns The persisted output paths by artifact port.
  */
 async function persistedArtifactPaths(editDir: string): Promise<{
@@ -305,7 +305,7 @@ function wordsInTimelineFrames(
  * describes. A missing or unreadable artifact leaves the corresponding
  * list empty and marks it unavailable.
  *
- * @param editDir - Edit folder holding `.cutroom/runs/`.
+ * @param editDir - Edit folder holding `.cutwright/runs/`.
  * @param spans - Declared segment spans in timeline and source frames.
  * @param rate - Timeline rate.
  * @returns The persisted words and caption groups.

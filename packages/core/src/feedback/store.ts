@@ -1,11 +1,11 @@
 import { mkdir, open, readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
-import { FeedbackEventSchema } from '@cutroom/schema';
-import type { FeedbackEvent } from '@cutroom/schema';
+import { FeedbackEventSchema } from '@cutwright/schema';
+import type { FeedbackEvent } from '@cutwright/schema';
 
 import { writeAllToFileHandle } from '../cache.js';
-import { CutroomError, finding, stripUndefinedValues } from '../findings.js';
+import { CutwrightError, finding, stripUndefinedValues } from '../findings.js';
 import { FileLocks } from '../locks.js';
 import type { LockHandle } from '../locks.js';
 import { FEEDBACK_ARGUMENT_CODE } from './events.js';
@@ -69,9 +69,9 @@ function feedbackCorruptError(
   message: string,
   data: Record<string, unknown>,
   cause?: unknown,
-): CutroomError {
+): CutwrightError {
   const options = cause === undefined ? undefined : { cause };
-  return new CutroomError(finding(FEEDBACK_CORRUPT_CODE, { message, data }), options);
+  return new CutwrightError(finding(FEEDBACK_CORRUPT_CODE, { message, data }), options);
 }
 
 /**
@@ -81,16 +81,16 @@ function feedbackCorruptError(
  * @param cause - The underlying failure.
  * @returns The error to throw.
  */
-function feedbackIoError(message: string, cause: unknown): CutroomError {
-  if (cause instanceof CutroomError) {
+function feedbackIoError(message: string, cause: unknown): CutwrightError {
+  if (cause instanceof CutwrightError) {
     return cause;
   }
-  return new CutroomError(finding(FEEDBACK_IO_CODE, { message }), { cause });
+  return new CutwrightError(finding(FEEDBACK_IO_CODE, { message }), { cause });
 }
 
 /**
  * Append-only feedback event store at
- * `<workspace>/.cutroom/feedback.jsonl` (task P7.10): one JSON event
+ * `<workspace>/.cutwright/feedback.jsonl` (task P7.10): one JSON event
  * per line, appended under a flock on the persistent `feedback.lock`
  * inode through the shared {@link FileLocks} protocol, so concurrent
  * appends from several processes serialize and no line is ever
@@ -107,7 +107,7 @@ function feedbackIoError(message: string, cause: unknown): CutroomError {
  * record is damaged and the user should know.
  */
 export class FeedbackStore {
-  /** Directory that owns `.cutroom`, usually the workspace folder. */
+  /** Directory that owns `.cutwright`, usually the workspace folder. */
   readonly workspaceDirectory: string;
 
   /** Absolute path of the append-only events file. */
@@ -121,12 +121,12 @@ export class FeedbackStore {
    * created on disk until the first append.
    *
    * @param workspaceDirectory - Workspace folder; the store lives at
-   *   `<workspaceDirectory>/.cutroom/feedback.jsonl`.
+   *   `<workspaceDirectory>/.cutwright/feedback.jsonl`.
    */
   constructor(workspaceDirectory: string) {
     this.workspaceDirectory = resolve(workspaceDirectory);
-    this.filePath = join(this.workspaceDirectory, '.cutroom', 'feedback.jsonl');
-    this.lockPath = join(this.workspaceDirectory, '.cutroom', 'feedback.lock');
+    this.filePath = join(this.workspaceDirectory, '.cutwright', 'feedback.jsonl');
+    this.lockPath = join(this.workspaceDirectory, '.cutwright', 'feedback.lock');
   }
 
   /**
@@ -137,7 +137,7 @@ export class FeedbackStore {
    *
    * @param event - Event to append.
    * @param options - Optional abort signal for the lock wait.
-   * @throws {CutroomError} CR-E4706 when the event fails the section
+   * @throws {CutwrightError} CR-E4706 when the event fails the section
    *   11 schema; CR-E4705 when the lock wait is aborted or the append
    *   fails.
    */
@@ -152,7 +152,7 @@ export class FeedbackStore {
    *
    * @param events - Events to append, in order.
    * @param options - Optional abort signal for the lock wait.
-   * @throws {CutroomError} CR-E4705 when the lock wait is aborted or
+   * @throws {CutwrightError} CR-E4705 when the lock wait is aborted or
    *   the append fails (an invalid event is refused by the schema
    *   validation here and raises CR-E4706).
    */
@@ -194,7 +194,7 @@ export class FeedbackStore {
    *
    * @param options - Optional abort signal checked before the read.
    * @returns Every stored event, in file order.
-   * @throws {CutroomError} CR-E4704 naming the line when a line is
+   * @throws {CutwrightError} CR-E4704 naming the line when a line is
    *   not valid JSON or fails the section 11 schema; CR-E4705 when
    *   the operation is aborted or the file cannot be read.
    */
@@ -250,14 +250,14 @@ export class FeedbackStore {
    *
    * @param event - Candidate event.
    * @returns The validated event with absent optionals stripped.
-   * @throws {CutroomError} CR-E4706 when the event fails the schema.
+   * @throws {CutwrightError} CR-E4706 when the event fails the schema.
    */
   private validateEvent(event: FeedbackEvent): FeedbackEvent {
     const parsed = FeedbackEventSchema.safeParse(event);
     if (!parsed.success) {
       const firstIssue = parsed.error.issues[0];
       const issuePath = firstIssue?.path.join('.') ?? 'event';
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(FEEDBACK_ARGUMENT_CODE, {
           message: `The feedback event is invalid at ${issuePath}: ${firstIssue?.message ?? 'unknown problem'}.`,
           data: { path: issuePath },

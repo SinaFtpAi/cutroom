@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 
-import type { Edit } from '@cutroom/schema';
+import type { Edit } from '@cutwright/schema';
 
 import { frameToSeconds, toFrame } from '../time.js';
 import type { Frame, Rate } from '../time.js';

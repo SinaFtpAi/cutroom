@@ -5,8 +5,8 @@ import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { enqueueJob, readMigrations } from '@cutroom/db';
-import type { Database } from '@cutroom/db';
+import { enqueueJob, readMigrations } from '@cutwright/db';
+import type { Database } from '@cutwright/db';
 
 import { Scheduler, Worker } from '../src/index.js';
 import { makeEditDir, makePlanExecutor } from './worker-fixtures.js';
@@ -16,25 +16,25 @@ import { makeEditDir, makePlanExecutor } from './worker-fixtures.js';
  * through the real executor, mirrors into `runs` and `run_nodes`, and
  * a killed worker's job is reclaimed and resumed without redoing its
  * finished nodes. They need a throwaway database in
- * `CUTROOM_TEST_DATABASE_URL` (see `packages/db/test/live.test.ts`);
+ * `CUTWRIGHT_TEST_DATABASE_URL` (see `packages/db/test/live.test.ts`);
  * without one the suite skips and says so.
  */
-const databaseUrl = process.env.CUTROOM_TEST_DATABASE_URL;
-const databaseRequired = process.env.CUTROOM_REQUIRE_TEST_DATABASE === '1';
+const databaseUrl = process.env.CUTWRIGHT_TEST_DATABASE_URL;
+const databaseRequired = process.env.CUTWRIGHT_REQUIRE_TEST_DATABASE === '1';
 
 describe('worker test database guard', () => {
   it.runIf(databaseRequired && databaseUrl === undefined)(
-    'fails because CUTROOM_REQUIRE_TEST_DATABASE=1 and CUTROOM_TEST_DATABASE_URL is unset',
+    'fails because CUTWRIGHT_REQUIRE_TEST_DATABASE=1 and CUTWRIGHT_TEST_DATABASE_URL is unset',
     () => {
       expect.fail(
-        'Set CUTROOM_TEST_DATABASE_URL to a throwaway PostgreSQL 15+ database (scripts/test-db.sh).',
+        'Set CUTWRIGHT_TEST_DATABASE_URL to a throwaway PostgreSQL 15+ database (scripts/test-db.sh).',
       );
     },
   );
 });
 
 describe.skipIf(databaseUrl === undefined)(
-  'worker on a live PostgreSQL (skipped unless CUTROOM_TEST_DATABASE_URL is set)',
+  'worker on a live PostgreSQL (skipped unless CUTWRIGHT_TEST_DATABASE_URL is set)',
   () => {
     const schema = `test_${randomBytes(6).toString('hex')}`;
     let client: pg.Client;

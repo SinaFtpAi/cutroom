@@ -97,7 +97,7 @@ function buildPromptText(issues: readonly TriageBundleIssue[]): string {
     failingEventIds: item.failingEventIds,
   }));
   const lines = [
-    'You are the Cutroom triage agent before the weekly issues audit (factory.md section 7).',
+    'You are the Cutwright triage agent before the weekly issues audit (factory.md section 7).',
     'Group every new issue, suggest merges for near-duplicates, and draft one fix task for each fix candidate.',
     'Return only one JSON object with keys "groups", "mergeSuggestions" and "taskDrafts":',
     '- "groups": [{title, issueIds, reason}], every issue in exactly one group.',
@@ -105,7 +105,7 @@ function buildPromptText(issues: readonly TriageBundleIssue[]): string {
     '  the target is another issue in this bundle and is not itself a suggestion source.',
     '- "taskDrafts": [{issueId, title, lane, deps, features, size, read?, files, steps, tests, commands,',
     '  doneWhen, not?}], exactly one per fix candidate and none for any other issue.',
-    `Write every task in the Cutroom task shape with fields: ${TRIAGE_TASK_SHAPE_FIELDS.join(', ')}.`,
+    `Write every task in the Cutwright task shape with fields: ${TRIAGE_TASK_SHAPE_FIELDS.join(', ')}.`,
     'Use the issue failing edit as the regression fixture in Tests.',
     'Write only drafts. Never change code, issue state or a verdict; the owner decides.',
     'Issues and events:',

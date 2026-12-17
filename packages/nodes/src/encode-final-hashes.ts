@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { run } from '@cutroom/media';
-import type { ChunkToolVersions } from '@cutroom/render';
+import { run } from '@cutwright/media';
+import type { ChunkToolVersions } from '@cutwright/render';
 
 import { ENCODE_FINAL_MEMORY_MB, encodeFinalFailure } from './encode-final-args.js';
 
@@ -28,7 +28,7 @@ export interface VideoFrameHashesOptions {
  * @param expectedFrameCount - Exact frames the file must hold.
  * @param options - Memory cap and cancellation signal.
  * @returns One lowercase hex SHA-256 per frame, in order.
- * @throws {CutroomError} CR-E3101 when the hashed frame count (or a
+ * @throws {CutwrightError} CR-E3101 when the hashed frame count (or a
  *   truncated metre) disagrees with `expectedFrameCount`; the media
  *   runner's codes (CR-E2001, CR-E9101) when ffmpeg fails.
  */
@@ -108,7 +108,7 @@ export async function videoFrameHashes(
  *
  * @param signal - Cancellation signal for both probe runs.
  * @returns The ffmpeg and x264 version strings for chunk keys.
- * @throws {CutroomError} The media runner's codes when a probe fails.
+ * @throws {CutwrightError} The media runner's codes when a probe fails.
  */
 export async function chunkToolVersions(signal: AbortSignal): Promise<ChunkToolVersions> {
   const versionRun = await run('ffmpeg', ['-version'], {

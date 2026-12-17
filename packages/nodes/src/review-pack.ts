@@ -2,8 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 
-import { CutroomError, FindingSchema, finding, parsedFindingToFinding } from '@cutroom/core';
-import type { Asset, Finding, NodeContext, NodeKind } from '@cutroom/core';
+import { CutwrightError, FindingSchema, finding, parsedFindingToFinding } from '@cutwright/core';
+import type { Asset, Finding, NodeContext, NodeKind } from '@cutwright/core';
 import { z } from 'zod';
 
 import {
@@ -18,13 +18,13 @@ import { hashFileSha256 } from './internal/media-helpers.js';
  * Review pack node (task P6.08): packages everything the review page
  * needs into one folder: the final video, the stills, the findings JSON
  * and the review notes JSON, with a manifest returned as the `report`
- * asset. The notes document is the format `@cutroom/qa`'s review notes
+ * asset. The notes document is the format `@cutwright/qa`'s review notes
  * store writes, so a note saved at a frame travels into the pack with
  * its frame map binding and stale flag intact.
  *
  * The node imports the review-notes helpers from the sibling package by
- * relative path on purpose: P6.06 adds the `@cutroom/qa` workspace
- * dependency to `@cutroom/nodes` in its own change, and this task's
+ * relative path on purpose: P6.06 adds the `@cutwright/qa` workspace
+ * dependency to `@cutwright/nodes` in its own change, and this task's
  * files may not touch `package.json`, so the relative source import is
  * the one path that typechecks both before and after that merge.
  *
@@ -139,16 +139,16 @@ interface StillSource {
  * @param hint - One sentence naming the fix.
  * @param data - Machine-readable detail.
  * @param cause - Underlying error, when wrapping one.
- * @returns The CutroomError to throw.
+ * @returns The CutwrightError to throw.
  */
 function packError(
   message: string,
   hint: string,
   data: Record<string, unknown>,
   cause?: unknown,
-): CutroomError {
+): CutwrightError {
   const built = finding(REVIEW_PACK_IO_CODE, { message, hint, data });
-  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+  return cause === undefined ? new CutwrightError(built) : new CutwrightError(built, { cause });
 }
 
 /**
@@ -193,7 +193,7 @@ function resolveFrom(baseDirectory: string, value: string): string {
  *
  * @param path - Report asset file path.
  * @returns The validated findings.
- * @throws {CutroomError} CR-E7403 when the report cannot be read or
+ * @throws {CutwrightError} CR-E7403 when the report cannot be read or
  *   parsed as findings.
  */
 async function readFindingsReport(path: string): Promise<Finding[]> {
@@ -266,7 +266,7 @@ async function listStillFileNames(directory: string): Promise<string[]> {
  * @param ctx - Node context with optional wired inputs.
  * @param params - Parsed params naming an optional stills folder.
  * @returns Still sources in copy order.
- * @throws {CutroomError} CR-E7403 when the stills folder is missing or
+ * @throws {CutwrightError} CR-E7403 when the stills folder is missing or
  *   not a directory.
  */
 async function collectStillSources(
@@ -355,7 +355,7 @@ async function packIoStep<T>(
   try {
     return await action();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       throw error;
     }
     throw packError(
@@ -543,7 +543,7 @@ export function createReviewPackNode(): NodeKind<ReviewPackParams, { report: 're
         if (await pathExists(backupDir)) {
           await rename(backupDir, outputDir).catch(() => undefined);
         }
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           throw error;
         }
         throw packError(

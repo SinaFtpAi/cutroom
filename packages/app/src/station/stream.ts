@@ -4,7 +4,7 @@ import {
   StationEventKindSchema,
   StationNameSchema,
   StationStateSchema,
-} from '@cutroom/schema';
+} from '@cutwright/schema';
 import { z } from 'zod';
 
 import type { StationFrameRange } from './types.js';
@@ -14,7 +14,7 @@ import type { StationFrameRange } from './types.js';
  * P10.03): the frozen `StationStreamEvent` union of
  * `packages/server/src/contracts/stations.ts` (P9.08 sends them,
  * P10 shows them), mirrored with zod because the app may import only
- * `@cutroom/schema`. Unknown keys are stripped rather than rejected:
+ * `@cutwright/schema`. Unknown keys are stripped rather than rejected:
  * a newer server adding a field must not silence every event on an
  * older app, while a malformed or unknown event type is dropped
  * whole so the frame state can never be half updated.

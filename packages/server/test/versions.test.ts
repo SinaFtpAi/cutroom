@@ -4,8 +4,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { CutroomError, canonicalJson } from '@cutroom/core';
-import type { Actor } from '@cutroom/schema';
+import { CutwrightError, canonicalJson } from '@cutwright/core';
+import type { Actor } from '@cutwright/schema';
 
 import {
   EDIT_NOT_FOUND_CODE,
@@ -53,19 +53,19 @@ function storySpec(title = 'Minimal story example'): Record<string, unknown> {
  *
  * @param promise - The promise under test.
  * @param expectedCode - Finding code the rejection must carry.
- * @returns The thrown CutroomError.
+ * @returns The thrown CutwrightError.
  */
 async function expectFinding(
   promise: Promise<unknown>,
   expectedCode: string,
-): Promise<CutroomError> {
+): Promise<CutwrightError> {
   try {
     await promise;
   } catch (error) {
-    expect(error).toBeInstanceOf(CutroomError);
-    const cutroomError = error as CutroomError;
-    expect(cutroomError.finding.code).toBe(expectedCode);
-    return cutroomError;
+    expect(error).toBeInstanceOf(CutwrightError);
+    const cutwrightError = error as CutwrightError;
+    expect(cutwrightError.finding.code).toBe(expectedCode);
+    return cutwrightError;
   }
   throw new Error(`expected finding ${expectedCode}`);
 }
@@ -567,7 +567,7 @@ describe('edit versions, diff and undo (P9.13)', () => {
   });
 
   it('refuses unsafe slugs persisted in FileVersionStore data', async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'cutroom-version-store-'));
+    const directory = mkdtempSync(join(tmpdir(), 'cutwright-version-store-'));
     try {
       const formatStore = new FileVersionStore(join(directory, 'formats.json'));
       await expectFinding(

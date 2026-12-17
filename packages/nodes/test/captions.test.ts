@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { CutroomError } from '@cutroom/core';
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { CaptionsParamsSchema, createCaptionsNode } from '../src/captions.js';
@@ -24,7 +24,7 @@ const scratchDirs: string[] = [];
 
 /** Creates one empty scratch folder for node inputs and outputs. */
 function scratchDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'cutroom-captions-node-'));
+  const dir = mkdtempSync(join(tmpdir(), 'cutwright-captions-node-'));
   scratchDirs.push(dir);
   return dir;
 }
@@ -308,8 +308,8 @@ describe('captions node (P3.09)', () => {
     const failure = await createCaptionsNode()
       .execute(ctx)
       .catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(CutroomError);
-    if (failure instanceof CutroomError) {
+    expect(failure).toBeInstanceOf(CutwrightError);
+    if (failure instanceof CutwrightError) {
       expect(failure.finding.code).toBe('CR-E3003');
       expect(failure.finding.data).toMatchObject({
         reason: 'timeline-missing-segments',
@@ -405,7 +405,7 @@ describe('captions node (P3.09)', () => {
     const failure = await createCaptionsNode()
       .execute(ctx)
       .catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(CutroomError);
-    expect((failure as CutroomError).finding.code).toBe('CR-E3003');
+    expect(failure).toBeInstanceOf(CutwrightError);
+    expect((failure as CutwrightError).finding.code).toBe('CR-E3003');
   });
 });

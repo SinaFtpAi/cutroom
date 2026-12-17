@@ -175,17 +175,19 @@ def test_the_windowed_check_does_not_decode_the_gap_between_far_apart_words() ->
 
 def test_the_windowed_check_keeps_the_on_time_and_short_pause_verdicts() -> None:
     on_time = SliceLoader(samples([(2.0, 4.0)]))
-    assert check_word_onsets_in_file(
-        [word("سلام", 2.05, 2.4)], Path("take.wav"), loader=on_time
-    ) == []
+    assert (
+        check_word_onsets_in_file([word("سلام", 2.05, 2.4)], Path("take.wav"), loader=on_time) == []
+    )
 
     short_pause = SliceLoader(samples([(0.0, 1.0), (1.5, 3.0)]))
-    assert check_word_onsets_in_file(
-        [word("سلام", 2.0, 2.3)], Path("take.wav"), loader=short_pause
-    ) == []
+    assert (
+        check_word_onsets_in_file([word("سلام", 2.0, 2.3)], Path("take.wav"), loader=short_pause)
+        == []
+    )
 
     before_onset = SliceLoader(samples([(2.0, 4.0)]))
-    assert check_word_onsets_in_file(
-        [word("سلام", 1.9, 2.4)], Path("take.wav"), loader=before_onset
-    ) == []
+    assert (
+        check_word_onsets_in_file([word("سلام", 1.9, 2.4)], Path("take.wav"), loader=before_onset)
+        == []
+    )
     assert on_time.load_calls == short_pause.load_calls == before_onset.load_calls == 0

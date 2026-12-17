@@ -3,16 +3,16 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
+import type { BridgeResponse, RunBridgeOptions } from '@cutwright/bridge';
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
 import {
-  CutroomError,
+  CutwrightError,
   NodeKindRegistry,
   buildPlan,
   executePlan,
   outputAssetKey,
-} from '@cutroom/core';
-import { parseTakesYaml } from '@cutroom/takes';
+} from '@cutwright/core';
+import { parseTakesYaml } from '@cutwright/takes';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { MatchTakesParams } from '../src/match-takes.js';
@@ -27,7 +27,7 @@ import {
 } from '../src/match-takes.js';
 
 /**
- * The `match-takes` node kind (task P4.01): discovery in `@cutroom/takes`
+ * The `match-takes` node kind (task P4.01): discovery in `@cutwright/takes`
  * plus the Python `score` operation for authority, writing
  * `edit/takes.yaml` in the takepick format. The bridge runner and the
  * audio-level burst measure are injected so these tests exercise the
@@ -44,7 +44,7 @@ const scratchDirs: string[] = [];
  * @returns The folder path.
  */
 function scratchDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'cutroom-match-takes-node-'));
+  const dir = mkdtempSync(join(tmpdir(), 'cutwright-match-takes-node-'));
   scratchDirs.push(dir);
   return dir;
 }
@@ -477,7 +477,7 @@ describe('match-takes node kind (P4.01)', () => {
       measureSpeechBursts: () => Promise.resolve([]),
     });
     const { ctx } = makeContext(happyParams(), { words, audio });
-    await expect(node.execute(ctx)).rejects.toBeInstanceOf(CutroomError);
+    await expect(node.execute(ctx)).rejects.toBeInstanceOf(CutwrightError);
     await expect(node.execute(ctx)).rejects.toMatchObject({
       finding: { code: 'CR-E2001', message: 'The takepick tool failed.' },
     });
@@ -758,7 +758,7 @@ describe('match-takes through executePlan (Codex blockers 1 and 5)', () => {
 });
 
 /**
- * Runs a closure expected to throw a CutroomError and returns its
+ * Runs a closure expected to throw a CutwrightError and returns its
  * finding code, so code assertions stay typed under the strict lint.
  *
  * @param run - The call expected to throw.
@@ -768,7 +768,7 @@ function thrownCode(run: () => unknown): string {
   try {
     run();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error.finding.code;
     }
     throw error;

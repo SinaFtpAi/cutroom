@@ -96,7 +96,7 @@ export interface UploadFileInfo {
  * @returns The storage key.
  */
 export function uploadStorageKey(fingerprint: string): string {
-  return `cutroom.upload.${fingerprint}`;
+  return `cutwright.upload.${fingerprint}`;
 }
 
 /**

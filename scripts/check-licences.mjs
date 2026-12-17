@@ -79,7 +79,7 @@ function normaliseLicenceName(value) {
 
 /**
  * Normalise a package name for the first-party ignore list, where pip names
- * may use underscores where the allowlist uses hyphens (`cutroom_py`).
+ * may use underscores where the allowlist uses hyphens (`cutwright_py`).
  *
  * @param {unknown} value - The package name to normalise.
  * @returns {string} The normalised package name, or '' for non-strings.

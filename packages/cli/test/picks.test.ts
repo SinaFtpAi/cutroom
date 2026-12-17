@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { PicksCommandDeps } from '../src/commands/picks.js';
@@ -33,11 +33,11 @@ import {
 } from './support.js';
 
 /**
- * Tests for `cutroom picks` (task P4.02): `--read` validating the saved
+ * Tests for `cutwright picks` (task P4.02): `--read` validating the saved
  * choices against `takes.yaml`, `--status` reporting the managed server,
  * and `--open` starting it. The proxy duration probe and the managed
  * server spawn are injected fakes here; the real detached spawn through
- * the binary is proven by the Playwright picks test in `@cutroom/takes`
+ * the binary is proven by the Playwright picks test in `@cutwright/takes`
  * and one real-spawn test below.
  */
 
@@ -50,7 +50,7 @@ const tempDirs: string[] = [];
  * @returns The directory path.
  */
 function tempDir(): string {
-  const dir = makeTempDir('cutroom-picks-cli-');
+  const dir = makeTempDir('cutwright-picks-cli-');
   tempDirs.push(dir);
   return dir;
 }
@@ -224,7 +224,7 @@ async function waitForFile(path: string): Promise<void> {
   throw new Error(`timed out waiting for ${path}`);
 }
 
-describe('cutroom picks --read (P4.02)', () => {
+describe('cutwright picks --read (P4.02)', () => {
   it('validates the saved choices and prints the table', async () => {
     const { reelDir } = writeReel(validChoices());
     const { deps } = fakeDeps();
@@ -295,8 +295,8 @@ describe('cutroom picks --read (P4.02)', () => {
     const caught = await servePicksCommand({ path: reelDir }, contextFor(reelDir), deps).catch(
       (error: unknown) => error,
     );
-    expect(caught).toBeInstanceOf(CutroomError);
-    if (caught instanceof CutroomError) {
+    expect(caught).toBeInstanceOf(CutwrightError);
+    if (caught instanceof CutwrightError) {
       expect(caught.finding.code).toBe('CR-E3701');
       expect(caught.finding.message).toContain('transcript');
       expect(caught.finding.hint).toContain('Regenerate the transcript');
@@ -312,7 +312,7 @@ describe('cutroom picks --read (P4.02)', () => {
   });
 });
 
-describe('cutroom picks --status and --open (P4.02)', () => {
+describe('cutwright picks --status and --open (P4.02)', () => {
   it('reports not running before any server starts', async () => {
     const { reelDir } = writeReel();
     const { deps } = fakeDeps();
@@ -332,7 +332,7 @@ describe('cutroom picks --status and --open (P4.02)', () => {
 
   it('reuses a running server instead of spawning a second one', async () => {
     const { reelDir } = writeReel(validChoices());
-    const statePath = join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE);
+    const statePath = join(reelDir, '.cutwright', PICKS_SERVER_STATE_FILE);
     writeTextFile(
       statePath,
       JSON.stringify({
@@ -356,7 +356,7 @@ describe('cutroom picks --status and --open (P4.02)', () => {
     const { reelDir } = writeReel(validChoices());
     const staleHash = 'b'.repeat(64);
     writeTextFile(
-      join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE),
+      join(reelDir, '.cutwright', PICKS_SERVER_STATE_FILE),
       JSON.stringify({
         pid: process.pid,
         port: 18768,
@@ -385,7 +385,7 @@ describe('cutroom picks --status and --open (P4.02)', () => {
   it('does not reuse or stop a recorded pid whose server does not answer', async () => {
     const { reelDir } = writeReel(validChoices());
     writeTextFile(
-      join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE),
+      join(reelDir, '.cutwright', PICKS_SERVER_STATE_FILE),
       JSON.stringify({
         pid: process.pid,
         port: 18768,
@@ -422,7 +422,7 @@ describe('cutroom picks --status and --open (P4.02)', () => {
       takesHash: hashTakesDocumentText(TAKES_YAML),
     };
     writeTextFile(
-      join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE),
+      join(reelDir, '.cutwright', PICKS_SERVER_STATE_FILE),
       JSON.stringify({ ...readyState, starting: true }),
     );
     // The child finishes rendering shortly after the second --open
@@ -453,7 +453,7 @@ describe('cutroom picks --status and --open (P4.02)', () => {
   it('reports a still-starting server as starting, not as not running', async () => {
     const { reelDir } = writeReel();
     writeTextFile(
-      join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE),
+      join(reelDir, '.cutwright', PICKS_SERVER_STATE_FILE),
       JSON.stringify({
         pid: process.pid,
         port: 18768,
@@ -527,7 +527,7 @@ describe('cutroom picks --status and --open (P4.02)', () => {
       choicesPath: join(reelDir, 'edit', 'choices.json'),
       instanceId: 'owner-instance',
     });
-    const statePath = join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE);
+    const statePath = join(reelDir, '.cutwright', PICKS_SERVER_STATE_FILE);
     // A cleanup naming a different instance (recycled pid) must not
     // delete the current owner's record; only its own instance may.
     await removePicksServerState(reelDir, process.pid, 'other-instance');
@@ -607,8 +607,8 @@ describe('cutroom picks --status and --open (P4.02)', () => {
       signal: controller.signal,
       isProcessAlive: () => true,
     }).catch((error: unknown) => error);
-    expect(blocked).toBeInstanceOf(CutroomError);
-    if (blocked instanceof CutroomError) {
+    expect(blocked).toBeInstanceOf(CutwrightError);
+    if (blocked instanceof CutwrightError) {
       expect(blocked.finding.code).toBe('CR-E8004');
     }
     await first.release();
@@ -623,7 +623,7 @@ describe('cutroom picks --status and --open (P4.02)', () => {
     const { deps } = fakeDeps({
       probeDurationSeconds: () =>
         Promise.reject(
-          new CutroomError(finding('CR-E3002', { message: 'Could not probe the proxy.' })),
+          new CutwrightError(finding('CR-E3002', { message: 'Could not probe the proxy.' })),
         ),
     });
     const outcome = await picksCommand({ path: reelDir, read: true }, contextFor(reelDir), deps);
@@ -638,11 +638,11 @@ describe('cutroom picks --status and --open (P4.02)', () => {
   });
 });
 
-describe('cutroom picks managed server, real spawn (P4.02)', () => {
+describe('cutwright picks managed server, real spawn (P4.02)', () => {
   it('reports a stale state file as not running', async () => {
     const { reelDir } = writeReel();
     writeTextFile(
-      join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE),
+      join(reelDir, '.cutwright', PICKS_SERVER_STATE_FILE),
       JSON.stringify({
         pid: 999_999,
         port: 18768,
@@ -662,7 +662,7 @@ describe('cutroom picks managed server, real spawn (P4.02)', () => {
 
   it('waits while a slow-starting child renders, and fails with the log hint when it dies', async () => {
     const { reelDir } = writeReel();
-    const logPath = join(reelDir, '.cutroom', 'picks-server.log');
+    const logPath = join(reelDir, '.cutwright', 'picks-server.log');
     const baseState = {
       pid: 424242,
       port: 18768,
@@ -704,8 +704,8 @@ describe('cutroom picks managed server, real spawn (P4.02)', () => {
       isChildAlive: () => alive,
       pollIntervalMs: 10,
     }).catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(CutroomError);
-    if (failure instanceof CutroomError) {
+    expect(failure).toBeInstanceOf(CutwrightError);
+    if (failure instanceof CutwrightError) {
       expect(failure.finding.code).toBe('CR-E2001');
       expect(failure.finding.hint).toContain(logPath);
     }
@@ -723,7 +723,7 @@ describe('cutroom picks managed server, real spawn (P4.02)', () => {
       { ...contextFor(reelDir), signal: controller.signal },
       deps,
     );
-    const statePath = join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE);
+    const statePath = join(reelDir, '.cutwright', PICKS_SERVER_STATE_FILE);
     await waitForFile(statePath);
     // The starting state lands before rendering; wait for the ready one.
     while (readPicksServerState(reelDir)?.starting === true) {
@@ -781,8 +781,8 @@ describe('cutroom picks managed server, real spawn (P4.02)', () => {
     const caught = await servePicksCommand({ path: reelDir }, contextFor(reelDir), deps).catch(
       (error: unknown) => error,
     );
-    expect(caught).toBeInstanceOf(CutroomError);
-    if (caught instanceof CutroomError) {
+    expect(caught).toBeInstanceOf(CutwrightError);
+    if (caught instanceof CutwrightError) {
       expect(caught.finding.code).toBe('CR-E8004');
       expect(caught.finding.message).toContain('manifest.json');
     }
@@ -811,7 +811,7 @@ describe('cutroom picks managed server, real spawn (P4.02)', () => {
     );
     let secondOutcome: Promise<Awaited<ReturnType<typeof picksCommand>>> | undefined;
     try {
-      const statePath = join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE);
+      const statePath = join(reelDir, '.cutwright', PICKS_SERVER_STATE_FILE);
       // The probe is still blocked: the starting state must already be
       // on disk, or a second --open would read "absent" and spawn a
       // duplicate rendering the same clips on the same port.
@@ -849,13 +849,13 @@ describe('cutroom picks managed server, real spawn (P4.02)', () => {
 
   it('wraps a picks server log setup failure in CR-E8004', async () => {
     const { reelDir } = writeReel();
-    writeFileSync(join(reelDir, '.cutroom'), 'a file, not a folder');
+    writeFileSync(join(reelDir, '.cutwright'), 'a file, not a folder');
     const caught = await spawnManagedPicksServer({
       takesPath: join(reelDir, 'edit', 'takes.yaml'),
       reelDir,
     }).catch((error: unknown) => error);
-    expect(caught).toBeInstanceOf(CutroomError);
-    if (caught instanceof CutroomError) {
+    expect(caught).toBeInstanceOf(CutwrightError);
+    if (caught instanceof CutwrightError) {
       expect(caught.finding.code).toBe('CR-E8004');
       expect(caught.finding.message).toContain('picks-server.log');
     }
@@ -870,14 +870,14 @@ describe('cutroom picks managed server, real spawn (P4.02)', () => {
       takesPath: join(reelDir, 'edit', 'takes.yaml'),
       choicesPath: join(reelDir, 'edit', 'choices.json'),
     });
-    const stateDir = join(reelDir, '.cutroom');
+    const stateDir = join(reelDir, '.cutwright');
     chmodSync(stateDir, 0o500);
     try {
       const caught = await removePicksServerState(reelDir, process.pid).catch(
         (error: unknown) => error,
       );
-      expect(caught).toBeInstanceOf(CutroomError);
-      if (caught instanceof CutroomError) {
+      expect(caught).toBeInstanceOf(CutwrightError);
+      if (caught instanceof CutwrightError) {
         expect(caught.finding.code).toBe('CR-E8004');
         expect(caught.finding.message).toContain(PICKS_SERVER_STATE_FILE);
       }
@@ -892,12 +892,12 @@ describe('cutroom picks managed server, real spawn (P4.02)', () => {
       { takesPath: join(reelDir, 'edit', 'takes.yaml'), reelDir },
       { binPath: join(reelDir, 'no-such-bin') },
     ).catch((error: unknown) => error);
-    expect(caught).toBeInstanceOf(CutroomError);
-    if (caught instanceof CutroomError) {
+    expect(caught).toBeInstanceOf(CutwrightError);
+    if (caught instanceof CutwrightError) {
       expect(caught.finding.code).toBe('CR-E2001');
       expect(caught.finding.hint).toContain('picks-server.log');
     }
-    const logPath = join(reelDir, '.cutroom', 'picks-server.log');
+    const logPath = join(reelDir, '.cutwright', 'picks-server.log');
     expect(readFileSync(logPath, 'utf8')).toContain('could not spawn');
   });
 
@@ -915,8 +915,8 @@ describe('cutroom picks managed server, real spawn (P4.02)', () => {
     const caught = await servePicksCommand({ path: reelDir }, contextFor(reelDir), deps).catch(
       (error: unknown) => error,
     );
-    expect(caught).toBeInstanceOf(CutroomError);
-    if (caught instanceof CutroomError) {
+    expect(caught).toBeInstanceOf(CutwrightError);
+    if (caught instanceof CutwrightError) {
       expect(caught.finding.code).toBe('CR-E3701');
       expect(caught.finding.message).toContain('4K');
     }
@@ -954,7 +954,7 @@ describe('cutroom picks managed server, real spawn (P4.02)', () => {
       deps,
     );
     try {
-      const statePath = join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE);
+      const statePath = join(reelDir, '.cutwright', PICKS_SERVER_STATE_FILE);
       await waitForFile(statePath);
       while (readPicksServerState(reelDir)?.starting === true) {
         await new Promise<void>((resolvePromise) => {
@@ -988,23 +988,23 @@ describe('cutroom picks managed server, real spawn (P4.02)', () => {
         process.kill(state.pid, 'SIGTERM');
       }
     }
-    await waitForFile(join(reelDir, '.cutroom', 'picks-server.log')).catch(() => undefined);
+    await waitForFile(join(reelDir, '.cutwright', 'picks-server.log')).catch(() => undefined);
     const deadlineMs = Date.now() + 10_000;
     while (
       Date.now() < deadlineMs &&
-      existsSync(join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE))
+      existsSync(join(reelDir, '.cutwright', PICKS_SERVER_STATE_FILE))
     ) {
       await new Promise<void>((resolvePromise) => {
         setTimeout(resolvePromise, 50);
       });
     }
-    expect(existsSync(join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE))).toBe(false);
+    expect(existsSync(join(reelDir, '.cutwright', PICKS_SERVER_STATE_FILE))).toBe(false);
     // The real spawn renders under the shared heavy lock, which a
     // parallel real-world test may legitimately hold for a while.
   }, 60_000);
 });
 
-describe('cutroom picks through runCli (P4.02)', () => {
+describe('cutwright picks through runCli (P4.02)', () => {
   it('prints a JSON envelope for --status on a reel without takes', async () => {
     const dir = tempDir();
     const capture = captureCli({ cwd: dir });
@@ -1018,7 +1018,7 @@ describe('cutroom picks through runCli (P4.02)', () => {
 
   it('writes and reads back the server state file', () => {
     const { reelDir } = writeReel();
-    const statePath = join(reelDir, '.cutroom', PICKS_SERVER_STATE_FILE);
+    const statePath = join(reelDir, '.cutwright', PICKS_SERVER_STATE_FILE);
     expect(readPicksServerState(reelDir)).toBeUndefined();
     writeTextFile(
       statePath,
@@ -1049,7 +1049,7 @@ describe('cutroom picks through runCli (P4.02)', () => {
       writeTextFile(statePath, JSON.stringify(invalid));
       expect(readPicksServerState(reelDir)).toBeUndefined();
     }
-    expect(pathExists(join(reelDir, '.cutroom', 'picks-server.json'))).toBe(true);
+    expect(pathExists(join(reelDir, '.cutwright', 'picks-server.json'))).toBe(true);
     expect(existsSync(join(reelDir, 'edit', 'choices.json'))).toBe(false);
     expect(readFileSync(statePath, 'utf8')).toContain('18768');
   });

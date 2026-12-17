@@ -35,7 +35,7 @@ function flagNamed(command: CliCommand, flagName: string) {
   return flag;
 }
 
-describe('@cutroom/cli command data (architecture section 7)', () => {
+describe('@cutwright/cli command data (architecture section 7)', () => {
   it('lists every frozen command name, including leaf subcommands', () => {
     const names = COMMANDS.map((command) => command.name);
     const expected = [

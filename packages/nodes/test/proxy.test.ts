@@ -4,9 +4,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { CutroomError, toFrame } from '@cutroom/core';
-import type { MediaProbe } from '@cutroom/media';
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
+import { CutwrightError, toFrame } from '@cutwright/core';
+import type { MediaProbe } from '@cutwright/media';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -163,14 +163,14 @@ function fileAsset(path: string): Asset {
 /**
  * Runs a builder expected to throw and returns the thrown error.
  *
- * @param run - Call expected to throw a `CutroomError`.
+ * @param run - Call expected to throw a `CutwrightError`.
  * @returns The thrown error.
  */
-function thrownError(run: () => unknown): CutroomError {
+function thrownError(run: () => unknown): CutwrightError {
   try {
     run();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error;
     }
     throw error;
@@ -181,7 +181,7 @@ function thrownError(run: () => unknown): CutroomError {
 /**
  * Runs a builder expected to throw and returns its finding code.
  *
- * @param run - Builder call expected to throw a `CutroomError`.
+ * @param run - Builder call expected to throw a `CutwrightError`.
  * @returns The finding code on the thrown error.
  */
 function thrownFindingCode(run: () => unknown): string {
@@ -240,7 +240,7 @@ function makeContext(
   params: ProxyParams,
   inputs: Record<string, Asset>,
 ): { ctx: NodeContext<ProxyParams>; findings: Finding[]; tmpDir: string; outDir: string } {
-  const root = mkdtempSync(join(tmpdir(), 'cutroom-proxy-ctx-'));
+  const root = mkdtempSync(join(tmpdir(), 'cutwright-proxy-ctx-'));
   const tmpDir = join(root, 'tmp');
   const outDir = join(root, 'out');
   mkdirSync(tmpDir, { recursive: true });
@@ -268,7 +268,7 @@ function makeContext(
 }
 
 beforeAll(() => {
-  scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-proxy-'));
+  scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-proxy-'));
   wideClip = join(scratchDir, 'wide.mp4');
   generateClip(
     [

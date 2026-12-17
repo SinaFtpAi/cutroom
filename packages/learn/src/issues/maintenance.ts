@@ -98,7 +98,7 @@ export async function buildWeeklyAuditReminder(
   const createdAt = now.toISOString();
   const text =
     `Weekly issue audit: ${String(report.openCount)} open, ` +
-    `${String(report.regressedCount)} regressed. Run cutroom issues audit.`;
+    `${String(report.regressedCount)} regressed. Run cutwright issues audit.`;
   const notifications: IssueNotification[] = uniqueOwners.map((userId) => ({
     userId,
     kind: 'issues.audit',

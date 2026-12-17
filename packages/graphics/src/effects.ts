@@ -1,6 +1,6 @@
-import { finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import type { BlockManifest, Cue } from '@cutroom/schema';
+import { finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import type { BlockManifest, Cue } from '@cutwright/schema';
 
 import { findEffectComponentManifest, validateCueEffects } from './cues.js';
 import { compositionIdOf } from './generator.js';

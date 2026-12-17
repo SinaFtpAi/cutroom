@@ -1,7 +1,7 @@
 import { configDefaults, defineConfig } from 'vitest/config';
 
 /**
- * Vitest config for `@cutroom/render`.
+ * Vitest config for `@cutwright/render`.
  *
  * Coverage floors from `plan/testing.md` section 1 are enforced only
  * when `COVERAGE_ENFORCE=1` (from P1; `scripts/ci.sh` reads and passes
@@ -13,7 +13,7 @@ const enforceCoverage = process.env.COVERAGE_ENFORCE === '1';
 
 export default defineConfig({
   test: {
-    name: '@cutroom/render',
+    name: '@cutwright/render',
     include: ['test/**/*.test.ts'],
     exclude: [...configDefaults.exclude, '**/*.real.test.ts'],
     // Keep at most 2 concurrent test files so parallel HyperFrames/Chromium

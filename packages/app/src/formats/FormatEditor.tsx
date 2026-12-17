@@ -1,4 +1,4 @@
-import { STATION_NAMES } from '@cutroom/schema';
+import { STATION_NAMES } from '@cutwright/schema';
 
 import { translate } from '../i18n/messages.js';
 import type { AppLanguage } from '../i18n/messages.js';

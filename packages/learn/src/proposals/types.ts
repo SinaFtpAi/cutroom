@@ -6,11 +6,11 @@ import type {
 
 /**
  * Learning-pass and proposal value types (P13.05; `plan/architecture.md`
- * section 11 `proposals`, `plan/factory.md` section 6). `@cutroom/learn`
+ * section 11 `proposals`, `plan/factory.md` section 6). `@cutwright/learn`
  * has no workspace dependencies, so the rows it reads and writes are
  * declared here in camelCase, matching the database columns and the
  * other P13 learn types, and the station, topic and issue-report
- * vocabularies mirror the frozen `@cutroom/schema` lists locally.
+ * vocabularies mirror the frozen `@cutwright/schema` lists locally.
  */
 
 /**

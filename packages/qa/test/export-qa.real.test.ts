@@ -15,8 +15,8 @@ import { checkExportQa } from '../src/export-qa.js';
  * its case like the other `@real` suites.
  */
 
-/** Fixtures root: `$CUTROOM_FIXTURES`, defaulting to the studio checkout. */
-const fixturesRoot = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+/** Fixtures root: `$CUTWRIGHT_FIXTURES`, defaulting to the studio checkout. */
+const fixturesRoot = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 
 /** Studio checkout holding the original Python export QA tool. */
 const studioRoot = process.env.STUDIO ?? fixturesRoot;

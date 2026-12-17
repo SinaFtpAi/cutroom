@@ -1,4 +1,4 @@
-import type { AgentRole } from '@cutroom/core';
+import type { AgentRole } from '@cutwright/core';
 
 /**
  * Agent-job pauses for the scheduler (P12.04, F-121): when a role's
@@ -8,8 +8,8 @@ import type { AgentRole } from '@cutroom/core';
  * paused ladder cannot stall work a person is waiting to watch.
  *
  * This module defines the server's own structural view of the pause the
- * agents package decides (`@cutroom/agents` ladder and budget). The
- * server package does not depend on `@cutroom/agents` yet, so the reason
+ * agents package decides (`@cutwright/agents` ladder and budget). The
+ * server package does not depend on `@cutwright/agents` yet, so the reason
  * strings mirror its `AgentPauseReason` and the wiring caller maps one
  * to the other; the shapes stay assignable on purpose.
  */
@@ -21,7 +21,7 @@ import type { AgentRole } from '@cutroom/core';
 export type JobPoolKind = 'heavy' | 'render' | 'light' | 'agent';
 
 /**
- * Why an agent job may not start now, mirroring `@cutroom/agents`
+ * Why an agent job may not start now, mirroring `@cutwright/agents`
  * `AgentPauseReason`: a fully exhausted ladder, or a run budget (per
  * edit, or per day across the instance).
  */

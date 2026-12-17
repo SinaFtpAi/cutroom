@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 import { createSpawnRunner } from './runner.js';
 import type { EditScope } from './scope.js';
@@ -8,7 +8,7 @@ import { editFolderFinding, parseStationScope } from './scope.js';
 import { startStdioServer } from './server.js';
 import type { McpServerOptions } from './server.js';
 
-/** Arguments `cutroom mcp` passes to the server entry. */
+/** Arguments `cutwright mcp` passes to the server entry. */
 export interface McpArgs {
   /** Edit folder the server is scoped to, as given on the command line. */
   edit?: string;
@@ -23,14 +23,14 @@ export interface McpArgs {
  *
  * @param argv - Arguments after the entry script.
  * @returns The two optional scope values.
- * @throws CutroomError with `CR-E8001` for an unknown flag or missing value.
+ * @throws CutwrightError with `CR-E8001` for an unknown flag or missing value.
  */
 export function parseMcpArgs(argv: readonly string[]): McpArgs {
   const args: McpArgs = {};
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (token !== '--edit' && token !== '--scope') {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding('CR-E8001', {
           message: `Unknown mcp server argument '${token ?? ''}'.`,
           hint: 'Pass --edit <path> and --scope <station>, or neither.',
@@ -40,7 +40,7 @@ export function parseMcpArgs(argv: readonly string[]): McpArgs {
     }
     const value = argv[index + 1];
     if (value === undefined || value.startsWith('-')) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding('CR-E8001', {
           message: `${token} needs a value.`,
           hint:
@@ -69,7 +69,7 @@ export function parseMcpArgs(argv: readonly string[]): McpArgs {
  * @param args - Parsed server arguments.
  * @param cwd - Folder relative paths resolve against.
  * @returns The scope; empty when neither flag was given.
- * @throws CutroomError with `CR-E8001` for a `--scope` without `--edit`,
+ * @throws CutwrightError with `CR-E8001` for a `--scope` without `--edit`,
  *   and with the edit or station refusal when either one is not valid.
  */
 export function scopeFromArgs(args: McpArgs, cwd: string): EditScope {
@@ -77,7 +77,7 @@ export function scopeFromArgs(args: McpArgs, cwd: string): EditScope {
     // A station only means anything inside one edit: without --edit the
     // station file list has no folder to bind to, so refuse at entry
     // instead of starting a server whose --scope changes nothing.
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E8001', {
         message: 'The --scope flag needs --edit <path> as well.',
         hint: 'Pass the edit folder that holds edit.yaml together with --scope <station>, or neither flag.',
@@ -90,7 +90,7 @@ export function scopeFromArgs(args: McpArgs, cwd: string): EditScope {
     const editDir = resolve(cwd, args.edit);
     const refusal = editFolderFinding(editDir);
     if (refusal !== undefined) {
-      throw new CutroomError(refusal);
+      throw new CutwrightError(refusal);
     }
     scope.editDir = editDir;
   }
@@ -123,7 +123,7 @@ export async function runMcpServer(
     ((text: string): void => {
       process.stderr.write(text);
     });
-  const reportRefusal = (error: CutroomError): number => {
+  const reportRefusal = (error: CutwrightError): number => {
     const { code, message, hint } = error.finding;
     writeErr(`${code}: ${message} ${hint}\n`);
     // A malformed flag or station is a usage error (frozen exit code 2);
@@ -134,7 +134,7 @@ export async function runMcpServer(
   try {
     scope = scopeFromArgs(parseMcpArgs(argv), options.cwd);
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return reportRefusal(error);
     }
     throw error;
@@ -147,7 +147,7 @@ export async function runMcpServer(
       runner: createSpawnRunner({ repoRoot: options.repoRoot }),
     });
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return reportRefusal(error);
     }
     throw error;

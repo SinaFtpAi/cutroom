@@ -179,7 +179,7 @@ export function captionLineToHtml(text: string, highlights: readonly HighlightSp
  *
  * @param lines - Caption lines with their phrase highlights.
  * @returns The lines as an HTML container element.
- * @throws {CutroomError} CR-E1001 when a highlight phrase is empty or absent.
+ * @throws {CutwrightError} CR-E1001 when a highlight phrase is empty or absent.
  */
 export function captionLinesToHtml(lines: readonly CaptionLine[]): string {
   const rendered = lines.map((line) => {

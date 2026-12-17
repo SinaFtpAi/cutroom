@@ -14,7 +14,7 @@ const tempDirs: string[] = [];
  * @returns The folder path.
  */
 function makeReel(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'cutroom-migrate-'));
+  const dir = mkdtempSync(join(tmpdir(), 'cutwright-migrate-'));
   tempDirs.push(dir);
   mkdirSync(join(dir, 'edit'), { recursive: true });
   return dir;

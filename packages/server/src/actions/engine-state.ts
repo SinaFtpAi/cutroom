@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
-import { CutroomError } from '@cutroom/core';
-import { ProjectRoleSchema } from '@cutroom/schema';
+import { CutwrightError } from '@cutwright/core';
+import { ProjectRoleSchema } from '@cutwright/schema';
 import { z } from 'zod';
 
 import { ACTION_EXECUTION_CODE } from './codes.js';
@@ -190,7 +190,7 @@ export function contextFor(
 }
 
 /**
- * Normalises a thrown handler or runner error into a `CutroomError`
+ * Normalises a thrown handler or runner error into a `CutwrightError`
  * carrying its code and message for the persisted failed result.
  *
  * @param error - Whatever the handler or runner threw.
@@ -200,8 +200,8 @@ export function contextFor(
 export function failureOf(
   error: unknown,
   action: string,
-): { error: CutroomError; result: Record<string, unknown> } {
-  if (error instanceof CutroomError) {
+): { error: CutwrightError; result: Record<string, unknown> } {
+  if (error instanceof CutwrightError) {
     return {
       error,
       result: { code: error.finding.code, message: error.finding.message },

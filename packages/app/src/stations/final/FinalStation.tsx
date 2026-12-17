@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Note } from '@cutroom/schema';
+import type { Note } from '@cutwright/schema';
 
 import { formatNumber } from '../../i18n/messages.js';
 import type { AppLanguage } from '../../i18n/messages.js';

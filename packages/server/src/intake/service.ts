@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
-import { CutroomError, finding } from '@cutroom/core';
-import type { Finding, Location } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Finding, Location } from '@cutwright/core';
 
 import type {
   CompletedUpload,
@@ -29,8 +29,8 @@ export const INTAKE_REFUSED_CODE = 'CR-E9505';
  * @param data - Structured details for the envelope.
  * @returns The error to throw at the service boundary.
  */
-function intakeRefused(message: string, data: Record<string, unknown>): CutroomError {
-  return new CutroomError(finding(INTAKE_REFUSED_CODE, { message, data }));
+function intakeRefused(message: string, data: Record<string, unknown>): CutwrightError {
+  return new CutwrightError(finding(INTAKE_REFUSED_CODE, { message, data }));
 }
 
 /**
@@ -75,7 +75,7 @@ function formatLocation(location: Location): string {
  *
  * @param workerFinding - The finding as the worker reported it.
  * @returns The registry-checked finding, with the worker's own text.
- * @throws {CutroomError} `CR-E0002` when the code is not registered.
+ * @throws {CutwrightError} `CR-E0002` when the code is not registered.
  */
 function checkedFinding(workerFinding: Finding): Finding {
   return finding(workerFinding.code, {
@@ -113,7 +113,7 @@ export class IntakeService {
    *
    * @param upload - The upload record that just became complete.
    * @returns The queued jobs, in ingest, proxy, transcribe order.
-   * @throws {CutroomError} `CR-E9505` when the upload is not complete or
+   * @throws {CutwrightError} `CR-E9505` when the upload is not complete or
    *   the edit has no readable plan.
    */
   async completeUpload(upload: CompletedUpload): Promise<IntakeQueued> {
@@ -153,7 +153,7 @@ export class IntakeService {
    *
    * @param upload - The completed upload whose intake to resume.
    * @returns The queued jobs, in ingest, proxy, transcribe order.
-   * @throws {CutroomError} `CR-E9505` when the upload is not complete or
+   * @throws {CutwrightError} `CR-E9505` when the upload is not complete or
    *   the edit has no readable plan.
    */
   async resumeIntake(upload: CompletedUpload): Promise<IntakeQueued> {
@@ -172,7 +172,7 @@ export class IntakeService {
    *
    * @param job - The job the worker reports failed.
    * @param failure - Scheduler outcome and finding from the worker.
-   * @throws {CutroomError} `CR-E0002` when the finding code is not
+   * @throws {CutwrightError} `CR-E0002` when the finding code is not
    *   registered; nothing is recorded in that case.
    */
   async jobFailed(job: IntakeJob, failure: IntakeJobFailure): Promise<void> {

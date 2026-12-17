@@ -104,9 +104,14 @@ def _probe_duration(path: Path) -> float | None:
     try:
         result = subprocess.run(
             [
-                "ffprobe", "-v", "error",
-                "-show_entries", "format=duration",
-                "-of", "json", str(path),
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "json",
+                str(path),
             ],
             capture_output=True,
             text=True,
@@ -216,9 +221,7 @@ def scan_roots(roots: list[Path]) -> tuple[list[IndexedAsset], list[dict[str, st
                 else _probe_duration(candidate)
             )
             raw_tags = rights.get("tags", [])
-            tags = (
-                tuple(str(tag) for tag in raw_tags) if isinstance(raw_tags, list) else ()
-            )
+            tags = tuple(str(tag) for tag in raw_tags) if isinstance(raw_tags, list) else ()
             assets.append(
                 IndexedAsset(
                     path=candidate.resolve(),

@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
-import { pullEdit } from '@cutroom/server';
+import { CutwrightError } from '@cutwright/core';
+import { pullEdit } from '@cutwright/server';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { versionServiceForCli } from './export.js';
@@ -18,9 +18,9 @@ export interface PullArgs {
 }
 
 /**
- * `cutroom pull <edit-id> [dir]`: writes one edit and its format into a
+ * `cutwright pull <edit-id> [dir]`: writes one edit and its format into a
  * standalone folder in the `spec.md` section 1.1 layout, recording the
- * pulled version in `.cutroom/pull.json` so a later push can detect a
+ * pulled version in `.cutwright/pull.json` so a later push can detect a
  * stale base. Media never lands in the folder.
  *
  * @param args - Edit id and optional destination folder.
@@ -51,7 +51,7 @@ export async function pullCommand(
       ],
     };
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { command, findings: [error.finding] };
     }
     throw error;

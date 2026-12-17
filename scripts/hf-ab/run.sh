@@ -28,11 +28,11 @@
 # Usage: bash scripts/hf-ab/run.sh | tee hf-ab-results.txt
 # Environment overrides: HF_AB_STAGE_SRC, HF_AB_SCRATCH, HF_AB_BASELINE,
 # HF_AB_CANDIDATE, HF_AB_FALLBACK_CANDIDATE, HF_AB_FRAMES, HF_AB_KEEP=1
-# (keep the scratch tree for inspection; default cleans /tmp/cutroom-hf-ab).
+# (keep the scratch tree for inspection; default cleans /tmp/cutwright-hf-ab).
 set -euo pipefail
 
 STAGE_SRC="${HF_AB_STAGE_SRC:-/path/to/reel-stage}"
-SCRATCH="${HF_AB_SCRATCH:-/tmp/cutroom-hf-ab}"
+SCRATCH="${HF_AB_SCRATCH:-/tmp/cutwright-hf-ab}"
 BASELINE_VERSION="${HF_AB_BASELINE:-0.8.93}"
 CANDIDATE_VERSION="${HF_AB_CANDIDATE:-0.10.27}"
 FALLBACK_CANDIDATE="${HF_AB_FALLBACK_CANDIDATE:-0.10.29}"
@@ -61,9 +61,9 @@ log() {
 # Guard: never rm -rf an arbitrary path. The scratch dir must live under
 # /tmp and be recognisable as this benchmark's tree.
 case "$SCRATCH" in
-  /tmp/cutroom-hf-ab|/tmp/cutroom-hf-ab/*) ;;
+  /tmp/cutwright-hf-ab|/tmp/cutwright-hf-ab/*) ;;
   *)
-    echo "hf-ab: refusing scratch dir outside /tmp/cutroom-hf-ab: $SCRATCH" >&2
+    echo "hf-ab: refusing scratch dir outside /tmp/cutwright-hf-ab: $SCRATCH" >&2
     exit 2
     ;;
 esac

@@ -1,5 +1,5 @@
-import { cacheKey, frameRangeDigest } from '@cutroom/core';
-import type { Rate } from '@cutroom/core';
+import { cacheKey, frameRangeDigest } from '@cutwright/core';
+import type { Rate } from '@cutwright/core';
 
 import { malformedTimelineError } from './errors.js';
 import type { ChunkEncodeSettings } from './encode.js';
@@ -50,7 +50,7 @@ export interface ChunkToolVersions {
  *   timeline order, from frame 0 of the whole timeline.
  * @param range - Chunk whose slice is digested.
  * @returns Lowercase hex SHA-256 of the range's frame hashes.
- * @throws {CutroomError} CR-E4102 when the range is negative or empty;
+ * @throws {CutwrightError} CR-E4102 when the range is negative or empty;
  *   CR-E4504 when the layer has fewer hashes than the range end, or a
  *   hash is not a 64 character lowercase hex SHA-256.
  */
@@ -105,7 +105,7 @@ export interface ChunkCacheKeyOptions {
  *
  * @param options - Profile, range, encode settings, rate, layers and tools.
  * @returns Lowercase hex SHA-256 chunk cache key.
- * @throws {CutroomError} CR-E4102 when the range is empty or negative or
+ * @throws {CutwrightError} CR-E4102 when the range is empty or negative or
  *   no layer is given; CR-E4504 when a layer is missing frames for the
  *   range or a frame hash is malformed.
  */

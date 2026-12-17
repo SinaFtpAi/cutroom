@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 
-import { runBridgeNode } from '@cutroom/bridge';
-import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
+import { runBridgeNode } from '@cutwright/bridge';
+import type { Asset, NodeContext, NodeKind } from '@cutwright/core';
 import { z } from 'zod';
 
 import type { BridgeRunner } from './internal/bridge-helpers.js';

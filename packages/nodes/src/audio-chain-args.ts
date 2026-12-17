@@ -1,5 +1,5 @@
-import { frameToSeconds, toFrame } from '@cutroom/core';
-import type { Frame, Rate } from '@cutroom/core';
+import { frameToSeconds, toFrame } from '@cutwright/core';
+import type { Frame, Rate } from '@cutwright/core';
 import {
   afade,
   alimiter,
@@ -10,8 +10,8 @@ import {
   highpass,
   loudnormApply,
   loudnormMeasure,
-} from '@cutroom/media';
-import type { MediaProbe } from '@cutroom/media';
+} from '@cutwright/media';
+import type { MediaProbe } from '@cutwright/media';
 import { DURATION_DECIMALS } from './internal/media-helpers.js';
 
 import type {
@@ -33,7 +33,7 @@ import { audioChainFailure } from './audio-chain-types.js';
  * @param frameCount - Exact input frame count.
  * @param frameRate - Timeline frame rate for the fade-fit check.
  * @returns The shots in tiling order.
- * @throws {CutroomError} CR-E3101 for a zero frame count; CR-E3003 for
+ * @throws {CutwrightError} CR-E3101 for a zero frame count; CR-E3003 for
  *   a gap, an overlap, a reversed span or over-long fades.
  */
 export function resolveShots(
@@ -223,7 +223,7 @@ export function loudnormTarget(params: AudioChainParams): {
  *
  * @param options - Input, params and probed frame count.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} CR-E3101 for a zero frame count; CR-E3003 for
+ * @throws {CutwrightError} CR-E3101 for a zero frame count; CR-E3003 for
  *   shots that do not tile the input, over-long fades, or a loudness
  *   target outside ffmpeg's ranges (from the loudnorm builder).
  */
@@ -263,7 +263,7 @@ export function buildAudioChainMeasureArgs(options: BuildAudioChainMeasureArgsOp
  *
  * @param options - Input, output, params, probed streams and measurement.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} CR-E3101 for a zero frame count; CR-E3003 for
+ * @throws {CutwrightError} CR-E3101 for a zero frame count; CR-E3003 for
  *   shots that do not tile the input, over-long fades, or a measurement
  *   outside ffmpeg's ranges (from the loudnorm builder).
  */
@@ -337,7 +337,7 @@ export interface AssertAudioChainOutputOptions {
  * disagree, so tests drive this guard directly.
  *
  * @param options - Output, source, expectation and the probed output.
- * @throws {CutroomError} CR-E3101 when frames or audio disagree.
+ * @throws {CutwrightError} CR-E3101 when frames or audio disagree.
  */
 export function assertAudioChainOutput(options: AssertAudioChainOutputOptions): void {
   if (options.outputProbe.video !== null) {

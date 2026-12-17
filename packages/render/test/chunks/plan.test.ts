@@ -1,4 +1,4 @@
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 
 import { planRenderChunks } from '../../src/chunks/plan.js';
@@ -87,12 +87,12 @@ describe('planRenderChunks', () => {
   });
 
   it('rejects a non-positive frame count or a malformed rate', () => {
-    expect(() => planRenderChunks({ frameCount: 0, frameRate: RATE_30 })).toThrow(CutroomError);
+    expect(() => planRenderChunks({ frameCount: 0, frameRate: RATE_30 })).toThrow(CutwrightError);
     expect(() => planRenderChunks({ frameCount: 10, frameRate: { num: 0, den: 1 } })).toThrow(
-      CutroomError,
+      CutwrightError,
     );
     expect(() => planRenderChunks({ frameCount: 10, frameRate: { num: 30.5, den: 1 } })).toThrow(
-      CutroomError,
+      CutwrightError,
     );
   });
 });

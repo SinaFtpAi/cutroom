@@ -1,7 +1,7 @@
 import { configDefaults, defineConfig } from 'vitest/config';
 
 /**
- * Vitest config for `@cutroom/schema`.
+ * Vitest config for `@cutwright/schema`.
  *
  * Coverage floors from `plan/testing.md` section 1 are enforced only
  * when `COVERAGE_ENFORCE=1` (from P1; `scripts/ci.sh` reads and passes
@@ -13,7 +13,7 @@ const enforceCoverage = process.env.COVERAGE_ENFORCE === '1';
 
 export default defineConfig({
   test: {
-    name: '@cutroom/schema',
+    name: '@cutwright/schema',
     include: ['test/**/*.test.ts'],
     exclude: [...configDefaults.exclude, '**/*.real.test.ts'],
     coverage: {

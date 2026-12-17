@@ -130,11 +130,27 @@ def measure_region(
     )
     stdout = run_media(
         [
-            "ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", LOCAL_PROTOCOLS,
-            "-threads", "2", "-ss", f"{timestamp:.6f}", "-i", str(path),
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            LOCAL_PROTOCOLS,
+            "-threads",
+            "2",
+            "-ss",
+            f"{timestamp:.6f}",
+            "-i",
+            str(path),
             *stream_map,
-            "-vf", f"crop={w}:{h}:{x}:{y},signalstats,metadata=mode=print:file=-",
-            "-frames:v", "1", "-an", "-f", "null", "-",
+            "-vf",
+            f"crop={w}:{h}:{x}:{y},signalstats,metadata=mode=print:file=-",
+            "-frames:v",
+            "1",
+            "-an",
+            "-f",
+            "null",
+            "-",
         ],
         path,
     )
@@ -174,12 +190,30 @@ def skin_region_from_matte(
     """
     result = subprocess.run(
         [
-            "ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", LOCAL_PROTOCOLS,
-            "-threads", "2", "-ss", f"{timestamp:.6f}", "-i", str(matte_path),
-            "-vf", f"scale={width}:{height},format=gray",
-            "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-",
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            LOCAL_PROTOCOLS,
+            "-threads",
+            "2",
+            "-ss",
+            f"{timestamp:.6f}",
+            "-i",
+            str(matte_path),
+            "-vf",
+            f"scale={width}:{height},format=gray",
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "gray",
+            "-",
         ],
-        capture_output=True, check=False,
+        capture_output=True,
+        check=False,
     )
     expected = width * height
     if result.returncode != 0 or len(result.stdout) < expected:
@@ -216,14 +250,27 @@ def write_scope_still(
     out_path.parent.mkdir(parents=True, exist_ok=True)
     run_media(
         [
-            "ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", LOCAL_PROTOCOLS,
-            "-threads", "2", "-ss", f"{timestamp:.6f}", "-i", str(path),
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            LOCAL_PROTOCOLS,
+            "-threads",
+            "2",
+            "-ss",
+            f"{timestamp:.6f}",
+            "-i",
+            str(path),
             "-filter_complex",
             f"[{video_label}]split=2[a][b];"
             "[a]waveform=filter=lowpass:scale=ire:graticule=green,scale=512:256[w];"
             "[b]vectorscope=mode=color3:graticule=green,scale=256:256[v];"
             "[w][v]hstack=inputs=2",
-            "-frames:v", "1", "-y", str(out_path),
+            "-frames:v",
+            "1",
+            "-y",
+            str(out_path),
         ],
         path,
     )

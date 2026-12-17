@@ -1,5 +1,5 @@
-import { CutroomError, finding } from '@cutroom/core';
-import { NoteInputSchema, NoteScopeSchema, NoteTopicSchema } from '@cutroom/schema';
+import { CutwrightError, finding } from '@cutwright/core';
+import { NoteInputSchema, NoteScopeSchema, NoteTopicSchema } from '@cutwright/schema';
 import { z } from 'zod';
 
 import type { CommandEnvelope } from '../runner.js';
@@ -77,7 +77,7 @@ function unwrapField(result: unknown, key: string): unknown {
  *
  * @param input - Validated tool input, station id included.
  * @returns The note body to POST.
- * @throws CutroomError with `CR-E8001` when the scope fields are wrong.
+ * @throws CutwrightError with `CR-E8001` when the scope fields are wrong.
  */
 function noteBody(input: Record<string, unknown>): Record<string, unknown> {
   const body: Record<string, unknown> = { scope: stringInput(input, 'scope') };
@@ -91,7 +91,7 @@ function noteBody(input: Record<string, unknown>): Record<string, unknown> {
   if (!parsed.success) {
     const firstIssue = parsed.error.issues[0];
     const fieldPath = firstIssue?.path.join('.') ?? 'note';
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E8001', {
         message: `Invalid note at ${fieldPath}: ${firstIssue?.message ?? 'the note is invalid'}.`,
         hint: 'Pass the fields the note scope needs: range needs startFrame and endFrame, frame needs startFrame, and caption or take needs ref.',

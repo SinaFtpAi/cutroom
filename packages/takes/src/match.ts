@@ -1,4 +1,4 @@
-import type { ScriptLine } from '@cutroom/schema';
+import type { ScriptLine } from '@cutwright/schema';
 
 import { discoverLineCandidates, extendCandidateSpan } from './discovery.js';
 import type { WindowCandidate } from './discovery.js';
@@ -65,7 +65,7 @@ const DEFAULT_MIN_COVERAGE = 0.32;
  * @param bursts - Raw speech bursts from the audio level (untimed takes).
  * @param options - Candidate cap and coverage floor overrides.
  * @returns The matched lines and the bursts no line claimed.
- * @throws {CutroomError} `CR-E3701` for invalid options or word times.
+ * @throws {CutwrightError} `CR-E3701` for invalid options or word times.
  */
 export function matchScriptToWords(
   lines: readonly ScriptLine[],
@@ -174,7 +174,7 @@ export function matchScriptToWords(
  * @param lines - Matched lines with timed candidates in stored order.
  * @param scores - Score rows from the Python `score` operation.
  * @returns New lines with score fields on their timed takes.
- * @throws {CutroomError} `CR-E3701` for a missing, extra or mismatched row.
+ * @throws {CutwrightError} `CR-E3701` for a missing, extra or mismatched row.
  */
 export function applyBridgeScores(
   lines: readonly MatchedLine[],

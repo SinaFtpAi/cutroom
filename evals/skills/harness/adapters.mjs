@@ -2,19 +2,19 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 
-import { CUTROOM_BIN } from './setup.mjs';
+import { CUTWRIGHT_BIN } from './setup.mjs';
 
 /**
- * Fresh-agent CLI adapters for the Cutroom skill evals (P14.11).
+ * Fresh-agent CLI adapters for the Cutwright skill evals (P14.11).
  *
- * Each adapter installs the Cutroom skill pack into the task workspace at
- * project scope with `cutroom skills install`, then invokes a headless
+ * Each adapter installs the Cutwright skill pack into the task workspace at
+ * project scope with `cutwright skills install`, then invokes a headless
  * agent CLI in that workspace with only the task prompt. The agent sees
  * the installed skills, the workspace and the CLI on PATH; it never sees
  * the eval harness or the task grader.
  */
 
-/** Supported fresh-agent CLIs and their `cutroom skills install --agent` names. */
+/** Supported fresh-agent CLIs and their `cutwright skills install --agent` names. */
 const CLI_SKILL_AGENT = {
   opencode: 'opencode',
   codex: 'codex',
@@ -50,7 +50,7 @@ const READ_ONLY_BASH_RULES = [
 ];
 
 /**
- * Command prefixes denied to sandbox agents, copied from the Cutroom
+ * Command prefixes denied to sandbox agents, copied from the Cutwright
  * Claude and agy adapters (`KIT_DENIED_COMMANDS`): history-rewriting and
  * publishing git verbs plus privilege and remote tools.
  */
@@ -118,7 +118,7 @@ function deniedCommandPrefixes(workspace) {
  */
 function claudeSandboxTools(workspace) {
   // `//` anchors the pattern at the filesystem root, matching the
-  // Cutroom Claude adapter; workspace is absolute here, so the template
+  // Cutwright Claude adapter; workspace is absolute here, so the template
   // deliberately produces `/<workspace>/**` like that adapter.
   const sandboxPattern = `/${workspace}/**`;
   return {
@@ -188,7 +188,7 @@ export function buildAgentCommand(cli, prompt, options) {
           '--agent',
           'build',
           '--title',
-          'cutroom-skill-eval',
+          'cutwright-skill-eval',
           ...(options.model === undefined ? [] : ['-m', options.model]),
           prompt,
         ],
@@ -255,21 +255,21 @@ export function buildAgentCommand(cli, prompt, options) {
 }
 
 /**
- * Installs the Cutroom pack into one workspace at project scope.
+ * Installs the Cutwright pack into one workspace at project scope.
  *
- * @param {string} cutroomBin - Cutroom CLI binary path.
+ * @param {string} cutwrightBin - Cutwright CLI binary path.
  * @param {string} workspace - Workspace folder.
  * @param {string} cli - Fresh agent CLI key.
  * @param {string} timeoutMs - Command timeout.
  * @returns {{ok: boolean, detail: string}} Install outcome.
  */
-export function installSkillsForAgent(cutroomBin, workspace, cli, timeoutMs) {
+export function installSkillsForAgent(cutwrightBin, workspace, cli, timeoutMs) {
   const agent = CLI_SKILL_AGENT[cli];
   if (agent === undefined) {
     return { ok: false, detail: `No skills installer agent mapping for '${cli}'.` };
   }
   const result = spawnSync(
-    cutroomBin,
+    cutwrightBin,
     ['--json', 'skills', 'install', '--agent', agent, '--scope', 'project'],
     { cwd: workspace, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 },
   );
@@ -277,7 +277,7 @@ export function installSkillsForAgent(cutroomBin, workspace, cli, timeoutMs) {
   return {
     ok,
     detail: ok
-      ? `Installed the Cutroom pack for ${agent} at project scope.`
+      ? `Installed the Cutwright pack for ${agent} at project scope.`
       : `${result.stdout ?? ''}${result.stderr ?? ''}`.slice(0, 500),
   };
 }
@@ -285,7 +285,7 @@ export function installSkillsForAgent(cutroomBin, workspace, cli, timeoutMs) {
 /**
  * Writes a minimal `opencode.json` permission block in the workspace so
  * OpenCode's build agent can edit and run commands only inside it, the
- * same restriction the Cutroom adapter uses.
+ * same restriction the Cutwright adapter uses.
  *
  * @param {string} workspace - Workspace folder.
  */
@@ -324,10 +324,10 @@ export function runFreshAgent(options) {
     ...(options.model === undefined ? {} : { model: options.model }),
   });
   const startedAt = Date.now();
-  // Fresh agents expect `cutroom` on PATH, but the checkout binary is not
+  // Fresh agents expect `cutwright` on PATH, but the checkout binary is not
   // installed globally; prepend its folder so every skill command resolves.
   const inheritedPath = process.env.PATH ?? '';
-  const childPath = `${dirname(CUTROOM_BIN)}${delimiter}${inheritedPath}`;
+  const childPath = `${dirname(CUTWRIGHT_BIN)}${delimiter}${inheritedPath}`;
   const result = spawnSync(command.command, command.args, {
     cwd: options.workspace,
     encoding: 'utf8',

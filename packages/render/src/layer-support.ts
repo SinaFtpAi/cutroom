@@ -1,5 +1,5 @@
-import { CutroomError, finding } from '@cutroom/core';
-import type { Rate } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Rate } from '@cutwright/core';
 
 import type { HfDiagnosticLine, HyperframesRunOutcome } from './layer-types.js';
 
@@ -54,8 +54,8 @@ export function renderFailure(
   code: string,
   message: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding(code, { message, data }));
+): CutwrightError {
+  return new CutwrightError(finding(code, { message, data }));
 }
 
 /**
@@ -76,7 +76,7 @@ export function spoolExceededFailure(
   bytes: number,
   maxBytes: number,
   stage: string,
-): CutroomError {
+): CutwrightError {
   return renderFailure(
     SPOOL_LIMIT_CODE,
     `Render spool limit exceeded: holding ${String(bytes)} bytes over the ${String(maxBytes)} byte cap.`,

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { buildActionMcpBindings } from '@cutroom/server';
+import { buildActionMcpBindings } from '@cutwright/server';
 
 /**
  * MCP action bindings (P12.08): one write tool per agent-allowed action
@@ -44,17 +44,17 @@ export interface McpActionToolSpec {
   /** Input keys holding paths that must stay inside an edit scope. */
   pathKeys: readonly string[];
   /**
-   * Builds the `cutroom` arguments for one validated action input.
+   * Builds the `cutwright` arguments for one validated action input.
    *
    * @param input - Validated action input.
-   * @returns Arguments after `cutroom`, including `action` and `--input`.
+   * @returns Arguments after `cutwright`, including `action` and `--input`.
    */
   build: (input: Record<string, unknown>) => string[];
 }
 
 /**
  * Every MCP action tool generated from the server registry, in registry
- * order. Each binds to `cutroom action <name> --input <json>`, the same
+ * order. Each binds to `cutwright action <name> --input <json>`, the same
  * CLI entry a person uses, so no path bypasses the registry.
  */
 export const ACTION_MCP_TOOLS: readonly McpActionToolSpec[] = buildActionMcpBindings().map(

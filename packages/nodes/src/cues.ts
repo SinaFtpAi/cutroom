@@ -1,11 +1,11 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { CutroomError, toFrame } from '@cutroom/core';
-import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
-import { resolveCues } from '@cutroom/graphics';
-import type { CueResolutionContext } from '@cutroom/graphics';
-import { BlockManifestSchema, CueSchema, IdSchema } from '@cutroom/schema';
+import { CutwrightError, toFrame } from '@cutwright/core';
+import type { Asset, NodeContext, NodeKind } from '@cutwright/core';
+import { resolveCues } from '@cutwright/graphics';
+import type { CueResolutionContext } from '@cutwright/graphics';
+import { BlockManifestSchema, CueSchema, IdSchema } from '@cutwright/schema';
 import { z } from 'zod';
 
 import { processFailure, stampJsonAsset } from './internal/bridge-helpers.js';
@@ -284,7 +284,7 @@ export function createCuesNode(): NodeKind<CuesParams, { cues: 'cues' }> {
       }
       const firstError = findings.find((item) => item.severity === 'error');
       if (firstError !== undefined) {
-        throw new CutroomError(firstError);
+        throw new CutwrightError(firstError);
       }
       const document = {
         rate: { num: rate.num, den: rate.den },

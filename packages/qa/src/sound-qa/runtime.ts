@@ -2,7 +2,7 @@
  * Shared capped media command runners and tool failure builder for
  * sound QA.
  */
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 
 import {
   createCappedMediaRunner,
@@ -26,7 +26,7 @@ export function soundQaFailure(
   message: string,
   data: Record<string, unknown> = {},
   cause?: unknown,
-): CutroomError {
+): CutwrightError {
   return mediaToolFailure(SOUND_QA_RUNNER_PROFILE, message, data, cause);
 }
 

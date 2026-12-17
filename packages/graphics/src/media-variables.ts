@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto';
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import type { BlockManifest } from '@cutroom/schema';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import type { BlockManifest } from '@cutwright/schema';
 
 import { FILE_IO_CODE, INVALID_VALUE_CODE, PATH_NOT_FOUND_CODE } from './media-shared.js';
 
@@ -263,7 +263,7 @@ export interface CopyMediaAssetsOptions {
  * cue named fails loudly instead of staging the wrong clip.
  *
  * @param options - Stage folder, store root, and assets to stage.
- * @throws {CutroomError} `CR-E8002` when a store file is missing;
+ * @throws {CutwrightError} `CR-E8002` when a store file is missing;
  *   `CR-E1104` when its bytes no longer hash to the store hash;
  *   `CR-E8004` when a file cannot be read or copied.
  */
@@ -271,7 +271,7 @@ export function copyMediaAssets(options: CopyMediaAssetsOptions): void {
   for (const asset of options.assets) {
     const sourceFile = join(options.mediaRoot, ...asset.storePath.split('/'));
     if (!existsSync(sourceFile)) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(PATH_NOT_FOUND_CODE, {
           message: `Media-store object '${asset.storePath}' (hash ${asset.hash}) was not found under ${options.mediaRoot}.`,
           hint: `Copy the object into the media store at ${sourceFile}, or remove hash ${asset.hash} from the cue.`,
@@ -285,7 +285,7 @@ export function copyMediaAssets(options: CopyMediaAssetsOptions): void {
       actualHash = sha256OfFile(sourceFile);
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(FILE_IO_CODE, {
           message: `Media-store object ${sourceFile} could not be read: ${detail}`,
           hint: `Check that ${sourceFile} exists and is readable, then run the command again.`,
@@ -296,7 +296,7 @@ export function copyMediaAssets(options: CopyMediaAssetsOptions): void {
       );
     }
     if (actualHash !== asset.hash) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(INVALID_VALUE_CODE, {
           message: `Media-store object '${asset.storePath}' hashes to ${actualHash}, not to its store hash ${asset.hash}.`,
           hint: `Re-add the object so its bytes match hash ${asset.hash}, or update the cue variable to the hash of the bytes in the store.`,
@@ -311,7 +311,7 @@ export function copyMediaAssets(options: CopyMediaAssetsOptions): void {
       copyFileSync(sourceFile, destinationFile);
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(FILE_IO_CODE, {
           message: `Media asset ${destinationFile} could not be written: ${detail}`,
           hint: 'Check that the stage folder is writable, then run the command again.',

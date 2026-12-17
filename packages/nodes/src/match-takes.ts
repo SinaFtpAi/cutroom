@@ -1,7 +1,7 @@
-import { runBridgeNode } from '@cutroom/bridge';
-import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
-import { MATCH_NO_CANDIDATE_CODE, matchFinding, matchScriptToWords } from '@cutroom/takes';
-import type { MatchedLine } from '@cutroom/takes';
+import { runBridgeNode } from '@cutwright/bridge';
+import type { Asset, NodeContext, NodeKind } from '@cutwright/core';
+import { MATCH_NO_CANDIDATE_CODE, matchFinding, matchScriptToWords } from '@cutwright/takes';
+import type { MatchedLine } from '@cutwright/takes';
 
 import { processFailure, stampJsonAsset } from './internal/bridge-helpers.js';
 import { loadAlignedWords, resolveScriptLines } from './match-takes-inputs.js';
@@ -40,7 +40,7 @@ export type {
  * audio level, have the Python takepick `score` operation re-score the
  * timed candidates (word coverage, false starts, lead and tail
  * silence), and write `edit/takes.yaml` in the picker format. Discovery
- * and assignment live in `@cutroom/takes`; this kind is the thin wiring
+ * and assignment live in `@cutwright/takes`; this kind is the thin wiring
  * (inputs in `match-takes-inputs.ts`, bridge scoring in
  * `match-takes-score.ts`, presentation and the takes write in
  * `match-takes-presentation.ts`, the audio level measure in

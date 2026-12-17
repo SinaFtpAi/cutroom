@@ -29,7 +29,7 @@ __all__ = [
 DAV2_ONNX_PATH: Path = (
     Path.home()
     / ".cache"
-    / "cutroom"
+    / "cutwright"
     / "models"
     / "depth"
     / "checkpoints"

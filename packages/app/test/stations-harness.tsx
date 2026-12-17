@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Note, NoteInput } from '@cutroom/schema';
+import type { Note, NoteInput } from '@cutwright/schema';
 
 import { createEventStreamClient } from '../src/events/stream.js';
 import { createStationApiClient } from '../src/station/api.js';

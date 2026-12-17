@@ -1,6 +1,6 @@
 import type { FastifyReply } from 'fastify';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 
 import { FORBIDDEN_CODE } from '../auth/service.js';
 import type { ProjectEditRecord, ProjectRecord } from '../projects/index.js';
@@ -44,7 +44,7 @@ export function sendProjectError(
   error: unknown,
   startedAtMs: number,
 ): FastifyReply {
-  if (!(error instanceof CutroomError)) {
+  if (!(error instanceof CutwrightError)) {
     throw error;
   }
   return sendEnvelope(
@@ -174,7 +174,7 @@ export function sendMediaError(
   error: unknown,
   startedAtMs: number,
 ): FastifyReply {
-  if (!(error instanceof CutroomError)) {
+  if (!(error instanceof CutwrightError)) {
     throw error;
   }
   return sendEnvelope(
@@ -226,7 +226,7 @@ export function sendStationError(
   error: unknown,
   startedAtMs: number,
 ): FastifyReply {
-  if (!(error instanceof CutroomError)) {
+  if (!(error instanceof CutwrightError)) {
     throw error;
   }
   return sendEnvelope(
@@ -341,7 +341,7 @@ export function sendVersionError(
   error: unknown,
   startedAtMs: number,
 ): FastifyReply {
-  if (!(error instanceof CutroomError)) {
+  if (!(error instanceof CutwrightError)) {
     throw error;
   }
   return sendEnvelope(

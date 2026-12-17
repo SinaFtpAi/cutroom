@@ -1,4 +1,4 @@
-import type { Rate } from '@cutroom/core';
+import type { Rate } from '@cutwright/core';
 
 import { escapeFilterPath, escapeFilterValue } from './escape.js';
 import { invalidFilterArgumentError } from './errors.js';
@@ -49,7 +49,7 @@ export interface TrimOptions {
  *
  * @param options - Bounds to keep; at least one is required.
  * @returns Filter text such as `trim=start=1.5:end=4`.
- * @throws {CutroomError} `CR-E3003` when no bound is given, a value is
+ * @throws {CutwrightError} `CR-E3003` when no bound is given, a value is
  *   negative, or an end is not after its start.
  */
 export function trim(options: TrimOptions): string {
@@ -109,7 +109,7 @@ export function trim(options: TrimOptions): string {
  *
  * @param expression - Timestamp expression, for example `N/(30*TB)`.
  * @returns Filter text such as `setpts=N/(30*TB)`.
- * @throws {CutroomError} `CR-E3003` when the expression is empty.
+ * @throws {CutwrightError} `CR-E3003` when the expression is empty.
  */
 export function setpts(expression: string): string {
   return `setpts=${escapeFilterValue(assertNonEmptyString(expression, 'setpts expression'), 'setpts expression')}`;
@@ -123,7 +123,7 @@ export function setpts(expression: string): string {
  *
  * @param rate - Timeline frame rate.
  * @returns Filter text such as `setpts=N/(30*TB)`.
- * @throws {CutroomError} `CR-E3003` when the rate parts are not positive
+ * @throws {CutwrightError} `CR-E3003` when the rate parts are not positive
  *   whole numbers.
  */
 export function setptsForRate(rate: Rate): string {
@@ -211,7 +211,7 @@ const COLOR_RANGES: readonly ColorRange[] = [
  *
  * @param options - Output size, flags and colour overrides.
  * @returns Filter text such as `scale=1080:1920:flags=lanczos`.
- * @throws {CutroomError} `CR-E3003` when nothing is given, a numeric
+ * @throws {CutwrightError} `CR-E3003` when nothing is given, a numeric
  *   dimension is invalid, or a colour enum value is unknown.
  */
 export function scale(options: ScaleOptions): string {
@@ -282,7 +282,7 @@ export interface CropOptions {
  *
  * @param options - Crop rectangle.
  * @returns Filter text such as `crop=640:480:10:20`.
- * @throws {CutroomError} `CR-E3003` when a numeric size is not a
+ * @throws {CutwrightError} `CR-E3003` when a numeric size is not a
  *   positive whole number.
  */
 export function crop(options: CropOptions): string {
@@ -319,7 +319,7 @@ export interface PadOptions {
  *
  * @param options - Padded size, position and colour.
  * @returns Filter text such as `pad=1080:1920:0:0:black`.
- * @throws {CutroomError} `CR-E3003` when a numeric size is not a
+ * @throws {CutwrightError} `CR-E3003` when a numeric size is not a
  *   positive whole number or the colour token is malformed.
  */
 export function pad(options: PadOptions): string {
@@ -343,7 +343,7 @@ export function pad(options: PadOptions): string {
  *
  * @param pixFmt - Pixel format name.
  * @returns Filter text such as `format=yuv420p`.
- * @throws {CutroomError} `CR-E3003` when the token is malformed.
+ * @throws {CutwrightError} `CR-E3003` when the token is malformed.
  */
 export function format(pixFmt: string): string {
   return `format=${assertToken(pixFmt, 'pixel format', /^[A-Za-z0-9_]+$/, 'yuv420p')}`;
@@ -356,7 +356,7 @@ export function format(pixFmt: string): string {
  *
  * @param rate - Output frame rate as a number or a rational rate.
  * @returns Filter text such as `fps=30` or `fps=30000/1001`.
- * @throws {CutroomError} `CR-E3003` when the rate is not above zero, or
+ * @throws {CutwrightError} `CR-E3003` when the rate is not above zero, or
  *   a rational rate has non-positive whole-number parts.
  */
 export function fps(rate: number | Rate): string {
@@ -395,7 +395,7 @@ const LUT3D_INTERPOLATIONS: readonly Lut3dInterpolation[] = [
  *
  * @param options - LUT file and optional interpolation mode.
  * @returns Filter text such as `lut3d=/luts/film.cube`.
- * @throws {CutroomError} `CR-E3003` when the file is empty or the
+ * @throws {CutwrightError} `CR-E3003` when the file is empty or the
  *   interpolation value is unknown.
  */
 export function lut3d(options: Lut3dOptions): string {
@@ -437,7 +437,7 @@ export interface EqOptions {
  *
  * @param options - Adjustments; at least one is required.
  * @returns Filter text such as `eq=contrast=1.1:saturation=1.2`.
- * @throws {CutroomError} `CR-E3003` when no adjustment is given, a gamma
+ * @throws {CutwrightError} `CR-E3003` when no adjustment is given, a gamma
  *   is not above zero, or `gammaWeight` is outside 0 to 1.
  */
 export function eq(options: EqOptions): string {
@@ -502,7 +502,7 @@ export interface UnsharpOptions {
  * @param value - Matrix size to format.
  * @param label - Argument name for error messages.
  * @returns The formatted size.
- * @throws {CutroomError} `CR-E3003` when the size is even or out of range.
+ * @throws {CutwrightError} `CR-E3003` when the size is even or out of range.
  */
 function formatUnsharpMatrix(value: number, label: string): string {
   if (
@@ -526,7 +526,7 @@ function formatUnsharpMatrix(value: number, label: string): string {
  * @param value - Amount to format.
  * @param label - Argument name for error messages.
  * @returns The formatted amount.
- * @throws {CutroomError} `CR-E3003` when outside -2..5.
+ * @throws {CutwrightError} `CR-E3003` when outside -2..5.
  */
 function formatUnsharpAmount(value: number, label: string): string {
   return formatNumberInRange(value, -2, 5, label);
@@ -540,7 +540,7 @@ function formatUnsharpAmount(value: number, label: string): string {
  *
  * @param options - Matrix sizes and strengths; ffmpeg defaults apply.
  * @returns Filter text such as `unsharp=5:5:0.45:5:5:0`.
- * @throws {CutroomError} `CR-E3003` when a matrix size is even or out
+ * @throws {CutwrightError} `CR-E3003` when a matrix size is even or out
  *   of 3..23, or an amount is outside -2..5.
  */
 export function unsharp(options: UnsharpOptions = {}): string {
@@ -564,7 +564,7 @@ export function unsharp(options: UnsharpOptions = {}): string {
  * @param expression - Selection expression over frame variables such as
  *   `n`, for example `gte(n,5)`.
  * @returns Filter text such as `select='gte(n,5)'`.
- * @throws {CutroomError} `CR-E3003` when the expression is empty.
+ * @throws {CutwrightError} `CR-E3003` when the expression is empty.
  */
 export function select(expression: string): string {
   return `select=${escapeFilterValue(assertNonEmptyString(expression, 'select expression'), 'select expression')}`;
@@ -715,7 +715,7 @@ const SETPARAMS_RANGES: readonly SetparamsRange[] = [
  * @param options - Properties to force; at least one is required.
  * @returns Filter text with options in primaries, transfer, space,
  *   range, field order.
- * @throws {CutroomError} `CR-E3003` when nothing is given or a value is
+ * @throws {CutwrightError} `CR-E3003` when nothing is given or a value is
  *   not a name ffmpeg accepts.
  */
 export function setparams(options: SetparamsOptions): string {
@@ -762,7 +762,7 @@ export function setparams(options: SetparamsOptions): string {
  * @param ratio - Square pixels (`1`, the default), another positive
  *   number, or a `numerator/denominator` ratio of positive integers.
  * @returns Filter text such as `setsar=1`.
- * @throws {CutroomError} `CR-E3003` when the ratio is not positive or
+ * @throws {CutwrightError} `CR-E3003` when the ratio is not positive or
  *   not a ratio ffmpeg parses.
  */
 export function setsar(ratio: number | string = 1): string {
@@ -807,7 +807,7 @@ export interface FadeOptions {
  *
  * @param options - Direction, window and colour/alpha choice.
  * @returns Filter text such as `fade=t=in:st=12.5:d=0.4:alpha=1`.
- * @throws {CutroomError} `CR-E3003` when no duration is given or a
+ * @throws {CutwrightError} `CR-E3003` when no duration is given or a
  *   window value is invalid.
  */
 export function fade(options: FadeOptions): string {
@@ -847,7 +847,7 @@ export function fade(options: FadeOptions): string {
  *
  * @param outputs - Number of outputs, at least 1.
  * @returns Filter text such as `split=2`.
- * @throws {CutroomError} `CR-E3003` when outputs is not a positive whole number.
+ * @throws {CutwrightError} `CR-E3003` when outputs is not a positive whole number.
  */
 export function split(outputs: number): string {
   return `split=${formatPositiveInteger(outputs, 'split outputs')}`;
@@ -862,7 +862,7 @@ export function split(outputs: number): string {
  *
  * @param filename - Path to the sendcmd command file.
  * @returns Filter text such as `sendcmd=f=/tmp/zoom.sendcmd`.
- * @throws {CutroomError} `CR-E3003` when the path is empty or holds a
+ * @throws {CutwrightError} `CR-E3003` when the path is empty or holds a
  *   character ffmpeg cannot represent.
  */
 export function sendcmd(filename: string): string {
@@ -890,7 +890,7 @@ export interface SubtitlesOptions {
  *
  * @param options - Subtitle file and optional fonts/encoding/style.
  * @returns Filter text such as `subtitles=/caps.ass:fontsdir=/fonts`.
- * @throws {CutroomError} `CR-E3003` when a path is empty or holds a
+ * @throws {CutwrightError} `CR-E3003` when a path is empty or holds a
  *   character ffmpeg cannot represent.
  */
 export function subtitles(options: SubtitlesOptions): string {
@@ -933,7 +933,7 @@ export interface AssOptions {
  *
  * @param options - ASS file, optional fonts directory and original size.
  * @returns Filter text such as `ass=/edit/captions.ass:fontsdir=/fonts`.
- * @throws {CutroomError} `CR-E3003` when a path is empty, the original
+ * @throws {CutwrightError} `CR-E3003` when a path is empty, the original
  *   size is not `WxH`, or a value is unrepresentable.
  */
 export function ass(options: AssOptions): string {

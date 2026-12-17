@@ -1,7 +1,7 @@
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CutroomError, finding, validateTimeline } from '@cutroom/core';
-import type { Asset, NodeContext, NodeKind, Rate } from '@cutroom/core';
+import { CutwrightError, finding, validateTimeline } from '@cutwright/core';
+import type { Asset, NodeContext, NodeKind, Rate } from '@cutwright/core';
 import { hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
 
 import type { CutReport, CutReportSegment } from './cut-plan-core.js';
@@ -83,7 +83,7 @@ export function createCutPlanNode(): NodeKind<
       const timeline = buildCutTimeline(planned, rate);
       for (const item of validateTimeline(timeline)) {
         if (item.severity === 'error') {
-          throw new CutroomError(item);
+          throw new CutwrightError(item);
         }
       }
 
@@ -104,10 +104,10 @@ export function createCutPlanNode(): NodeKind<
         await rm(tempReportPath, { force: true }).catch(() => undefined);
         await rm(timelinePath, { force: true }).catch(() => undefined);
         await rm(reportPath, { force: true }).catch(() => undefined);
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           throw error;
         }
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not write the cut-plan output files: ${reportPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',
@@ -153,7 +153,7 @@ export function createCutPlanNode(): NodeKind<
           producedBy,
         };
       } catch (error) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not read the finished cut-plan output: ${reportPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',

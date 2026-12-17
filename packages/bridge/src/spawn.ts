@@ -261,7 +261,7 @@ function defaultSystemdRunScopeWorks(): Promise<boolean> {
  * the scope probe runs at most once per process: systemd first
  * (section 9 prefers a resident-memory cgroup cap), then the
  * `prlimit --as` fallback. Passing explicit probes bypasses the
- * cache, mirroring `@cutroom/media`'s spawn helper for tests.
+ * cache, mirroring `@cutwright/media`'s spawn helper for tests.
  *
  * @param probes - Optional probe overrides; none uses the real probes.
  * @returns The detected cap kind.

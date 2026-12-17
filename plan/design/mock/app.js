@@ -1,5 +1,5 @@
 /*
- * Cutroom app mock behaviour (P10.00). Demo only: hash routing,
+ * Cutwright app mock behaviour (P10.00). Demo only: hash routing,
  * theme and language toggles, frame stepping, note and approval
  * feedback, and the final approve dialog. The real app (P10.01)
  * replaces every simulated action here with an API call; the string

@@ -1,9 +1,9 @@
 import { LearningError, learningFinding } from './errors.js';
 
 /**
- * Local canonical JSON serialiser for `@cutroom/learn` (P13.05). The learn
+ * Local canonical JSON serialiser for `@cutwright/learn` (P13.05). The learn
  * package has no workspace dependencies, so it mirrors the canonical JSON
- * contract of `@cutroom/core` (architecture section 4): object keys sorted
+ * contract of `@cutwright/core` (architecture section 4): object keys sorted
  * by UTF-16 code unit, no whitespace, finite numbers only, `undefined`
  * object values dropped and `-0` written as `0`. Determinism (C3) needs the
  * same bytes for the same bundle every run.

@@ -100,7 +100,7 @@ export function scanText(text, filePath) {
 /**
  * Picks which blobs the CLI scans: an explicit `--commit <ref>` wins,
  * then `--staged`, then CI environment (commit mode at `$GITHUB_SHA`,
- * else `$CUTROOM_SCAN_COMMIT`, else HEAD), otherwise the git index.
+ * else `$CUTWRIGHT_SCAN_COMMIT`, else HEAD), otherwise the git index.
  *
  * @param {readonly string[]} args - CLI arguments after the script name.
  * @param {Readonly<Record<string, string | undefined>>} env - Environment to read CI markers from.
@@ -121,7 +121,7 @@ export function selectScanMode(args, env) {
   }
   const ciValue = env?.CI;
   if (ciValue !== undefined && ciValue !== '' && ciValue !== 'false' && ciValue !== '0') {
-    const ref = env.GITHUB_SHA || env.CUTROOM_SCAN_COMMIT || 'HEAD';
+    const ref = env.GITHUB_SHA || env.CUTWRIGHT_SCAN_COMMIT || 'HEAD';
     return { kind: 'commit', ref };
   }
   return { kind: 'staged' };

@@ -3,10 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { CutroomError } from '@cutroom/core';
-import { STATION_NAMES, EditSchema } from '@cutroom/schema';
+import type { BridgeResponse, RunBridgeOptions } from '@cutwright/bridge';
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
+import { CutwrightError } from '@cutwright/core';
+import { STATION_NAMES, EditSchema } from '@cutwright/schema';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -36,7 +36,7 @@ const scratchDirs: string[] = [];
 
 /** Creates one empty scratch folder for assets and outputs. */
 function scratchDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'cutroom-clips-node-'));
+  const dir = mkdtempSync(join(tmpdir(), 'cutwright-clips-node-'));
   scratchDirs.push(dir);
   return dir;
 }
@@ -244,7 +244,7 @@ describe('clips node (P14.10)', () => {
     const failure = await createClipsNode(runner)
       .execute(ctx)
       .catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(CutroomError);
+    expect(failure).toBeInstanceOf(CutwrightError);
     expect(failure).toMatchObject({ finding: { code: 'CR-E2001' } });
   });
 
@@ -257,7 +257,7 @@ describe('clips node (P14.10)', () => {
     const failure = await createClipsNode(runner)
       .execute(ctx)
       .catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(CutroomError);
+    expect(failure).toBeInstanceOf(CutwrightError);
     expect(failure).toMatchObject({ finding: { code: 'CR-E4307' } });
   });
 
@@ -273,13 +273,13 @@ describe('clips node (P14.10)', () => {
     const failure = await createClipsNode(runner)
       .execute(ctx)
       .catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(CutroomError);
+    expect(failure).toBeInstanceOf(CutwrightError);
     expect(failure).toMatchObject({ finding: { code: 'CR-E2001' } });
   });
 
   it('runs the real bridge operation on a synthetic transcript', async () => {
     // One real round trip through `uv run --frozen --project
-    // py/tools/clips python -m clips.cutroom_node find`, so the TS
+    // py/tools/clips python -m clips.cutwright_node find`, so the TS
     // node, the bridge envelope and the Python handler are exercised
     // together. The transcript is synthetic aligned words: no ffmpeg
     // fixture is needed because the finder reads words, not media.
@@ -696,7 +696,7 @@ describe('clip reel end to end (done when)', () => {
  * @param candidates - Chosen candidates to hand the builder.
  * @param options - Builder options; the valid defaults apply unless a
  *   test overrides one field (such as an empty `sourcePath`).
- * @returns The thrown CutroomError, or an assertion-shaped failure.
+ * @returns The thrown CutwrightError, or an assertion-shaped failure.
  */
 function captureBuildError(
   candidates: ClipCandidate[],

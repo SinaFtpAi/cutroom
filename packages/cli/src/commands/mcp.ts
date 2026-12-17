@@ -57,9 +57,9 @@ function spawnSession(request: McpSessionRequest): Promise<number> {
 }
 
 /**
- * Runs `cutroom mcp [--edit <path>] [--scope <station>]` or
- * `cutroom mcp --server <url>`: starts the stdio MCP server of the
- * `@cutroom/mcp` package (architecture section 14) and stays alive for
+ * Runs `cutwright mcp [--edit <path>] [--scope <station>]` or
+ * `cutwright mcp --server <url>`: starts the stdio MCP server of the
+ * `@cutwright/mcp` package (architecture section 14) and stays alive for
  * one session. Without `--server` the local server mirrors the CLI
  * commands, scoped by `--edit`/`--scope`; with `--server` the
  * server-mode entry serves the read and note tools against a factory

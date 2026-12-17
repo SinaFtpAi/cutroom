@@ -3,8 +3,8 @@ import { join } from 'node:path';
 
 import { z } from 'zod';
 
-import { loadYaml, loadYamlWithSchema } from '@cutroom/schema';
-import type { Edit, LoadFinding, Segment, Shot } from '@cutroom/schema';
+import { loadYaml, loadYamlWithSchema } from '@cutwright/schema';
+import type { Edit, LoadFinding, Segment, Shot } from '@cutwright/schema';
 
 import { finding } from '../findings.js';
 import type { Finding } from '../findings.js';
@@ -234,7 +234,7 @@ function reportChosenVariant(found: { name: string }, report: MigrationReportEnt
 }
 
 /**
- * Converts loader findings from `@cutroom/schema` into core findings by
+ * Converts loader findings from `@cutwright/schema` into core findings by
  * adding the generated docs page for each code. The loader already
  * shapes its findings like core findings, including the line, column
  * and key path of a syntax or schema error, so nothing is re-wrapped.
@@ -431,7 +431,7 @@ async function findCutFile(
     findings: [
       finding(PATH_NOT_FOUND_CODE, {
         message: `No old cut file found in ${oldDir}.`,
-        hint: 'Point cutroom migrate at the old reel folder or its edit folder holding cut.yaml.',
+        hint: 'Point cutwright migrate at the old reel folder or its edit folder holding cut.yaml.',
         location: { file: oldDir },
       }),
     ],
@@ -455,7 +455,7 @@ async function readYamlText(
       findings: [
         finding(FILE_IO_CODE, {
           message: `Cannot read ${path}.`,
-          hint: 'Check the file path and its permissions, then run cutroom migrate again.',
+          hint: 'Check the file path and its permissions, then run cutwright migrate again.',
           location: { file: path },
           data: { error: error instanceof Error ? error.message : String(error) },
         }),

@@ -35,9 +35,7 @@ def write_position_signal(path: Path, *, rate: int = 8000, frames: int = 8000) -
     slice a full decode gives for the requested span.
     """
     period = rate // 10
-    values = [
-        round(-16000 + (index % period) * 32000 / (period - 1)) for index in range(frames)
-    ]
+    values = [round(-16000 + (index % period) * 32000 / (period - 1)) for index in range(frames)]
     with wave.open(str(path), "wb") as wav:
         wav.setnchannels(1)
         wav.setsampwidth(2)
@@ -137,9 +135,7 @@ def test_duration_without_ffprobe_falls_back_to_the_decoded_length(
     path = write_tone(tmp_path / "tone.wav")
     real_ffmpeg = shutil.which("ffmpeg")
     assert real_ffmpeg is not None
-    monkeypatch.setattr(
-        shutil, "which", lambda name: real_ffmpeg if name == "ffmpeg" else None
-    )
+    monkeypatch.setattr(shutil, "which", lambda name: real_ffmpeg if name == "ffmpeg" else None)
 
     assert AudioLoader(sample_rate=8000).duration(path) == pytest.approx(0.5, abs=0.01)
 

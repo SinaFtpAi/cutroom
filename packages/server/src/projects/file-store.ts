@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { ProjectPrioritySchema, ProjectRoleSchema } from '@cutroom/schema';
+import { ProjectPrioritySchema, ProjectRoleSchema } from '@cutwright/schema';
 
 import { JsonFileStore, upsertBy } from '../local/json-file.js';
 import type {
@@ -75,7 +75,7 @@ function emptyProjectState(): ProjectFileState {
 
 /**
  * JSON-file {@link ProjectStore} for local mode: projects, members,
- * edits and daily slot usage persist under `.cutroom/local/` across a
+ * edits and daily slot usage persist under `.cutwright/local/` across a
  * restart with no database, using the same service code as server mode.
  */
 export class FileProjectStore implements ProjectStore {

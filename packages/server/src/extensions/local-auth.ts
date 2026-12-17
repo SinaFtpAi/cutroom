@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
-import type { AuthProvider, AuthRoleGrant, CutroomExtension } from '@cutroom/core';
+import type { AuthProvider, AuthRoleGrant, CutwrightExtension } from '@cutwright/core';
 
 import { hashPassword, verifyPassword } from '../auth/password.js';
 import type { AuthService } from '../auth/service.js';
@@ -94,11 +94,11 @@ export function localAuthProvider(service: AuthService): AuthProvider {
  * Builds the extension that registers the local accounts provider.
  *
  * @param service - The auth service holding the account store.
- * @returns The `@cutroom/auth-local` extension shape.
+ * @returns The `@cutwright/auth-local` extension shape.
  */
-export function createLocalAuthExtension(service: AuthService): CutroomExtension {
+export function createLocalAuthExtension(service: AuthService): CutwrightExtension {
   return {
-    name: '@cutroom/auth-local',
+    name: '@cutwright/auth-local',
     points: ['auth'],
     register(api) {
       api.register('auth', localAuthProvider(service));

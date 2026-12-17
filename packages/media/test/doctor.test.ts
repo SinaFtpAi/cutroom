@@ -56,7 +56,7 @@ import {
 import * as mediaIndex from '../src/index.js';
 
 /**
- * Tests for task P2.11 (`cutroom doctor` checks in `@cutroom/media`).
+ * Tests for task P2.11 (`cutwright doctor` checks in `@cutwright/media`).
  *
  * Every check is exercised with a faked probe failure and must produce
  * its own `CR-E9xxx` finding (required checks are errors, optional GPU,
@@ -611,15 +611,15 @@ describe('runDoctorChecks machine guard failures', () => {
     const found = findingByCode(report, LOCK_DIR_CODE);
     expect(found.severity).toBe('error');
     expect(found.hint).toContain('mkdir -p');
-    expect(found.hint).toContain('.cache/cutroom');
+    expect(found.hint).toContain('.cache/cutwright');
   });
 
   it('names the configured GPU lock folder in the finding and fix (task P14.08)', async () => {
-    const customLock = join(tmpdir(), 'cutroom-custom-gpu-lock', 'gpu.lock');
+    const customLock = join(tmpdir(), 'cutwright-custom-gpu-lock', 'gpu.lock');
     const customDirectory = dirname(customLock);
     const report = await runDoctorChecks({
       ...healthyOptions({ lockDirWritable: () => Promise.resolve(false) }),
-      env: { CUTROOM_GPU_LOCK_PATH: customLock },
+      env: { CUTWRIGHT_GPU_LOCK_PATH: customLock },
     });
 
     const found = findingByCode(report, LOCK_DIR_CODE);
@@ -756,7 +756,7 @@ describe('real filesystem doctor probes', () => {
   let tempDirectory = '';
 
   beforeEach(() => {
-    tempDirectory = mkdtempSync(join(tmpdir(), 'cutroom-doctor-test-'));
+    tempDirectory = mkdtempSync(join(tmpdir(), 'cutwright-doctor-test-'));
   });
 
   afterEach(() => {
@@ -834,7 +834,7 @@ describe('real filesystem doctor probes', () => {
     Reflect.deleteProperty(otherProbes, 'fontsStatus');
     const report = await runDoctorChecks({
       repoRoot: tempDirectory,
-      env: { CUTROOM_FONTS_DIR: overrideDirectory },
+      env: { CUTWRIGHT_FONTS_DIR: overrideDirectory },
       expectedHyperframesVersion: '0.10.27',
       probes: otherProbes,
     });
@@ -971,7 +971,7 @@ describe('applyDoctorFixes with the default real runner', () => {
           checkId: 'fake-spawn',
           code: PYTHON_SYNC_CODE,
           kind: 'project',
-          command: 'cutroom-doctor-nonexistent-binary-xyz',
+          command: 'cutwright-doctor-nonexistent-binary-xyz',
           args: [],
           description: 'fake unstartable fix',
         },
@@ -1023,7 +1023,7 @@ describe('real doctor probes against this machine', () => {
     expect(['systemd-run', 'prlimit', 'none']).toContain(await probes.memoryCapKind());
     const driverVersion = await probes.nvidiaDriverVersion();
     expect(driverVersion === null || /^\d+\.\d+/.test(driverVersion)).toBe(true);
-    // Walking ~/.cache/cutroom takes seconds on the reference machine
+    // Walking ~/.cache/cutwright takes seconds on the reference machine
     // (~17 GB), and can exceed the 5s default under parallel load;
     // like the real-machine probes below, budget it generously.
   }, 120_000);
@@ -1036,7 +1036,7 @@ describe('real doctor probes against this machine', () => {
     expect(observed.browserLaunches).toBe(true);
   }, 120_000);
 
-  it('probes HyperFrames telemetry with the Cutroom environment switch', async () => {
+  it('probes HyperFrames telemetry with the Cutwright environment switch', async () => {
     await expect(probes.hyperframesTelemetry()).resolves.toMatchObject({
       enabled: false,
       source: 'HYPERFRAMES_NO_TELEMETRY',

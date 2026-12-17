@@ -53,7 +53,7 @@
 ## Commands run
 
 ```text
-$ CUTROOM_SOAK_REPORT=plan/reviews/P14-soak.md pnpm soak
+$ CUTWRIGHT_SOAK_REPORT=plan/reviews/P14-soak.md pnpm soak
  ✓ |soak| tests/soak/run.test.ts (1 test)
 local harness checks: PASS (10/10 passed)
 
@@ -62,7 +62,7 @@ Test Files  1 passed (1)
 Tests  12 passed (12)
 
 $ node --experimental-transform-types --no-warnings tests/soak/child-bootstrap.mjs staging-cli.ts
-not run: requires CUTROOM_SOAK_STAGING=1 on the staging VM (row S pending)
+not run: requires CUTWRIGHT_SOAK_STAGING=1 on the staging VM (row S pending)
 ```
 
 ## Measurements

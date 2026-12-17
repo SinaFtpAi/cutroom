@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 
 import {
-  CutroomError,
+  CutwrightError,
   benchHostKey,
   compile,
   finding,
@@ -10,17 +10,17 @@ import {
   loadBenchReportFromDir,
   resolveFontsDir,
   textBanDashes,
-} from '@cutroom/core';
-import type { Finding, Location } from '@cutroom/core';
+} from '@cutwright/core';
+import type { Finding, Location } from '@cutwright/core';
 import {
   PresetSchema,
   ScriptFileSchema,
   SegmentsFileSchema,
   loadYamlWithSchema,
-} from '@cutroom/schema';
-import type { Edit, YamlSourceLocation } from '@cutroom/schema';
-import { lintPersianText } from '@cutroom/text';
-import type { HighlightSpan } from '@cutroom/text';
+} from '@cutwright/schema';
+import type { Edit, YamlSourceLocation } from '@cutwright/schema';
+import { lintPersianText } from '@cutwright/text';
+import type { HighlightSpan } from '@cutwright/text';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { sortFindings } from '../render.js';
@@ -71,7 +71,7 @@ function isYamlFile(fileName: string): boolean {
 }
 
 /**
- * Lists every file below a folder, sorted by path, skipping hidden Cutroom
+ * Lists every file below a folder, sorted by path, skipping hidden Cutwright
  * and dependency folders and any explicitly excluded folder.
  *
  * @param dir - Absolute folder to walk.
@@ -88,7 +88,7 @@ function walkFiles(dir: string, excludedDirs: ReadonlySet<string>): string[] {
       return;
     }
     for (const entry of entries) {
-      if (entry.name === '.cutroom' || entry.name === 'node_modules') {
+      if (entry.name === '.cutwright' || entry.name === 'node_modules') {
         continue;
       }
       const entryPath = join(currentDir, entry.name);
@@ -293,7 +293,7 @@ function lintWorkspaceFile(
  * skips only the licence check instead of failing every lint on an
  * install that does not carry the file.
  *
- * @param repoRoot - Cutroom install checkout root.
+ * @param repoRoot - Cutwright install checkout root.
  * @returns The allowed licence strings, or undefined when unreadable.
  */
 function allowedEngineLicences(repoRoot: string): readonly string[] | undefined {
@@ -459,7 +459,7 @@ function lintEditFile(editFile: string, context: CommandContext, state: LintStat
   // A libass preset burns with the install fonts; an unfetched
   // assets/fonts must refuse here instead of passing blindly into a
   // silent system-font fallback (finding 7, round 2). The folder is
-  // configuration (task P14.08): CUTROOM_FONTS_DIR wins over the
+  // configuration (task P14.08): CUTWRIGHT_FONTS_DIR wins over the
   // install checkout's assets/fonts.
   const fontsDir = resolveFontsDir(context.repoRoot, context.env);
   if (resolution.resolved.value.captions?.engine === 'libass') {
@@ -494,7 +494,7 @@ function lintEditFile(editFile: string, context: CommandContext, state: LintStat
       ),
     });
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       state.findings.push(error.finding);
       return;
     }
@@ -503,7 +503,7 @@ function lintEditFile(editFile: string, context: CommandContext, state: LintStat
 }
 
 /**
- * Builds the finding for a lint target file Cutroom cannot classify.
+ * Builds the finding for a lint target file Cutwright cannot classify.
  *
  * @param file - Absolute path of the unclassifiable file.
  * @returns The error finding.
@@ -511,7 +511,7 @@ function lintEditFile(editFile: string, context: CommandContext, state: LintStat
 function unsupportedLintFile(file: string): Finding {
   return finding(INVALID_VALUE_CODE, {
     message: `Cannot lint ${basename(file)}: it is not a workspace, preset, edit, script or segments file.`,
-    hint: 'Pass a workspace folder, an edit folder, edit.yaml, a preset file, cutroom.workspace.yaml, script.yaml or segments.yaml.',
+    hint: 'Pass a workspace folder, an edit folder, edit.yaml, a preset file, cutwright.workspace.yaml, script.yaml or segments.yaml.',
     location: { file },
     data: { path: file },
   });
@@ -597,7 +597,7 @@ function lintDirectory(dir: string, context: CommandContext, state: LintState): 
     state.findings.push(
       finding(PATH_NOT_FOUND_CODE, {
         message: `No workspace or edit found in ${dir}.`,
-        hint: 'Pass a workspace folder with cutroom.workspace.yaml, an edit folder with edit.yaml, or a single file.',
+        hint: 'Pass a workspace folder with cutwright.workspace.yaml, an edit folder with edit.yaml, or a single file.',
         location: { file: dir },
         data: { path: dir },
       }),
@@ -610,7 +610,7 @@ function lintDirectory(dir: string, context: CommandContext, state: LintState): 
 }
 
 /**
- * Runs `cutroom lint [path]`: statically checks a workspace, preset, edit
+ * Runs `cutwright lint [path]`: statically checks a workspace, preset, edit
  * or single file, collecting every finding at once, sorted by file and
  * line. Nothing is executed and no media file is touched, so a lint pass
  * stays fast enough for the under-a-second budget. This file runs long

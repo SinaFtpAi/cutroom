@@ -1,8 +1,8 @@
 import { resolve } from 'node:path';
 
-import { CutroomError, finding, makeIssueEvent } from '@cutroom/core';
-import { ISSUE_REPORT_KINDS, suggest } from '@cutroom/schema';
-import type { IssueReportKind } from '@cutroom/schema';
+import { CutwrightError, finding, makeIssueEvent } from '@cutwright/core';
+import { ISSUE_REPORT_KINDS, suggest } from '@cutwright/schema';
+import type { IssueReportKind } from '@cutwright/schema';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { resolveIssueStore } from './issues.js';
@@ -40,7 +40,7 @@ function parseAtValue(atText: string): { frame: number } | { seconds: number } |
 }
 
 /**
- * Runs `cutroom report <kind> "<text>" [--edit <path>] [--at <value>]`: appends one issue event (source `agent`) to the workspace issues file. Kinds are the kit kinds plus `crash`.
+ * Runs `cutwright report <kind> "<text>" [--edit <path>] [--at <value>]`: appends one issue event (source `agent`) to the workspace issues file. Kinds are the kit kinds plus `crash`.
  *
  * @param args - Report kind, text, and optional edit and time pointers.
  * @param context - Run context.
@@ -75,7 +75,7 @@ export async function reportCommand(
       findings: [
         finding(USAGE_FINDING_CODE, {
           message: 'Report text must not be empty.',
-          hint: 'Pass the report text in quotes, for example: cutroom report slowed "The render took long."',
+          hint: 'Pass the report text in quotes, for example: cutwright report slowed "The render took long."',
           data: { kind: args.kind },
         }),
       ],
@@ -109,7 +109,7 @@ export async function reportCommand(
   try {
     await resolution.store.append(event);
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { command, findings: [error.finding] };
     }
     throw error;

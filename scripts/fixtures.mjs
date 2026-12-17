@@ -3,7 +3,7 @@
  * Fixtures manifest tool (task P0.08).
  *
  * Scans the real-world fixtures listed in `plan/testing.md` section 5 under
- * `$CUTROOM_FIXTURES` (default `/home/sina/projects/studio`) and writes
+ * `$CUTWRIGHT_FIXTURES` (default `/home/sina/projects/studio`) and writes
  * `fixtures.manifest.yaml` at the repo root, recording for every fixture the
  * relative paths of its footage, cleaned audio, transcripts, edit inputs
  * and final renders together with each file's SHA-256 and byte size.
@@ -23,7 +23,7 @@
  *   node scripts/fixtures.mjs scan
  *   node scripts/fixtures.mjs verify
  *
- * `$CUTROOM_FIXTURES_MANIFEST` overrides the manifest path (default
+ * `$CUTWRIGHT_FIXTURES_MANIFEST` overrides the manifest path (default
  * `<repo>/fixtures.manifest.yaml`); tests use it to scan into a temp
  * manifest instead of overwriting the checked-in one.
  */
@@ -34,7 +34,7 @@ import { readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** Default fixtures root when `$CUTROOM_FIXTURES` is not set. */
+/** Default fixtures root when `$CUTWRIGHT_FIXTURES` is not set. */
 const DEFAULT_FIXTURES_ROOT = '/home/sina/projects/studio';
 
 /** Repo root: this script lives in `<repo>/scripts/`. */
@@ -391,21 +391,21 @@ function parseManifest(text) {
   return { fixturesRootDefault, fixtures };
 }
 
-/** Resolve the fixtures root: `$CUTROOM_FIXTURES`, else the given fallback. */
+/** Resolve the fixtures root: `$CUTWRIGHT_FIXTURES`, else the given fallback. */
 function resolveFixturesRoot(fallback) {
-  const fromEnv = process.env['CUTROOM_FIXTURES'];
+  const fromEnv = process.env['CUTWRIGHT_FIXTURES'];
   return resolve(fromEnv !== undefined && fromEnv !== '' ? fromEnv : fallback);
 }
 
 /**
- * Resolve the manifest path: `$CUTROOM_FIXTURES_MANIFEST`, else the
+ * Resolve the manifest path: `$CUTWRIGHT_FIXTURES_MANIFEST`, else the
  * checked-in manifest at the repo root. The override lets tests scan and
  * verify against a temp manifest without touching the real one.
  *
  * @returns Absolute manifest path.
  */
 function resolveManifestPath() {
-  const fromEnv = process.env['CUTROOM_FIXTURES_MANIFEST'];
+  const fromEnv = process.env['CUTWRIGHT_FIXTURES_MANIFEST'];
   return resolve(fromEnv !== undefined && fromEnv !== '' ? fromEnv : DEFAULT_MANIFEST_PATH);
 }
 

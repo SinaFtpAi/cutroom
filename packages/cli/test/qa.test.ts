@@ -107,18 +107,18 @@ const SMALL_PRESET_YAML = [
 ].join('\n');
 
 beforeAll(() => {
-  const fixtureDir = makeTempDir('cutroom-qa-fixture-');
+  const fixtureDir = makeTempDir('cutwright-qa-fixture-');
   scratchDirs.push(fixtureDir);
   finalFile = join(fixtureDir, 'final.mp4');
   writePassingFinal(finalFile);
 
-  workspaceDir = makeTempDir('cutroom-qa-');
+  workspaceDir = makeTempDir('cutwright-qa-');
   scratchDirs.push(workspaceDir);
   writeWorkspaceFixture(workspaceDir, { presetYaml: SMALL_PRESET_YAML });
   mkdirSync(join(workspaceDir, 'renders'), { recursive: true });
   copyFileSync(finalFile, join(workspaceDir, 'renders/final.mp4'));
 
-  wrongSizeWorkspace = makeTempDir('cutroom-qa-wrong-size-');
+  wrongSizeWorkspace = makeTempDir('cutwright-qa-wrong-size-');
   scratchDirs.push(wrongSizeWorkspace);
   writeWorkspaceFixture(wrongSizeWorkspace);
   mkdirSync(join(wrongSizeWorkspace, 'renders'), { recursive: true });
@@ -134,7 +134,7 @@ afterAll(() => {
 /**
  * Runs the CLI in one directory, capturing both output streams.
  *
- * @param args - Arguments after `cutroom`.
+ * @param args - Arguments after `cutwright`.
  * @param cwd - Working directory.
  * @returns Exit code and captured output.
  */
@@ -158,7 +158,7 @@ async function runQaCli(
   return { exitCode, stdout, stderr };
 }
 
-describe('cutroom qa (P6.06)', () => {
+describe('cutwright qa (P6.06)', () => {
   it('passes export QA on the edit final using the preset delivery profile', async () => {
     const { exitCode, stdout } = await runQaCli(['qa', '--json', workspaceDir]);
     expect(exitCode).toBe(0);
@@ -210,14 +210,14 @@ describe('cutroom qa (P6.06)', () => {
   }, 120_000);
 
   it('refuses a missing final and a missing path with CR-E8002', async () => {
-    const noFinalDir = makeTempDir('cutroom-qa-no-final-');
+    const noFinalDir = makeTempDir('cutwright-qa-no-final-');
     scratchDirs.push(noFinalDir);
     writeWorkspaceFixture(noFinalDir);
     const noFinal = await runQaCli(['qa', '--json', noFinalDir]);
     expect(noFinal.exitCode).toBe(1);
     const noFinalEnvelope = parseEnvelopeJson(noFinal.stdout);
     expect(noFinalEnvelope.findings[0]?.code).toBe('CR-E8002');
-    expect(noFinalEnvelope.findings[0]?.hint).toContain('cutroom run');
+    expect(noFinalEnvelope.findings[0]?.hint).toContain('cutwright run');
 
     const missing = await runQaCli(['qa', '--json', join(noFinalDir, 'nope')]);
     expect(missing.exitCode).toBe(1);

@@ -227,7 +227,7 @@ function noteForTake(take: MatchedTake): string {
  * @param options - Presentation fields from the edit and its sources.
  * @param lines - Matched (and usually scored) lines.
  * @returns The takes document in the takepick format.
- * @throws {CutroomError} `CR-E3701` when the built document is invalid.
+ * @throws {CutwrightError} `CR-E3701` when the built document is invalid.
  */
 export function buildTakesDocument(
   options: TakesDocumentOptions,
@@ -295,7 +295,7 @@ export function renderTakesYaml(document: TakesDocument): string {
  *
  * @param text - The takes file content.
  * @returns The validated document.
- * @throws {CutroomError} `CR-E3701` for invalid YAML or schema violations.
+ * @throws {CutwrightError} `CR-E3701` for invalid YAML or schema violations.
  */
 export function parseTakesYaml(text: string): TakesDocument {
   let raw: unknown;

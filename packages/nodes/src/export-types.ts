@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
-import { CutroomError, finding } from '@cutroom/core';
-import type { Frame, Rate } from '@cutroom/core';
-import type { MediaProbe } from '@cutroom/media';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Frame, Rate } from '@cutwright/core';
+import type { MediaProbe } from '@cutwright/media';
 import { z } from 'zod';
 
 /**
@@ -19,14 +19,14 @@ export const EXPORT_NODE_VERSION = '1' as const;
 
 /**
  * Default exports presets file: `presets/base/exports.yaml` at the
- * Cutroom checkout root, resolved from this source file so a run from
+ * Cutwright checkout root, resolved from this source file so a run from
  * any working folder reads the shipped profiles.
  */
 export const DEFAULT_EXPORT_PRESETS_FILE = fileURLToPath(
   new URL('../../../presets/base/exports.yaml', import.meta.url),
 );
 
-/** Lowercase folder-safe slug shape, matching `cutroom new` slugs. */
+/** Lowercase folder-safe slug shape, matching `cutwright new` slugs. */
 export const EXPORT_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /** Export profile id shape: one lowercase filename-safe word. */
@@ -355,6 +355,6 @@ export function exportFailure(
   message: string,
   hint: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding(code, { message, hint, data }));
+): CutwrightError {
+  return new CutwrightError(finding(code, { message, hint, data }));
 }

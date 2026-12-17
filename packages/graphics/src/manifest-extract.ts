@@ -1,6 +1,6 @@
 import type { CompositionVariableExtraction, CompositionVariableUse } from './manifest-load.js';
 import { compositionDeclaredVariables } from './manifest-declared.js';
-import { CUTROOM_VARS_SOURCE_PATTERN, lineAtOffset, maskHtmlComments } from './manifest-text.js';
+import { CUTWRIGHT_VARS_SOURCE_PATTERN, lineAtOffset, maskHtmlComments } from './manifest-text.js';
 
 /**
  * `data-var-<kind>="id"` bindings: HyperFrames binds the named variable
@@ -23,16 +23,16 @@ const CSS_VAR_PATTERN = /\bvar\(\s*--([A-Za-z0-9_-]+)/g;
  */
 const CSS_VAR_DEFINITION_PATTERN = /--([A-Za-z0-9_-]+)\s*:/g;
 /**
- * `window.__CUTROOM__.vars.<id>` and `vars["<id>"]` reads, the Cutroom
+ * `window.__CUTWRIGHT__.vars.<id>` and `vars["<id>"]` reads, the Cutwright
  * runtime variable access (task P5.02). Optional chaining is tolerated
  * because compositions guard against a missing runtime in previews.
  */
-const CUTROOM_VARS_PATTERN =
-  /__CUTROOM__\s*(?:\?\.\s*|\.\s*)vars\s*(?:(?:\?\.\s*|\.\s*)([A-Za-z_$][\w$]*)|(?:\?\.\s*)?\[\s*["']([^"']+)["']\s*\])/g;
-/** Every `__CUTROOM__.vars` source expression, for the dynamic scan. */
-/** One whole `__CUTROOM__.vars` expression, for assignment classification. */
-const CUTROOM_VARS_EXPRESSION_PATTERN =
-  /^(?:[A-Za-z_$][\w$]*\s*(?:\?\.\s*|\.\s*))*__CUTROOM__\s*(?:\?\.\s*|\.\s*)vars(?:\s*\?\?\s*\{\s*\})?\s*$/;
+const CUTWRIGHT_VARS_PATTERN =
+  /__CUTWRIGHT__\s*(?:\?\.\s*|\.\s*)vars\s*(?:(?:\?\.\s*|\.\s*)([A-Za-z_$][\w$]*)|(?:\?\.\s*)?\[\s*["']([^"']+)["']\s*\])/g;
+/** Every `__CUTWRIGHT__.vars` source expression, for the dynamic scan. */
+/** One whole `__CUTWRIGHT__.vars` expression, for assignment classification. */
+const CUTWRIGHT_VARS_EXPRESSION_PATTERN =
+  /^(?:[A-Za-z_$][\w$]*\s*(?:\?\.\s*|\.\s*))*__CUTWRIGHT__\s*(?:\?\.\s*|\.\s*)vars(?:\s*\?\?\s*\{\s*\})?\s*$/;
 /** `data-composition-variables='[...]'` declarations on the root element. */
 /**
  * One `getVariables()` call with its receiver chain, such as
@@ -75,20 +75,20 @@ interface DestructureRange extends TextRange {
   patternCloseIndex: number;
 }
 /**
- * A bare `__CUTROOM__.vars` reference: not followed by member access
+ * A bare `__CUTWRIGHT__.vars` reference: not followed by member access
  * (`.`, `?.`, or `[`), so the object itself escapes into code that may
  * read any variable through it. Detected independently of direct reads,
  * because one direct read must not mask a bare reference elsewhere.
  */
-// A bare `__CUTROOM__.vars` reference is judged by the occurrence scan
+// A bare `__CUTWRIGHT__.vars` reference is judged by the occurrence scan
 // below (static only inside a recorded alias or destructure assignment),
 // not by a standalone pattern, because alias member reads are static.
 /**
- * A dynamic bracket read, `__CUTROOM__.vars[key]`, where the id is not a
+ * A dynamic bracket read, `__CUTWRIGHT__.vars[key]`, where the id is not a
  * string literal: like the bare object, it can reach any variable.
  */
 // A non-literal bracket read is likewise judged by the occurrence scans
-// below (dynamic bracket suffixes), for CUTROOM, getVariables(), and alias
+// below (dynamic bracket suffixes), for CUTWRIGHT, getVariables(), and alias
 // sources alike.
 
 /**
@@ -103,7 +103,7 @@ function escapeRegExpLiteral(value: string): string {
 
 /**
  * Tells whether one right-hand side is exactly a vars source: a
- * `getVariables()` call, a `__CUTROOM__.vars` expression, or an alias
+ * `getVariables()` call, a `__CUTWRIGHT__.vars` expression, or an alias
  * already known to hold the vars object. Member reads off a source are
  * handled by the direct patterns, never by this whole-expression test.
  *
@@ -116,7 +116,7 @@ function isVarsSourceExpression(expressionText: string, aliasNames: ReadonlySet<
   if (GET_VARIABLES_SOURCE_PATTERN.test(trimmedExpression)) {
     return true;
   }
-  if (CUTROOM_VARS_EXPRESSION_PATTERN.test(trimmedExpression)) {
+  if (CUTWRIGHT_VARS_EXPRESSION_PATTERN.test(trimmedExpression)) {
     return true;
   }
   return IDENTIFIER_PATTERN.test(trimmedExpression) && aliasNames.has(trimmedExpression);
@@ -331,7 +331,7 @@ function offsetInsideRanges(offset: number, ranges: readonly TextRange[]): boole
 
 /**
  * Judges one source-expression occurrence (a `getVariables()` call or a
- * `__CUTROOM__.vars` expression): static when it is read through a
+ * `__CUTWRIGHT__.vars` expression): static when it is read through a
  * member or literal bracket, or when it sits inside a recorded alias
  * or destructure assignment; dynamic when it is computed, passed,
  * returned, spread, or otherwise escapes opaquely.
@@ -397,7 +397,7 @@ function collectVarsAliases(text: string): { aliasNames: Set<string>; ranges: Te
 
 /**
  * Extracts variables destructured from a vars source (a `getVariables()`
- * call, `__CUTROOM__.vars`, or a known alias) and records each matched
+ * call, `__CUTWRIGHT__.vars`, or a known alias) and records each matched
  * destructure range for the occurrence scans.
  *
  * @param text - Composition source text.
@@ -434,8 +434,8 @@ function extractDestructuredUses(
 /**
  * Records member and literal bracket reads through each vars alias.
  * Reads where the alias name is a property of another object
- * (`other.vars.title`) are skipped; the direct CUTROOM pattern still
- * captures the genuine `__CUTROOM__.vars` case.
+ * (`other.vars.title`) are skipped; the direct CUTWRIGHT pattern still
+ * captures the genuine `__CUTWRIGHT__.vars` case.
  *
  * @param text - Composition source text.
  * @param aliasNames - Alias identifiers known to hold the vars object.
@@ -548,11 +548,11 @@ function locallyDefinedCssProperties(text: string): Set<string> {
 
 /**
  * Extracts every variable a composition reads directly: `data-var-*`
- * bindings, CSS `var(--id)` reads, `window.__CUTROOM__.vars` member
+ * bindings, CSS `var(--id)` reads, `window.__CUTWRIGHT__.vars` member
  * and literal bracket reads (optional chaining tolerated at every
  * hop), the documented `window.__hyperframes.getVariables()` reads
  * (destructured, direct member or literal, or through an alias assigned
- * from the call), and the same shapes through a `__CUTROOM__.vars`
+ * from the call), and the same shapes through a `__CUTWRIGHT__.vars`
  * alias. `data-composition-variables` declarations are the
  * composition's interface, not a read, and `data-variable-values`
  * keys set values for an embedded child composition, so neither
@@ -612,7 +612,7 @@ export function extractCompositionVariables(
       recordUse(id, match.index);
     }
   }
-  for (const match of compositionText.matchAll(CUTROOM_VARS_PATTERN)) {
+  for (const match of compositionText.matchAll(CUTWRIGHT_VARS_PATTERN)) {
     recordUse(match[1] ?? match[2] ?? '', match.index);
   }
   for (const match of compositionText.matchAll(GET_VARIABLES_DIRECT_PATTERN)) {
@@ -642,7 +642,7 @@ export function extractCompositionVariables(
       usesDynamicVariables = true;
     }
   }
-  for (const match of compositionText.matchAll(CUTROOM_VARS_SOURCE_PATTERN)) {
+  for (const match of compositionText.matchAll(CUTWRIGHT_VARS_SOURCE_PATTERN)) {
     if (
       sourceOccurrenceIsDynamic(
         compositionText,

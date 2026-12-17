@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CutroomError, finding, frameToSeconds, toFrame } from '@cutroom/core';
-import type { Asset, NodeContext, NodeKind, Rate } from '@cutroom/core';
+import { CutwrightError, finding, frameToSeconds, toFrame } from '@cutwright/core';
+import type { Asset, NodeContext, NodeKind, Rate } from '@cutwright/core';
 import {
   JOIN_FADE_SECONDS,
   measureLevelWindowsDb,
@@ -9,7 +9,7 @@ import {
   probeMedia,
   run,
   speechSpansFromSilences,
-} from '@cutroom/media';
+} from '@cutwright/media';
 import { z } from 'zod';
 import { readMeasuredTimeline, timelineVideoSpans } from './audio-chain.js';
 import { resolveSourceDurationSeconds } from './cut-plan.js';
@@ -263,7 +263,7 @@ export function createTightenNode(): NodeKind<
           JSON.parse(await readFile(wordsInput.path, 'utf8')) as unknown,
         );
       } catch (error) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E3003', {
             message: `Could not read the aligned words file as a words document: ${wordsInput.path}.`,
             hint: 'Wire the words.json asset the align node wrote (a flat word list with text, start and end seconds), then run again.',
@@ -501,10 +501,10 @@ export function createTightenNode(): NodeKind<
         await rename(tempTimelinePath, timelinePath);
       } catch (error) {
         await cleanupTemps();
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           throw error;
         }
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not write the tighten output files: ${voicePath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',
@@ -526,7 +526,7 @@ export function createTightenNode(): NodeKind<
         try {
           hash = await hashFileSha256(path);
         } catch (error) {
-          throw new CutroomError(
+          throw new CutwrightError(
             finding('CR-E4303', {
               message: `Could not read the finished tighten output: ${path}.`,
               hint: 'Check that the output directory exists, is writable and has enough free space.',

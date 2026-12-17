@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
-import { CutroomError, finding, toFrame } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import type { StationName } from '@cutroom/schema';
+import { CutwrightError, finding, toFrame } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import type { StationName } from '@cutwright/schema';
 
 import {
   JUDGE_STATIONS,
@@ -52,8 +52,8 @@ function judgeError(
   message: string,
   hint: string,
   data?: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(
+): CutwrightError {
+  return new CutwrightError(
     finding(code, { message, hint, ...(data === undefined ? {} : { data }) }),
   );
 }
@@ -63,7 +63,7 @@ function judgeError(
  *
  * @param station - Station being judged.
  * @returns The judged station name.
- * @throws {CutroomError} `CR-E1104` when the station is not judged.
+ * @throws {CutwrightError} `CR-E1104` when the station is not judged.
  */
 function requireJudgeStation(station: StationName): JudgeStation {
   if ((JUDGE_STATIONS as readonly string[]).includes(station)) {
@@ -82,7 +82,7 @@ function requireJudgeStation(station: StationName): JudgeStation {
  *
  * @param input - Judge input to read.
  * @returns The non-empty format id.
- * @throws {CutroomError} `CR-E1103` when the format id is absent or blank.
+ * @throws {CutwrightError} `CR-E1103` when the format id is absent or blank.
  */
 function requireFormatId(input: StationJudgeInput): string {
   if (input.formatId === undefined || input.formatId.trim() === '') {
@@ -100,7 +100,7 @@ function requireFormatId(input: StationJudgeInput): string {
  *
  * @param input - Judge input carrying the resolved judge ladder step.
  * @returns The validated judge ladder step.
- * @throws {CutroomError} `CR-E1103` when no judge step is set;
+ * @throws {CutwrightError} `CR-E1103` when no judge step is set;
  *   `CR-E1104` when the model is empty or the time limit is not positive.
  */
 function requireJudgeTarget(input: StationJudgeInput): StationAgentTarget {
@@ -158,7 +158,7 @@ function problemFinding(problem: JudgeProblem): Finding {
  * @param issues - Validation issues from the judge output schema.
  * @returns The error to throw.
  */
-function invalidJudgeOutputError(issues: readonly JudgeOutputIssue[]): CutroomError {
+function invalidJudgeOutputError(issues: readonly JudgeOutputIssue[]): CutwrightError {
   const detail = issues.map((issue) => `${issue.path}: ${issue.message}`).join('; ');
   return judgeError(
     JUDGE_OUTPUT_INVALID_CODE,

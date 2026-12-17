@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { EnvelopeSchema } from '@cutroom/core';
+import { EnvelopeSchema } from '@cutwright/core';
 import type { z } from 'zod';
 
 import type { CliIO } from '../src/index.js';
@@ -37,7 +37,7 @@ export interface CaptureOptions {
   doctorProbes?: CliIO['doctorProbes'];
   /** Fake doctor project-fix runner, when a test injects one. */
   doctorFixRunner?: CliIO['doctorFixRunner'];
-  /** Fake fetch for `cutroom sync`, when a test injects one. */
+  /** Fake fetch for `cutwright sync`, when a test injects one. */
   syncFetch?: CliIO['syncFetch'];
   /** Repository root override for locating base presets and doctor files. */
   repoRoot?: string;
@@ -157,7 +157,7 @@ export function resultRecord(capturedEnvelope: ParsedEnvelope): Record<string, u
  * @param prefix - Directory name prefix.
  * @returns The absolute temporary directory path.
  */
-export function makeTempDir(prefix = 'cutroom-cli-'): string {
+export function makeTempDir(prefix = 'cutwright-cli-'): string {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 
@@ -206,7 +206,7 @@ export function pathExists(path: string): boolean {
  * matching default file so a test breaks exactly one thing at a time.
  */
 export interface WorkspaceFixtureOptions {
-  /** `cutroom.workspace.yaml` content. */
+  /** `cutwright.workspace.yaml` content. */
   workspaceYaml?: string;
   /** `presets/demo/reel.yaml` content. */
   presetYaml?: string;
@@ -285,7 +285,7 @@ export function writeWorkspaceFixture(
   options: WorkspaceFixtureOptions = {},
 ): void {
   writeTextFile(
-    join(directory, 'cutroom.workspace.yaml'),
+    join(directory, 'cutwright.workspace.yaml'),
     options.workspaceYaml ?? DEFAULT_WORKSPACE_YAML,
   );
   writeTextFile(
@@ -390,7 +390,7 @@ export async function measureMedianDurationMs(
 export const cliStartArgs: readonly string[] = ['--help'];
 
 /**
- * One finished run of the real `cutroom` binary, as spawned by a test.
+ * One finished run of the real `cutwright` binary, as spawned by a test.
  */
 export interface BinRun {
   /** Process exit code, or -1 when it died by signal. */
@@ -402,16 +402,16 @@ export interface BinRun {
 }
 
 /**
- * Runs the committed `packages/cli/bin/cutroom` executable as a child
+ * Runs the committed `packages/cli/bin/cutwright` executable as a child
  * process, proving the installed entry point (not just the in-process API)
  * works end to end.
  *
- * @param args - Command-line arguments after `cutroom`.
+ * @param args - Command-line arguments after `cutwright`.
  * @param cwd - Working directory for the child.
  * @returns The exit code and both output streams.
  */
-export async function runCutroomBin(args: readonly string[], cwd: string): Promise<BinRun> {
-  const binPath = join(repoRoot, 'packages/cli/bin/cutroom');
+export async function runCutwrightBin(args: readonly string[], cwd: string): Promise<BinRun> {
+  const binPath = join(repoRoot, 'packages/cli/bin/cutwright');
   return new Promise<BinRun>((resolvePromise, rejectPromise) => {
     const child = spawn(binPath, [...args], { cwd, env: process.env });
     let stdout = '';

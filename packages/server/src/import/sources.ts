@@ -1,9 +1,9 @@
 import { join, dirname } from 'node:path';
 
-import { finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import { PresetSchema, loadYamlWithSchema, resolveStationNames } from '@cutroom/schema';
-import type { Preset, StationKind } from '@cutroom/schema';
+import { finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import { PresetSchema, loadYamlWithSchema, resolveStationNames } from '@cutwright/schema';
+import type { Preset, StationKind } from '@cutwright/schema';
 import { z } from 'zod';
 
 import { compareText } from '../compare-text.js';
@@ -432,7 +432,7 @@ export async function loadFormatSources(
     findings.push(
       finding(EXPORT_IO_CODE, {
         message: `The format import folder ${directory} does not exist or is not a folder.`,
-        hint: 'Pass a workspace folder holding formats/, or the formats folder itself, such as cutroom import --formats demo.',
+        hint: 'Pass a workspace folder holding formats/, or the formats folder itself, such as cutwright import --formats demo.',
         location: { file: directory },
         data: { path: directory },
       }),

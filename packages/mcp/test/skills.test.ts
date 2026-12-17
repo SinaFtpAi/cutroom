@@ -31,27 +31,27 @@ async function connectClient(): Promise<{ client: Client; close: () => Promise<v
   };
 }
 
-describe('@cutroom/mcp skill resources (P11.20)', () => {
+describe('@cutwright/mcp skill resources (P11.20)', () => {
   it('lists the skill pack files as resources and reads a skill verbatim', async () => {
     const { client, close } = await connectClient();
     try {
       const listed = await client.listResources();
       const uris = listed.resources.map((resource) => resource.uri);
-      expect(uris).toContain('cutroom://skills/INDEX.md');
-      expect(uris).toContain('cutroom://skills/cutroom/SKILL.md');
-      expect(uris).toContain('cutroom://skills/cutroom-spec/references/generated/spec-keys.md');
+      expect(uris).toContain('cutwright://skills/INDEX.md');
+      expect(uris).toContain('cutwright://skills/cutwright/SKILL.md');
+      expect(uris).toContain('cutwright://skills/cutwright-spec/references/generated/spec-keys.md');
       const entry = listed.resources.find(
-        (resource) => resource.uri === 'cutroom://skills/cutroom/SKILL.md',
+        (resource) => resource.uri === 'cutwright://skills/cutwright/SKILL.md',
       );
       expect(entry?.mimeType).toBe('text/markdown');
 
-      const read = await client.readResource({ uri: 'cutroom://skills/cutroom/SKILL.md' });
+      const read = await client.readResource({ uri: 'cutwright://skills/cutwright/SKILL.md' });
       const first = read.contents[0];
       if (first === undefined || !('text' in first)) {
         throw new Error('resource read returned no text content');
       }
       expect(first.text).toBe(
-        readFileSync(join(repoRoot, 'skills', 'cutroom', 'SKILL.md'), 'utf8'),
+        readFileSync(join(repoRoot, 'skills', 'cutwright', 'SKILL.md'), 'utf8'),
       );
     } finally {
       await close();

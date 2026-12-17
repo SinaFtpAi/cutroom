@@ -11,7 +11,7 @@ export { renderChoicesTable } from './read-table.js';
 /**
  * The saved picks choices (task P4.02): validation against the
  * manifest, the atomic `edit/choices.json` store, and the plain table
- * `cutroom picks --read` prints. Ported from the legacy take-pick
+ * `cutwright picks --read` prints. Ported from the legacy take-pick
  * choices module behaviour for behaviour: a choice may only point at
  * a take or a range that exists in the manifest the page was built
  * from, and a write replaces the file atomically so a reader never
@@ -103,7 +103,7 @@ function choicesFailure(message: string): never {
     message,
     { reason: 'invalid-choices' },
     undefined,
-    'Save the choices again on the picks page (cutroom picks --open), or fix edit/choices.json, then run cutroom picks --read.',
+    'Save the choices again on the picks page (cutwright picks --open), or fix edit/choices.json, then run cutwright picks --read.',
   );
 }
 
@@ -241,7 +241,7 @@ function validateAnswer(
  * @param value - The decoded JSON body.
  * @param manifest - The manifest to check against.
  * @returns The validated choices.
- * @throws {CutroomError} `CR-E3701` naming the first wrong field.
+ * @throws {CutwrightError} `CR-E3701` naming the first wrong field.
  */
 export function validateChoices(value: unknown, manifest: PicksManifest): ChoicesData {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -298,7 +298,7 @@ export function validateChoices(value: unknown, manifest: PicksManifest): Choice
  *
  * @param choicesPath - The `choices.json` file.
  * @returns The file text.
- * @throws {CutroomError} `CR-E4303` when the file exists but cannot be read.
+ * @throws {CutwrightError} `CR-E4303` when the file exists but cannot be read.
  */
 export async function readChoicesText(choicesPath: string): Promise<string> {
   try {
@@ -324,7 +324,7 @@ export async function readChoicesText(choicesPath: string): Promise<string> {
  *
  * @param choicesPath - The `choices.json` file.
  * @param choices - The validated choices to store.
- * @throws {CutroomError} `CR-E4303` when the choices cannot be written.
+ * @throws {CutwrightError} `CR-E4303` when the choices cannot be written.
  */
 export async function writeChoices(choicesPath: string, choices: ChoicesData): Promise<void> {
   const text = `${JSON.stringify(choices, null, 2)}\n`;

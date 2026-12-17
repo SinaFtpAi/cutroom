@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
-import type { Preset } from '@cutroom/schema';
+import type { Preset } from '@cutwright/schema';
 import type { ZodType } from 'zod';
 
 import type {
@@ -25,7 +25,7 @@ import type {
   Severity,
 } from '../src/index.js';
 import {
-  CutroomError,
+  CutwrightError,
   FINDINGS,
   cacheKey,
   frameToSeconds,
@@ -46,7 +46,7 @@ const cacheKeyInput: CacheKeyInput = {
   tools: { ffmpeg: '7.0' },
 };
 
-describe('@cutroom/core frozen shapes (architecture section 4)', () => {
+describe('@cutwright/core frozen shapes (architecture section 4)', () => {
   it('types Frame as a branded non-negative integer frame count', () => {
     expectTypeOf<Frame>().toEqualTypeOf<number & { readonly __brand: 'Frame' }>();
     expectTypeOf<Rate>().toEqualTypeOf<{ num: number; den: number }>();
@@ -83,8 +83,8 @@ describe('@cutroom/core frozen shapes (architecture section 4)', () => {
     expectTypeOf<typeof FINDINGS>().toEqualTypeOf<
       Record<string, { severity: Severity; title: string; hint: string }>
     >();
-    expectTypeOf<CutroomError>().toExtend<Error>();
-    expectTypeOf<InstanceType<typeof CutroomError>['finding']>().toEqualTypeOf<Finding>();
+    expectTypeOf<CutwrightError>().toExtend<Error>();
+    expectTypeOf<InstanceType<typeof CutwrightError>['finding']>().toEqualTypeOf<Finding>();
   });
 
   it('types the logger and finding sink a node context carries', () => {
@@ -243,14 +243,14 @@ describe('@cutroom/core frozen shapes (architecture section 4)', () => {
     expect(finding.severity).toBe(FINDINGS[finding.code]?.severity);
   });
 
-  it('carries its finding and cause on CutroomError', () => {
+  it('carries its finding and cause on CutwrightError', () => {
     const finding = notImplemented('demo operation');
-    const plain = new CutroomError(finding);
+    const plain = new CutwrightError(finding);
     expect(plain.finding).toBe(finding);
     expect(plain.message).toBe(finding.message);
-    expect(plain.name).toBe('CutroomError');
+    expect(plain.name).toBe('CutwrightError');
     const rootCause = new Error('root cause');
-    const wrapped = new CutroomError(finding, { cause: rootCause });
+    const wrapped = new CutwrightError(finding, { cause: rootCause });
     expect(wrapped.cause).toBe(rootCause);
   });
 
@@ -269,8 +269,8 @@ describe('@cutroom/core frozen shapes (architecture section 4)', () => {
     } catch (error) {
       caughtError = error;
     }
-    expect(caughtError).toBeInstanceOf(CutroomError);
-    if (caughtError instanceof CutroomError) {
+    expect(caughtError).toBeInstanceOf(CutwrightError);
+    if (caughtError instanceof CutwrightError) {
       expect(caughtError.finding.code).toBe('CR-E1103');
     }
   });

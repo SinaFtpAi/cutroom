@@ -7,7 +7,7 @@ import type { Database } from '../schema.js';
  * The database handle every queue function takes: one Kysely instance
  * over one `pg` pool per process, sized by the server config
  * (`factory.yaml` database.pool_size, section 11). This type is the
- * only database shape callers of `@cutroom/db` need, so the server
+ * only database shape callers of `@cutwright/db` need, so the server
  * never imports `kysely` itself.
  */
 export type DatabaseConnection = Kysely<Database>;

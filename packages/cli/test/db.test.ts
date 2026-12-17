@@ -20,7 +20,7 @@ const tempDirs: string[] = [];
 
 /** Creates one temp directory and tracks it for cleanup. */
 function tempDir(): string {
-  const directory = makeTempDir('cutroom-db-');
+  const directory = makeTempDir('cutwright-db-');
   tempDirs.push(directory);
   return directory;
 }
@@ -31,10 +31,10 @@ afterEach(() => {
   }
 });
 
-describe('cutroom db (P9.10 fix round)', () => {
+describe('cutwright db (P9.10 fix round)', () => {
   it('registers db migrate and db status and refuses without the migrator env var', async () => {
     const directory = tempDir();
-    // No CUTROOM_MIGRATOR_URL and no CUTROOM_DATABASE_URL: both db
+    // No CUTWRIGHT_MIGRATOR_URL and no CUTWRIGHT_DATABASE_URL: both db
     // commands must answer a named-env-var finding, proving the CLI
     // the installer calls (`db migrate`) and the runbook verifies
     // with (`db status`) actually exists.
@@ -44,7 +44,7 @@ describe('cutroom db (P9.10 fix round)', () => {
     const migrateEnvelope = parseEnvelopeJson(migrate.stdoutText());
     expect(migrateEnvelope.command).toBe('db migrate');
     expect(migrateEnvelope.findings[0]?.code).toBe('CR-E9505');
-    expect(migrateEnvelope.findings[0]?.hint).toContain('CUTROOM_MIGRATOR_URL');
+    expect(migrateEnvelope.findings[0]?.hint).toContain('CUTWRIGHT_MIGRATOR_URL');
     expect(migrateEnvelope.findings[0]?.hint).toContain('migrator');
 
     const status = captureCli({ cwd: directory, env: {} });
@@ -57,7 +57,7 @@ describe('cutroom db (P9.10 fix round)', () => {
 
   it('reads the env var names from --config and refuses a missing config file', async () => {
     const directory = tempDir();
-    const missing = captureCli({ cwd: directory, env: { CUTROOM_MIGRATOR_URL: 'unused' } });
+    const missing = captureCli({ cwd: directory, env: { CUTWRIGHT_MIGRATOR_URL: 'unused' } });
     const missingExit = await runCli(
       ['db', 'migrate', '--config', join(directory, 'nope.yaml'), '--json'],
       missing.io,
@@ -72,8 +72,8 @@ describe('cutroom db (P9.10 fix round)', () => {
       configPath,
       [
         'database:',
-        '  url_env: CUTROOM_DATABASE_URL',
-        '  migrator_url_env: CUTROOM_MIGRATE_URL',
+        '  url_env: CUTWRIGHT_DATABASE_URL',
+        '  migrator_url_env: CUTWRIGHT_MIGRATE_URL',
         '',
       ].join('\n'),
     );
@@ -81,7 +81,7 @@ describe('cutroom db (P9.10 fix round)', () => {
     const customExit = await runCli(['db', 'migrate', '--config', configPath, '--json'], custom.io);
     expect(customExit).toBe(1);
     expect(parseEnvelopeJson(custom.stdoutText()).findings[0]?.hint).toContain(
-      'CUTROOM_MIGRATE_URL',
+      'CUTWRIGHT_MIGRATE_URL',
     );
   });
 
@@ -102,10 +102,10 @@ describe('cutroom db (P9.10 fix round)', () => {
   });
 });
 
-const databaseUrl = process.env.CUTROOM_TEST_DATABASE_URL;
+const databaseUrl = process.env.CUTWRIGHT_TEST_DATABASE_URL;
 
 describe.skipIf(databaseUrl === undefined)(
-  'cutroom db --dry-run on a live PostgreSQL (skipped unless CUTROOM_TEST_DATABASE_URL is set)',
+  'cutwright db --dry-run on a live PostgreSQL (skipped unless CUTWRIGHT_TEST_DATABASE_URL is set)',
   () => {
     it('reports pending migrations and applies nothing, and status stays read-only', async () => {
       const baseUrl = databaseUrl ?? '';
@@ -119,7 +119,7 @@ describe.skipIf(databaseUrl === undefined)(
         const directory = tempDir();
         const migrateCapture = captureCli({
           cwd: directory,
-          env: { CUTROOM_MIGRATOR_URL: migrationUrl.toString() },
+          env: { CUTWRIGHT_MIGRATOR_URL: migrationUrl.toString() },
         });
         const migrateExit = await runCli(
           ['db', 'migrate', '--dry-run', '--json'],
@@ -143,7 +143,7 @@ describe.skipIf(databaseUrl === undefined)(
 
         const statusCapture = captureCli({
           cwd: directory,
-          env: { CUTROOM_DATABASE_URL: migrationUrl.toString() },
+          env: { CUTWRIGHT_DATABASE_URL: migrationUrl.toString() },
         });
         const statusExit = await runCli(['db', 'status', '--dry-run', '--json'], statusCapture.io);
         expect(statusExit).toBe(1);

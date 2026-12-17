@@ -52,7 +52,7 @@ Standalone, the tool speaks the bridge protocol on stdin and stdout:
 
 ```bash
 # request.json is one bridge request for the build operation:
-uv run --project py python -m music.cutroom_node build < request.json
+uv run --project py python -m music.cutwright_node build < request.json
 ```
 
 Normally the `music` node kind calls it through the bridge runner, so

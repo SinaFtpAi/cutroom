@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { IssueSyncEventSchema } from '@cutroom/core';
+import { IssueSyncEventSchema } from '@cutwright/core';
 
 import { CSRF_HEADER_NAME, createServerApp } from '../src/index.js';
 import type { ServerApp } from '../src/index.js';
@@ -419,7 +419,7 @@ describe('bearer session token for sync (P9.12)', () => {
           id: CLIENT_EVENT_ID,
           source: 'sync',
           kind: 'crash',
-          text: 'Pushed with CUTROOM_TOKEN.',
+          text: 'Pushed with CUTWRIGHT_TOKEN.',
         },
       });
       expect(response.statusCode, response.body).toBe(200);

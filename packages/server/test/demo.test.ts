@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { EditSchema, STATION_NAMES, loadYamlWithSchema } from '@cutroom/schema';
-import type { Actor, StationName, StationState } from '@cutroom/schema';
+import { EditSchema, STATION_NAMES, loadYamlWithSchema } from '@cutwright/schema';
+import type { Actor, StationName, StationState } from '@cutwright/schema';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -411,14 +411,14 @@ describe('demo workspace (P11.13)', () => {
   });
 
   it('materializes a clean, lintable demo workspace with small synthetic footage', async () => {
-    const targetDir = join(makeTempDir('cutroom-demo-materialize-'), 'demo-workspace');
+    const targetDir = join(makeTempDir('cutwright-demo-materialize-'), 'demo-workspace');
     const materialized = materializeDemoWorkspace({
       demoDir,
       targetDir,
       workspaceName: 'demo-workspace',
       generateFootage: true,
     });
-    expect(materialized.workspaceFile).toBe(join(targetDir, 'cutroom.workspace.yaml'));
+    expect(materialized.workspaceFile).toBe(join(targetDir, 'cutwright.workspace.yaml'));
     expect(materialized.creators).toEqual(['demo-en', 'demo-fa']);
     expect(materialized.formats).toHaveLength(6);
     expect(materialized.projects).toHaveLength(3);
@@ -428,7 +428,10 @@ describe('demo workspace (P11.13)', () => {
       expect(stats.size).toBeGreaterThan(0);
       expect(stats.size).toBeLessThan(50 * 1024 * 1024);
     }
-    const projectsText = await readFile(join(targetDir, '.cutroom', 'demo-projects.yaml'), 'utf8');
+    const projectsText = await readFile(
+      join(targetDir, '.cutwright', 'demo-projects.yaml'),
+      'utf8',
+    );
     expect(projectsText).toContain('demo-reels');
     expect(await readFile(join(targetDir, 'SOURCES.md'), 'utf8')).toContain('CC0 1.0');
     expect(
@@ -489,7 +492,7 @@ describe('demo workspace (P11.13)', () => {
   it('takes the demo reel through every station with the fake adapter in English and Persian', async () => {
     const { app, store } = makeCleanApp();
     const seeded = await seedDemoInstance(app, { demoDir, ownerId: OWNER_ID });
-    const workspaceDir = join(makeTempDir('cutroom-demo-workspace-'), 'demo');
+    const workspaceDir = join(makeTempDir('cutwright-demo-workspace-'), 'demo');
     materializeDemoWorkspace({
       demoDir,
       targetDir: workspaceDir,

@@ -1,5 +1,5 @@
 {
-  "name": "@cutroom/sample-storage-memory",
+  "name": "@cutwright/sample-storage-memory",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -8,6 +8,6 @@
   },
   "description": "Sample storage extension: an in-memory StorageBackend showing the section 19 contract.",
   "dependencies": {
-    "@cutroom/extension-api": "workspace:*"
+    "@cutwright/extension-api": "workspace:*"
   }
 }

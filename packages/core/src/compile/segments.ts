@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { isAbsolute, join } from 'node:path';
 
-import type { CueAt, Edit, Segment } from '@cutroom/schema';
+import type { CueAt, Edit, Segment } from '@cutwright/schema';
 
-import { CutroomError } from '../findings.js';
+import { CutwrightError } from '../findings.js';
 import { frameToSeconds, secondsToFrame, toFrame } from '../time.js';
 import type { Frame, Rate } from '../time.js';
 
@@ -47,7 +47,7 @@ export function sourceAssetKey(pathAsWritten: string): string {
  *
  * @param edit - Edit spec to read sources from.
  * @returns Sources by id, keyed in edit order.
- * @throws {CutroomError} `CR-E4601` at `sources`, `sources[i].id` or
+ * @throws {CutwrightError} `CR-E4601` at `sources`, `sources[i].id` or
  *   `sources[i].path`.
  */
 export function indexSources(edit: Edit): Map<string, { id: string; path: string }> {
@@ -143,7 +143,7 @@ export interface CompiledSegment {
  * @param rate - Timeline rate from the preset.
  * @param index - Segment position in `edit.yaml`, for key paths.
  * @returns The segment in frame space.
- * @throws {CutroomError} `CR-E4601` at the segment's `out` when the span
+ * @throws {CutwrightError} `CR-E4601` at the segment's `out` when the span
  *   compiles empty, or at `in`/`out` when seconds are invalid.
  */
 export function compileSegment(segment: Segment, rate: Rate, index: number): CompiledSegment {
@@ -154,7 +154,7 @@ export function compileSegment(segment: Segment, rate: Rate, index: number): Com
     startFrame = secondsToFrame(segment.in, rate, 'ceil');
     endFrame = secondsToFrame(segment.out, rate, 'floor');
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       throw compileError(
         `Segment "${segment.id}" has an invalid time: ${error.finding.message}`,
         'Set the segment in and out to source seconds, with out after in.',
@@ -177,7 +177,7 @@ export function compileSegment(segment: Segment, rate: Rate, index: number): Com
     try {
       shotFrame = secondsToFrame(shot.at, rate, 'ceil');
     } catch (error) {
-      if (error instanceof CutroomError) {
+      if (error instanceof CutwrightError) {
         throw compileError(
           `Shot ${String(shotIndex)} of segment "${segment.id}" has an invalid time: ${error.finding.message}`,
           'Set the shot at to source seconds inside its segment.',
@@ -306,7 +306,7 @@ export function compileAnchor(at: CueAt, rate: Rate): CompiledAnchor {
  * @param keyPathPrefix - Key path of the anchor, for example `cues[0].at`.
  * @param segmentIds - Segment ids the edit declares.
  * @param markerNames - Marker names the edit declares.
- * @throws {CutroomError} `CR-E4601` at `${keyPathPrefix}.segment` or
+ * @throws {CutwrightError} `CR-E4601` at `${keyPathPrefix}.segment` or
  *   `${keyPathPrefix}.marker`.
  */
 export function validateAnchor(
@@ -338,7 +338,7 @@ export function validateAnchor(
  *
  * @param edit - Edit spec to validate.
  * @param segmentIds - Segment ids the edit declares.
- * @throws {CutroomError} `CR-E4601` at the offending anchor's key path.
+ * @throws {CutwrightError} `CR-E4601` at the offending anchor's key path.
  */
 export function validateAnchors(edit: Edit, segmentIds: ReadonlySet<string>): void {
   const markerNames = new Set((edit.markers ?? []).map((marker) => marker.name));
@@ -409,7 +409,7 @@ export function durationToFrames(seconds: number, rate: Rate): number {
  *   review, finding 4), so the boundaries below always tile.
  * @param rate - Timeline rate, for the fade-fit check below.
  * @returns Shot spans tiling the declared timeline from frame 0.
- * @throws {CutroomError} `CR-E4601` at `segments[i]` when a segment's
+ * @throws {CutwrightError} `CR-E4601` at `segments[i]` when a segment's
  *   skips trim it to nothing, and at the boundary that starts a span
  *   (`segments[i]` or `segments[i].shots[j].at`) when the span cannot
  *   hold both per-shot fades, mirroring the node's `resolveShots`

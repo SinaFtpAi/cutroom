@@ -1,4 +1,4 @@
-import { FINDINGS, CutroomError } from '@cutroom/core';
+import { FINDINGS, CutwrightError } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 
 import type { MatchedLine, TimedWord } from '../src/index.js';
@@ -36,7 +36,7 @@ function wordsOf(...entries: [string, number, number][]): TimedWord[] {
 }
 
 /**
- * Runs a closure expected to throw a CutroomError and returns its
+ * Runs a closure expected to throw a CutwrightError and returns its
  * finding code, so code assertions stay typed under the strict lint.
  *
  * @param run - The call expected to throw.
@@ -46,7 +46,7 @@ function thrownCode(run: () => unknown): string {
   try {
     run();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error.finding.code;
     }
     throw error;
@@ -1042,7 +1042,7 @@ describe('takes document', () => {
 });
 
 describe('matchFinding registry', () => {
-  it('builds findings from the registered P4.01 codes in @cutroom/core', () => {
+  it('builds findings from the registered P4.01 codes in @cutwright/core', () => {
     expect(FINDINGS[MATCH_INPUT_CODE]?.title).toBe('Take matching input is invalid');
     expect(FINDINGS[MATCH_NO_CANDIDATE_CODE]?.severity).toBe('warning');
     const made = matchFinding(MATCH_INPUT_CODE);

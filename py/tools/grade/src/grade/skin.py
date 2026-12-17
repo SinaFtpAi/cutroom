@@ -1,6 +1,6 @@
 """Skin-luma measurement for the grade operation (task P4.05).
 
-Split out of ``cutroom_node.py`` (review P4.05 finding 10): this
+Split out of ``cutwright_node.py`` (review P4.05 finding 10): this
 module owns deciding where skin is measured (explicit param, matte
 head box, or centre box), measuring it on the graded output, and
 flagging out-of-range samples as CR-W3401 with the region source
@@ -10,7 +10,7 @@ stamped into the finding data.
 from pathlib import Path
 from typing import Final
 
-from cutroom_py.protocol import Finding, Location, Severity, log_stderr
+from cutwright_py.protocol import Finding, Location, Severity, log_stderr
 from grade.findings import SKIN_LUMA_CODE
 from grade.grade_models import GradeRequest
 from grade.probe import (

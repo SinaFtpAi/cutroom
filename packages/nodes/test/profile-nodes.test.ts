@@ -3,10 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutroom/core';
-import { CutroomError, toFrame } from '@cutroom/core';
-import { probeMedia } from '@cutroom/media';
-import type { MediaProbe } from '@cutroom/media';
+import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutwright/core';
+import { CutwrightError, toFrame } from '@cutwright/core';
+import { probeMedia } from '@cutwright/media';
+import type { MediaProbe } from '@cutwright/media';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { baseNode, BaseParamsSchema } from '../src/base.js';
@@ -64,7 +64,7 @@ const fakeLocks: Locks = {
  */
 function makeContext<P>(params: P, inputs: Record<string, Asset>): NodeContext<P> {
   contextCounter += 1;
-  const root = mkdtempSync(join(tmpdir(), `cutroom-profile-${String(contextCounter)}-`));
+  const root = mkdtempSync(join(tmpdir(), `cutwright-profile-${String(contextCounter)}-`));
   createdRoots.push(root);
   const tmpDir = join(root, 'tmp');
   const outDir = join(root, 'out');
@@ -219,7 +219,7 @@ function probeOf(options: {
 }
 
 /**
- * Runs a closure expected to throw a {@link CutroomError} and returns
+ * Runs a closure expected to throw a {@link CutwrightError} and returns
  * its finding code.
  *
  * @param run - The closure expected to throw.
@@ -232,8 +232,8 @@ function thrownFindingCode(run: () => unknown): string {
   } catch (error) {
     caughtError = error;
   }
-  expect(caughtError).toBeInstanceOf(CutroomError);
-  return (caughtError as CutroomError).finding.code;
+  expect(caughtError).toBeInstanceOf(CutwrightError);
+  return (caughtError as CutwrightError).finding.code;
 }
 
 describe('resolveProfileTargetSize', () => {

@@ -3,7 +3,7 @@ import { basename, dirname, join, relative, sep } from 'node:path';
 
 import { z } from 'zod';
 
-import type { Cue } from '@cutroom/schema';
+import type { Cue } from '@cutwright/schema';
 
 import { finding } from '../findings.js';
 import type { Finding } from '../findings.js';
@@ -580,7 +580,7 @@ async function findScenesFile(
         findings: [
           finding('CR-E8004', {
             message: `Cannot read ${path}.`,
-            hint: 'Check the file path and its permissions, then run cutroom migrate again.',
+            hint: 'Check the file path and its permissions, then run cutwright migrate again.',
             location: { file: path },
             data: { error: error instanceof Error ? error.message : String(error) },
           }),

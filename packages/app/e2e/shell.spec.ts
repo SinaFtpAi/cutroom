@@ -254,7 +254,7 @@ test('an instance theme changes rendered colours and the logo without code chang
   await signIn(page, 'en');
   await expect(page.getByTestId('inbox-empty')).toBeVisible();
   const primary = await page.evaluate(() =>
-    getComputedStyle(document.documentElement).getPropertyValue('--cutroom-primary').trim(),
+    getComputedStyle(document.documentElement).getPropertyValue('--cutwright-primary').trim(),
   );
   expect(primary).toBe('#b91c1c');
   await expect(page.getByTestId('theme-logo')).toHaveAttribute('src', '/instance-logo.svg');
@@ -270,7 +270,7 @@ test('signing out calls the server, clears the saved session and returns to the 
     .poll(async () => page.evaluate((key) => window.localStorage.getItem(key), SESSION_STORAGE_KEY))
     .not.toBeNull();
   await page.getByRole('button', { name: 'Sign out' }).click();
-  await expect(page.getByRole('heading', { name: 'Sign in to Cutroom' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sign in to Cutwright' })).toBeVisible();
   await expect.poll(() => probe.logoutCalls()).toBe(1);
   expect(
     await page.evaluate((key) => window.localStorage.getItem(key), SESSION_STORAGE_KEY),
@@ -282,7 +282,7 @@ test('the password is not kept after signing in and signing out', async ({ page 
   await signIn(page, 'en');
   await expect(page.getByTestId('inbox-empty')).toBeVisible();
   await page.getByRole('button', { name: 'Sign out' }).click();
-  await expect(page.getByRole('heading', { name: 'Sign in to Cutroom' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sign in to Cutwright' })).toBeVisible();
   // The shell stays mounted across sign-in and sign-out: a password
   // left in its state would refill the form here.
   await expect(page.getByLabel('Password')).toHaveValue('');
@@ -345,7 +345,7 @@ test('a failed sign-out stays signed in and shows its findings, then a retry sig
   ).not.toBeNull();
   probe.setLogoutFails(false);
   await page.getByRole('button', { name: 'Sign out' }).click();
-  await expect(page.getByRole('heading', { name: 'Sign in to Cutroom' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sign in to Cutwright' })).toBeVisible();
   expect(
     await page.evaluate((key) => window.localStorage.getItem(key), SESSION_STORAGE_KEY),
   ).toBeNull();

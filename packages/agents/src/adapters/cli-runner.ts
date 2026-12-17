@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 import type { CliRunner, CliRunOutcome } from './cli-types.js';
 
@@ -82,7 +82,7 @@ const KILL_GRACE_MS = 2_000;
  * @param fallback - Default executable name for the CLI.
  * @param label - Human CLI name for the error message.
  * @returns The binary name to spawn.
- * @throws {CutroomError} `CR-E1104` when the given name is blank.
+ * @throws {CutwrightError} `CR-E1104` when the given name is blank.
  */
 export function resolveCliBinary(
   value: string | undefined,
@@ -90,7 +90,7 @@ export function resolveCliBinary(
   label: string,
 ): string {
   if (value?.trim() === '') {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E1104', {
         message: `${label} adapter binary name is empty.`,
         hint: `Pass a non-empty binary name, or omit it to use '${fallback}'.`,

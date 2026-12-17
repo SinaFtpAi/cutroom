@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 
 import { generatorFinding } from './generate-data.js';
 import { listFolderFiles, writeStagedFile } from './generate-files.js';
@@ -9,7 +9,7 @@ import type { GeneratedLayer } from './generate-types.js';
 import { FILE_IO_CODE } from './generate-types.js';
 
 /** Script id the bundled page embeds its project payload under. */
-const PROJECT_PAYLOAD_ID = 'cutroom-layer-project';
+const PROJECT_PAYLOAD_ID = 'cutwright-layer-project';
 
 /**
  * Bundles one generated stage folder into a single page the executor
@@ -24,7 +24,7 @@ const PROJECT_PAYLOAD_ID = 'cutroom-layer-project';
  *
  * @param generated - Outcome of {@link generateLayerPage}.
  * @returns Absolute path of the bundled page inside the stage folder.
- * @throws {CutroomError} `CR-E8004` when a staged file cannot be read or the bundle cannot be written.
+ * @throws {CutwrightError} `CR-E8004` when a staged file cannot be read or the bundle cannot be written.
  */
 export function bundleLayerProject(generated: GeneratedLayer): string {
   const bundleFile = join(generated.stageDir, `${generated.layer}.html`);
@@ -40,7 +40,7 @@ export function bundleLayerProject(generated: GeneratedLayer): string {
     }
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new CutroomError(
+    throw new CutwrightError(
       generatorFinding(
         FILE_IO_CODE,
         `Layer project ${generated.stageDir} could not be read for bundling: ${detail}`,
@@ -77,7 +77,7 @@ export function bundleLayerProject(generated: GeneratedLayer): string {
     writeStagedFile(bundleFile, page);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new CutroomError(
+    throw new CutwrightError(
       generatorFinding(
         FILE_IO_CODE,
         `Bundled layer page for '${generated.layer}' could not be written into ${generated.stageDir}: ${detail}`,
@@ -100,7 +100,7 @@ export function bundleLayerProject(generated: GeneratedLayer): string {
  * @param bundleFile - Bundled page returned as the composition asset.
  * @param destinationDir - Empty or missing folder the project lands in.
  * @returns Absolute path of the reconstructed `index.html`.
- * @throws {CutroomError} `CR-E8004` when the payload is missing or unusable, or a file cannot be written.
+ * @throws {CutwrightError} `CR-E8004` when the payload is missing or unusable, or a file cannot be written.
  */
 export function materializeLayerProject(bundleFile: string, destinationDir: string): string {
   let payload: { format?: unknown; files?: unknown };
@@ -119,7 +119,7 @@ export function materializeLayerProject(bundleFile: string, destinationDir: stri
     };
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new CutroomError(
+    throw new CutwrightError(
       generatorFinding(
         FILE_IO_CODE,
         `Bundled layer page ${bundleFile} carries no usable project payload: ${detail}`,
@@ -135,7 +135,7 @@ export function materializeLayerProject(bundleFile: string, destinationDir: stri
     payload.files === null ||
     Array.isArray(payload.files)
   ) {
-    throw new CutroomError(
+    throw new CutwrightError(
       generatorFinding(
         FILE_IO_CODE,
         `Bundled layer page ${bundleFile} carries an unsupported project payload.`,
@@ -147,7 +147,7 @@ export function materializeLayerProject(bundleFile: string, destinationDir: stri
   const destinationRoot = resolve(destinationDir);
   for (const [relativePath, base64Text] of Object.entries(payload.files)) {
     if (typeof base64Text !== 'string') {
-      throw new CutroomError(
+      throw new CutwrightError(
         generatorFinding(
           FILE_IO_CODE,
           `Bundled layer page ${bundleFile} names a file without content.`,
@@ -158,7 +158,7 @@ export function materializeLayerProject(bundleFile: string, destinationDir: stri
     }
     const filePath = resolve(destinationRoot, relativePath);
     if (filePath !== destinationRoot && !filePath.startsWith(`${destinationRoot}${sep}`)) {
-      throw new CutroomError(
+      throw new CutwrightError(
         generatorFinding(
           FILE_IO_CODE,
           `Bundled layer page ${bundleFile} names a file outside its project folder.`,
@@ -172,7 +172,7 @@ export function materializeLayerProject(bundleFile: string, destinationDir: stri
       writeFileSync(filePath, Buffer.from(base64Text, 'base64'));
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
-      throw new CutroomError(
+      throw new CutwrightError(
         generatorFinding(
           FILE_IO_CODE,
           `Layer project file ${filePath} could not be written: ${detail}`,
@@ -185,7 +185,7 @@ export function materializeLayerProject(bundleFile: string, destinationDir: stri
   }
   const pageFile = join(destinationRoot, 'index.html');
   if (!existsSync(pageFile)) {
-    throw new CutroomError(
+    throw new CutwrightError(
       generatorFinding(
         FILE_IO_CODE,
         `Bundled layer page ${bundleFile} carries no index.html.`,

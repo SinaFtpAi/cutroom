@@ -5,7 +5,7 @@
  * Runs the pinned `hyperframes --help`, collects every top-level command
  * the CLI offers, and fails when a command has no row in the HyperFrames
  * section of `plan/parity.md`. A capability nobody has listed cannot be
- * lost in silence when the pin moves: add a parity row (a Cutroom home,
+ * lost in silence when the pin moves: add a parity row (a Cutwright home,
  * or "off" with the reason) before the new pin lands.
  *
  * Usage: node scripts/parity/hyperframes-commands.mjs [--parity <path>]
@@ -114,7 +114,7 @@ function parseHelpCommands(helpText) {
 function parseParityCommands(parityText) {
   const covered = new Set();
   // Only the HyperFrames section assigns homes; the Studio tools table
-  // below it names Cutroom tools, not HyperFrames commands.
+  // below it names Cutwright tools, not HyperFrames commands.
   const sectionStart = parityText.indexOf('## HyperFrames');
   const sectionEnd = parityText.indexOf("## The old Studio repo's tools");
   const section =
@@ -143,7 +143,7 @@ function parseParityCommands(parityText) {
  * @returns {Promise<string>} The help text of the pinned CLI.
  */
 async function capturePinnedHelp() {
-  // Telemetry stays off in every HyperFrames call Cutroom makes (C15);
+  // Telemetry stays off in every HyperFrames call Cutwright makes (C15);
   // the env switch is honoured by every pinned version this check has
   // been run against (0.10.27 and 0.10.42 both report it as the source).
   const env = {
@@ -161,7 +161,7 @@ async function capturePinnedHelp() {
   }
   const { stdout } = await execFileAsync(
     'pnpm',
-    ['--filter', '@cutroom/render', 'exec', 'hyperframes', '--help'],
+    ['--filter', '@cutwright/render', 'exec', 'hyperframes', '--help'],
     { cwd: repoRoot, env, timeout: 120_000 },
   );
   return stdout;
@@ -213,7 +213,7 @@ if (missingCommands.length > 0) {
   console.error(
     `hyperframes-commands: ${missingCommands.length} pinned CLI command(s) ` +
       `have no row in plan/parity.md: ${missingCommands.join(', ')}. ` +
-      'Add a row with a Cutroom home or an off reason (see plan/parity.md).',
+      'Add a row with a Cutwright home or an off reason (see plan/parity.md).',
   );
   process.exit(1);
 }

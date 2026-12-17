@@ -8,7 +8,7 @@ import {
   SYNC_BATCH_SIZE,
   SYNC_FILE_CORRUPT_CODE,
   SYNC_SERVER_REJECTED_CODE,
-  CutroomError,
+  CutwrightError,
   FeedbackStore,
   IssueStore,
   makeFeedbackEvent,
@@ -23,7 +23,7 @@ const tempDirs: string[] = [];
 
 /** Creates one temp workspace directory and tracks it for cleanup. */
 async function tempWorkspace(): Promise<string> {
-  const directory = await mkdtemp(join(tmpdir(), 'cutroom-sync-core-'));
+  const directory = await mkdtemp(join(tmpdir(), 'cutwright-sync-core-'));
   tempDirs.push(directory);
   return directory;
 }
@@ -75,15 +75,15 @@ function feedbackEvent(index: number, extra: Partial<FeedbackSyncEvent> = {}): F
   };
 }
 
-/** Writes JSONL lines into the workspace `.cutroom` folder. */
+/** Writes JSONL lines into the workspace `.cutwright` folder. */
 async function writeJsonl(
   workspaceDir: string,
   fileName: string,
   events: unknown[],
 ): Promise<string> {
-  const cutroomDir = join(workspaceDir, '.cutroom');
-  await mkdir(cutroomDir, { recursive: true });
-  const filePath = join(cutroomDir, fileName);
+  const cutwrightDir = join(workspaceDir, '.cutwright');
+  await mkdir(cutwrightDir, { recursive: true });
+  const filePath = join(cutwrightDir, fileName);
   const text = events.map((event) => JSON.stringify(event)).join('\n') + '\n';
   await writeFile(filePath, text, 'utf8');
   return filePath;
@@ -286,7 +286,7 @@ describe('sync push (P9.12)', () => {
 
     await expect(
       pushSyncEvents({ workspaceDir, transport, now: () => new Date(NOW_ISO) }),
-    ).rejects.toBeInstanceOf(CutroomError);
+    ).rejects.toBeInstanceOf(CutwrightError);
 
     const after = await readJsonl(issuesPath);
     expect(after.map((line) => line.pushedAt)).toEqual([undefined, undefined]);
@@ -321,10 +321,10 @@ describe('sync push (P9.12)', () => {
 
   it('reports a corrupt line with CR-E9514 and its line number', async () => {
     const workspaceDir = await tempWorkspace();
-    const cutroomDir = join(workspaceDir, '.cutroom');
-    await mkdir(cutroomDir, { recursive: true });
+    const cutwrightDir = join(workspaceDir, '.cutwright');
+    await mkdir(cutwrightDir, { recursive: true });
     await writeFile(
-      join(cutroomDir, 'issues.jsonl'),
+      join(cutwrightDir, 'issues.jsonl'),
       `${JSON.stringify(issueEvent(1))}\n{not json\n`,
       'utf8',
     );
@@ -334,8 +334,8 @@ describe('sync push (P9.12)', () => {
       () => undefined,
       (error: unknown) => error,
     );
-    expect(failure).toBeInstanceOf(CutroomError);
-    if (failure instanceof CutroomError) {
+    expect(failure).toBeInstanceOf(CutwrightError);
+    if (failure instanceof CutwrightError) {
       expect(failure.finding.code).toBe(SYNC_FILE_CORRUPT_CODE);
       expect(failure.finding.message).toContain('line 2');
     }
@@ -358,7 +358,7 @@ describe('sync push (P9.12)', () => {
     const workspaceDir = await tempWorkspace();
     // A directory where the JSONL file belongs makes the read fail with
     // EISDIR, the read-error path a missing file must not hide.
-    await mkdir(join(workspaceDir, '.cutroom', 'issues.jsonl'), { recursive: true });
+    await mkdir(join(workspaceDir, '.cutwright', 'issues.jsonl'), { recursive: true });
     const transport = new RecordingTransport();
 
     await expect(pushSyncEvents({ workspaceDir, transport })).rejects.toMatchObject({
@@ -485,7 +485,7 @@ describe('sync push (P9.12)', () => {
 
     // The rewrite keeps the standalone shape on disk, changing only
     // pushedAt, so the store still reads its own file back.
-    const feedbackPath = join(workspaceDir, '.cutroom', 'feedback.jsonl');
+    const feedbackPath = join(workspaceDir, '.cutwright', 'feedback.jsonl');
     const after = await readJsonl(feedbackPath);
     expect(after[0]).toMatchObject({
       edit: editPath,
@@ -582,7 +582,7 @@ describe('sync pull (P9.12)', () => {
     const report = await pullSyncFormats({ workspaceDir, transport });
 
     expect(report).toMatchObject({ formatsWritten: 1 });
-    const formatsPath = join(workspaceDir, '.cutroom', 'formats.json');
+    const formatsPath = join(workspaceDir, '.cutwright', 'formats.json');
     const parsed = JSON.parse(await readFile(formatsPath, 'utf8')) as unknown;
     expect(parsed).toEqual(transport.formats);
     const mode = (await stat(formatsPath)).mode;
@@ -599,7 +599,7 @@ describe('sync pull (P9.12)', () => {
 
     expect(second.formatsWritten).toBe(1);
     const parsed = JSON.parse(
-      await readFile(join(workspaceDir, '.cutroom', 'formats.json'), 'utf8'),
+      await readFile(join(workspaceDir, '.cutwright', 'formats.json'), 'utf8'),
     ) as unknown;
     expect(parsed).toEqual(transport.formats);
   });
@@ -624,8 +624,8 @@ describe('sync pull (P9.12)', () => {
       pullSyncFormats({ workspaceDir, transport, signal: controller.signal }),
     ).rejects.toMatchObject({ finding: { code: SYNC_SERVER_REJECTED_CODE } });
     // Nothing was fetched and no pull file appeared.
-    await expect(readFile(join(workspaceDir, '.cutroom', 'formats.json'), 'utf8')).rejects.toThrow(
-      /ENOENT/,
-    );
+    await expect(
+      readFile(join(workspaceDir, '.cutwright', 'formats.json'), 'utf8'),
+    ).rejects.toThrow(/ENOENT/);
   });
 });

@@ -1,10 +1,10 @@
 import { readFile, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
-import { createDatabase } from '@cutroom/db';
-import type { DatabaseConnection } from '@cutroom/db';
-import { loadYaml } from '@cutroom/schema';
+import { CutwrightError, finding } from '@cutwright/core';
+import { createDatabase } from '@cutwright/db';
+import type { DatabaseConnection } from '@cutwright/db';
+import { loadYaml } from '@cutwright/schema';
 import {
   FileAccountStore,
   HEALTH_PROBE_TIMEOUT_MS,
@@ -12,24 +12,24 @@ import {
   createLocalServerApp,
   createServerApp,
   parsePressureThresholds,
-} from '@cutroom/server';
-import type { HealthPoolReport, JobPoolKind, ServerApp } from '@cutroom/server';
+} from '@cutwright/server';
+import type { HealthPoolReport, JobPoolKind, ServerApp } from '@cutwright/server';
 
 import { EXIT_CODES } from '../commands.js';
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { accountsFileFor } from './user.js';
 
 /** Environment variable for the dev listen port. Default 4310. */
-export const SERVE_PORT_ENV = 'CUTROOM_SERVE_PORT';
+export const SERVE_PORT_ENV = 'CUTWRIGHT_SERVE_PORT';
 
 /** Environment variable for the dev listen host. Default loopback. */
-export const SERVE_HOST_ENV = 'CUTROOM_SERVE_HOST';
+export const SERVE_HOST_ENV = 'CUTWRIGHT_SERVE_HOST';
 
 /** Arguments of {@link serveCommand} as commander parsed them. */
 export interface ServeArgs {
   /** `--dev`: file account store, no factory config needed. */
   dev?: boolean;
-  /** `--local`: single operator, no login, files under `.cutroom/local/`. */
+  /** `--local`: single operator, no login, files under `.cutwright/local/`. */
   local?: boolean;
   /** `--server`: force server mode with PostgreSQL and login. */
   server?: boolean;
@@ -49,7 +49,7 @@ export interface ServeAddress {
 const BYTES_PER_GB = 1_000_000_000;
 
 /** Backup directory used when factory.yaml sets no `backup.dir`. */
-const DEFAULT_BACKUP_DIR = '/srv/cutroom/backups';
+const DEFAULT_BACKUP_DIR = '/srv/cutwright/backups';
 
 /** The pool names `factory.yaml` may size, in health-report order. */
 const POOL_KINDS: readonly JobPoolKind[] = ['heavy', 'render', 'light', 'agent'];
@@ -58,7 +58,7 @@ const POOL_KINDS: readonly JobPoolKind[] = ['heavy', 'render', 'light', 'agent']
 const DEFAULT_FACTORY_CONFIG = 'factory.yaml';
 
 /** Environment names that mark a PostgreSQL server deployment. */
-const POSTGRES_ENV_NAMES = ['CUTROOM_DATABASE_URL', 'DATABASE_URL'] as const;
+const POSTGRES_ENV_NAMES = ['CUTWRIGHT_DATABASE_URL', 'DATABASE_URL'] as const;
 
 /** The production settings `serve --config` reads from factory.yaml. */
 interface FactoryServeConfig {
@@ -220,7 +220,7 @@ function validateOptionalFactorySections(
     try {
       parsePressureThresholds(root.pressure);
     } catch (error) {
-      if (error instanceof CutroomError) {
+      if (error instanceof CutwrightError) {
         return error.finding.message;
       }
       throw error;
@@ -376,21 +376,21 @@ async function buildProductionApp(
   if (loaded.findings.length > 0 || loaded.data === undefined) {
     return configOutcome(
       `Factory config at ${resolvedPath} is not valid YAML.`,
-      'Fix the YAML syntax in the factory config, then restart cutroom serve.',
+      'Fix the YAML syntax in the factory config, then restart cutwright serve.',
     );
   }
   const parsed = parseFactoryServeConfig(loaded.data);
   if (typeof parsed === 'string') {
     return configOutcome(
       parsed,
-      'Fix the named value in the factory config, then restart cutroom serve.',
+      'Fix the named value in the factory config, then restart cutwright serve.',
     );
   }
   const connectionString = context.env[parsed.databaseUrlEnv];
   if (connectionString === undefined || connectionString === '') {
     return configOutcome(
       `Environment variable ${parsed.databaseUrlEnv} is not set.`,
-      `Add ${parsed.databaseUrlEnv} by name to the service environment (/etc/cutroom/env); the value is never printed.`,
+      `Add ${parsed.databaseUrlEnv} by name to the service environment (/etc/cutwright/env); the value is never printed.`,
     );
   }
   // Bound the health query itself (not only pool checkout) at the
@@ -420,7 +420,7 @@ async function buildProductionApp(
 }
 
 /**
- * Resolves the workspace root local mode keeps its `.cutroom/local/`
+ * Resolves the workspace root local mode keeps its `.cutwright/local/`
  * state folder inside: `--workspace` when given, else the working folder.
  *
  * @param context - Run context (cwd and optional workspace).
@@ -473,7 +473,7 @@ interface ResolvedServeMode {
  * Chooses the serve mode from explicit flags and fresh-install defaults:
  * `--dev` keeps the dev file account store; `--local` and the fresh
  * default run local mode (no PostgreSQL, no login, files under
- * `.cutroom/local/`); `--config <factory.yaml>`, `--server`, a local
+ * `.cutwright/local/`); `--config <factory.yaml>`, `--server`, a local
  * `factory.yaml`, or a configured PostgreSQL URL select server mode.
  *
  * @param args - Serve switches.
@@ -520,20 +520,20 @@ async function resolveServeMode(
 }
 
 /**
- * `cutroom serve [--local|--server] [--config <file>] [--dev]`: runs the
- * factory HTTP API (`@cutroom/server`) until interrupted.
+ * `cutwright serve [--local|--server] [--config <file>] [--dev]`: runs the
+ * factory HTTP API (`@cutwright/server`) until interrupted.
  *
  * Fresh installs default to local mode (D-53): `--local` or no server
  * configuration serves one operator with no login and no PostgreSQL,
- * storing state under `<workspace>/.cutroom/local/`, while serving the
+ * storing state under `<workspace>/.cutwright/local/`, while serving the
  * same routes and stations (the CLI keeps the local GPU and machine
  * lock path). `--dev` keeps the dev file account store shared with
- * `cutroom user`. Server mode runs when `--config <factory.yaml>` is
+ * `cutwright user`. Server mode runs when `--config <factory.yaml>` is
  * passed, when a factory.yaml or PostgreSQL URL is configured, or when
  * `--server` is passed; it builds the production app from factory.yaml:
  * the database pool, pool slots, media disk reserve and backup
  * directory all feed `GET /api/health`, so the shipped
- * `cutroom-serve.service` can report a real `ok`. Interrupt (SIGINT or
+ * `cutwright-serve.service` can report a real `ok`. Interrupt (SIGINT or
  * SIGTERM through the run signal) closes the server and reports the
  * frozen interrupted exit code 130.
  *
@@ -584,7 +584,7 @@ export async function serveCommand(
     };
   }
   const modeLabel = isLocal ? ' (local)' : isDev ? ' (dev)' : '';
-  context.writeErr?.(`cutroom serve: listening on http://${host}:${String(port)}${modeLabel}\n`);
+  context.writeErr?.(`cutwright serve: listening on http://${host}:${String(port)}${modeLabel}\n`);
   const signal = context.signal;
   if (signal !== undefined) {
     // Park until the host interrupts (Ctrl-C aborts this signal in
@@ -611,7 +611,7 @@ export async function serveCommand(
     command: 'serve',
     result: { host, port, dev: isDev, local: isLocal, stopped: true },
     findings: [],
-    humanLines: [`cutroom serve: stopped (http://${host}:${String(port)})`],
+    humanLines: [`cutwright serve: stopped (http://${host}:${String(port)})`],
     exitCode: EXIT_CODES.interrupted,
   };
 }

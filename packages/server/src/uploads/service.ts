@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, open, stat, truncate, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 import {
   assertDiskAdmission,
@@ -106,8 +106,8 @@ export interface UploadServiceOptions {
  * @param tusId - The session id that was asked for.
  * @returns The error to throw at the service boundary.
  */
-function uploadNotFound(tusId: string): CutroomError {
-  return new CutroomError(
+function uploadNotFound(tusId: string): CutwrightError {
+  return new CutwrightError(
     finding(UPLOAD_NOT_FOUND_CODE, {
       message: `No upload session is stored at ${tusId}.`,
       data: { tusId },
@@ -255,7 +255,7 @@ export class UploadService {
    *
    * @param tusId - The session id the mutation belongs to.
    * @returns That session's queue.
-   * @throws {CutroomError} `CR-E9614` when no live session has this id.
+   * @throws {CutwrightError} `CR-E9614` when no live session has this id.
    */
   async #queueFor(tusId: string): Promise<MutationQueue> {
     if (!isTusId(tusId)) {
@@ -307,7 +307,7 @@ export class UploadService {
    *
    * @param input - Edit, user, declared length and optional MIME.
    * @returns The stored record, ready for its first chunk.
-   * @throws {CutroomError} `CR-E9613` when admission refuses it.
+   * @throws {CutwrightError} `CR-E9613` when admission refuses it.
    */
   async createUpload(input: CreateUploadInput): Promise<UploadRecord> {
     return this.#admissionQueue.run(() => this.#createUploadAdmitted(input));
@@ -321,7 +321,7 @@ export class UploadService {
    *
    * @param input - Edit, user, declared length and optional MIME.
    * @returns The stored record, ready for its first chunk.
-   * @throws {CutroomError} `CR-E9613` when admission refuses it.
+   * @throws {CutwrightError} `CR-E9613` when admission refuses it.
    */
   async #createUploadAdmitted(input: CreateUploadInput): Promise<UploadRecord> {
     // Both directories first: the default free-space readers stat their
@@ -379,7 +379,7 @@ export class UploadService {
    * @param bytesExpected - The declared length.
    * @param receivingRemainderBytes - Remaining bytes of live uploads.
    * @param queuedOutputBytes - Declared output bytes of queued jobs.
-   * @throws {CutroomError} `CR-E9613` when a filesystem's budget is crossed.
+   * @throws {CutwrightError} `CR-E9613` when a filesystem's budget is crossed.
    */
   async #assertAdmission(
     bytesExpected: number,
@@ -427,7 +427,7 @@ export class UploadService {
    *
    * @param tusId - The session id from the tus URL.
    * @returns The stored record.
-   * @throws {CutroomError} `CR-E9614` when the session is unknown.
+   * @throws {CutwrightError} `CR-E9614` when the session is unknown.
    */
   async getUpload(tusId: string): Promise<UploadRecord> {
     const record = await this.#store.getByTusId(tusId);
@@ -448,7 +448,7 @@ export class UploadService {
    * @param tusId - The session id from the tus URL.
    * @param caller - The signed-in account's id and admin flag.
    * @returns The stored record, once ownership is proven.
-   * @throws {CutroomError} `CR-E9614` when the session is unknown or
+   * @throws {CutwrightError} `CR-E9614` when the session is unknown or
    *   belongs to another account and the caller is not an admin.
    */
   async getOwnedUpload(
@@ -468,7 +468,7 @@ export class UploadService {
    *
    * @param tusId - The session id from the tus URL.
    * @returns Confirmed bytes written so far.
-   * @throws {CutroomError} `CR-E9614` when the session is unknown.
+   * @throws {CutwrightError} `CR-E9614` when the session is unknown.
    */
   async getOffset(tusId: string): Promise<number> {
     return (await this.getUpload(tusId)).bytesReceived;
@@ -486,7 +486,7 @@ export class UploadService {
    * @param chunk - Chunk bytes, or a stream of byte pieces.
    * @param checksum - Optional per-chunk checksum to verify.
    * @returns The updated record (complete when the length is reached).
-   * @throws {CutroomError} `CR-E9614` unknown session, `CR-E9619` not
+   * @throws {CutwrightError} `CR-E9614` unknown session, `CR-E9619` not
    *   receiving, `CR-E9615` wrong offset, `CR-E9617` crosses the
    *   declared length, `CR-E9616` checksum mismatch.
    */
@@ -520,7 +520,7 @@ export class UploadService {
   ): Promise<UploadRecord> {
     const record = await this.getUpload(tusId);
     if (record.state !== 'receiving') {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(UPLOAD_NOT_RECEIVING_CODE, {
           message: `Upload ${tusId} is ${record.state} and takes no more chunks.`,
           data: { tusId, state: record.state },
@@ -528,7 +528,7 @@ export class UploadService {
       );
     }
     if (offset !== record.bytesReceived) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(UPLOAD_OFFSET_MISMATCH_CODE, {
           message: `Offset ${String(offset)} does not match the confirmed offset ${String(record.bytesReceived)}.`,
           data: { tusId, expectedOffset: record.bytesReceived, offeredOffset: offset },
@@ -543,7 +543,7 @@ export class UploadService {
       for await (const piece of chunkPieces(chunk)) {
         if (offset + written + piece.length > record.bytesExpected) {
           await handle.truncate(offset);
-          throw new CutroomError(
+          throw new CutwrightError(
             finding(UPLOAD_SIZE_MISMATCH_CODE, {
               message: `Chunk crosses the declared length of ${String(record.bytesExpected)} bytes.`,
               data: { tusId, bytesExpected: record.bytesExpected, offset },
@@ -565,7 +565,7 @@ export class UploadService {
       await handle.close();
       if (hash.digest('base64') !== checksum.digestBase64) {
         await truncate(stagingPath, offset);
-        throw new CutroomError(
+        throw new CutwrightError(
           finding(CHUNK_CHECKSUM_MISMATCH_CODE, {
             message: 'The chunk checksum does not match the bytes received; nothing was written.',
             data: { tusId, algorithm: checksum.algorithm, offset },
@@ -593,7 +593,7 @@ export class UploadService {
    *
    * @param tusId - The session id from the tus URL.
    * @returns The completed record.
-   * @throws {CutroomError} `CR-E9614` unknown session or `CR-E9617`
+   * @throws {CutwrightError} `CR-E9614` unknown session or `CR-E9617`
    *   when the received bytes do not reach the declared length.
    */
   async finalizeUpload(tusId: string): Promise<UploadRecord> {
@@ -614,7 +614,7 @@ export class UploadService {
         );
       }
       if (record.bytesReceived !== record.bytesExpected) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding(UPLOAD_SIZE_MISMATCH_CODE, {
             message: `Upload ${tusId} received ${String(record.bytesReceived)} of ${String(record.bytesExpected)} bytes.`,
             data: {
@@ -667,7 +667,7 @@ export class UploadService {
     try {
       hashed = await hashStagedFile(stagingPath);
     } catch (error) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(UPLOAD_SIZE_MISMATCH_CODE, {
           message: `The staged file at ${stagingPath} cannot be read for finalization.`,
           data: { tusId },
@@ -677,7 +677,7 @@ export class UploadService {
     }
     if (hashed.bytes !== record.bytesExpected) {
       await unlink(stagingPath).catch(() => undefined);
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(UPLOAD_SIZE_MISMATCH_CODE, {
           message: `The staged file holds ${String(hashed.bytes)} bytes, not the declared ${String(record.bytesExpected)}.`,
           data: {
@@ -716,7 +716,7 @@ export class UploadService {
    *
    * @param tusId - The session id from the tus URL.
    * @returns The cancelled record.
-   * @throws {CutroomError} `CR-E9614` unknown session, `CR-E9619` when complete.
+   * @throws {CutwrightError} `CR-E9614` unknown session, `CR-E9619` when complete.
    */
   async cancelUpload(tusId: string): Promise<UploadRecord> {
     // Cancelling behind the session's queue means a chunk already past its
@@ -728,7 +728,7 @@ export class UploadService {
         return record;
       }
       if (record.state === 'complete') {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding(UPLOAD_NOT_RECEIVING_CODE, {
             message: `Upload ${tusId} is complete and cannot be cancelled.`,
             data: { tusId, state: record.state },
@@ -749,7 +749,7 @@ export class UploadService {
    * pass cannot delete an object other uploads still reference.
    *
    * @param tusId - The session id from the tus URL.
-   * @throws {CutroomError} `CR-E9614` when the session is unknown.
+   * @throws {CutwrightError} `CR-E9614` when the session is unknown.
    */
   async detachMedia(tusId: string): Promise<void> {
     const record = await this.getUpload(tusId);

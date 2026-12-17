@@ -18,26 +18,26 @@ import {
   prepareWorkspaceBlocks,
   psnrAverageDb,
   requireString,
-  runCutroomCli,
+  runCutwrightCli,
   withHeavyProcessGuards,
   withTempDir,
 } from './support.js';
 
 /**
- * Parity rows for snapshot through `cutroom blocks dev --snapshot`
+ * Parity rows for snapshot through `cutwright blocks dev --snapshot`
  * (golden still comparison), a WebGL shader transition block, the
  * authored page motion-blur switch and a media-treatment overlay
- * block, each rendered and measured through Cutroom's staging.
+ * block, each rendered and measured through Cutwright's staging.
  */
 
 describe('hyperframes parity: snapshot and visual capabilities', () => {
-  it('captures a snapshot still through cutroom blocks dev and matches its golden', async () => {
+  it('captures a snapshot still through cutwright blocks dev and matches its golden', async () => {
     await withTempDir(async (workspaceDir) => {
       prepareWorkspaceBlocks(workspaceDir, ['parity/golden-card']);
       await withHeavyProcessGuards(async (runGuarded) => {
         // The CLI launches HyperFrames snapshot in-process; hold the
         // heavy lock around the CLI call itself (C9).
-        const outcome = await runCutroomCli(
+        const outcome = await runCutwrightCli(
           ['blocks', 'dev', 'parity/golden-card', '--snapshot', '--json'],
           workspaceDir,
         );
@@ -106,9 +106,9 @@ describe('hyperframes parity: snapshot and visual capabilities', () => {
       }
       await withHeavyProcessGuards(async (runGuarded) => {
         // The authored data-motion-blur="on" page switch is accepted by
-        // Cutroom's block commands (check runs HyperFrames lint and the
+        // Cutwright's block commands (check runs HyperFrames lint and the
         // browser audit; lint checks the manifest).
-        const checked = await runCutroomCli(
+        const checked = await runCutwrightCli(
           ['blocks', 'check', 'parity/motion-blur-card', '--json'],
           workspaceDir,
         );
@@ -119,7 +119,7 @@ describe('hyperframes parity: snapshot and visual capabilities', () => {
           : [];
         expect(checkFindings.filter((finding) => finding.severity === 'error')).toEqual([]);
 
-        const linted = await runCutroomCli(['blocks', 'lint', '--json'], workspaceDir);
+        const linted = await runCutwrightCli(['blocks', 'lint', '--json'], workspaceDir);
         expect(linted.exitCode, linted.stdout + linted.stderr).toBe(0);
 
         const rate = { num: 30, den: 1 };
@@ -163,7 +163,7 @@ describe('hyperframes parity: snapshot and visual capabilities', () => {
           throw new Error('expected matching motion blur frames');
         }
         // The authored blur changes the rendered frame visibly; turning
-        // it off through Cutroom's render request restores the sharp
+        // it off through Cutwright's render request restores the sharp
         // frame, so removing either switch makes the frames identical.
         const psnr = await psnrAverageDb(runGuarded, blurredFrame, plainFrame);
         expect(psnr).toBeLessThan(45);

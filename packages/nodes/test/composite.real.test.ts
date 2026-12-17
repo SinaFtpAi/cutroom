@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, NodeContext } from '@cutroom/core';
-import { FileLocks } from '@cutroom/core';
-import { probeMedia } from '@cutroom/media';
+import type { Asset, NodeContext } from '@cutwright/core';
+import { FileLocks } from '@cutwright/core';
+import { probeMedia } from '@cutwright/media';
 import { describe, expect, it } from 'vitest';
 
 import { CompositeParamsSchema, compositeNode } from '../src/composite.js';
@@ -19,14 +19,14 @@ import type { CompositeParams } from '../src/composite.js';
  * must hide the wall, fullRanges must drop the person so the back shows
  * through, and front/full layers must cover their strips on every frame.
  * Stills for the root's review land under
- * `~/.cache/cutroom/real/p6-01-composite/`.
+ * `~/.cache/cutwright/real/p6-01-composite/`.
  */
 
-const fixturesRoot = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+const fixturesRoot = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 const reel15 = join(fixturesRoot, 'creators/sina/reels/15-twenty-times-faster');
 const basePath = join(reel15, 'stage/assets/base.mp4');
 const alphaPath = join(reel15, 'stage/assets/alpha.mp4');
-const outputRoot = join(homedir(), '.cache/cutroom/real/p6-01-composite');
+const outputRoot = join(homedir(), '.cache/cutwright/real/p6-01-composite');
 const locks = new FileLocks();
 
 /** Runs ffmpeg and fails with its stderr when it fails. */
@@ -85,7 +85,7 @@ describe('composite on reel 15 (@real)', () => {
     'shows wall, occluder, back, full and front layers across 10 frames of reel 15',
     async () => {
       mkdirSync(outputRoot, { recursive: true });
-      const directory = mkdtempSync(join(tmpdir(), 'cutroom-composite-real-'));
+      const directory = mkdtempSync(join(tmpdir(), 'cutwright-composite-real-'));
       const signal = AbortSignal.timeout(5 * 60_000);
       const heavyLock = await locks.acquireHeavy(signal);
       try {

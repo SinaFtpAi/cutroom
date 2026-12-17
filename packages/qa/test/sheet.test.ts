@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -97,21 +97,21 @@ function expectColourClose(actual: readonly number[], expected: readonly number[
 }
 
 /**
- * Wraps a call expected to throw a CutroomError.
+ * Wraps a call expected to throw a CutwrightError.
  *
  * @param action - Async call expected to throw.
- * @returns The thrown CutroomError.
+ * @returns The thrown CutwrightError.
  */
-async function expectCutroomError(action: Promise<unknown>): Promise<CutroomError> {
+async function expectCutwrightError(action: Promise<unknown>): Promise<CutwrightError> {
   try {
     await action;
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error;
     }
     throw error;
   }
-  throw new Error('expected a CutroomError to be thrown');
+  throw new Error('expected a CutwrightError to be thrown');
 }
 
 describe('buildContactSheetArgs', () => {
@@ -224,7 +224,7 @@ describe('renderContactSheet', () => {
   });
 
   it('refuses bad options, missing font and out-of-range frames', async () => {
-    const empty = await expectCutroomError(
+    const empty = await expectCutwrightError(
       renderContactSheet({
         inputPath: clip,
         outputPath: join(scratch, 'bad.png'),
@@ -233,7 +233,7 @@ describe('renderContactSheet', () => {
     );
     expect(empty.finding.code).toBe('CR-E1104');
 
-    const badColumns = await expectCutroomError(
+    const badColumns = await expectCutwrightError(
       renderContactSheet({
         inputPath: clip,
         outputPath: join(scratch, 'bad.png'),
@@ -243,7 +243,7 @@ describe('renderContactSheet', () => {
     );
     expect(badColumns.finding.code).toBe('CR-E1104');
 
-    const badPadding = await expectCutroomError(
+    const badPadding = await expectCutwrightError(
       renderContactSheet({
         inputPath: clip,
         outputPath: join(scratch, 'bad.png'),
@@ -253,7 +253,7 @@ describe('renderContactSheet', () => {
     );
     expect(badPadding.finding.code).toBe('CR-E1104');
 
-    const badMemory = await expectCutroomError(
+    const badMemory = await expectCutwrightError(
       renderContactSheet({
         inputPath: clip,
         outputPath: join(scratch, 'bad.png'),
@@ -263,7 +263,7 @@ describe('renderContactSheet', () => {
     );
     expect(badMemory.finding.code).toBe('CR-E1104');
 
-    const missingFont = await expectCutroomError(
+    const missingFont = await expectCutwrightError(
       renderContactSheet({
         inputPath: clip,
         outputPath: join(scratch, 'bad.png'),
@@ -273,7 +273,7 @@ describe('renderContactSheet', () => {
     );
     expect(missingFont.finding.code).toBe('CR-E8002');
 
-    const pastEnd = await expectCutroomError(
+    const pastEnd = await expectCutwrightError(
       renderContactSheet({
         inputPath: clip,
         outputPath: join(scratch, 'bad.png'),
@@ -282,7 +282,7 @@ describe('renderContactSheet', () => {
     );
     expect(pastEnd.finding.code).toBe('CR-E1104');
 
-    const missingInput = await expectCutroomError(
+    const missingInput = await expectCutwrightError(
       renderContactSheet({
         inputPath: join(scratch, 'nope.mp4'),
         outputPath: join(scratch, 'bad.png'),
@@ -294,7 +294,7 @@ describe('renderContactSheet', () => {
 
   it('wraps runner failures as CR-E3002 and keeps CR-E9101', async () => {
     const failing: SheetCommandRunner = () => Promise.reject(new Error('ffmpeg exploded'));
-    const wrapped = await expectCutroomError(
+    const wrapped = await expectCutwrightError(
       renderContactSheet({
         inputPath: clip,
         outputPath: join(scratch, 'sheet', 'fail.png'),
@@ -306,9 +306,9 @@ describe('renderContactSheet', () => {
 
     const oom: SheetCommandRunner = () =>
       Promise.reject(
-        new CutroomError({ code: 'CR-E9101', severity: 'error', message: 'oom', hint: 'raise' }),
+        new CutwrightError({ code: 'CR-E9101', severity: 'error', message: 'oom', hint: 'raise' }),
       );
-    const kept = await expectCutroomError(
+    const kept = await expectCutwrightError(
       renderContactSheet({
         inputPath: clip,
         outputPath: join(scratch, 'sheet', 'oom.png'),
@@ -324,7 +324,7 @@ describe('renderContactSheet', () => {
       writeFileSync(args.at(-1) ?? '', 'not a png');
       return Promise.resolve();
     };
-    const error = await expectCutroomError(
+    const error = await expectCutwrightError(
       renderContactSheet({
         inputPath: clip,
         outputPath: join(scratch, 'sheet', 'not-png.png'),
@@ -341,7 +341,7 @@ describe('renderContactSheet', () => {
 
   it('reports an unreadable sheet header as CR-E4303', async () => {
     const noWrite: SheetCommandRunner = () => Promise.resolve();
-    const error = await expectCutroomError(
+    const error = await expectCutwrightError(
       renderContactSheet({
         inputPath: clip,
         outputPath: join(scratch, 'sheet', 'missing-temp.png'),

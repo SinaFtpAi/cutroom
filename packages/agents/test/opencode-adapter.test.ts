@@ -121,16 +121,16 @@ describe('opencode adapter (P12.02)', () => {
     expect(prompt).toContain('Fix the wording of L01.');
     expect(prompt).toContain(sandboxDir);
     expect(mcpConfigDuringRun).toBeDefined();
-    // OpenCode puts servers directly under `mcp` (`mcp.cutroom`); a
-    // nested `mcp.servers.cutroom` key is ignored and never loads.
+    // OpenCode puts servers directly under `mcp` (`mcp.cutwright`); a
+    // nested `mcp.servers.cutwright` key is ignored and never loads.
     const config = JSON.parse(mcpConfigDuringRun ?? '{}') as {
       mcp?: Record<string, { type?: string; command?: string[]; enabled?: boolean } | undefined>;
       permission?: Record<string, Record<string, string>>;
     };
-    expect(config.mcp?.cutroom?.type).toBe('local');
-    expect(config.mcp?.cutroom?.enabled).toBe(true);
-    expect(config.mcp?.cutroom?.command).toEqual([
-      'cutroom',
+    expect(config.mcp?.cutwright?.type).toBe('local');
+    expect(config.mcp?.cutwright?.enabled).toBe(true);
+    expect(config.mcp?.cutwright?.command).toEqual([
+      'cutwright',
       'mcp',
       '--edit',
       sandboxDir,

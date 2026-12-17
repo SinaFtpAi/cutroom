@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
-import { stringifyYamlValue } from '@cutroom/schema';
-import { materializeDemoWorkspace } from '@cutroom/server';
+import { CutwrightError, finding } from '@cutwright/core';
+import { stringifyYamlValue } from '@cutwright/schema';
+import { materializeDemoWorkspace } from '@cutwright/server';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { WORKSPACE_FILE_NAME } from './preset.js';
@@ -30,8 +30,8 @@ function workspaceNameFromFolder(folderName: string): string {
 }
 
 /**
- * Builds the scaffolded `cutroom.workspace.yaml` content for one name: the
- * smallest workspace that passes `cutroom lint` (version, name, creators,
+ * Builds the scaffolded `cutwright.workspace.yaml` content for one name: the
+ * smallest workspace that passes `cutwright lint` (version, name, creators,
  * and the presets/blocks folders architecture section 3.1 names).
  *
  * @param name - Workspace name derived from the folder.
@@ -67,8 +67,8 @@ export interface InitArgs {
 
 /**
  * Materializes the neutral demo workspace through the shared server
- * demo loader, turning its `CutroomError` findings into the command
- * outcome so `cutroom init --demo --json` reports the registered code
+ * demo loader, turning its `CutwrightError` findings into the command
+ * outcome so `cutwright init --demo --json` reports the registered code
  * and exact fix.
  *
  * @param directory - Absolute target folder.
@@ -118,7 +118,7 @@ function demoInitOutcome(
       ],
     };
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { command, findings: [error.finding] };
     }
     const detail = error instanceof Error ? error.message : String(error);
@@ -127,7 +127,7 @@ function demoInitOutcome(
       findings: [
         finding(FILE_IO_CODE, {
           message: `Cannot create the demo workspace in ${directory}: ${detail}`,
-          hint: 'Check the folder path and its permissions, then run cutroom init --demo again.',
+          hint: 'Check the folder path and its permissions, then run cutwright init --demo again.',
           location: { file: join(directory, WORKSPACE_FILE_NAME) },
           data: { path: join(directory, WORKSPACE_FILE_NAME) },
         }),
@@ -137,8 +137,8 @@ function demoInitOutcome(
 }
 
 /**
- * Runs `cutroom init [dir] [--demo]`: creates the folder when needed and
- * scaffolds a valid `cutroom.workspace.yaml` plus its `presets/` and
+ * Runs `cutwright init [dir] [--demo]`: creates the folder when needed and
+ * scaffolds a valid `cutwright.workspace.yaml` plus its `presets/` and
  * `blocks/` folders. With `--demo` it materializes the neutral demo
  * workspace instead: two creators, six formats, three projects and
  * seven edits, one waiting at each station. An existing workspace file
@@ -164,7 +164,7 @@ export function initCommand(args: InitArgs, context: CommandContext): CommandOut
       findings: [
         finding(WORKSPACE_EXISTS_CODE, {
           message: `A workspace already exists at ${workspaceFile}.`,
-          hint: 'Choose another folder, or run cutroom lint in the folder that already has a workspace.',
+          hint: 'Choose another folder, or run cutwright lint in the folder that already has a workspace.',
           location: { file: workspaceFile },
           data: { path: workspaceFile },
         }),
@@ -194,7 +194,7 @@ export function initCommand(args: InitArgs, context: CommandContext): CommandOut
       findings: [
         finding(FILE_IO_CODE, {
           message: `Cannot create the workspace in ${directory}: ${detail}`,
-          hint: 'Check the folder path and its permissions, then run cutroom init again.',
+          hint: 'Check the folder path and its permissions, then run cutwright init again.',
           location: { file: workspaceFile },
           data: { path: workspaceFile },
         }),

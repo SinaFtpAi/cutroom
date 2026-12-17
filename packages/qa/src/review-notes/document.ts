@@ -7,7 +7,7 @@ import { createReadStream } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 
-import { frameToSeconds, toFrame } from '@cutroom/core';
+import { frameToSeconds, toFrame } from '@cutwright/core';
 
 import {
   corruptError,
@@ -38,7 +38,7 @@ import { REVIEW_CORRUPT_CODE, REVIEW_INPUT_CODE, REVIEW_IO_CODE, SHA256_PATTERN 
  *
  * @param filePath - File to hash.
  * @returns The lowercase hex SHA-256.
- * @throws {CutroomError} CR-E7402 when the file cannot be read.
+ * @throws {CutwrightError} CR-E7402 when the file cannot be read.
  */
 export async function hashVideoFile(filePath: string): Promise<string> {
   const hash = createHash('sha256');
@@ -61,7 +61,7 @@ export async function hashVideoFile(filePath: string): Promise<string> {
  *
  * @param input - Draft ids, video path, rate, hashes and file hash.
  * @returns The frame map.
- * @throws {CutroomError} CR-E7402 for empty hashes, a malformed hash,
+ * @throws {CutwrightError} CR-E7402 for empty hashes, a malformed hash,
  *   an empty id or an invalid rate.
  */
 export function createReviewFrameMap(input: CreateReviewFrameMapInput): ReviewFrameMap {
@@ -157,7 +157,7 @@ export function emptyReviewNotesDocument(): ReviewNotesDocument {
  *
  * @param filePath - Path of the `review_notes.json` file.
  * @returns The parsed document.
- * @throws {CutroomError} CR-E7401 when the file is missing or invalid;
+ * @throws {CutwrightError} CR-E7401 when the file is missing or invalid;
  *   CR-E7404 when it cannot be read for another reason.
  */
 export async function readReviewNotesDocument(filePath: string): Promise<ReviewNotesDocument> {
@@ -208,7 +208,7 @@ export async function readReviewNotesDocument(filePath: string): Promise<ReviewN
  * @param containerWidth - Container width in pixels.
  * @param containerHeight - Container height in pixels.
  * @returns Normalized region, rounded to 6 decimals.
- * @throws {CutroomError} CR-E7402 when the container is not positive or
+ * @throws {CutwrightError} CR-E7402 when the container is not positive or
  *   the box is empty after clamping.
  */
 export function normalizeRegion(
@@ -263,7 +263,7 @@ export function normalizeRegion(
  * @param containerWidth - Target width in pixels.
  * @param containerHeight - Target height in pixels.
  * @returns Pixel rectangle rounded to 3 decimals.
- * @throws {CutroomError} CR-E7402 for a non-positive container or an
+ * @throws {CutwrightError} CR-E7402 for a non-positive container or an
  *   out-of-range region.
  */
 export function denormalizeRegion(
@@ -348,7 +348,7 @@ function nonEmptyStringOrNull(value: unknown): string | null {
 
 /**
  * Resolves line and shot ids for one frame from either the legacy
- * timeline/captions shape or a Cutroom timeline document.
+ * timeline/captions shape or a Cutwright timeline document.
  *
  * @param timelineData - Parsed timeline, captions list, or null.
  * @param frameIndex - Zero-based frame index on the draft.
@@ -465,7 +465,7 @@ export function resolveLineAndShot(timelineData: unknown, frameIndex: number): T
  *   `01:23.15`.
  * @param fps - Frame rate used for `:ff` frame fields and ambiguity.
  * @returns Seconds plus whether the spelling is ambiguous.
- * @throws {CutroomError} CR-E7402 for an unsupported timestamp or a
+ * @throws {CutwrightError} CR-E7402 for an unsupported timestamp or a
  *   non-positive frame rate.
  */
 export function parseTimestampToSeconds(raw: string, fps: number): ParsedTimestamp {
@@ -529,7 +529,7 @@ export function parseTimestampToSeconds(raw: string, fps: number): ParsedTimesta
  * @param boundaryRatio - Fraction of one frame interval within which a
  *   near-midpoint timestamp is ambiguous; defaults to 0.15.
  * @returns Nearest frame and ambiguity details.
- * @throws {CutroomError} CR-E7401 for an empty map, CR-E7402 for a
+ * @throws {CutwrightError} CR-E7401 for an empty map, CR-E7402 for a
  *   non-finite time or negative ratio.
  */
 export function lookupFrameBySeconds(

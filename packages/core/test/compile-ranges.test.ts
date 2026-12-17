@@ -10,7 +10,7 @@ import {
   totalMatteFrames,
 } from '../src/compile/ranges.js';
 import type { MatteCueSpan } from '../src/compile/ranges.js';
-import { CutroomError } from '../src/findings.js';
+import { CutwrightError } from '../src/findings.js';
 import { frameRange, toFrame } from '../src/time.js';
 
 /**
@@ -201,8 +201,8 @@ describe('planMatteRanges', () => {
     } catch (error) {
       caughtError = error;
     }
-    expect(caughtError).toBeInstanceOf(CutroomError);
-    if (caughtError instanceof CutroomError) {
+    expect(caughtError).toBeInstanceOf(CutwrightError);
+    if (caughtError instanceof CutwrightError) {
       expect(caughtError.finding.code).toBe('CR-E1001');
       expect(caughtError.finding.message).toContain('take-a');
     }

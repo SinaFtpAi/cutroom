@@ -71,7 +71,7 @@ uv sync --extra fast # local engines (includes --extra local; or use --extra loc
 The first run clones the Taraneh code and downloads the model (about 3 GB)
 into `~/.cache`. With `--extra fast` installed, it also converts the model to
 CTranslate2 once (about 3 GB more, in
-`~/.cache/cutroom/transcribe/ct2/areffarhadi--Taraneh-WLarge-float16`). A run
+`~/.cache/cutwright/transcribe/ct2/areffarhadi--Taraneh-WLarge-float16`). A run
 prints `Converting ... to CTranslate2 (one time)` the first time and nothing
 after that. If you see `CTranslate2 conversion failed`, the run carries on
 with the slower Transformers decoder; delete that folder and run again.
@@ -102,7 +102,7 @@ meanwhile. Make the int8 weights once, into the same gitignored
 cache as the float16 copy:
 
 ```bash
-uv run transcribe convert            # writes ~/.cache/cutroom/transcribe/ct2/areffarhadi--Taraneh-WLarge-int8
+uv run transcribe convert            # writes ~/.cache/cutwright/transcribe/ct2/areffarhadi--Taraneh-WLarge-int8
 uv run transcribe run take-03.mov --engine taraneh-ct2-int8
 ```
 
@@ -111,7 +111,7 @@ uv run transcribe run take-03.mov --engine taraneh-ct2-int8
 preprocessor files) next to the weights, prints the sha256 of
 `model.bin` and records it in `scripts/models.json` at the repo root
 (`--models-json` overrides that path). Verify a cached copy with
-`sha256sum ~/.cache/cutroom/transcribe/ct2/areffarhadi--Taraneh-WLarge-int8/model.bin`.
+`sha256sum ~/.cache/cutwright/transcribe/ct2/areffarhadi--Taraneh-WLarge-int8/model.bin`.
 The checkpoint licence is MIT (model card), recorded with the hash.
 Decoder threads come from `taraneh.threads` in
 `config/transcribe.yaml` (0 = CTranslate2 default); set it to the
@@ -126,7 +126,7 @@ bridge contract itself is unchanged.
 To run the acceptance measurement (quiet machine, real fixtures):
 
 ```bash
-CUTROOM_RUN_REAL_TRANSCRIBE=1 uv run pytest tests/test_taraneh_ct2_int8_real.py -s
+CUTWRIGHT_RUN_REAL_TRANSCRIBE=1 uv run pytest tests/test_taraneh_ct2_int8_real.py -s
 ```
 
 It transcribes the reel-15 (and story, when its footage is present)

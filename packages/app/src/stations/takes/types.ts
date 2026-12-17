@@ -4,7 +4,7 @@ import type { StationFrameRange } from '../../station/types.js';
  * App-side shapes of the takes station (task P10.06): one script line
  * with its candidate takes as playable clips, the agent's pick and
  * its reason, and the take the draft currently uses. The app may
- * import only `@cutroom/schema`, so these views are plain data the
+ * import only `@cutwright/schema`, so these views are plain data the
  * caller loads (section 12 of `plan/architecture.md` carries the
  * station routes; the P9 draft route is not built yet) and this
  * module parses at the boundary in `./api.js`.
@@ -63,7 +63,7 @@ export interface TakeLineView {
  * A person's small exact change that needs no agent, for the takes
  * station: pick another take of a line (`plan/architecture.md`
  * section 12, `POST /api/stations/:id/direct-change`; the frozen
- * `DirectChange` take variant of `@cutroom/server`). The app may not
+ * `DirectChange` take variant of `@cutwright/server`). The app may not
  * import the server package, so the one variant this station sends
  * is mirrored here and parsed at the boundary in `./api.js`.
  */

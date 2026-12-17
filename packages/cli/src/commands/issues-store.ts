@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 
-import { IssueStore } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { IssueStore } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 
 import type { CommandContext } from '../render.js';
 import { findWorkspace } from './preset.js';

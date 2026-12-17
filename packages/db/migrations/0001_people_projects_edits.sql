@@ -11,7 +11,7 @@
 -- - Times are timestamptz; open data is jsonb.
 -- - Closed vocabularies are text with a CHECK, not enum types, so a later
 --   migration can widen one without a type rewrite. The lists match
---   @cutroom/schema and @cutroom/db (a unit test keeps them in step).
+--   @cutwright/schema and @cutwright/db (a unit test keeps them in step).
 -- - Every foreign key column has an index whose leading column it is.
 
 CREATE TABLE users (
@@ -95,7 +95,7 @@ CREATE TABLE format_versions (
   preset jsonb NOT NULL,
   playbook text NOT NULL DEFAULT '',
   rubric text NOT NULL DEFAULT '',
-  -- Station names in line order; the subset of @cutroom/schema STATION_NAMES
+  -- Station names in line order; the subset of @cutwright/schema STATION_NAMES
   -- this format uses.
   stations text[] NOT NULL,
   author text NOT NULL CHECK (author ~ '^(user:\S+|agent:\S+|server|import)$'),
@@ -196,7 +196,7 @@ CREATE TABLE station_events (
     CHECK (from_state IN ('queued', 'drafting', 'rendering', 'checking', 'awaiting-approval', 'approved', 'changes-requested', 'revising')),
   to_state text NOT NULL
     CHECK (to_state IN ('queued', 'drafting', 'rendering', 'checking', 'awaiting-approval', 'approved', 'changes-requested', 'revising')),
-  -- The STATION_EVENT_KINDS entry of @cutroom/server that caused the move;
+  -- The STATION_EVENT_KINDS entry of @cutwright/server that caused the move;
   -- null only for the creating row.
   event text
     CHECK (event IN ('start-draft', 'drafted', 'rendered', 'checks-passed', 'checks-failed', 'approve', 'request-changes', 'redo', 'direct-change', 'start-revision', 'revised', 'invalidate', 'reopen')),
@@ -234,7 +234,7 @@ CREATE TABLE notes (
   text text NOT NULL CHECK (length(btrim(text)) > 0),
   resolved_by_version_id uuid REFERENCES edit_versions (id),
   created_at timestamptz NOT NULL DEFAULT now(),
-  -- The scope rules of NoteInputSchema in @cutroom/schema.
+  -- The scope rules of NoteInputSchema in @cutwright/schema.
   CHECK (scope NOT IN ('range', 'frame') OR start_frame IS NOT NULL),
   CHECK (scope <> 'range' OR (end_frame IS NOT NULL AND end_frame > start_frame)),
   CHECK (scope NOT IN ('caption', 'take') OR ref IS NOT NULL)

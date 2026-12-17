@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 
-import { CutroomError, finding } from '@cutroom/core';
-import type { FrameRange } from '@cutroom/core';
-import { StationListSchema, resolveStationNames } from '@cutroom/schema';
-import type { Actor } from '@cutroom/schema';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { FrameRange } from '@cutwright/core';
+import { StationListSchema, resolveStationNames } from '@cutwright/schema';
+import type { Actor } from '@cutwright/schema';
 
 import { nextStationState } from '../contracts/stations.js';
 import type { StationEventKind, StationStreamEvent } from '../contracts/stations.js';
@@ -80,15 +80,15 @@ export class StationServiceBase {
    *
    * @param stationId - Station id to load.
    * @returns The station record.
-   * @throws {CutroomError} `CR-E9620` when the id is unknown.
+   * @throws {CutwrightError} `CR-E9620` when the id is unknown.
    */
   async requireStation(stationId: string): Promise<StationRecord> {
     const station = await this.store.getStation(stationId);
     if (station === undefined) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(STATION_NOT_FOUND_CODE, {
           message: `No station with id ${stationId} exists.`,
-          hint: 'Run cutroom station status <edit> --server <url> to list the station ids of the edit.',
+          hint: 'Run cutwright station status <edit> --server <url> to list the station ids of the edit.',
           data: { stationId },
         }),
       );
@@ -101,7 +101,7 @@ export class StationServiceBase {
    *
    * @param stationId - Station id to read.
    * @returns The station record.
-   * @throws {CutroomError} `CR-E9620` when the id is unknown.
+   * @throws {CutwrightError} `CR-E9620` when the id is unknown.
    */
   async getStation(stationId: string): Promise<StationRecord> {
     return this.requireStation(stationId);
@@ -112,12 +112,12 @@ export class StationServiceBase {
    *
    * @param editId - Edit id to load.
    * @returns The edit record.
-   * @throws {CutroomError} `CR-E9624` when the id is unknown.
+   * @throws {CutwrightError} `CR-E9624` when the id is unknown.
    */
   async requireEdit(editId: string): Promise<StationEditRecord> {
     const edit = await this.store.getEdit(editId);
     if (edit === undefined) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(EDIT_NOT_FOUND_CODE, {
           message: `No edit with id ${editId} has entered the station line.`,
           hint: 'Check the edit id against the edit list, then retry with a known edit id.',
@@ -256,7 +256,7 @@ export class StationServiceBase {
    * @param station - The station to check, unmutated.
    * @param event - The event the caller intends to send.
    * @returns The state the event would move to.
-   * @throws {CutroomError} `CR-E9621` when the event is not allowed.
+   * @throws {CutwrightError} `CR-E9621` when the event is not allowed.
    */
   protected requireTransition(
     station: StationRecord,
@@ -264,7 +264,7 @@ export class StationServiceBase {
   ): StationRecord['state'] {
     const toState = nextStationState(station.state, event);
     if (toState === undefined) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(STATION_TRANSITION_CODE, {
           message: `Station ${station.name} is ${station.state}; ${event} is not allowed there.`,
           hint: 'Send only a change the current state allows (see the state machine of factory.md section 3.2).',
@@ -290,7 +290,7 @@ export class StationServiceBase {
    * @param reason - One line saying why.
    * @param changedRanges - Changed ranges for invalidate/direct-change.
    * @returns The saved station record.
-   * @throws {CutroomError} `CR-E9621` when the event is not allowed.
+   * @throws {CutwrightError} `CR-E9621` when the event is not allowed.
    */
   protected async transition(
     station: StationRecord,
@@ -369,12 +369,12 @@ export class StationServiceBase {
    *
    * @param editId - Owning edit id.
    * @returns The newest version record.
-   * @throws {CutroomError} `CR-E9624` for an unknown edit.
+   * @throws {CutwrightError} `CR-E9624` for an unknown edit.
    */
   async latestVersion(editId: string): Promise<StationVersionRecord> {
     const edit = await this.requireEdit(editId);
     if (edit.latestVersionId === null) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(EDIT_NOT_FOUND_CODE, {
           message: `Edit ${editId} has no spec version yet.`,
           hint: 'Seed the edit with its first spec version before drafting a station.',
@@ -384,7 +384,7 @@ export class StationServiceBase {
     }
     const version = await this.store.getVersion(edit.latestVersionId);
     if (version === undefined) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(EDIT_NOT_FOUND_CODE, {
           message: `Edit ${editId} names version ${edit.latestVersionId} as its head, but that version is missing.`,
           hint: 'Repair the edit so its head names a stored version, then retry.',
@@ -407,13 +407,13 @@ export class StationServiceBase {
    *
    * @param input - Edit, line and first spec.
    * @returns The created station records in line order.
-   * @throws {CutroomError} `CR-E9625` when the edit is already in the
+   * @throws {CutwrightError} `CR-E9625` when the edit is already in the
    *   line, the fps is not positive, or the preset list is invalid.
    */
   async createEditStations(input: CreateEditStationsInput): Promise<StationRecord[]> {
     const fps = input.fps ?? 30;
     if (!Number.isFinite(fps) || fps <= 0) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(DIRECT_CHANGE_INVALID_CODE, {
           message: `Frame rate ${String(fps)} cannot run a station line.`,
           hint: 'Pass a positive frame rate such as 30 for reel and story presets.',
@@ -425,7 +425,7 @@ export class StationServiceBase {
       const parsed = StationListSchema.safeParse(input.presetStations);
       if (!parsed.success) {
         const details = parsed.error.issues.map((issue) => issue.message).join('; ');
-        throw new CutroomError(
+        throw new CutwrightError(
           finding(DIRECT_CHANGE_INVALID_CODE, {
             message: `Invalid preset station list: ${details}`,
             hint: 'List each station once, in line order (script, takes, rough-cut, look, captions, graphics-sound, final).',
@@ -435,7 +435,7 @@ export class StationServiceBase {
       }
     }
     if ((await this.store.getEdit(input.editId)) !== undefined) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(DIRECT_CHANGE_INVALID_CODE, {
           message: `Edit ${input.editId} already has stations.`,
           hint: 'List its stations instead of creating them again.',
@@ -499,7 +499,7 @@ export class StationServiceBase {
    *
    * @param editId - Owning edit id.
    * @returns The station records in ordinal order.
-   * @throws {CutroomError} `CR-E9624` for an unknown edit.
+   * @throws {CutwrightError} `CR-E9624` for an unknown edit.
    */
   async listStationsForEdit(editId: string): Promise<StationRecord[]> {
     await this.requireEdit(editId);
@@ -521,7 +521,7 @@ export class StationServiceBase {
    *
    * @param editId - Owning edit id.
    * @returns The version records.
-   * @throws {CutroomError} `CR-E9624` for an unknown edit.
+   * @throws {CutwrightError} `CR-E9624` for an unknown edit.
    */
   async listVersions(editId: string): Promise<StationVersionRecord[]> {
     await this.requireEdit(editId);
@@ -533,7 +533,7 @@ export class StationServiceBase {
    *
    * @param stationId - Station id.
    * @returns The event records, creating row first.
-   * @throws {CutroomError} `CR-E9620` for an unknown station.
+   * @throws {CutwrightError} `CR-E9620` for an unknown station.
    */
   async listEvents(stationId: string): Promise<StationEventRecord[]> {
     await this.requireStation(stationId);

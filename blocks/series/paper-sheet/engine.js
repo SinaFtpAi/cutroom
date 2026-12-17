@@ -5,9 +5,9 @@
 // engine read from globals (timeline, words, camera, reel effects, music
 // kicks) is passed in here, so a block supplies its own frame data and
 // the library never reaches back into a page. Caption bidi and highlight
-// HTML are not ported: they live in @cutroom/text (captionLinesToHtml),
+// HTML are not ported: they live in @cutwright/text (captionLinesToHtml),
 // which the caption blocks mount. Page assembly (the old window.seek
-// dispatch over layers) belongs to the Cutroom composition generator.
+// dispatch over layers) belongs to the Cutwright composition generator.
 (function (global) {
   'use strict';
 
@@ -264,12 +264,12 @@
   // Quality §3 item 5: every error path raises a registered finding
   // code with a message and a hint. This plain-JavaScript library has
   // no imports (it runs alone in a block page), so it carries the
-  // finding shape itself, exactly like the @cutroom/graphics runtime
+  // finding shape itself, exactly like the @cutwright/graphics runtime
   // bundle: an Error with `code` and a `finding` record (severity,
   // message, hint, docs page) a host can render without this file.
   function lookupFailedError(message, hint) {
     const error = new Error(message);
-    error.name = 'CutroomRuntimeError';
+    error.name = 'CutwrightRuntimeError';
     error.code = 'CR-E6104';
     error.finding = {
       code: 'CR-E6104',
@@ -284,7 +284,7 @@
   // ---- lookups over timeline data passed in by the caller ----
   // The shapes are the generator/runtime ones a mounted block actually
   // receives (LayerDataDocument in packages/graphics/src/generate.ts,
-  // CutroomWord/CutroomSegment in the runtime): segments carry
+  // CutwrightWord/CutwrightSegment in the runtime): segments carry
   // {id, startFrame, endFrame} in frames and words carry
   // {segmentId, text, startFrame, endFrame} in frames, never the old
   // Studio {f0, f1, line} / {seg, start, end} seconds shapes.

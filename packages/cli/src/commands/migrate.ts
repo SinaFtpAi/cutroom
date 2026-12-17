@@ -10,12 +10,12 @@ import {
   readOldSound,
   readOldTakes,
   resolveMigrateSourceDir,
-} from '@cutroom/core';
-import { stringifyYamlValue } from '@cutroom/schema';
+} from '@cutwright/core';
+import { stringifyYamlValue } from '@cutwright/schema';
 import type { CommandContext, CommandOutcome } from '../render.js';
 
 /**
- * Arguments of `cutroom migrate <old-edit-dir>`.
+ * Arguments of `cutwright migrate <old-edit-dir>`.
  */
 export interface MigrateCommandArgs {
   /** Reel folder or its old `edit` folder. */
@@ -50,7 +50,7 @@ const FILE_IO_CODE = 'CR-E8004';
 const EDIT_EXISTS_CODE = 'CR-E8003';
 
 /**
- * Runs `cutroom migrate <old-edit-dir>`: reads a legacy reel folder
+ * Runs `cutwright migrate <old-edit-dir>`: reads a legacy reel folder
  * (`cut.yaml` or its variants, `takes.yaml`, `choices.json`, camera,
  * grade and matte blocks) and writes `edit.yaml` plus a migration report
  * of everything that could not be mapped. The output is written under a
@@ -73,7 +73,7 @@ export async function migrateCommand(
       findings: [
         finding(PATH_NOT_FOUND_CODE, {
           message: `Path not found: ${oldDir}.`,
-          hint: 'Point cutroom migrate at the old reel folder or its edit folder.',
+          hint: 'Point cutwright migrate at the old reel folder or its edit folder.',
           location: { file: oldDir },
         }),
       ],
@@ -153,7 +153,7 @@ export async function migrateCommand(
       findings: [
         finding(EDIT_EXISTS_CODE, {
           message: `An edit already exists at ${editPath}.`,
-          hint: 'Run cutroom migrate with --force to overwrite it, or migrate a different folder.',
+          hint: 'Run cutwright migrate with --force to overwrite it, or migrate a different folder.',
           location: { file: editPath },
           data: { path: editPath },
         }),
@@ -177,7 +177,7 @@ export async function migrateCommand(
       findings: [
         finding(FILE_IO_CODE, {
           message: `Cannot write the migrated edit in ${editRoot}.`,
-          hint: 'Check the folder permissions and free space, then run cutroom migrate again.',
+          hint: 'Check the folder permissions and free space, then run cutwright migrate again.',
           location: { file: editRoot },
           data: { error: error instanceof Error ? error.message : String(error) },
         }),

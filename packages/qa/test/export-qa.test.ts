@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { checkExportQa } from '../src/export-qa.js';
@@ -30,7 +30,7 @@ const scratchDirs: string[] = [];
  * @returns The folder path.
  */
 function scratchDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'cutroom-export-qa-test-'));
+  const dir = mkdtempSync(join(tmpdir(), 'cutwright-export-qa-test-'));
   scratchDirs.push(dir);
   return dir;
 }
@@ -119,7 +119,7 @@ function fakeRunner(
     probeJson?: string;
     loudnessStderr?: string;
     scanStderr?: (command: readonly string[]) => string;
-    failCommand?: (command: readonly string[]) => CutroomError | undefined;
+    failCommand?: (command: readonly string[]) => CutwrightError | undefined;
   } = {},
 ): {
   runner: ExportQaCommandRunner;
@@ -514,7 +514,7 @@ describe('export QA checks (P6.06)', () => {
     const failed = fakeRunner({
       failCommand: (command) =>
         command[0] === 'ffprobe'
-          ? new CutroomError({
+          ? new CutwrightError({
               code: 'CR-E2001',
               severity: 'error',
               message: 'Process exited with code 1: ffprobe.',
@@ -529,7 +529,7 @@ describe('export QA checks (P6.06)', () => {
     const outOfMemory = fakeRunner({
       failCommand: (command) =>
         command[0] === 'ffmpeg'
-          ? new CutroomError({
+          ? new CutwrightError({
               code: 'CR-E9101',
               severity: 'error',
               message: 'Process exceeded its 512 MB memory cap: ffmpeg.',
@@ -554,9 +554,9 @@ describe('export QA checks (P6.06)', () => {
     } catch (error) {
       failure = error;
     }
-    expect(failure).toBeInstanceOf(CutroomError);
-    if (!(failure instanceof CutroomError)) {
-      throw new Error('expected checkExportQa to reject with CutroomError');
+    expect(failure).toBeInstanceOf(CutwrightError);
+    if (!(failure instanceof CutwrightError)) {
+      throw new Error('expected checkExportQa to reject with CutwrightError');
     }
     const failureFinding = failure.finding;
     expect(failureFinding.code).toBe('CR-E2001');

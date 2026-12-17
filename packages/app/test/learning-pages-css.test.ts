@@ -104,12 +104,12 @@ describe('learning page stylesheets', () => {
 
   it('emits the eight colour tokens the stylesheets rely on', () => {
     for (const name of [
-      '--cutroom-surface',
-      '--cutroom-border',
-      '--cutroom-muted',
-      '--cutroom-text',
-      '--cutroom-primary',
-      '--cutroom-danger',
+      '--cutwright-surface',
+      '--cutwright-border',
+      '--cutwright-muted',
+      '--cutwright-text',
+      '--cutwright-primary',
+      '--cutwright-danger',
     ]) {
       expect(KNOWN.has(name), name).toBe(true);
     }

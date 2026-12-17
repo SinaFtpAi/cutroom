@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutroom/core';
-import { parseLoudnormMeasurement, probeMedia } from '@cutroom/media';
+import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutwright/core';
+import { parseLoudnormMeasurement, probeMedia } from '@cutwright/media';
 import { describe, expect, it } from 'vitest';
 
 import { LoudnessParamsSchema, loudnessNode } from '../src/loudness.js';
@@ -24,11 +24,11 @@ import type { MixParams } from '../src/mix.js';
  * master block (limiter 0.89, -14 LUFS, -1.5 dBTP). The finished
  * file must measure -14 LUFS within 0.5 LU and at most -1.5 dBTP
  * under a fresh loudnorm pass. Output lands under
- * `~/.cache/cutroom/real/mix/`; fixtures are never copied in.
+ * `~/.cache/cutwright/real/mix/`; fixtures are never copied in.
  */
 
-/** Fixtures root: `$CUTROOM_FIXTURES`, defaulting to the studio checkout. */
-const fixturesRoot = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+/** Fixtures root: `$CUTWRIGHT_FIXTURES`, defaulting to the studio checkout. */
+const fixturesRoot = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 /** Reel 15 folder under the fixtures root. */
 const reel15Dir = join(fixturesRoot, 'creators/sina/reels/15-twenty-times-faster');
 /** The reel's finished voice track (98.9 s, 2967 frames at 30 fps). */
@@ -38,7 +38,7 @@ const bedPath = join(reel15Dir, 'audio/music/bed.wav');
 /** Whether both reel 15 tracks are on this machine. */
 const fixturesPresent = existsSync(voicePath) && existsSync(bedPath);
 /** Cache folder for real-test outputs. */
-const realCacheDir = join(homedir(), '.cache/cutroom/real/mix');
+const realCacheDir = join(homedir(), '.cache/cutwright/real/mix');
 /** Exact frame count of reel 15 (`edit/timeline.json`: 2967 frames at 30 fps). */
 const REEL15_FRAME_COUNT = 2967;
 /** Reel 15 duration in seconds (2967 frames at 30 fps). */
@@ -140,7 +140,7 @@ describe('reel 15 mix and loudness (@real)', () => {
   it.skipIf(!fixturesPresent)(
     'mixes and masters reel 15 to -14 LUFS within 0.5 LU and at most -1.5 dBTP',
     async () => {
-      const workDir = mkdtempSync(join(tmpdir(), 'cutroom-mix-real-'));
+      const workDir = mkdtempSync(join(tmpdir(), 'cutwright-mix-real-'));
       const signal = new AbortController().signal;
       try {
         // The colour carrier carries the reel voice at its timeline

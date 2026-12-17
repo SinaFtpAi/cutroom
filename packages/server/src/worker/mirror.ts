@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 
-import { canonicalJson } from '@cutroom/core';
-import type { NodeStatus } from '@cutroom/core';
-import type { DatabaseConnection } from '@cutroom/db';
+import { canonicalJson } from '@cutwright/core';
+import type { NodeStatus } from '@cutwright/core';
+import type { DatabaseConnection } from '@cutwright/db';
 
 /**
  * Run-state mirroring for worker jobs (P9.05): the server copy of the

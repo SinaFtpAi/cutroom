@@ -291,8 +291,8 @@ describe('soak harness (P14.04)', () => {
   });
 
   it('replays across a real server process restart and fails when the persistent log is lost', async () => {
-    const persistentDir = await mkdtemp(join(tmpdir(), 'cutroom-soak-sse-'));
-    const wipedDir = await mkdtemp(join(tmpdir(), 'cutroom-soak-sse-wiped-'));
+    const persistentDir = await mkdtemp(join(tmpdir(), 'cutwright-soak-sse-'));
+    const wipedDir = await mkdtemp(join(tmpdir(), 'cutwright-soak-sse-wiped-'));
     try {
       const kept = await runEventStreamRestartProbe({
         dataDir: persistentDir,
@@ -324,24 +324,24 @@ describe('soak harness (P14.04)', () => {
       stagingConfigFromEnv({
         NODE_ENV: 'test',
       }),
-    ).toThrow(/CUTROOM_SOAK_STAGING=1/u);
+    ).toThrow(/CUTWRIGHT_SOAK_STAGING=1/u);
     expect(() =>
       stagingConfigFromEnv({
-        CUTROOM_SOAK_STAGING: '1',
+        CUTWRIGHT_SOAK_STAGING: '1',
       }),
-    ).toThrow(/CUTROOM_SOAK_FACTORY_CONFIG/u);
+    ).toThrow(/CUTWRIGHT_SOAK_FACTORY_CONFIG/u);
     const config = stagingConfigFromEnv({
-      CUTROOM_SOAK_STAGING: '1',
-      CUTROOM_SOAK_FACTORY_CONFIG: '/etc/cutroom/factory.yaml',
-      CUTROOM_DATABASE_URL: 'postgres://cutroom@127.0.0.1:1/cutroom',
-      CUTROOM_SOAK_HOURS: '24',
+      CUTWRIGHT_SOAK_STAGING: '1',
+      CUTWRIGHT_SOAK_FACTORY_CONFIG: '/etc/cutwright/factory.yaml',
+      CUTWRIGHT_DATABASE_URL: 'postgres://cutwright@127.0.0.1:1/cutwright',
+      CUTWRIGHT_SOAK_HOURS: '24',
     });
     expect(config.durationHours).toBe(24);
     expect(config.stagingConfirmed).toBe(true);
   });
 
   it('creates staging stations and fake drafts through the server station service', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'cutroom-soak-staging-setup-'));
+    const dir = await mkdtemp(join(tmpdir(), 'cutwright-soak-staging-setup-'));
     const editDir = join(dir, 'fixture-edit');
     await mkdir(editDir, { recursive: true });
     await writeFile(
@@ -415,7 +415,7 @@ describe('soak harness (P14.04)', () => {
   }, 30_000);
 
   it('replays SSE events across a real restart with the staging password', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'cutroom-soak-sse-staging-'));
+    const dir = await mkdtemp(join(tmpdir(), 'cutwright-soak-sse-staging-'));
     try {
       const observation = await runEventStreamRestartProbe({
         dataDir: join(dir, 'server'),
@@ -589,7 +589,7 @@ describe('fair-share SQL differential (P14.04)', () => {
   it.skipIf(!dockerAvailable)(
     'matches projectSlotSeconds on real PostgreSQL run rows',
     () => {
-      const container = `cutroom-soak-slot-${String(process.pid)}`;
+      const container = `cutwright-soak-slot-${String(process.pid)}`;
       const started = spawnSync(
         'docker',
         [

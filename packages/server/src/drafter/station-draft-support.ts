@@ -1,6 +1,6 @@
-import { CutroomError, finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import type { StationState } from '@cutroom/schema';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import type { StationState } from '@cutwright/schema';
 
 import { buildStationBundleContents } from '../agents/bundle.js';
 import type { StationBundleContents } from '../agents/bundle.js';
@@ -44,8 +44,8 @@ import type { StationDraftInput, StationJudgeInput } from './ports.js';
  * @param hint - The exact fix.
  * @returns The error to throw.
  */
-export function drafterError(code: string, message: string, hint: string): CutroomError {
-  return new CutroomError(finding(code, { message, hint }));
+export function drafterError(code: string, message: string, hint: string): CutwrightError {
+  return new CutwrightError(finding(code, { message, hint }));
 }
 
 /**
@@ -72,7 +72,7 @@ export function signalAborted(signal: AbortSignal | undefined): boolean {
  * @returns A one-line failure summary for the outcome.
  */
 export function attemptFailureSummary(error: unknown): string {
-  if (error instanceof CutroomError) {
+  if (error instanceof CutwrightError) {
     return `${error.finding.code}: ${error.finding.message}`;
   }
   const message = error instanceof Error ? error.message : String(error);
@@ -108,7 +108,7 @@ export interface PassPosition {
  * @param input - Pass input to validate.
  * @param expectedStates - States the entry point accepts.
  * @param entryName - Entry point name for the message.
- * @throws {CutroomError} `CR-E1103` when a required value is missing;
+ * @throws {CutwrightError} `CR-E1103` when a required value is missing;
  *   `CR-E1104` when the state or ladder step is not usable.
  * @returns The version the station currently shows (its draft version,
  *   or the edit's latest version when it has no draft yet).
@@ -175,7 +175,7 @@ export function validateDraftInput(
  * @param input - Pass input with the bundle parts.
  * @param findings - Findings of the previous round, if any.
  * @returns The selected bundle contents for the sandbox writer.
- * @throws {CutroomError} `CR-E1103` when the skill text is empty,
+ * @throws {CutwrightError} `CR-E1103` when the skill text is empty,
  *   from the bundle builder.
  */
 export function buildAttemptBundle(

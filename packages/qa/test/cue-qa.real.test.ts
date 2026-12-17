@@ -9,10 +9,10 @@ import type { CueQaCue, CueQaWord } from '../src/cue-qa.js';
 /**
  * Real-world cue QA on migrated reels 10 to 15 (task P5.03 done-when,
  * `@real`): the Studio stage data of every Sina series reel from 10 to
- * 15 is migrated into Cutroom cues and run through `runCueQa`, which
+ * 15 is migrated into Cutwright cues and run through `runCueQa`, which
  * must come back with zero findings.
  *
- * Fixture source: `$CUTROOM_FIXTURES/creators/sina/reels/<reel>/stage/`
+ * Fixture source: `$CUTWRIGHT_FIXTURES/creators/sina/reels/<reel>/stage/`
  * (`data.js` timeline + aligned words, `scenes.js` anchors), the reels
  * `fixtures.manifest.yaml` lists as RW-5 (10), RW-3 (11), RW-6 (13),
  * RW-2 (14), and RW-1 (15), plus reel 12, which the manifest does not
@@ -20,7 +20,7 @@ import type { CueQaCue, CueQaWord } from '../src/cue-qa.js';
  * (`plan/testing.md` section 5); a missing reel skips its case like
  * the other `@real` suites.
  *
- * Migration semantics (the `cutroom migrate` command lands in P9.03,
+ * Migration semantics (the `cutwright migrate` command lands in P9.03,
  * so this harness states the rules it will need):
  * - Segment cues: one cue per kept timeline segment at its start
  *   frame, on every reel.
@@ -48,8 +48,8 @@ import type { CueQaCue, CueQaWord } from '../src/cue-qa.js';
  * would scatter the semantics a reader must check against Studio.
  */
 
-/** Fixtures root: `$CUTROOM_FIXTURES`, defaulting to the studio checkout. */
-const fixturesRoot = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+/** Fixtures root: `$CUTWRIGHT_FIXTURES`, defaulting to the studio checkout. */
+const fixturesRoot = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 
 /** Sina series reels 10 to 15, by Studio folder name. */
 const REEL_FOLDERS = [

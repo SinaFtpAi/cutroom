@@ -4,8 +4,8 @@
 import { stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-import { finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 
 import { LOCAL_MEDIA_PROTOCOLS } from '../media-runner.js';
 
@@ -47,7 +47,7 @@ export function exportQaFindings(report: ExportQaReport): Finding[] {
  * @param targetOverrides - Delivery profile values replacing default values.
  * @param options - Signal, memory cap and optional command runner.
  * @returns The measured report and its E7xxx findings.
- * @throws {CutroomError} CR-E2001 when the file or a media command fails;
+ * @throws {CutwrightError} CR-E2001 when the file or a media command fails;
  *   CR-E9101 when a capped child dies of its memory cap.
  */
 export async function checkExportQa(

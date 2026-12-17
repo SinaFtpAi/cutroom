@@ -1,8 +1,8 @@
 /**
  * Issue vocabularies and finding codes (P13.03; `plan/architecture.md`
  * section 11 `issues` and `issue_events`, section 16 events). The
- * vocabularies mirror the database CHECK constraints, `@cutroom/schema`
- * and `@cutroom/core`; `@cutroom/learn` has no workspace dependencies,
+ * vocabularies mirror the database CHECK constraints, `@cutwright/schema`
+ * and `@cutwright/core`; `@cutwright/learn` has no workspace dependencies,
  * so it carries its own copies instead of importing another package.
  */
 
@@ -46,7 +46,7 @@ export const ISSUE_CLOSED_STATES = ['wontfix', 'duplicate', 'fixed'] as const;
 export type IssueClosedState = (typeof ISSUE_CLOSED_STATES)[number];
 
 /**
- * Triage verdicts a person records on an issue (`cutroom issues close`).
+ * Triage verdicts a person records on an issue (`cutwright issues close`).
  */
 export const ISSUE_VERDICTS = ['fix', 'wontfix', 'duplicate', 'needs-info'] as const;
 
@@ -63,7 +63,7 @@ export type IssueDecision = IssueVerdict | 'fixed';
 
 /**
  * Sources an issue event can come from (`issue_events.source`),
- * mirroring `ISSUE_EVENT_SOURCES` in `@cutroom/schema`.
+ * mirroring `ISSUE_EVENT_SOURCES` in `@cutwright/schema`.
  */
 export const ISSUE_EVENT_SOURCES = ['run', 'qa', 'judge', 'agent', 'person', 'sync'] as const;
 
@@ -74,7 +74,7 @@ export type IssueEventSource = (typeof ISSUE_EVENT_SOURCES)[number];
 
 /**
  * Kinds an issue event can carry (`issue_events.kind`), mirroring
- * `ISSUE_REPORT_KINDS` in `@cutroom/schema`.
+ * `ISSUE_REPORT_KINDS` in `@cutwright/schema`.
  */
 export const ISSUE_REPORT_KINDS = [
   'slowed',
@@ -93,7 +93,7 @@ export type IssueReportKind = (typeof ISSUE_REPORT_KINDS)[number];
 
 /**
  * Exported vocabulary of report kinds re-exported so tests and callers
- * importing the issues module do not reach into `@cutroom/schema`.
+ * importing the issues module do not reach into `@cutwright/schema`.
  */
 export const ISSUE_EVENT_KINDS = ISSUE_REPORT_KINDS;
 
@@ -111,13 +111,13 @@ export const ISSUE_WEEKLY_AUDIT_DAYS = 7;
 
 /**
  * Finding code for one issue event the factory rejects
- * (`CR-E4703`), mirrored from `@cutroom/core`.
+ * (`CR-E4703`), mirrored from `@cutwright/core`.
  */
 export const ISSUES_ARGUMENT_CODE = 'CR-E4703' as const;
 
 /**
  * Ratio at or above which two issue titles count as near-duplicates
- * (factory section 7), mirrored from `@cutroom/core`.
+ * (factory section 7), mirrored from `@cutwright/core`.
  */
 export const ISSUE_NEAR_DUPLICATE_THRESHOLD = 0.8;
 

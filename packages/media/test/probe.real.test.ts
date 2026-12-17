@@ -9,7 +9,7 @@ import { probeMedia } from '../src/probe.js';
 /**
  * Real-world probe checks for task P2.01 (`@real`, `plan/testing.md`
  * section 5): every RW fixture footage file listed in
- * `fixtures.manifest.yaml` is probed through `@cutroom/media` and checked
+ * `fixtures.manifest.yaml` is probed through `@cutwright/media` and checked
  * field by field against a direct `ffprobe` run made here, so the parser
  * is verified against the tool it wraps rather than against numbers
  * copied into this file. Files that are not on this machine skip
@@ -17,7 +17,7 @@ import { probeMedia } from '../src/probe.js';
  * case runs.
  */
 
-const fixturesRoot = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+const fixturesRoot = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 
 /**
  * RW-1 to RW-6 footage paths, relative to the fixtures root, as recorded

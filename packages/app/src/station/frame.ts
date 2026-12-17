@@ -1,5 +1,5 @@
-import { NoteInputSchema } from '@cutroom/schema';
-import type { Note, NoteInput, NoteTopic, StationName, StationState } from '@cutroom/schema';
+import { NoteInputSchema } from '@cutwright/schema';
+import type { Note, NoteInput, NoteTopic, StationName, StationState } from '@cutwright/schema';
 
 import type { ApiFinding } from '../api/findings.js';
 import { formatNumber } from '../i18n/messages.js';

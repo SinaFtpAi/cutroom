@@ -2,15 +2,15 @@ import { mkdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import {
-  CutroomError,
+  CutwrightError,
   MIX_MAX_HIGHPASS_HZ,
   MIX_MAX_UNDER_VOICE_LU,
   MIX_MIN_UNDER_VOICE_LU,
   finding,
   frameToSeconds,
   toFrame,
-} from '@cutroom/core';
-import type { Asset, NodeContext, NodeKind, Rate } from '@cutroom/core';
+} from '@cutwright/core';
+import type { Asset, NodeContext, NodeKind, Rate } from '@cutwright/core';
 import {
   afade,
   aformat,
@@ -25,8 +25,8 @@ import {
   parseLoudnormMeasurement,
   probeMedia,
   run,
-} from '@cutroom/media';
-import type { LoudnormMeasurement, MediaProbe } from '@cutroom/media';
+} from '@cutwright/media';
+import type { LoudnormMeasurement, MediaProbe } from '@cutwright/media';
 import { z } from 'zod';
 
 import { DURATION_DECIMALS, hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
@@ -145,7 +145,7 @@ export type MixDipParams = z.infer<typeof MixDipParamsSchema>;
  * and dip ramps (0.25 s dip ramps). Fades are seconds because they are
  * ffmpeg `afade` durations on the
  * mixed bus (the story chain precedent). The placement and highpass
- * bounds come from `@cutroom/core`, so the compiler refuses the same
+ * bounds come from `@cutwright/core`, so the compiler refuses the same
  * preset values this schema does (audit #1, major 2).
  */
 export const MixParamsSchema = z.strictObject({
@@ -234,8 +234,8 @@ function mixFailure(
   message: string,
   hint: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding(code, { message, hint, data }));
+): CutwrightError {
+  return new CutwrightError(finding(code, { message, hint, data }));
 }
 
 /**
@@ -253,12 +253,12 @@ function formatFilterNumber(value: number): string {
 /**
  * Formats the measured bed gain for the ffmpeg `volume` filter,
  * refusing values outside the sane -96 to +96 dB band. This package
- * writes the text locally because `@cutroom/media` has no volume
+ * writes the text locally because `@cutwright/media` has no volume
  * builder yet (the same note as the `sfx` node's gain text).
  *
  * @param gainDb - Bed gain in decibels.
  * @returns Filter text such as `-12.5`.
- * @throws {CutroomError} CR-E3003 when the gain is not finite or out
+ * @throws {CutwrightError} CR-E3003 when the gain is not finite or out
  *   of band.
  */
 function formatBedGainDb(gainDb: number): string {
@@ -311,7 +311,7 @@ function dipVolumeFilter(dip: MixDipParams, frameRate: Rate, dipRampSeconds: num
  * then (for the mix render only) the measured bed gain and the dip
  * envelopes, and finally pad-or-trim to the timeline duration so a
  * short bed tails into silence and a long one ends with the picture.
- * `apad` is written raw because `@cutroom/media` has no apad builder
+ * `apad` is written raw because `@cutwright/media` has no apad builder
  * yet; the duration it pads to is a validated number.
  *
  * @param params - Parsed mix params carrying EQ, dips and ramp.
@@ -414,7 +414,7 @@ async function measureBranchLoudness(
  *
  * @param options - Inputs, output, params, gain and probed shape.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} CR-E3101 for a zero frame count; CR-E3003
+ * @throws {CutwrightError} CR-E3101 for a zero frame count; CR-E3003
  *   for an invalid gain, sample rate, channel count, fades that do
  *   not fit the timeline, or a dip ending past the frame count.
  */
@@ -557,7 +557,7 @@ export function buildMixArgs(options: BuildMixArgsOptions): string[] {
  * disagree, so tests drive this guard directly.
  *
  * @param options - Output, source, expectation and the probed output.
- * @throws {CutroomError} CR-E3101 when frames or audio disagree.
+ * @throws {CutwrightError} CR-E3101 when frames or audio disagree.
  */
 export function assertMixOutput(options: AssertMixOutputOptions): void {
   if (options.outputProbe.video !== null) {
@@ -761,10 +761,10 @@ export function createMixNode(): NodeKind<MixParams, { video: 'video' }> {
       } catch (error) {
         await rm(tempPath, { force: true }).catch(() => undefined);
         await rm(outputPath, { force: true }).catch(() => undefined);
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           throw error;
         }
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not write the mix output file: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',
@@ -780,7 +780,7 @@ export function createMixNode(): NodeKind<MixParams, { video: 'video' }> {
       try {
         ({ sha256, bytes } = await hashFileSha256(outputPath));
       } catch (error) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not read the finished mix output: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',

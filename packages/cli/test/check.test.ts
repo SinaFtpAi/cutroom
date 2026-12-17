@@ -20,7 +20,7 @@ import {
 } from './support.js';
 
 /**
- * Runs `cutroom check` once and returns the exit code and parsed envelope.
+ * Runs `cutwright check` once and returns the exit code and parsed envelope.
  *
  * @param args - Arguments after the `check` command.
  * @param cwd - Working directory for the run.
@@ -308,7 +308,7 @@ function fixtureEditYaml(cueLines: readonly string[] = []): string {
 function makeWorkspace(
   options: { blocks?: readonly string[]; cueLines?: readonly string[] } = {},
 ): string {
-  const dir = makeTempDir('cutroom-check-');
+  const dir = makeTempDir('cutwright-check-');
   writeWorkspaceFixture(dir, {
     presetYaml: fixturePresetYaml(options.blocks),
     editYaml: fixtureEditYaml(options.cueLines),
@@ -545,7 +545,7 @@ function writeCameraDocument(editDir: string, rows: readonly Record<string, unkn
 
 /**
  * Writes one persisted run state naming the current run's output paths,
- * the same file the runner saves under `.cutroom/runs/run-current/`.
+ * the same file the runner saves under `.cutwright/runs/run-current/`.
  *
  * @param editDir - Fixture edit folder.
  * @param nodes - Node records keyed by node id.
@@ -554,7 +554,7 @@ function writeRunState(
   editDir: string,
   nodes: Record<string, { status: string; outputPaths: Record<string, string> }>,
 ): void {
-  const runDir = join(editDir, '.cutroom', 'runs', 'run-current');
+  const runDir = join(editDir, '.cutwright', 'runs', 'run-current');
   mkdirSync(runDir, { recursive: true });
   writeFileSync(join(runDir, 'state.json'), `${JSON.stringify({ nodes }, null, 2)}\n`, 'utf8');
 }
@@ -669,7 +669,7 @@ function writeQuietMovingFinal(editDir: string): void {
   );
 }
 
-describe('cutroom check', () => {
+describe('cutwright check', () => {
   it('passes examples/reel-min without a rendered final and under the 20 s budget', async () => {
     const startedAt = Date.now();
     const { exitCode, envelope } = await checkJson(['examples/reel-min'], repoRoot);
@@ -723,7 +723,7 @@ describe('cutroom check', () => {
     }
   }, 120_000);
 
-  it('uses CUTROOM_FONTS_DIR for generated check pages (task P14.08)', async () => {
+  it('uses CUTWRIGHT_FONTS_DIR for generated check pages (task P14.08)', async () => {
     const dir = makeWorkspace({
       blocks: ['starter/stat-counter'],
       cueLines: [
@@ -738,7 +738,7 @@ describe('cutroom check', () => {
       await expect(
         checkCommand(
           { path: dir },
-          { cwd: dir, env: { CUTROOM_FONTS_DIR: customFonts }, repoRoot },
+          { cwd: dir, env: { CUTWRIGHT_FONTS_DIR: customFonts }, repoRoot },
         ),
       ).rejects.toThrow(customFonts);
     } finally {
@@ -1089,7 +1089,7 @@ describe('cutroom check', () => {
  *
  * @param editDir - Fixture workspace root.
  * @param bodyHtml - Markup placed inside the block composition root.
- * @param framing - Optional metadata published on `window.__CUTROOM_FRAMING__`.
+ * @param framing - Optional metadata published on `window.__CUTWRIGHT_FRAMING__`.
  * @param durationSeconds - Default cue duration in seconds; 0.5 when omitted.
  */
 function writeFramingBlock(
@@ -1122,7 +1122,7 @@ function writeFramingBlock(
   const metaScript =
     framing === undefined
       ? ''
-      : `    <script>window.__CUTROOM_FRAMING__ = ${JSON.stringify(framing)};</script>\n`;
+      : `    <script>window.__CUTWRIGHT_FRAMING__ = ${JSON.stringify(framing)};</script>\n`;
   writeFileSync(
     join(blockDir, 'index.html'),
     [
@@ -1242,7 +1242,7 @@ const FRAMING_PROBE =
 
 /**
  * Writes a measured timeline with a J-cut or L-cut audio track beside
- * the video track, so `cutroom check` derives real audio windows.
+ * the video track, so `cutwright check` derives real audio windows.
  *
  * @param editDir - Fixture edit folder.
  * @param audioClips - Audio clip spans in timeline order, named by line id.
@@ -1419,7 +1419,7 @@ function writeReviewApproval(
   );
 }
 
-describe('cutroom check P7.13 seeded reel, framing and build faults', () => {
+describe('cutwright check P7.13 seeded reel, framing and build faults', () => {
   it('reports CR-E7701 for a line with no usable in and out frame', async () => {
     const dir = makeWorkspace();
     try {
@@ -1602,7 +1602,7 @@ describe('cutroom check P7.13 seeded reel, framing and build faults', () => {
   ];
 
   for (const fixture of framingFixtures) {
-    it(`reports ${fixture.code} through cutroom check`, async () => {
+    it(`reports ${fixture.code} through cutwright check`, async () => {
       const dir = makeFramingWorkspace(fixture.body, fixture.framing);
       try {
         const { exitCode, envelope } = await checkJson([dir], dir);
@@ -2488,12 +2488,12 @@ describe('cutroom check P7.13 seeded reel, framing and build faults', () => {
       '      if (typeof original === "function") { return original(frame); }',
       '    };',
       '  }',
-      '  if (typeof window.__CUTROOM_APPLY_FRAMING__ === "function") {',
-      '    window.__CUTROOM_APPLY_FRAMING__ = wrap(window.__CUTROOM_APPLY_FRAMING__);',
+      '  if (typeof window.__CUTWRIGHT_APPLY_FRAMING__ === "function") {',
+      '    window.__CUTWRIGHT_APPLY_FRAMING__ = wrap(window.__CUTWRIGHT_APPLY_FRAMING__);',
       '  } else {',
       '    var timer = setInterval(function () {',
-      '      if (typeof window.__CUTROOM_APPLY_FRAMING__ === "function") {',
-      '        window.__CUTROOM_APPLY_FRAMING__ = wrap(window.__CUTROOM_APPLY_FRAMING__);',
+      '      if (typeof window.__CUTWRIGHT_APPLY_FRAMING__ === "function") {',
+      '        window.__CUTWRIGHT_APPLY_FRAMING__ = wrap(window.__CUTWRIGHT_APPLY_FRAMING__);',
       '        clearInterval(timer);',
       '      }',
       '    }, 1);',

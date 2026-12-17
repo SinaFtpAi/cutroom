@@ -1,5 +1,5 @@
 /**
- * The pool worker of `@cutroom/server` (P9.05, sections 12 and 13):
+ * The pool worker of `@cutwright/server` (P9.05, sections 12 and 13):
  * claims jobs from one pool, runs them through the injected executor
  * under lease renewals, reports throttled progress in the frozen
  * shape, mirrors run state, and releases cleanly on shutdown.
@@ -32,5 +32,5 @@ export type {
 } from './progress.js';
 export { createDatabaseJobReleaser, createDatabaseRunMirror, fallbackPlanHash } from './mirror.js';
 export type { JobReleaser, RunMirrorPort, RunMirrorRecord, WorkerNodeOutcome } from './mirror.js';
-export { createDatabase } from '@cutroom/db';
-export type { DatabaseConnection } from '@cutroom/db';
+export { createDatabase } from '@cutwright/db';
+export type { DatabaseConnection } from '@cutwright/db';

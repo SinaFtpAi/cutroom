@@ -1,8 +1,8 @@
 import { copyFile, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { finding } from '@cutroom/core';
-import type { Finding, ProgressEvent } from '@cutroom/core';
+import { finding } from '@cutwright/core';
+import type { Finding, ProgressEvent } from '@cutwright/core';
 import { z } from 'zod';
 
 import {
@@ -108,7 +108,7 @@ export function formatProgressUpdate(
 
 /**
  * The shape of the per-run plan sidecar this command writes under
- * `.cutroom/runs/<run-id>/plan.json` (architecture section 8): the
+ * `.cutwright/runs/<run-id>/plan.json` (architecture section 8): the
  * selected plan's node specs plus the externals and tools its cache
  * keys were computed with, so the next invocation can rebuild the
  * previous snapshots `explainPlan` compares against.

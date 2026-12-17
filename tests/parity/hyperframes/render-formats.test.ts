@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { CutroomError, toFrame } from '../../../packages/core/src/index.js';
+import { CutwrightError, toFrame } from '../../../packages/core/src/index.js';
 import { encodeMedia } from '../../../packages/media/src/index.js';
 import {
   buildLayerRenderArgs,
@@ -18,9 +18,9 @@ import { FIXTURES_DIR, withHeavyProcessGuards, withTempDir } from './support.js'
  * Parity rows for the renderer contract: `--strict` refuses a
  * composition with a lint error, and the four output formats (MP4,
  * MOV ProRes 4444 with alpha, WebM VP9 with alpha, PNG sequence) each
- * render through Cutroom's layer render path (P5.09): the pre-render
+ * render through Cutwright's layer render path (P5.09): the pre-render
  * check, the strict render args, transparent layer output and
- * Cutroom's encoder for the final MP4.
+ * Cutwright's encoder for the final MP4.
  */
 
 /**
@@ -58,15 +58,15 @@ describe('hyperframes parity: render --strict and output formats', () => {
           timeoutMs: 120_000,
           memoryMb: 2048,
         }).catch((caught: unknown) => caught);
-        expect(error).toBeInstanceOf(CutroomError);
-        if (error instanceof CutroomError) {
+        expect(error).toBeInstanceOf(CutwrightError);
+        if (error instanceof CutwrightError) {
           // The pre-render HyperFrames check rejects the broken
-          // composition before Cutroom starts the strict render.
+          // composition before Cutwright starts the strict render.
           expect(error.finding.code).toBe('CR-E6202');
         }
         expect(existsSync(outputPath)).toBe(false);
 
-        // Cutroom's layer render arguments keep --strict on for every
+        // Cutwright's layer render arguments keep --strict on for every
         // supported layer output format.
         const formats: readonly LayerRenderFormat[] = ['prores4444', 'webm-alpha', 'png-sequence'];
         for (const format of formats) {
@@ -146,8 +146,8 @@ describe('hyperframes parity: render --strict and output formats', () => {
         expect(pngResult.format).toBe('png-sequence');
         expect(pngResult.framesRendered).toBe(totalFrames);
 
-        // PNG sequence is produced by Cutroom's layer render; the
-        // delivery MP4 is Cutroom's own encode of the rendered layer.
+        // PNG sequence is produced by Cutwright's layer render; the
+        // delivery MP4 is Cutwright's own encode of the rendered layer.
         const frames = readdirSync(outputs.png).filter((name) => name.endsWith('.png'));
         expect(frames.length).toBe(totalFrames);
         const encoded = await encodeMedia({

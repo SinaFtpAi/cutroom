@@ -1,7 +1,7 @@
 """Tests for the pure clip-finder logic (task P14.10, feature F-146).
 
 The finder ports Studio's ``shorts.py`` candidate selection to the
-Cutroom bridge shape: windows over sentence units of an aligned
+Cutwright bridge shape: windows over sentence units of an aligned
 transcript, scored on a five-part rubric, with word-safe padded
 edges, greedy non-overlap selection, and frame bounds derived from
 the requested frame rate. Every test builds its transcript in code,
@@ -25,8 +25,8 @@ def _make_words(
 ) -> tuple[list[dict[str, Any]], float]:
     """Build aligned word entries with deterministic spacing.
 
-    Words carry ``confidence``, the key the Cutroom align tool emits
-    (``cutroom_node._word_document`` maps its internal ``score`` to
+    Words carry ``confidence``, the key the Cutwright align tool emits
+    (``cutwright_node._word_document`` maps its internal ``score`` to
     ``confidence``), so fixtures match a real aligned transcript.
 
     Args:
@@ -181,9 +181,7 @@ def test_low_confidence_align_words_are_rejected_by_alignment_gate() -> None:
     _stamp_word_alignment(transcript, 0.12)
     manifest = find_clips(transcript)
     assert manifest["candidates"] == []
-    assert any(
-        "low alignment support" in item["reason"] for item in manifest["rejected"]
-    )
+    assert any("low alignment support" in item["reason"] for item in manifest["rejected"])
 
 
 def test_legacy_score_words_still_feed_alignment_gate() -> None:
@@ -197,9 +195,7 @@ def test_legacy_score_words_still_feed_alignment_gate() -> None:
     _stamp_word_alignment(transcript, 0.12, legacy_score_key=True)
     manifest = find_clips(transcript)
     assert manifest["candidates"] == []
-    assert any(
-        "low alignment support" in item["reason"] for item in manifest["rejected"]
-    )
+    assert any("low alignment support" in item["reason"] for item in manifest["rejected"])
 
 
 def test_strong_transcript_yields_three_nonoverlapping_clips_on_phrase_edges() -> None:

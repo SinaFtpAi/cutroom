@@ -1,5 +1,5 @@
-import { CutroomError, finding } from '@cutroom/core';
-import type { Rate } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Rate } from '@cutwright/core';
 
 /**
  * Timeline transition model (task P5.10, feature F-48): the six
@@ -107,8 +107,8 @@ export interface TransitionWindow {
 export function invalidTransitionArgument(
   message: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding(TRANSITION_INVALID_ARGUMENT_CODE, { message, data }));
+): CutwrightError {
+  return new CutwrightError(finding(TRANSITION_INVALID_ARGUMENT_CODE, { message, data }));
 }
 
 /**
@@ -159,7 +159,7 @@ export function isTransitionKind(value: string): value is TransitionKind {
  *
  * @param spec - Transition to validate.
  * @returns The window the transition occupies.
- * @throws {CutroomError} `CR-E6204` for an invalid frame, duration
+ * @throws {CutwrightError} `CR-E6204` for an invalid frame, duration
  *   or kind/duration pairing.
  */
 export function validateTransitionSpec(spec: TimelineTransitionSpec): TransitionWindow {

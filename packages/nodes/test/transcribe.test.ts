@@ -3,11 +3,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { CutroomError } from '@cutroom/core';
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
+import type { BridgeResponse, RunBridgeOptions } from '@cutwright/bridge';
 
 import {
   TRANSCRIBE_MEMORY_MB,
@@ -34,7 +34,7 @@ const scratchDirs: string[] = [];
  * @returns The folder path.
  */
 function scratchDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'cutroom-transcribe-node-'));
+  const dir = mkdtempSync(join(tmpdir(), 'cutwright-transcribe-node-'));
   scratchDirs.push(dir);
   return dir;
 }
@@ -330,7 +330,7 @@ describe('transcribe node kind (P2.07)', () => {
     await expect(node.execute(ctx)).rejects.toMatchObject({
       finding: { code: 'CR-E2001', message: 'The tool failed.' },
     });
-    await expect(node.execute(ctx)).rejects.toBeInstanceOf(CutroomError);
+    await expect(node.execute(ctx)).rejects.toBeInstanceOf(CutwrightError);
   });
 
   it("surfaces a failing tool's stderr in the thrown error", async () => {
@@ -349,9 +349,9 @@ describe('transcribe node kind (P2.07)', () => {
     const caught: unknown = await createTranscribeNode(runner)
       .execute(ctx)
       .catch((error: unknown) => error);
-    expect(caught).toBeInstanceOf(CutroomError);
-    if (!(caught instanceof CutroomError)) {
-      throw new Error('Expected the node to throw a CutroomError.');
+    expect(caught).toBeInstanceOf(CutwrightError);
+    if (!(caught instanceof CutwrightError)) {
+      throw new Error('Expected the node to throw a CutwrightError.');
     }
     expect(caught.finding.code).toBe('CR-E2001');
     expect(caught.finding.message).toContain('CUDA failed with error out of memory');
@@ -374,9 +374,9 @@ describe('transcribe node kind (P2.07)', () => {
     const caught: unknown = await createTranscribeNode(runner)
       .execute(ctx)
       .catch((error: unknown) => error);
-    expect(caught).toBeInstanceOf(CutroomError);
-    if (!(caught instanceof CutroomError)) {
-      throw new Error('Expected the node to throw a CutroomError.');
+    expect(caught).toBeInstanceOf(CutwrightError);
+    if (!(caught instanceof CutwrightError)) {
+      throw new Error('Expected the node to throw a CutwrightError.');
     }
     expect(caught.finding.code).toBe('CR-E2001');
     expect(caught.finding.message).toContain('plain stderr failure line');

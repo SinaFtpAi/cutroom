@@ -1,4 +1,4 @@
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 import type { StoredStreamEvent, StreamEventInput } from './types.js';
 
@@ -54,11 +54,11 @@ export class BoundedEventLog {
 
   /**
    * @param maxEntries - Retained-entry bound; must be a positive integer.
-   * @throws {CutroomError} `CR-E9505` when the bound is not positive.
+   * @throws {CutwrightError} `CR-E9505` when the bound is not positive.
    */
   constructor(maxEntries: number = EVENT_LOG_MAX_ENTRIES) {
     if (!Number.isInteger(maxEntries) || maxEntries < 1) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(INVALID_LOG_SIZE_CODE, {
           message: `Event log bound must be a positive integer, got ${String(maxEntries)}.`,
         }),

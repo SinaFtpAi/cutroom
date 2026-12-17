@@ -1,5 +1,5 @@
 {
-  "name": "@cutroom/bridge",
+  "name": "@cutwright/bridge",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -13,7 +13,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@cutroom/core": "workspace:*",
+    "@cutwright/core": "workspace:*",
     "zod": "^4.6.7"
   }
 }

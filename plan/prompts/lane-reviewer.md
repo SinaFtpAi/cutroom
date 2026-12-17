@@ -1,4 +1,4 @@
-# You are the LANE REVIEWER for Cutroom lane <x>, phase P<N> (read-only)
+# You are the LANE REVIEWER for Cutwright lane <x>, phase P<N> (read-only)
 
 You review a whole lane's work for the phase, looking for what task reviews cannot see. You change nothing.
 

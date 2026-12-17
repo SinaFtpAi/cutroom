@@ -1,4 +1,4 @@
-import { CutroomError } from '../findings.js';
+import { CutwrightError } from '../findings.js';
 import type { Finding } from '../findings.js';
 import { frameRange, toFrame } from '../time.js';
 import type { FrameRange, Rate } from '../time.js';
@@ -59,7 +59,7 @@ export function timelineFinding(
 
 /**
  * Builds the throwable form of {@link timelineFinding}: every timeline
- * error path throws only `CutroomError` carrying a `CR-E41xx` finding.
+ * error path throws only `CutwrightError` carrying a `CR-E41xx` finding.
  *
  * @param code - One of the `CR-E41xx` timeline codes above.
  * @param message - One sentence, what is wrong, no jargon.
@@ -72,12 +72,12 @@ export function timelineError(
   message: string,
   hint: string,
   data?: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(timelineFinding(code, message, hint, data));
+): CutwrightError {
+  return new CutwrightError(timelineFinding(code, message, hint, data));
 }
 
 /**
- * What a clip is in Cutroom: a normal `media` clip referencing source
+ * What a clip is in Cutwright: a normal `media` clip referencing source
  * footage, or an `adjustment` clip that carries effects over the clips
  * below it and has no media of its own (task P1.07). Adjustment clips are
  * plain clips with `kind: 'adjustment'`.
@@ -213,7 +213,7 @@ export type TimelineNode = Clip | Gap | Transition | Stack | Track | Timeline;
  * @param sourceRange - Span of the source file the clip uses, end exclusive.
  * @param options - Kind, source path and enabled flag.
  * @returns The frozen clip.
- * @throws {CutroomError} CR-E1001 when the range frames are invalid.
+ * @throws {CutwrightError} CR-E1001 when the range frames are invalid.
  */
 export function createClip(
   name: string,
@@ -240,7 +240,7 @@ export function createClip(
  *   validation can report it, negative and fractional values throw.
  * @param options - Gap name and enabled flag.
  * @returns The frozen gap.
- * @throws {CutroomError} CR-E1001 when `durationFrames` is not a whole
+ * @throws {CutwrightError} CR-E1001 when `durationFrames` is not a whole
  *   frame count greater than or equal to 0.
  */
 export function createGap(durationFrames: number, options?: CreateGapOptions): Gap {
@@ -264,7 +264,7 @@ export function createGap(durationFrames: number, options?: CreateGapOptions): G
  * @param outOffsetFrames - Overlap into the next child, in frames; zero
  *   is mintable so validation can report it.
  * @returns The frozen transition.
- * @throws {CutroomError} CR-E1001 when an offset is not a whole frame
+ * @throws {CutwrightError} CR-E1001 when an offset is not a whole frame
  *   count greater than or equal to 0.
  */
 export function createTransition(

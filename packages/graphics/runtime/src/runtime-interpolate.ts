@@ -21,7 +21,7 @@ export interface InterpolateOptions {
  * @param inputRange - Rising stop positions (usually frames).
  * @param outputRange - Stop values to map between.
  * @returns The validated ranges as plain arrays.
- * @throws {CutroomRuntimeError} When the ranges differ in length, hold fewer
+ * @throws {CutwrightRuntimeError} When the ranges differ in length, hold fewer
  *   than two stops, contain non-finite numbers, or are not strictly
  *   increasing on the input side.
  */
@@ -74,7 +74,7 @@ function validatedInterpolateRanges(
  * @param outputRange - Values at the stops, same length as the input.
  * @param options - Easing choice and clamp behaviour.
  * @returns The mapped value.
- * @throws {CutroomRuntimeError} When the ranges are malformed, the frame is
+ * @throws {CutwrightRuntimeError} When the ranges are malformed, the frame is
  *   not finite, or a per-segment easing array has the wrong length.
  */
 export function interpolate(

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 
-import { STATION_NAMES } from '@cutroom/schema';
-import type { StationName } from '@cutroom/schema';
+import { STATION_NAMES } from '@cutwright/schema';
+import type { StationName } from '@cutwright/schema';
 import { describe, expect, it } from 'vitest';
 
 import { buildStationBundleContents, playbookSectionFor } from '../src/agents/bundle.js';

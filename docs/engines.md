@@ -1,7 +1,7 @@
 # Engine defaults
 
 This page records the CPU engine choices of every node kind and the bench evidence behind them
-(task P8.12, feature F-90, `factory.md` section 8). `cutroom bench` measures an engine on the fixed
+(task P8.12, feature F-90, `factory.md` section 8). `cutwright bench` measures an engine on the fixed
 fixtures of `bench/fixtures.yaml` and writes `bench/<host>.json`; `device: auto` and the no-preset
 path of `packages/core/src/engines.ts` read only the report whose `host` equals this machine's key.
 This page is the human summary of that report plus the parked rulings for every gap it exposes.
@@ -14,7 +14,7 @@ This page is the human summary of that report plus the parked rulings for every 
 | CPU      | 12th Gen Intel Core i7-12700K, 12 cores (20 threads), no CUDA torch build |
 | Memory   | 23 GiB, shared with other workers during the run                          |
 | Date     | 2026-12-14                                                                |
-| Command  | `node --experimental-transform-types packages/cli/bin/cutroom bench`      |
+| Command  | `node --experimental-transform-types packages/cli/bin/cutwright bench`    |
 | Report   | `bench/DESKTOP-0JAV72Q--12th-Gen-Intel-R-Core-TM-i7-12700K.json`          |
 | Runs     | 135 total: 5 ok, 1 failed, 129 skipped                                    |
 
@@ -138,7 +138,7 @@ owner (P8.04, P8.05, P8.07, P8.09, P8.10, P8.11) and the phase root; this task c
 The report above is one desktop, not the server. On the factory server, after its tool envs and
 models are in place, rerun the full bench and replace this page's numbers with that host's report:
 
-1. `node --experimental-transform-types packages/cli/bin/cutroom bench` and check
+1. `node --experimental-transform-types packages/cli/bin/cutwright bench` and check
    `bench/<server-host>.json` has one entry per node, engine and device.
 2. Rerun the engines added after this branch: `taraneh-ct2-int8` (P8.04), the ONNX align second
    engine if P8.05 kept it, `birefnet-lite-onnx` and `key` (P8.07), `mediapipe-face` (P8.09),
@@ -157,6 +157,6 @@ models are in place, rerun the full bench and replace this page's numbers with t
 
 ## Doctor
 
-`cutroom doctor` prints one line per node: node, engine, device, runtime and why it was chosen
+`cutwright doctor` prints one line per node: node, engine, device, runtime and why it was chosen
 (`preset`, `bench`, or `registry-default`). On this host every line reads `registry-default`
 because no engine has a passing bench entry.

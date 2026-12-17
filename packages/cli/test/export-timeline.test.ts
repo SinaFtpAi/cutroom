@@ -9,7 +9,7 @@ import {
   createTransition,
   frameRange,
   toFrame,
-} from '@cutroom/core';
+} from '@cutwright/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { runCli } from '../src/index.js';
@@ -40,7 +40,7 @@ function makeWorkspace(
   overrides: Readonly<Record<string, string>> = {},
   editYaml?: string,
 ): string {
-  const directory = makeTempDir('cutroom-export-timeline-');
+  const directory = makeTempDir('cutwright-export-timeline-');
   tempDirs.push(directory);
   writeWorkspaceFixture(directory, {
     ...(editYaml === undefined ? {} : { editYaml }),
@@ -53,7 +53,7 @@ function makeWorkspace(
  * Runs one CLI invocation in a workspace, capturing stdout and stderr.
  *
  * @param cwd - Workspace working directory.
- * @param args - Arguments after `cutroom`.
+ * @param args - Arguments after `cutwright`.
  * @returns Exit code, stdout and stderr.
  */
 async function runInWorkspace(
@@ -95,7 +95,7 @@ afterEach(() => {
   }
 });
 
-describe('cutroom export-timeline (P7.05)', () => {
+describe('cutwright export-timeline (P7.05)', () => {
   it('writes a declared cut to edit/timeline.otio by default', async () => {
     const workspace = makeWorkspace();
 
@@ -423,7 +423,7 @@ describe('cutroom export-timeline (P7.05)', () => {
   });
 
   it('reports a missing path and an edit with no segments', async () => {
-    const missing = await runInWorkspace(makeTempDir('cutroom-export-missing-'), [
+    const missing = await runInWorkspace(makeTempDir('cutwright-export-missing-'), [
       'export-timeline',
       'nope',
       '--json',

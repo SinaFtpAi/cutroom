@@ -241,12 +241,12 @@ describe('generated reference docs (task P11.11)', () => {
       'the plan summary before any node starts: nodes to run, cached count, estimated time and estimated disk from the source footage.',
     );
     expect(runbook).toContain(
-      'the `cutroom run` plan summary reports estimated disk from the source footage',
+      'the `cutwright run` plan summary reports estimated disk from the source footage',
     );
     expect(runbook).toContain(
-      'The `cutroom run` plan summary reports how many nodes are cached before execution starts',
+      'The `cutwright run` plan summary reports how many nodes are cached before execution starts',
     );
-    expect(runbook).not.toContain('`cutroom plan`');
+    expect(runbook).not.toContain('`cutwright plan`');
   });
 
   it('links the documentation set from docs/README.md and the server runbook from the workstation runbook', () => {
@@ -264,7 +264,7 @@ describe('generated reference docs (task P11.11)', () => {
       expect(docsIndex, target).toContain(`(${target})`);
     }
     const workstationRunbook = readFileSync(join(repoRoot, 'docs', 'runbook.md'), 'utf8');
-    expect(workstationRunbook).toContain('[Cutroom server runbook](runbook-server.md)');
+    expect(workstationRunbook).toContain('[Cutwright server runbook](runbook-server.md)');
     const quickstart = readFileSync(join(repoRoot, 'docs', 'quickstart.md'), 'utf8');
     expect(quickstart).toContain('[setup](setup.md)');
   });

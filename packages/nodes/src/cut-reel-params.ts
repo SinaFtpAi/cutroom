@@ -1,7 +1,7 @@
-import { CutroomError, finding } from '@cutroom/core';
-import type { Rate } from '@cutroom/core';
-import { checkEdgeSilence, planChoiceEdges } from '@cutroom/media';
-import type { EdgeCheckSegment, EdgeSourceMeasurement, EdgeViolation } from '@cutroom/media';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Rate } from '@cutwright/core';
+import { checkEdgeSilence, planChoiceEdges } from '@cutwright/media';
+import type { EdgeCheckSegment, EdgeSourceMeasurement, EdgeViolation } from '@cutwright/media';
 import { z } from 'zod';
 
 /**
@@ -127,7 +127,7 @@ export function segmentsYamlSeconds(seconds: number): string {
  *
  * @param segments - Segment rows in timeline order.
  * @returns The YAML text, ending in a newline (`[]` when empty).
- * @throws {CutroomError} `CR-E3003` for a token an id cannot spell
+ * @throws {CutwrightError} `CR-E3003` for a token an id cannot spell
  *   or for invalid or crossing times.
  */
 export function renderSegmentsYaml(segments: readonly CutReelSegmentRow[]): string {
@@ -175,7 +175,7 @@ export function renderSegmentsYaml(segments: readonly CutReelSegmentRow[]): stri
  * @param choices - Saved line choices in segment order.
  * @param measurementsBySourceId - Edge measurement per source id.
  * @returns The planned segments and the edges that failed proof.
- * @throws {CutroomError} `CR-E3003` when a kept choice has no
+ * @throws {CutwrightError} `CR-E3003` when a kept choice has no
  *   range or no measurement, or a measurement is invalid.
  */
 export function planSegmentsFromChoices(
@@ -305,6 +305,6 @@ export function cutReelFailure(
   message: string,
   hint: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding(code, { message, hint, data }));
+): CutwrightError {
+  return new CutwrightError(finding(code, { message, hint, data }));
 }

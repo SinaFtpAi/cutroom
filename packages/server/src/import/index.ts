@@ -1,5 +1,5 @@
 /**
- * Format file import (P11.14, F-82/F-106): `cutroom import --formats`
+ * Format file import (P11.14, F-82/F-106): `cutwright import --formats`
  * reads `formats/<creator>/<kind>/{preset.yaml,playbook.md,rubric.md,
  * golden.yaml,examples/}` (or the exported preset layout) and writes
  * creators and format versions, idempotently, with the playbook shape

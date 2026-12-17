@@ -1,1 +1,1 @@
-"""Echo bridge test tool; see :mod:`echo.cutroom_node` for the operation."""
+"""Echo bridge test tool; see :mod:`echo.cutwright_node` for the operation."""

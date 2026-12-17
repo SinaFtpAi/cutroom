@@ -454,7 +454,7 @@ describe('reclaimExpiredLeases', () => {
 
 describe('createDatabase', () => {
   it('builds a connection without connecting and destroys it cleanly', async () => {
-    const database = createDatabase('postgres://cutroom@127.0.0.1:1/cutroom', { poolSize: 1 });
+    const database = createDatabase('postgres://cutwright@127.0.0.1:1/cutwright', { poolSize: 1 });
     await expect(database.destroy()).resolves.toBeUndefined();
   });
 });

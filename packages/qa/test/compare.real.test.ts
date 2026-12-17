@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { compareVideoFrames } from '../src/compare.js';
@@ -11,14 +11,14 @@ import { makeScratchDir, makeTestClip, removeScratchDirs, runFfmpeg } from './me
 
 /**
  * Real-world parity check for frame comparison (task P6.07, `@real`): runs
- * Studio's `compare_frames.py` resolved under `$CUTROOM_FIXTURES` on
+ * Studio's `compare_frames.py` resolved under `$CUTWRIGHT_FIXTURES` on
  * synthetic clips and checks that the TypeScript port agrees on exit
  * status, frame mismatch lines, PTS values and the final-frame hold report
  * for matching, pixel-mismatch, PTS-mismatch and invalid-format inputs.
  */
 
-/** Fixtures root: `$CUTROOM_FIXTURES`, defaulting to the studio checkout. */
-const fixturesRoot = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+/** Fixtures root: `$CUTWRIGHT_FIXTURES`, defaulting to the studio checkout. */
+const fixturesRoot = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 /** Python comparison tool inside the Studio fixtures checkout. */
 const pythonTool = join(fixturesRoot, 'system/studio/tools/compare_frames.py');
 
@@ -112,21 +112,21 @@ function tsHoldLine(result: VideoCompareResult): string {
 }
 
 /**
- * Wraps a call expected to throw a CutroomError.
+ * Wraps a call expected to throw a CutwrightError.
  *
  * @param action - Call expected to throw.
- * @returns The thrown CutroomError.
+ * @returns The thrown CutwrightError.
  */
-async function expectCutroomError(action: Promise<unknown>): Promise<CutroomError> {
+async function expectCutwrightError(action: Promise<unknown>): Promise<CutwrightError> {
   try {
     await action;
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error;
     }
     throw error;
   }
-  throw new Error('expected a CutroomError to be thrown');
+  throw new Error('expected a CutwrightError to be thrown');
 }
 
 beforeAll(() => {
@@ -223,7 +223,7 @@ describe.skipIf(!existsSync(pythonTool))('compare parity with compare_frames.py 
     expect(python.status).toBe(2);
     expect(python.stdout).toBe('');
     expect(python.stderr).toContain('comparison error: video formats differ:');
-    const error = await expectCutroomError(
+    const error = await expectCutwrightError(
       compareVideoFrames({
         baselinePath: clipA,
         candidatePath: clipSmall,

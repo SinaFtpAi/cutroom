@@ -1,0 +1,13 @@
+[Unit]
+Description=Cutwright nightly plain-file export of formats and edits
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=cutwright
+Group=cutwright
+WorkingDirectory=/srv/cutwright/app/current
+EnvironmentFile=-/etc/cutwright/env
+ExecStart=/srv/cutwright/app/current/packages/cli/bin/cutwright export --config /etc/cutwright/factory.yaml
+NoNewPrivileges=true
+Slice=cutwright.slice

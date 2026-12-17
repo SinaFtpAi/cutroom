@@ -1,6 +1,6 @@
 ## Blocker
 
-1. **Grade fails through the executor.** `packages/nodes/src/grade.ts:225` passes the shared work directory to Python, which moves `graded.mp4` there at `py/tools/grade/src/grade/cutroom_node.py:201`. The executor rejects outputs outside the node’s temporary directory at `packages/core/src/executor.ts:731`. Every successful encode through `executePlan` therefore fails publication and leaves an unmanaged file behind. Give the bridge an output directory inside `ctx.tmpDir` and add an executor test with the real Grade node.
+1. **Grade fails through the executor.** `packages/nodes/src/grade.ts:225` passes the shared work directory to Python, which moves `graded.mp4` there at `py/tools/grade/src/grade/cutwright_node.py:201`. The executor rejects outputs outside the node’s temporary directory at `packages/core/src/executor.ts:731`. Every successful encode through `executePlan` therefore fails publication and leaves an unmanaged file behind. Give the bridge an output directory inside `ctx.tmpDir` and add an executor test with the real Grade node.
 
 ## Major findings
 

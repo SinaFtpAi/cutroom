@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import {
   ContentStore,
-  CutroomError,
+  CutwrightError,
   IssueStore,
   MUSIC_BED_ASSET_KEY,
   NodeKindRegistry,
@@ -15,10 +15,10 @@ import {
   finding,
   makeIssueEvent,
   saveRunState,
-} from '@cutroom/core';
-import type { Asset, NodeContext, RunOutcome } from '@cutroom/core';
-import { buildCutTimeline, finishNode } from '@cutroom/nodes';
-import type { PlannedSegment } from '@cutroom/nodes';
+} from '@cutwright/core';
+import type { Asset, NodeContext, RunOutcome } from '@cutwright/core';
+import { buildCutTimeline, finishNode } from '@cutwright/nodes';
+import type { PlannedSegment } from '@cutwright/nodes';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildRunRegistry, runCommand } from '../src/commands/run.js';
@@ -53,7 +53,7 @@ let editDir = '';
 const SOURCE_BYTES = 'fake footage bytes for the run command fixture';
 
 beforeEach(() => {
-  workspaceDir = makeTempDir('cutroom-run-');
+  workspaceDir = makeTempDir('cutwright-run-');
   writeWorkspaceFixture(workspaceDir);
   writeTextFile(join(workspaceDir, 'footage/fixture.mov'), SOURCE_BYTES);
   editDir = workspaceDir;
@@ -213,7 +213,7 @@ function runContext(
   };
 }
 
-describe('cutroom run (P3.09)', () => {
+describe('cutwright run (P3.09)', () => {
   it('summarizes the plan and reports progress without publishing a final for a non-encode target', async () => {
     const videoPath = stubVideoPath();
     const stderrLines: string[] = [];
@@ -585,7 +585,7 @@ describe('cutroom run (P3.09)', () => {
             framesTotal: 10,
           });
           return Promise.reject(
-            new CutroomError(
+            new CutwrightError(
               finding('CR-E4304', {
                 message: 'Node "ingest:source-A" failed.',
                 hint: 'Fix the failed node and run again.',
@@ -702,9 +702,9 @@ describe('cutroom run (P3.09)', () => {
     expect(outcome.findings[0]?.code).toBe('CR-I4307');
     expect(outcome.findings[0]?.data).toMatchObject({
       waitingNodeId: 'picks',
-      nextCommand: `cutroom run ${editDir}`,
+      nextCommand: `cutwright run ${editDir}`,
     });
-    expect(outcome.humanLines?.join('\n')).toContain(`Next: cutroom run ${editDir}`);
+    expect(outcome.humanLines?.join('\n')).toContain(`Next: cutwright run ${editDir}`);
   });
 
   it('maps a gate outcome to process exit 3 through the CLI', async () => {
@@ -757,13 +757,13 @@ describe('cutroom run (P3.09)', () => {
     // under the run work folder and a blob in the content store.
     // A bare hand-saved `done` record (the old mocked resume test)
     // must NOT satisfy a slice any more.
-    const workDir = join(editDir, '.cutroom/runs/run-current/work');
+    const workDir = join(editDir, '.cutwright/runs/run-current/work');
     await mkdir(workDir, { recursive: true });
     const videoBytes = Buffer.from('validated transcript bytes');
     const videoPath = join(workDir, 'transcribe-transcript.json');
     writeTextFile(videoPath, videoBytes.toString('utf8'));
     const hashOf = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
-    const store = new ContentStore(join(editDir, '.cutroom/cache'));
+    const store = new ContentStore(join(editDir, '.cutwright/cache'));
     const videoBlob = await store.putBlobFromFile(videoPath);
     let stubCalls = 0;
     let lastInputAssets: Record<string, unknown> | undefined;
@@ -894,7 +894,7 @@ describe('cutroom run (P3.09)', () => {
     expect(refused.findings.map((item) => item.code)).toContain('CR-E4204');
     expect(refused.findings[0]?.data).toMatchObject({ fromNode: 'align:source-A' });
     const persisted = JSON.parse(
-      readFileSync(join(editDir, '.cutroom/runs/run-current/state.json'), 'utf8'),
+      readFileSync(join(editDir, '.cutwright/runs/run-current/state.json'), 'utf8'),
     ) as { nodes: Record<string, { status: string }> };
     expect(persisted.nodes['transcribe:source-A']).toBeUndefined();
     // Record preservation: the slice runs above never erased the
@@ -932,7 +932,7 @@ describe('cutroom run (P3.09)', () => {
     writeTextFile(join(workspaceDir, 'notes.txt'), 'not an edit');
     const notEdit = await runCommand({ path: join(workspaceDir, 'notes.txt') }, context);
     expect(notEdit.findings[0]?.code).toBe('CR-E1104');
-    const emptyDir = makeTempDir('cutroom-run-empty-');
+    const emptyDir = makeTempDir('cutwright-run-empty-');
     try {
       const noEdit = await runCommand({ path: emptyDir }, context);
       expect(noEdit.findings[0]?.code).toBe('CR-E8002');
@@ -946,7 +946,7 @@ describe('cutroom run (P3.09)', () => {
     const context = runContext(
       () =>
         Promise.reject(
-          new CutroomError(finding('CR-E4304', { message: 'Node "ingest:source-A" failed.' })),
+          new CutwrightError(finding('CR-E4304', { message: 'Node "ingest:source-A" failed.' })),
         ),
       stderrLines,
     );
@@ -1192,7 +1192,7 @@ describe('cutroom run (P3.09)', () => {
     // encode-final in the plan: a successful default run must still
     // publish renders/final.mp4, and the measured timeline lands
     // beside it in the same publish.
-    const storyDir = makeTempDir('cutroom-run-story-');
+    const storyDir = makeTempDir('cutwright-run-story-');
     try {
       writeStoryFixture(storyDir);
       const video = stubVideoAsset(storyDir, 'encode-final', 'encode-final');
@@ -1244,7 +1244,7 @@ describe('cutroom run (P3.09)', () => {
   }, 120_000);
 
   it('publishes nothing when the story outcome carries errors, and a later partial run leaves the published timeline byte-identical (findings 1 and 5)', async () => {
-    const storyDir = makeTempDir('cutroom-run-story-errors-');
+    const storyDir = makeTempDir('cutwright-run-story-errors-');
     try {
       writeStoryFixture(storyDir);
       const video = stubVideoAsset(storyDir, 'encode-final', 'encode-final');
@@ -1327,7 +1327,7 @@ describe('cutroom run (P3.09)', () => {
     if (kind === undefined) {
       throw new Error('story registry must carry contact-sheet');
     }
-    const dir = makeTempDir('cutroom-run-passthrough-');
+    const dir = makeTempDir('cutwright-run-passthrough-');
     try {
       const inputPath = join(dir, 'sheet.png');
       writeTextFile(inputPath, 'sheet bytes');
@@ -1371,7 +1371,7 @@ describe('cutroom run (P3.09)', () => {
     // A music bed in the edit requests the music kind, which is only
     // a pass-through: the run refuses CR-E4401 before executing
     // anything instead of delivering a story with no music bed.
-    const storyDir = makeTempDir('cutroom-run-story-bed-');
+    const storyDir = makeTempDir('cutwright-run-story-bed-');
     try {
       writeStoryFixture(storyDir, { withMusicBed: true });
       let executed = false;
@@ -1532,7 +1532,7 @@ describe('cutroom run (P3.09)', () => {
   ];
   for (const requestedCase of requestedProcessingCases) {
     it(`runs requested real kind processing: ${requestedCase.label} (P6.09 fix round)`, async () => {
-      const storyDir = makeTempDir('cutroom-run-story-requested-');
+      const storyDir = makeTempDir('cutwright-run-story-requested-');
       try {
         writeStoryFixture(storyDir, requestedCase.options);
         let executed = false;
@@ -1566,7 +1566,7 @@ describe('cutroom run (P3.09)', () => {
     // dropped; now it plans the finish node after the grade, the run
     // registry carries the real finish kind (not a placeholder or a
     // pass-through), and no pass-through warning or refusal names it.
-    const storyDir = makeTempDir('cutroom-run-story-finish-');
+    const storyDir = makeTempDir('cutwright-run-story-finish-');
     try {
       writeStoryFixture(storyDir, {
         presetExtraLines: [
@@ -1600,7 +1600,7 @@ describe('cutroom run (P3.09)', () => {
     // Both base presets always ship empty F/S layouts, so warning on
     // layouts alone fired on every ordinary run. Only a non-centre
     // anchor warns now.
-    const storyDir = makeTempDir('cutroom-run-story-centre-');
+    const storyDir = makeTempDir('cutwright-run-story-centre-');
     try {
       // A partial edit override sets only the anchor beyond base, so
       // the base layouts keep their base origin and compile passes.
@@ -1621,7 +1621,7 @@ describe('cutroom run (P3.09)', () => {
   }, 120_000);
 
   it('preserves the existing good generation when a replacement publish fails staging (finding 5)', async () => {
-    const storyDir = makeTempDir('cutroom-run-story-gen-fail-');
+    const storyDir = makeTempDir('cutwright-run-story-gen-fail-');
     try {
       writeStoryFixture(storyDir);
       const video = stubVideoAsset(storyDir, 'encode-final', 'encode-final');
@@ -1677,7 +1677,7 @@ describe('cutroom run (P3.09)', () => {
   }, 120_000);
 
   it('leaves no pointer when the first publish fails staging (finding 5)', async () => {
-    const storyDir = makeTempDir('cutroom-run-story-gen-first-fail-');
+    const storyDir = makeTempDir('cutwright-run-story-gen-first-fail-');
     try {
       writeStoryFixture(storyDir);
       const video = stubVideoAsset(storyDir, 'encode-final', 'encode-final');
@@ -1863,7 +1863,7 @@ describe('cutroom run (P3.09)', () => {
   }, 120_000);
 
   it('fingerprints the uv bridge environment and passes rate and font manifest into execution (finding 11)', async () => {
-    const storyDir = makeTempDir('cutroom-run-story-libass-');
+    const storyDir = makeTempDir('cutwright-run-story-libass-');
     try {
       writeStoryFixture(storyDir, {
         presetExtraLines: [
@@ -1911,7 +1911,7 @@ describe('cutroom run (P3.09)', () => {
 
   it('treats a corrupt plan sidecar as no previous run instead of throwing (finding 11)', async () => {
     writeTextFile(
-      join(workspaceDir, '.cutroom/runs/run-current/plan.json'),
+      join(workspaceDir, '.cutwright/runs/run-current/plan.json'),
       '{"nodes":[{}],"tools":{},"externalHashes":{},"kindVersions":{}}\n',
     );
     let executed = false;
@@ -1926,13 +1926,13 @@ describe('cutroom run (P3.09)', () => {
   });
 
   it('never overwrites an existing head-track file (finding 7)', async () => {
-    writeTextFile(join(workspaceDir, '.cutroom/head-track.json'), '{"custom":true}\n');
+    writeTextFile(join(workspaceDir, '.cutwright/head-track.json'), '{"custom":true}\n');
     const context = runContext(() => {
       const outcome: RunOutcome = { exitCode: 0, state: { nodes: {} }, assets: {}, findings: [] };
       return Promise.resolve(outcome);
     });
     await runCommand({ path: editDir, until: 'ingest:source-A' }, context);
-    expect(readFileSync(join(workspaceDir, '.cutroom/head-track.json'), 'utf8')).toBe(
+    expect(readFileSync(join(workspaceDir, '.cutwright/head-track.json'), 'utf8')).toBe(
       '{"custom":true}\n',
     );
   });
@@ -2002,7 +2002,7 @@ describe('cutroom run (P3.09)', () => {
       seenPresetFamily = options.presetFamily;
       // The sink the executor records through must land in the
       // workspace issues file, so a real failed run leaves its event
-      // where `cutroom issues list` reads it.
+      // where `cutwright issues list` reads it.
       await options.issueSink?.record(
         makeIssueEvent({
           source: 'run',
@@ -2367,7 +2367,7 @@ describe('cutroom run (P3.09)', () => {
   });
 
   it('runs the compiled story tail through the real executor with no bed and refuses a bed early (fix round, finding 2)', async () => {
-    const storyDir = makeTempDir('cutroom-run-story-bed-fix-');
+    const storyDir = makeTempDir('cutwright-run-story-bed-fix-');
     try {
       writeStoryFixture(storyDir);
       const masteredVideo = join(storyDir, 'mastered.mp4');

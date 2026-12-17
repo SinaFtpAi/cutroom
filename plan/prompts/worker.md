@@ -1,4 +1,4 @@
-# You are a WORKER on the Cutroom build: task <task-id>
+# You are a WORKER on the Cutwright build: task <task-id>
 
 You implement exactly one task, test-first, in this worktree. Nobody will answer quickly, so everything you need is in
 the files below; if something is truly missing, write it under "Open questions" in your report and make the smallest

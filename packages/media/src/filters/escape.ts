@@ -60,7 +60,7 @@ function hasControlCharacter(value: string): boolean {
  * @param label - Argument name for error messages, for example
  *   `subtitle path`.
  * @returns The escaped argument text.
- * @throws {CutroomError} `CR-E3003` when the value is not a string, holds
+ * @throws {CutwrightError} `CR-E3003` when the value is not a string, holds
  *   a control character, or holds an apostrophe together with a colon or
  *   a backslash.
  */
@@ -119,7 +119,7 @@ export function escapeFilterValue(value: string, label = 'filter value'): string
  *
  * @param path - Raw file system path.
  * @returns The escaped argument text.
- * @throws {CutroomError} `CR-E3003` for the same unrepresentable values
+ * @throws {CutwrightError} `CR-E3003` for the same unrepresentable values
  *   as {@link escapeFilterValue}.
  */
 export function escapeFilterPath(path: string): string {

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 /** Finding code for a sync event id already stored under another author (audit m2). */
 export const SYNC_EVENT_CONFLICT_CODE = 'CR-E9515' as const;
@@ -191,7 +191,7 @@ export class InMemorySyncEventStore implements SyncEventStore {
       // the id is a conflict the caller must surface as 409 (audit m2),
       // never a silent merge into the first author's record.
       if (existing.authorId !== input.authorId) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding(SYNC_EVENT_CONFLICT_CODE, {
             message: `Issue event ${existing.id} was already sent by another author.`,
             data: { id: existing.id },
@@ -216,7 +216,7 @@ export class InMemorySyncEventStore implements SyncEventStore {
     const existing = input.id !== undefined ? this.#feedbackById.get(input.id) : undefined;
     if (existing !== undefined) {
       if (existing.authorId !== input.sessionAuthorId) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding(SYNC_EVENT_CONFLICT_CODE, {
             message: `Feedback event ${existing.id} was already sent by another author.`,
             data: { id: existing.id },

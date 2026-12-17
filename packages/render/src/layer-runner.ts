@@ -7,7 +7,7 @@ import {
   detectMemoryCapKind,
   hyperframesTelemetryEnv,
   isOutOfMemoryOutcome,
-} from '@cutroom/media';
+} from '@cutwright/media';
 
 import { MAX_STDOUT_BYTES, STDERR_TAIL_LINES } from './layer-support.js';
 import { HfDiagnosticLineSchema, HfResultLineSchema } from './layer-types.js';

@@ -4,12 +4,12 @@ Person matting with BiRefNet-matting (ZhengPeng7/BiRefNet-matting, MIT, github.c
 It writes a grayscale alpha video (white is the person) at the size and frame rate of the source, the same
 output shape as `matte`. The maintainer picked it over `matte` (RVM) on 2026-11-23, so it is the default matting tool; `matte head` still reads the head from its alpha.
 
-In Cutroom this tool is the bridge operation `matte`
-(`python -m mattehq.cutroom_node matte`): the `ml` extra carries the heavy
+In Cutwright this tool is the bridge operation `matte`
+(`python -m mattehq.cutwright_node matte`): the `ml` extra carries the heavy
 ML stack, the handler takes the shared GPU lock
-(`~/.cache/cutroom/gpu.lock`) for GPU runs, reports an info finding with
+(`~/.cache/cutwright/gpu.lock`) for GPU runs, reports an info finding with
 the estimated time for CPU runs, and downloads the weights on first use into
-`~/.cache/cutroom/models/mattehq` at a pinned revision with a SHA-256 check
+`~/.cache/cutwright/models/mattehq` at a pinned revision with a SHA-256 check
 on `model.safetensors` (see `src/mattehq/mattehq.py`).
 
 ## Engines (task P8.07)
@@ -41,7 +41,7 @@ model call per keyframe at 512 px in float32, decoupled frame reading so a
 slow keyframe never stalls decode order. `key` needs only ffmpeg. The full
 `birefnet` engine still runs on the CPU when named explicitly (1024 px
 fp32, roughly 2.5 s per frame by the planning estimate in
-`src/mattehq/cutroom_node.py`).
+`src/mattehq/cutwright_node.py`).
 
 ## Setup
 
@@ -51,7 +51,7 @@ bash py/tools/mattehq/setup.sh
 
 `setup.sh` syncs the `ml` extra (torch stack for `birefnet`, ONNX Runtime
 for `birefnet-lite-onnx`) and downloads both models into
-`~/.cache/cutroom/models/mattehq` (outside the repo). The download sets
+`~/.cache/cutwright/models/mattehq` (outside the repo). The download sets
 `HF_HUB_DISABLE_XET=1` because the Xet transfer stalled on this machine.
 
 ## Use
@@ -59,7 +59,7 @@ for `birefnet-lite-onnx`) and downloads both models into
 Every GPU command runs under the shared lock:
 
 ```bash
-flock ~/.cache/cutroom/gpu.lock uv run mattehq <input_video> <out_alpha.mp4> [--start S] [--duration D] [--device auto|cuda|cpu]
+flock ~/.cache/cutwright/gpu.lock uv run mattehq <input_video> <out_alpha.mp4> [--start S] [--duration D] [--device auto|cuda|cpu]
 uv run mattehq <input_video> <out_alpha.mp4> --engine birefnet-lite-onnx [--keyframe-every 3] [--input-size 512] [--no-refine]
 uv run mattehq <input_video> <out_alpha.mp4> --engine key [--color green] [--similarity 0.3] [--blend 0.1]
 ```

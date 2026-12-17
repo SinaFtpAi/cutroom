@@ -29,7 +29,7 @@ const INPUT_PAD_PATTERN = /^\d+:[va](:\d+)?$/;
  * @param spec - Pad reference as supplied, with or without brackets.
  * @param label - Argument name for error messages.
  * @returns Inner pad text, for example `0:v` or `vout`.
- * @throws {CutroomError} `CR-E3003` when the reference is empty or is
+ * @throws {CutwrightError} `CR-E3003` when the reference is empty or is
  *   neither an input pad nor a label.
  */
 function normalizePadInner(spec: string, label: string): string {
@@ -57,7 +57,7 @@ function normalizePadInner(spec: string, label: string): string {
  *
  * @param spec - Output label as supplied, with or without brackets.
  * @returns The bare label.
- * @throws {CutroomError} `CR-E3003` when the label shape is invalid.
+ * @throws {CutwrightError} `CR-E3003` when the label shape is invalid.
  */
 function normalizeOutputLabel(spec: string): string {
   assertNonEmptyString(spec, 'output pad label');
@@ -81,7 +81,7 @@ function normalizeOutputLabel(spec: string): string {
  * @param label - Chain kind for error messages, `video filter` or
  *   `audio filter`.
  * @returns The comma-joined chain.
- * @throws {CutroomError} `CR-E3003` when the chain is empty or any entry
+ * @throws {CutwrightError} `CR-E3003` when the chain is empty or any entry
  *   is empty text.
  */
 function joinFilterChain(filters: readonly string[], label: string): string {
@@ -99,7 +99,7 @@ function joinFilterChain(filters: readonly string[], label: string): string {
  *
  * @param filters - Video filter strings from the builders.
  * @returns The comma-joined chain.
- * @throws {CutroomError} `CR-E3003` when no filter is given or an entry is empty.
+ * @throws {CutwrightError} `CR-E3003` when no filter is given or an entry is empty.
  */
 export function videoChain(...filters: string[]): string {
   return joinFilterChain(filters, 'video filter');
@@ -110,7 +110,7 @@ export function videoChain(...filters: string[]): string {
  *
  * @param filters - Audio filter strings from the builders.
  * @returns The comma-joined chain.
- * @throws {CutroomError} `CR-E3003` when no filter is given or an entry is empty.
+ * @throws {CutwrightError} `CR-E3003` when no filter is given or an entry is empty.
  */
 export function audioChain(...filters: string[]): string {
   return joinFilterChain(filters, 'audio filter');
@@ -151,7 +151,7 @@ export class FilterGraph {
    * @param filters - Filter strings for this segment (builder output).
    * @param outputs - Optional output label or labels to define.
    * @returns The defined output label, or labels for a multi-output chain.
-   * @throws {CutroomError} `CR-E3003` when inputs or filters are empty,
+   * @throws {CutwrightError} `CR-E3003` when inputs or filters are empty,
    *   a pad reference is malformed, or an output label is already defined.
    */
   chain(inputs: readonly string[], filters: readonly string[], outputs?: string): string;
@@ -211,7 +211,7 @@ export class FilterGraph {
    * Renders the graph as a `-filter_complex` argument value.
    *
    * @returns Segments joined with `;`.
-   * @throws {CutroomError} `CR-E3003` when no chain has been added, since
+   * @throws {CutwrightError} `CR-E3003` when no chain has been added, since
    *   an empty graph string would fail inside ffmpeg instead.
    */
   toString(): string {
@@ -246,7 +246,7 @@ export class FilterGraph {
    *
    * @param spec - Label as supplied, with or without brackets.
    * @returns The bare claimed label.
-   * @throws {CutroomError} `CR-E3003` when the label is malformed or was
+   * @throws {CutwrightError} `CR-E3003` when the label is malformed or was
    *   already defined by an earlier chain.
    */
   private claimLabel(spec: string): string {
@@ -265,7 +265,7 @@ export class FilterGraph {
    *
    * @param specs - Labels as supplied, with or without brackets.
    * @returns The bare claimed labels in order.
-   * @throws {CutroomError} `CR-E3003` when a label is malformed,
+   * @throws {CutwrightError} `CR-E3003` when a label is malformed,
    *   repeated within the list, or already defined by an earlier chain.
    */
   private claimLabels(specs: readonly string[]): string[] {
@@ -291,7 +291,7 @@ export class FilterGraph {
    * Checks one output label is not already defined in this graph.
    *
    * @param label - Bare label to check.
-   * @throws {CutroomError} `CR-E3003` when the label is already defined.
+   * @throws {CutwrightError} `CR-E3003` when the label is already defined.
    */
   private assertLabelAvailable(label: string): void {
     if (this.usedLabels.has(label)) {

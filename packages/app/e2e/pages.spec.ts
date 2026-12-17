@@ -502,7 +502,7 @@ test('a resume record whose tus upload is gone starts a fresh upload instead of 
   // since expired.
   await page.evaluate(() => {
     window.localStorage.setItem(
-      `cutroom.upload.shoot.mov:${String(9 * 1024 * 1024)}:1700000000000`,
+      `cutwright.upload.shoot.mov:${String(9 * 1024 * 1024)}:1700000000000`,
       JSON.stringify({ uploadUrl: '/api/uploads/tus/dead-1', editId: 'edit-9' }),
     );
   });

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   FINDING_CODE_RANGES,
   FINDINGS,
-  CutroomError,
+  CutwrightError,
   FindingSchema,
   LocationSchema,
   finding,
@@ -136,7 +136,7 @@ function pythonSourceFiles(): string[] {
       files.push(...collectSourceFiles(sourceDirectory, '.py'));
     }
   }
-  const bridgeSourceDirectory = join(repoRoot, 'py', 'cutroom_py', 'src');
+  const bridgeSourceDirectory = join(repoRoot, 'py', 'cutwright_py', 'src');
   if (existsSync(bridgeSourceDirectory)) {
     files.push(...collectSourceFiles(bridgeSourceDirectory, '.py'));
   }
@@ -347,8 +347,8 @@ describe('finding(code, overrides)', () => {
       caughtError = error;
     }
 
-    expect(caughtError).toBeInstanceOf(CutroomError);
-    if (caughtError instanceof CutroomError) {
+    expect(caughtError).toBeInstanceOf(CutwrightError);
+    if (caughtError instanceof CutwrightError) {
       expect(caughtError.finding.code).toBe('CR-E0002');
       expect(caughtError.finding.severity).toBe('error');
       expect(caughtError.finding.message).toContain('CR-E9999');
@@ -360,7 +360,7 @@ describe('finding(code, overrides)', () => {
   });
 
   it('throws CR-E0002 for a code outside the CR shape as well', () => {
-    expect(() => finding('not-a-finding-code')).toThrow(CutroomError);
+    expect(() => finding('not-a-finding-code')).toThrow(CutwrightError);
     expect(() => finding('not-a-finding-code')).toThrow('not-a-finding-code');
   });
 
@@ -374,17 +374,17 @@ describe('finding(code, overrides)', () => {
   });
 });
 
-describe('CutroomError', () => {
+describe('CutwrightError', () => {
   it('carries its finding, message and root cause to the CLI renderer', () => {
     const built = finding('CR-E1102', { message: 'The value has the wrong type.' });
     const rootCause = new TypeError('expected a number');
 
-    const error = new CutroomError(built, { cause: rootCause });
+    const error = new CutwrightError(built, { cause: rootCause });
 
     expect(error).toBeInstanceOf(Error);
     expect(error.finding).toBe(built);
     expect(error.message).toBe('The value has the wrong type.');
-    expect(error.name).toBe('CutroomError');
+    expect(error.name).toBe('CutwrightError');
     expect(error.cause).toBe(rootCause);
   });
 });

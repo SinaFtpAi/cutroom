@@ -25,8 +25,8 @@ import { MatteHeadDocumentSchema } from '../src/head-track.js';
  * package for one fixture file.
  */
 
-/** Fixtures root: `$CUTROOM_FIXTURES`, defaulting to the studio checkout. */
-const fixturesRoot = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+/** Fixtures root: `$CUTWRIGHT_FIXTURES`, defaulting to the studio checkout. */
+const fixturesRoot = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 /** Reel 15 folder under the fixtures root. */
 const reel15Dir = join(fixturesRoot, 'creators/sina/reels/15-twenty-times-faster');
 /** The kit timeline document beside the stored camera rows. */

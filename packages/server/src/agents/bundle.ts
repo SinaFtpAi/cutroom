@@ -3,10 +3,10 @@ import { lstat, open, readlink, realpath } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import { PresetSchema, STATION_NAMES, loadYaml, stringifyYamlValue } from '@cutroom/schema';
-import type { Note, StationName } from '@cutroom/schema';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import { PresetSchema, STATION_NAMES, loadYaml, stringifyYamlValue } from '@cutwright/schema';
+import type { Note, StationName } from '@cutwright/schema';
 
 import { extractMarkdownSection } from '../markdown.js';
 
@@ -19,7 +19,7 @@ import { extractMarkdownSection } from '../markdown.js';
  * their ranges, the transcript and the current findings.
  *
  * This module only selects and shapes those parts; writing them into
- * a sandbox is `@cutroom/agents`' job (`sandbox/sandbox.ts`), so the
+ * a sandbox is `@cutwright/agents`' job (`sandbox/sandbox.ts`), so the
  * returned contents mirror its `SandboxBundleContents` exactly. A
  * bundle never contains another station's skill or playbook section:
  * the builder takes one station and returns one station's text.
@@ -65,11 +65,11 @@ export const BUNDLE_MAX_FINDINGS = 500;
  *
  * @param label - Part name for the message.
  * @param byteLength - Part size in bytes.
- * @throws {CutroomError} `CR-E1104` when the part exceeds the limit.
+ * @throws {CutwrightError} `CR-E1104` when the part exceeds the limit.
  */
 function checkBundlePartSize(label: string, byteLength: number): void {
   if (byteLength > BUNDLE_MAX_PART_BYTES) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E1104', {
         message: `The bundle ${label} is ${String(byteLength)} bytes, over the ${String(BUNDLE_MAX_PART_BYTES)} byte limit.`,
         hint: 'Shrink the bundle part or raise the bundle size limit deliberately.',
@@ -250,7 +250,7 @@ async function openedSkillPath(handle: FileHandle, pathHint: string): Promise<st
  * @param maxBytes - Largest byte count accepted.
  * @param label - Path named in the refusal message.
  * @returns The decoded UTF-8 text.
- * @throws {CutroomError} `CR-E1104` when the file exceeds the limit.
+ * @throws {CutwrightError} `CR-E1104` when the file exceeds the limit.
  */
 async function readHandleTextBounded(
   handle: FileHandle,
@@ -267,7 +267,7 @@ async function readHandleTextBounded(
     }
     totalBytes += bytesRead;
     if (totalBytes > maxBytes) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding('CR-E1104', {
           message: `The bundle file ${label} is larger than the ${String(maxBytes)} byte limit.`,
           hint: 'Shrink the bundle file or raise the bundle size limit deliberately.',
@@ -287,8 +287,8 @@ async function readHandleTextBounded(
  * @param hint - The exact fix.
  * @returns The error to throw.
  */
-function bundleError(code: string, message: string, hint: string): CutroomError {
-  return new CutroomError(finding(code, { message, hint }));
+function bundleError(code: string, message: string, hint: string): CutwrightError {
+  return new CutwrightError(finding(code, { message, hint }));
 }
 
 /**
@@ -299,7 +299,7 @@ function bundleError(code: string, message: string, hint: string): CutroomError 
  *
  * @param text - Manifest YAML text.
  * @returns Every station mapped to its skill file name.
- * @throws {CutroomError} The YAML finding on a syntax error, `CR-E1101`
+ * @throws {CutwrightError} The YAML finding on a syntax error, `CR-E1101`
  *   for an unknown station key, `CR-E1102` for a non-object manifest
  *   or a non-text value, `CR-E1103` for a missing station.
  */
@@ -311,7 +311,7 @@ export function parseStationSkillManifest(text: string): StationSkillManifest {
   });
   const firstError = loaded.findings.find((item) => item.severity === 'error');
   if (firstError !== undefined) {
-    throw new CutroomError(firstError);
+    throw new CutwrightError(firstError);
   }
   if (typeof loaded.data !== 'object' || loaded.data === null || Array.isArray(loaded.data)) {
     throw bundleError(
@@ -363,7 +363,7 @@ export function parseStationSkillManifest(text: string): StationSkillManifest {
  * @param station - Station whose skill to read.
  * @param skillsDir - Folder holding the station skill files.
  * @returns The skill file text.
- * @throws {CutroomError} `CR-E1103` when the manifest has no entry
+ * @throws {CutwrightError} `CR-E1103` when the manifest has no entry
  *   for the station or the skill file cannot be read; `CR-E1104` when
  *   the entry escapes the skills folder.
  */
@@ -451,7 +451,7 @@ export async function readStationSkillText(
       await handle.close();
     }
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       throw error;
     }
     const reason = error instanceof Error ? error.message : 'unknown filesystem error';
@@ -528,7 +528,7 @@ export interface BuildStationBundleInput {
 
 /**
  * The selected bundle parts for one station, ready to write into a
- * sandbox. Mirrors `SandboxBundleContents` in `@cutroom/agents`.
+ * sandbox. Mirrors `SandboxBundleContents` in `@cutwright/agents`.
  */
 export interface StationBundleContents {
   /** Station skill text. */
@@ -590,7 +590,7 @@ function stillCoversNote(
  *
  * @param input - Station, skill, playbook, preset and job context.
  * @returns The selected bundle contents for the sandbox writer.
- * @throws {CutroomError} `CR-E1103` when the skill text is empty;
+ * @throws {CutwrightError} `CR-E1103` when the skill text is empty;
  *   `CR-E1104` for a part or part list past its limit, a duplicate
  *   example name, or a still whose end is not after its start.
  */

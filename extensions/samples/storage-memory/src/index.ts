@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 
-import { CutroomError, STORAGE_OPERATION_CODE, finding } from '@cutroom/extension-api';
+import { CutwrightError, STORAGE_OPERATION_CODE, finding } from '@cutwright/extension-api';
 import type {
-  CutroomExtension,
+  CutwrightExtension,
   StorageBackend,
   StorageObjectInfo,
   StoragePutOptions,
-} from '@cutroom/extension-api';
+} from '@cutwright/extension-api';
 
 /**
  * Sample `storage` extension (P14.09d): an in-memory object store that
@@ -35,7 +35,7 @@ export function createMemoryStorage(): StorageBackend {
       let bytes = 0;
       for await (const chunk of source) {
         if (options.signal?.aborted === true) {
-          throw new CutroomError(
+          throw new CutwrightError(
             finding(STORAGE_OPERATION_CODE, {
               message: `Storage put of ${sha256} was aborted.`,
               data: { sha256 },
@@ -48,7 +48,7 @@ export function createMemoryStorage(): StorageBackend {
         bytes += buffer.length;
       }
       if (bytes !== options.bytes || hash.digest('hex') !== sha256) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding(STORAGE_OPERATION_CODE, {
             message: `Storage put of ${sha256} received ${String(bytes)} bytes that do not match the promised digest and size.`,
             hint: 'Send the exact object bytes whose SHA-256 is the object name, with their exact byte count.',
@@ -90,8 +90,8 @@ export function createMemoryStorage(): StorageBackend {
 /**
  * The extension module shape the loader imports.
  */
-export const extension: CutroomExtension = {
-  name: '@cutroom/sample-storage-memory',
+export const extension: CutwrightExtension = {
+  name: '@cutwright/sample-storage-memory',
   points: ['storage'],
   register(api) {
     api.register('storage', createMemoryStorage());

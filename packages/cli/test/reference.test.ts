@@ -20,7 +20,7 @@ import {
 } from './support.js';
 
 /**
- * Tests for `cutroom reference fetch` and `cutroom reference measure`
+ * Tests for `cutwright reference fetch` and `cutwright reference measure`
  * (task P7.12, F-69): fetch lands one video with its metadata and
  * thumbnail in the workspace `references/` folder (never in an edit)
  * and refuses to overwrite; measure prints cut frames from the Python
@@ -121,7 +121,7 @@ function fakeReferenceRunner(): {
   return { runner, calls };
 }
 
-describe('cutroom reference (command table)', () => {
+describe('cutwright reference (command table)', () => {
   it('lists reference fetch <url> and reference measure <file>', () => {
     const fetch = COMMANDS.find((item) => item.name === 'reference fetch');
     const measure = COMMANDS.find((item) => item.name === 'reference measure');
@@ -130,9 +130,9 @@ describe('cutroom reference (command table)', () => {
   });
 });
 
-describe('cutroom reference fetch', () => {
+describe('cutwright reference fetch', () => {
   it('lands the video, metadata and thumbnail in the workspace references folder', async () => {
-    const workspaceDir = makeTempDir('cutroom-reference-ws-');
+    const workspaceDir = makeTempDir('cutwright-reference-ws-');
     try {
       writeWorkspaceFixture(workspaceDir);
       const { runner, calls } = fakeReferenceRunner();
@@ -162,7 +162,7 @@ describe('cutroom reference fetch', () => {
   });
 
   it('refuses to overwrite an existing reference file', async () => {
-    const workspaceDir = makeTempDir('cutroom-reference-ws-');
+    const workspaceDir = makeTempDir('cutwright-reference-ws-');
     try {
       writeWorkspaceFixture(workspaceDir);
       const landed = join(workspaceDir, 'references', REFERENCE_NAME);
@@ -182,7 +182,7 @@ describe('cutroom reference fetch', () => {
   });
 
   it('refuses a non-http link before calling the tool', async () => {
-    const workspaceDir = makeTempDir('cutroom-reference-ws-');
+    const workspaceDir = makeTempDir('cutwright-reference-ws-');
     try {
       writeWorkspaceFixture(workspaceDir);
       const { runner, calls } = fakeReferenceRunner();
@@ -201,7 +201,7 @@ describe('cutroom reference fetch', () => {
   });
 
   it('refuses to fetch outside a workspace and never calls the tool', async () => {
-    const emptyDir = makeTempDir('cutroom-reference-empty-');
+    const emptyDir = makeTempDir('cutwright-reference-empty-');
     try {
       const { runner, calls } = fakeReferenceRunner();
       const captured = captureCli({ cwd: emptyDir, toolRunner: runner });
@@ -217,9 +217,9 @@ describe('cutroom reference fetch', () => {
   });
 });
 
-describe('cutroom reference measure', () => {
+describe('cutwright reference measure', () => {
   it('prints the measured cuts with their frames', async () => {
-    const dir = makeTempDir('cutroom-reference-measure-');
+    const dir = makeTempDir('cutwright-reference-measure-');
     try {
       const clipPath = join(dir, 'clip.mkv');
       writeTextFile(clipPath, 'fake clip bytes\n');
@@ -242,7 +242,7 @@ describe('cutroom reference measure', () => {
   });
 
   it('refuses a missing file before calling the tool', async () => {
-    const dir = makeTempDir('cutroom-reference-measure-');
+    const dir = makeTempDir('cutwright-reference-measure-');
     try {
       const { runner, calls } = fakeReferenceRunner();
       const captured = captureCli({ cwd: dir, toolRunner: runner });

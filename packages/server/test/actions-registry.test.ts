@@ -2,8 +2,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CutroomError } from '@cutroom/core';
-import { PROJECT_ROLES } from '@cutroom/schema';
+import { CutwrightError } from '@cutwright/core';
+import { PROJECT_ROLES } from '@cutwright/schema';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -249,16 +249,16 @@ async function dispatchDone(
 }
 
 /**
- * Runs one call and returns the CutroomError finding code it threw.
+ * Runs one call and returns the CutwrightError finding code it threw.
  *
- * @param run - Call expected to throw a CutroomError.
+ * @param run - Call expected to throw a CutwrightError.
  * @returns The finding code.
  */
 async function thrownCode(run: () => Promise<unknown>): Promise<string> {
   try {
     await run();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error.finding.code;
     }
     throw error;

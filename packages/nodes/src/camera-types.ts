@@ -1,5 +1,5 @@
-import { CutroomError, finding } from '@cutroom/core';
-import type { Rate } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Rate } from '@cutwright/core';
 import { z } from 'zod';
 import type { MatteHeadRow } from './head-track.js';
 
@@ -287,8 +287,8 @@ export function cameraFailure(
   message: string,
   hint: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding('CR-E3502', { message, hint, data }));
+): CutwrightError {
+  return new CutwrightError(finding('CR-E3502', { message, hint, data }));
 }
 
 /**

@@ -10,7 +10,7 @@ interface LearnManifest {
 }
 
 /**
- * Reads the `@cutroom/learn` package manifest.
+ * Reads the `@cutwright/learn` package manifest.
  *
  * @returns The parsed manifest fields.
  */
@@ -21,14 +21,14 @@ function readLearnManifest(): LearnManifest {
 }
 
 /**
- * Skeleton test for the `@cutroom/learn` package.
+ * Skeleton test for the `@cutwright/learn` package.
  */
-describe('@cutroom/learn', () => {
+describe('@cutwright/learn', () => {
   it('exports its package name', () => {
-    expect(packageName).toBe('@cutroom/learn');
+    expect(packageName).toBe('@cutwright/learn');
   });
 
-  it('declares @cutroom/core as a workspace dependency', () => {
-    expect(readLearnManifest().dependencies?.['@cutroom/core']).toBe('workspace:*');
+  it('declares @cutwright/core as a workspace dependency', () => {
+    expect(readLearnManifest().dependencies?.['@cutwright/core']).toBe('workspace:*');
   });
 });

@@ -37,10 +37,10 @@ export type {
   ReferencedCompositionScript,
 } from './manifest-nondeterminism.js';
 export { findNondeterministicCompositionUses } from './manifest-nondeterminism.js';
-export type { CutroomVarsUse } from './manifest-declared.js';
+export type { CutwrightVarsUse } from './manifest-declared.js';
 export {
   compositionDeclaredVariables,
-  findCutroomVarsUses,
+  findCutwrightVarsUses,
   invalidBlockNameFinding,
   scaffoldBlockManifest,
   scaffoldCompositionHtml,

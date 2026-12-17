@@ -33,12 +33,12 @@ import { captionLineToHtml } from '../packages/text/src/index.js';
  * prove real ink inside the caption crop, centred near (520, 1385),
  * before its PSNR is read.
  * Fixtures
- * live under `$CUTROOM_FIXTURES` (default `/home/sina/projects/studio`);
+ * live under `$CUTWRIGHT_FIXTURES` (default `/home/sina/projects/studio`);
  * a missing fixture skips the suite like the other `@real` suites.
  */
 
-/** Fixtures root: `$CUTROOM_FIXTURES`, defaulting to the studio checkout. */
-const FIXTURES_ROOT = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+/** Fixtures root: `$CUTWRIGHT_FIXTURES`, defaulting to the studio checkout. */
+const FIXTURES_ROOT = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 /** Reel 15 stage folder holding `data.js` (variant B caption groups). */
 const STAGE_DIR = join(FIXTURES_ROOT, 'creators/sina/reels/15-twenty-times-faster/stage');
 /** The old variant B final the captions must match. */
@@ -50,7 +50,7 @@ const OLD_FINAL = join(
 const REPO_ROOT = fileURLToPath(new URL('../', import.meta.url));
 /** The shipped band caption block folder. */
 const BLOCK_DIR = join(REPO_ROOT, 'blocks', 'captions', 'band');
-/** The pinned HyperFrames CLI entry point inside `@cutroom/render`. */
+/** The pinned HyperFrames CLI entry point inside `@cutwright/render`. */
 const HYPERFRAMES_BIN = join(
   REPO_ROOT,
   'packages',
@@ -460,7 +460,7 @@ describe('band captions parity with the reel 15 old final (@real)', () => {
     'matches the old final within PSNR 35 dB on the caption region at 8 frames',
     () => {
       const groups = loadParityGroups();
-      const scratchRoot = mkdtempSync(join(process.env.TMPDIR ?? '/tmp', 'cutroom-band-real-'));
+      const scratchRoot = mkdtempSync(join(process.env.TMPDIR ?? '/tmp', 'cutwright-band-real-'));
       try {
         const rendered = captureGroupStills(groups, scratchRoot);
         const psnrByFrame: number[] = [];

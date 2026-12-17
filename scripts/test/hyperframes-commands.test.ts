@@ -60,7 +60,7 @@ function runScript(args: readonly string[], timeoutMs = 30_000): ScriptRun {
  * @returns The run outcome.
  */
 function runWithInputs(helpText: string, parityText: string): ScriptRun {
-  const workDir = mkdtempSync(join(tmpdir(), 'cutroom-hf-commands-'));
+  const workDir = mkdtempSync(join(tmpdir(), 'cutwright-hf-commands-'));
   try {
     const helpPath = join(workDir, 'help.txt');
     const parityPath = join(workDir, 'parity.md');

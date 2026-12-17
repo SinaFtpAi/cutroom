@@ -1,10 +1,10 @@
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
-import { runBridgeNode } from '@cutroom/bridge';
-import { CutroomError, finding } from '@cutroom/core';
-import type { Asset, Finding, NodeContext, NodeKind } from '@cutroom/core';
+import type { BridgeResponse, RunBridgeOptions } from '@cutwright/bridge';
+import { runBridgeNode } from '@cutwright/bridge';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Asset, Finding, NodeContext, NodeKind } from '@cutwright/core';
 import { z } from 'zod';
 
 import { hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
@@ -25,7 +25,7 @@ import { hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
  * `report` asset; a failed check refuses before any file is written,
  * so no half-written credits file survives.
  *
- * `cutroom sound search` and `cutroom sound fetch` (in the CLI
+ * `cutwright sound search` and `cutwright sound fetch` (in the CLI
  * package) talk to the Python `openverse` tool through
  * {@link runOpenverseBridge}: the CLI package declares no bridge
  * dependency of its own, and this package already wires every bridge
@@ -435,7 +435,7 @@ export function checkAssetSources(
       findings.push(
         finding('CR-E7006', {
           message: `Asset "${asset.path}" (${asset.kind}) has no source record.`,
-          hint: `Add an asset_sources entry for "${asset.path}" in edit.yaml with url, author, licence and credit, or fetch it with cutroom sound fetch <id>.`,
+          hint: `Add an asset_sources entry for "${asset.path}" in edit.yaml with url, author, licence and credit, or fetch it with cutwright sound fetch <id>.`,
           data: { path: asset.path, kind: asset.kind, reason: 'no-source-record' },
         }),
       );
@@ -566,7 +566,7 @@ export function createCreditsNode(): NodeKind<CreditsParams, { credits: 'report'
       }
       const firstError = checkFindings.find((item) => item.severity === 'error');
       if (firstError !== undefined) {
-        throw new CutroomError(firstError);
+        throw new CutwrightError(firstError);
       }
       const creditsText = buildCreditsText(ctx.params.assets, ctx.params.sources);
       const outputPath = join(ctx.tmpDir, 'credits.txt');
@@ -577,7 +577,7 @@ export function createCreditsNode(): NodeKind<CreditsParams, { credits: 'report'
         await rename(tempPath, outputPath);
       } catch (error) {
         await rm(tempPath, { force: true }).catch(() => undefined);
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not write the credits file: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',
@@ -592,7 +592,7 @@ export function createCreditsNode(): NodeKind<CreditsParams, { credits: 'report'
       try {
         ({ sha256, bytes } = await hashFileSha256(outputPath));
       } catch (error) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not read the finished credits file: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',

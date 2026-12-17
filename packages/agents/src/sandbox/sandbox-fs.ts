@@ -3,8 +3,8 @@ import { lstat, open, readdir, readlink, realpath } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { basename, isAbsolute, join, sep } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
-import { loadYaml } from '@cutroom/schema';
+import { CutwrightError, finding } from '@cutwright/core';
+import { loadYaml } from '@cutwright/schema';
 
 import {
   REFERENCED_AUTHORED_BASENAMES,
@@ -32,8 +32,8 @@ export function sandboxError(
   message: string,
   hint: string,
   cause?: unknown,
-): CutroomError {
-  return new CutroomError(
+): CutwrightError {
+  return new CutwrightError(
     finding(code, { message, hint }),
     cause === undefined ? undefined : { cause },
   );
@@ -74,7 +74,7 @@ export function filesystemErrorCode(error: unknown): string | undefined {
  * @param rootDir - Folder to scan.
  * @param options - Hidden-entry handling and the file-count limit.
  * @returns Regular files, symlink paths and unsupported paths.
- * @throws {CutroomError} `CR-E1104` when the tree holds more regular
+ * @throws {CutwrightError} `CR-E1104` when the tree holds more regular
  *   files than the limit allows.
  */
 export async function scanSandboxFiles(
@@ -132,7 +132,7 @@ export async function scanSandboxFiles(
   try {
     await walk('');
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       throw error;
     }
     throw sandboxError(
@@ -196,7 +196,7 @@ export function isContainedIn(root: string, candidate: string): boolean {
  * @param maxBytes - Largest byte count accepted.
  * @param label - Path named in the refusal message.
  * @returns The file bytes.
- * @throws {CutroomError} `CR-E1104` when the file exceeds `maxBytes`.
+ * @throws {CutwrightError} `CR-E1104` when the file exceeds `maxBytes`.
  */
 async function readHandleBounded(
   handle: FileHandle,
@@ -261,7 +261,7 @@ async function openedFilePath(handle: FileHandle, pathHint: string): Promise<str
  * @param absolutePath - File to read.
  * @param maxBytes - Largest byte count accepted.
  * @returns The file bytes.
- * @throws {CutroomError} `CR-E1104` when the file escapes the root, is
+ * @throws {CutwrightError} `CR-E1104` when the file escapes the root, is
  *   not a regular file, changed under us, or exceeds `maxBytes`.
  */
 export async function readContainedSandboxFile(
@@ -319,7 +319,7 @@ export async function readContainedSandboxFile(
       await handle.close();
     }
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       throw error;
     }
     // Every filesystem failure leaves this helper as a typed finding:

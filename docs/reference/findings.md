@@ -21,7 +21,7 @@ Every code starts with `CR-`. The letter fixes severity (`E` error, `W` warning,
 
 ### `E0xxx`: Internal
 
-- `CR-E0001` (error, [page](../findings/CR-E0001.md)): **Not implemented yet**. This part of Cutroom is not implemented yet; check the task that owns it.
+- `CR-E0001` (error, [page](../findings/CR-E0001.md)): **Not implemented yet**. This part of Cutwright is not implemented yet; check the task that owns it.
 - `CR-E0002` (error, [page](../findings/CR-E0002.md)): **Unknown finding code**. Register the finding code in the registry before using it.
 - `CR-E0003` (error, [page](../findings/CR-E0003.md)): **Unexpected internal error**. Run the command again with --debug to see the stack trace, and report what you ran.
 
@@ -39,7 +39,7 @@ Every code starts with `CR-`. The letter fixes severity (`E` error, `W` warning,
 - `CR-E1203` (error, [page](../findings/CR-E1203.md)): **Invalid preset extends value**. Set extends to a built-in preset or a workspace preset path.
 - `CR-E1210` (error, [page](../findings/CR-E1210.md)): **Unknown engine for node**. Set the engine to a name registered for that node kind.
 - `CR-E1211` (error, [page](../findings/CR-E1211.md)): **Engine licence is not allowed**. Pick an engine with an allowed licence, or record the licence ruling in scripts/licences.allow.json.
-- `CR-E1212` (error, [page](../findings/CR-E1212.md)): **Engine failed its bench quality check on this host**. Pick another engine for this node, or rerun cutroom bench and fix the engine quality first.
+- `CR-E1212` (error, [page](../findings/CR-E1212.md)): **Engine failed its bench quality check on this host**. Pick another engine for this node, or rerun cutwright bench and fix the engine quality first.
 - `CR-E1213` (error, [page](../findings/CR-E1213.md)): **Unknown node kind in preset nodes key**. Fix the node kind name to one that has an engine registry entry.
 - `CR-E1214` (error, [page](../findings/CR-E1214.md)): **Engine does not support the preset device**. Use device auto, or a device the chosen engine supports.
 
@@ -60,11 +60,11 @@ Every code starts with `CR-`. The letter fixes severity (`E` error, `W` warning,
 - `CR-E2123` (error, [page](../findings/CR-E2123.md)): **Music audio could not be decoded or rendered**. Check the audio file exists and ffmpeg can read it, then run again.
 - `CR-E2130` (error, [page](../findings/CR-E2130.md)): **Openverse request failed**. Check the network connection and try again; if the record endpoint stays down, save a search result and fetch from it with --from.
 - `CR-E2131` (error, [page](../findings/CR-E2131.md)): **Openverse licence is not allowed**. Choose a CC0 or CC BY recording, or pass --licence with a licence the preset allows.
-- `CR-E2132` (error, [page](../findings/CR-E2132.md)): **Openverse recording was not found**. Run cutroom sound search again and fetch an id it printed, or save the search results and pass --from.
+- `CR-E2132` (error, [page](../findings/CR-E2132.md)): **Openverse recording was not found**. Run cutwright sound search again and fetch an id it printed, or save the search results and pass --from.
 - `CR-E2140` (error, [page](../findings/CR-E2140.md)): **Reference fetch failed**. Check the link is reachable and yt-dlp is installed with uv tool install yt-dlp, then run again.
-- `CR-E2141` (error, [page](../findings/CR-E2141.md)): **Reference measure failed**. Check the video file and any labels file, then run cutroom reference measure again.
-- `CR-E2150` (error, [page](../findings/CR-E2150.md)): **B-roll index failed**. Run cutroom broll index with folders that exist, then run again.
-- `CR-E2151` (error, [page](../findings/CR-E2151.md)): **B-roll search has nothing to search**. Run cutroom broll index <folders> first, or pass --folder <dir> to this search.
+- `CR-E2141` (error, [page](../findings/CR-E2141.md)): **Reference measure failed**. Check the video file and any labels file, then run cutwright reference measure again.
+- `CR-E2150` (error, [page](../findings/CR-E2150.md)): **B-roll index failed**. Run cutwright broll index with folders that exist, then run again.
+- `CR-E2151` (error, [page](../findings/CR-E2151.md)): **B-roll search has nothing to search**. Run cutwright broll index <folders> first, or pass --folder <dir> to this search.
 - `CR-I2110` (info, [page](../findings/CR-I2110.md)): **Tool ran on the CPU**. Nothing to fix; use device cuda on a machine with a GPU to run faster.
 - `CR-W2103` (warning, [page](../findings/CR-W2103.md)): **Transcribe fell back to the CPU after a CUDA request**. This run will be slower; use device cpu to make the choice explicit.
 - `CR-W2110` (warning, [page](../findings/CR-W2110.md)): **Depth beat is longer than 4 seconds**. Split the beat into ranges under 4 seconds, or accept the estimated time and run on the CPU.
@@ -103,24 +103,24 @@ Every code starts with `CR-`. The letter fixes severity (`E` error, `W` warning,
 - `CR-E4203` (error, [page](../findings/CR-E4203.md)): **Graph plan is invalid**. Give every node a unique id, wire every required input port to a produced or external asset of the right type, and remove unknown input ports.
 - `CR-E4204` (error, [page](../findings/CR-E4204.md)): **Graph target selection is invalid**. Use a node id from the plan, run missing ancestors first, and keep --force inside the selected nodes.
 - `CR-E4301` (error, [page](../findings/CR-E4301.md)): **Edit is already running**. Wait for the other run to finish or stop it before starting again.
-- `CR-E4302` (error, [page](../findings/CR-E4302.md)): **Run state is corrupt**. Delete the run state file under .cutroom/runs and run again; completed nodes rerun from the cache.
+- `CR-E4302` (error, [page](../findings/CR-E4302.md)): **Run state is corrupt**. Delete the run state file under .cutwright/runs and run again; completed nodes rerun from the cache.
 - `CR-E4303` (error, [page](../findings/CR-E4303.md)): **Run file operation failed**. Read the reported path and error, fix the disk or permission problem, then run again.
 - `CR-E4304` (error, [page](../findings/CR-E4304.md)): **A node failed**. Read the node error for the exact fix, then run again; finished nodes are reused.
 - `CR-E4305` (error, [page](../findings/CR-E4305.md)): **Invalid run option**. Pass a jobs count of at least 1 and a memory budget that fits every node.
 - `CR-E4306` (error, [page](../findings/CR-E4306.md)): **Run was interrupted**. Run the command again; finished nodes are reused from the saved state.
 - `CR-E4307` (error, [page](../findings/CR-E4307.md)): **Node parameters are invalid**. Fix the node parameters at the reported node so they match the kind schema, then run again.
-- `CR-E4308` (error, [page](../findings/CR-E4308.md)): **Picks server port is already in use**. Stop the other picks server (cutroom picks --status shows it), then run cutroom picks --open again.
-- `CR-E4401` (error, [page](../findings/CR-E4401.md)): **Node kind is not implemented**. Use a node kind that Cutroom implements, or implement the missing kind first.
+- `CR-E4308` (error, [page](../findings/CR-E4308.md)): **Picks server port is already in use**. Stop the other picks server (cutwright picks --status shows it), then run cutwright picks --open again.
+- `CR-E4401` (error, [page](../findings/CR-E4401.md)): **Node kind is not implemented**. Use a node kind that Cutwright implements, or implement the missing kind first.
 - `CR-E4501` (error, [page](../findings/CR-E4501.md)): **Value cannot be written as canonical JSON**. Pass only plain JSON data with finite numbers.
-- `CR-E4502` (error, [page](../findings/CR-E4502.md)): **Cache entry is corrupt**. Run cutroom cache prune to remove the corrupt entry, then run again.
+- `CR-E4502` (error, [page](../findings/CR-E4502.md)): **Cache entry is corrupt**. Run cutwright cache prune to remove the corrupt entry, then run again.
 - `CR-E4503` (error, [page](../findings/CR-E4503.md)): **Cache store operation failed**. Read the reported path and error, fix the disk or permission problem, then run again.
 - `CR-E4504` (error, [page](../findings/CR-E4504.md)): **Invalid cache key or hash**. Pass a 64 character lowercase hex cache key or hash from cacheKey or a blob.
 - `CR-E4601` (error, [page](../findings/CR-E4601.md)): **Edit cannot be compiled**. Fix the edit at the reported location and run lint again.
 - `CR-E4701` (error, [page](../findings/CR-E4701.md)): **Issue store is corrupt**. Open the issues file at the reported line, fix or remove the unreadable line, then run the command again.
-- `CR-E4702` (error, [page](../findings/CR-E4702.md)): **Issue store operation failed**. Check the .cutroom folder in the workspace is writable and has enough free space, then run again.
+- `CR-E4702` (error, [page](../findings/CR-E4702.md)): **Issue store operation failed**. Check the .cutwright folder in the workspace is writable and has enough free space, then run again.
 - `CR-E4703` (error, [page](../findings/CR-E4703.md)): **Invalid issue event**. Fix the named field so the event matches the issue event schema, then run the command again.
 - `CR-E4704` (error, [page](../findings/CR-E4704.md)): **Feedback store is corrupt**. Open the feedback file at the reported line, fix or remove the unreadable line, then run the command again.
-- `CR-E4705` (error, [page](../findings/CR-E4705.md)): **Feedback store operation failed**. Check the .cutroom folder in the workspace is writable and has enough free space, then run again.
+- `CR-E4705` (error, [page](../findings/CR-E4705.md)): **Feedback store operation failed**. Check the .cutwright folder in the workspace is writable and has enough free space, then run again.
 - `CR-E4706` (error, [page](../findings/CR-E4706.md)): **Invalid feedback event**. Fix the named field so the event matches the feedback event schema, then run the command again.
 - `CR-I4301` (info, [page](../findings/CR-I4301.md)): **Stale lock taken over**. Nothing to fix; the lock belonged to a process that is no longer running.
 - `CR-I4307` (info, [page](../findings/CR-I4307.md)): **Run is waiting for a human**. Complete the gate named in the finding, then run the command again.
@@ -141,15 +141,15 @@ Every code starts with `CR-`. The letter fixes severity (`E` error, `W` warning,
 ### `E6xxx`: Graphics and render
 
 - `CR-E6101` (error, [page](../findings/CR-E6101.md)): **Cue variable does not match its block manifest**. Fix the cue variable named in the message to a variable the block manifest declares, with the declared type and value.
-- `CR-E6102` (error, [page](../findings/CR-E6102.md)): **Nondeterministic composition**. Replace Math.random, Date.now, new Date, Date(), or performance.now in the composition with a value derived from the installed Cutroom frame, or with the seeded runtime random stream (random(seed) returns a stream function).
+- `CR-E6102` (error, [page](../findings/CR-E6102.md)): **Nondeterministic composition**. Replace Math.random, Date.now, new Date, Date(), or performance.now in the composition with a value derived from the installed Cutwright frame, or with the seeded runtime random stream (random(seed) returns a stream function).
 - `CR-E6103` (error, [page](../findings/CR-E6103.md)): **Invalid runtime argument**. Fix the argument named in the message to a finite, in-range value, then call the helper again.
-- `CR-E6104` (error, [page](../findings/CR-E6104.md)): **Runtime lookup failed**. Check the data installed with installCutroomRuntime (words, markers, camera) and fix the segment id, marker name, or frame named in the message.
+- `CR-E6104` (error, [page](../findings/CR-E6104.md)): **Runtime lookup failed**. Check the data installed with installCutwrightRuntime (words, markers, camera) and fix the segment id, marker name, or frame named in the message.
 - `CR-E6105` (error, [page](../findings/CR-E6105.md)): **Unresolvable cue anchor**. Anchor the cue to a word, segment, frame, or marker that exists on the timeline, as named in the message.
 - `CR-E6106` (error, [page](../findings/CR-E6106.md)): **Cue duration breaks its manifest rule**. Anchor the cue so it stays on screen at least the manifest minimum, or fix the block duration rule.
 - `CR-E6107` (error, [page](../findings/CR-E6107.md)): **Cues overlap on one layer**. Move one cue so the layer cues no longer share frames, or allow overlap on that layer.
 - `CR-E6108` (error, [page](../findings/CR-E6108.md)): **Cue crop outside the safe area**. Move or shrink the cue crop so it fits inside the safe area.
 - `CR-E6109` (error, [page](../findings/CR-E6109.md)): **Cue misses its word**. Move the cue start to within one frame of its spoken word.
-- `CR-E6110` (error, [page](../findings/CR-E6110.md)): **Cue names an unknown block**. Use a block name from cutroom blocks list in the cue block key.
+- `CR-E6110` (error, [page](../findings/CR-E6110.md)): **Cue names an unknown block**. Use a block name from cutwright blocks list in the cue block key.
 - `CR-E6111` (error, [page](../findings/CR-E6111.md)): **Cue layer not allowed by its block**. Place the cue on a layer its block manifest allows.
 - `CR-E6201` (error, [page](../findings/CR-E6201.md)): **Layer render failed**. Read the HyperFrames diagnostic named in the finding, fix the layer composition, then run again.
 - `CR-E6202` (error, [page](../findings/CR-E6202.md)): **Layer check failed before render**. Fix the problem hyperframes check named for this layer composition, then run again.
@@ -168,7 +168,7 @@ Every code starts with `CR-`. The letter fixes severity (`E` error, `W` warning,
 - `CR-E7003` (error, [page](../findings/CR-E7003.md)): **Export QA head or tail check failed**. Fix the head or tail of the edit so no black or frozen frames remain.
 - `CR-E7004` (error, [page](../findings/CR-E7004.md)): **Export QA audio check failed**. Re-encode the final audio at the delivery codec, sample rate and channels.
 - `CR-E7005` (error, [page](../findings/CR-E7005.md)): **Export QA loudness check failed**. Re-master the audio to the preset loudness and true-peak ceiling, then re-encode.
-- `CR-E7006` (error, [page](../findings/CR-E7006.md)): **Asset has no source record**. Add an asset_sources entry in edit.yaml with url, author, licence and credit, or fetch the asset with cutroom sound fetch.
+- `CR-E7006` (error, [page](../findings/CR-E7006.md)): **Asset has no source record**. Add an asset_sources entry in edit.yaml with url, author, licence and credit, or fetch the asset with cutwright sound fetch.
 - `CR-E7007` (error, [page](../findings/CR-E7007.md)): **Asset licence is not allowed by the preset**. Replace the asset with a CC0, CC BY or own-work asset, or add its licence to the allowedLicences list passed to the credits check.
 - `CR-E7008` (error, [page](../findings/CR-E7008.md)): **Voice chain was swapped silently**. Run the preset-declared voice chain unchanged, or update sound.voice.clean and nodes.voice-enhance in the preset to the chain that should run.
 - `CR-E7009` (error, [page](../findings/CR-E7009.md)): **Voice enhancer is enabled while the preset mandates the raw mic**. Remove the voice-enhance engine from nodes.voice-enhance and run the raw mic chain, or change the preset if enhancement is intended.
@@ -178,7 +178,7 @@ Every code starts with `CR-`. The letter fixes severity (`E` error, `W` warning,
 - `CR-E7401` (error, [page](../findings/CR-E7401.md)): **Review notes file or frame map is corrupt**. Fix or delete the unreadable review notes or frame map file, then register the draft again.
 - `CR-E7402` (error, [page](../findings/CR-E7402.md)): **Review note or draft input is invalid**. Use a registered draft, a frame inside its frame map, and a timestamp format such as 12.5 or 00:12.15.
 - `CR-E7403` (error, [page](../findings/CR-E7403.md)): **Review pack could not be written**. Check the output folder path is writable and has enough free space, and that the final video, stills folder, findings and notes inputs exist.
-- `CR-E7404` (error, [page](../findings/CR-E7404.md)): **Review notes file operation failed**. Check the edit folder is writable and no other Cutroom process holds the review notes lock, then run again.
+- `CR-E7404` (error, [page](../findings/CR-E7404.md)): **Review notes file operation failed**. Check the edit folder is writable and no other Cutwright process holds the review notes lock, then run again.
 - `CR-E7501` (error, [page](../findings/CR-E7501.md)): **Text overflows its box**. Shorten the line, widen the box, or reduce the font size so the text stays inside its box.
 - `CR-E7502` (error, [page](../findings/CR-E7502.md)): **Element leaves the export safe zone**. Move or shrink the element so its box stays inside the safe zone of every export preset.
 - `CR-E7503` (error, [page](../findings/CR-E7503.md)): **Caption text contrast is too low**. Darken the background or lighten the text until the WCAG contrast ratio meets 4.5 for body text.
@@ -188,7 +188,7 @@ Every code starts with `CR-`. The letter fixes severity (`E` error, `W` warning,
 - `CR-E7601` (error, [page](../findings/CR-E7601.md)): **Render head or tail is black**. Trim or replace the black frames at the head or tail of the final, then render it again.
 - `CR-E7602` (error, [page](../findings/CR-E7602.md)): **Render head or tail is frozen**. Trim or replace the frozen frames at the head or tail of the final, then render it again.
 - `CR-E7603` (error, [page](../findings/CR-E7603.md)): **Render loudness pre-check failed**. Re-master the final audio to the preset loudness and true-peak ceiling, then render it again.
-- `CR-E7604` (error, [page](../findings/CR-E7604.md)): **Check browser session failed**. Run bash setup.sh so HyperFrames has a Chrome browser, then run cutroom check again.
+- `CR-E7604` (error, [page](../findings/CR-E7604.md)): **Check browser session failed**. Run bash setup.sh so HyperFrames has a Chrome browser, then run cutwright check again.
 - `CR-E7605` (error, [page](../findings/CR-E7605.md)): **Render media audit could not run**. Check the rendered final is a complete media file and ffmpeg is installed, then run check again.
 - `CR-E7701` (error, [page](../findings/CR-E7701.md)): **Reel line has no usable in and out frame**. Give the line an in frame before its out frame so layout, cues and sound can anchor to it.
 - `CR-E7702` (error, [page](../findings/CR-E7702.md)): **Reel line has no camera layout**. Set a layout such as F or S on a shot of the line.
@@ -197,7 +197,7 @@ Every code starts with `CR-`. The letter fixes severity (`E` error, `W` warning,
 - `CR-E7705` (error, [page](../findings/CR-E7705.md)): **Reel line has no sound cue**. Anchor a sound effect from sound.sfx to the line.
 - `CR-E7706` (error, [page](../findings/CR-E7706.md)): **Reel line has neither a caption nor a kinetic block**. Place a caption or kinetic cue on the line, or add caption overrides for it.
 - `CR-E7707` (error, [page](../findings/CR-E7707.md)): **Graphic block placed with no variables**. Give the block cue the variable values its manifest needs.
-- `CR-E7708` (error, [page](../findings/CR-E7708.md)): **Reel folder ships its own render.mjs renderer**. Delete render.mjs from the reel folder and render through the shared Cutroom pipeline with cutroom run.
+- `CR-E7708` (error, [page](../findings/CR-E7708.md)): **Reel folder ships its own render.mjs renderer**. Delete render.mjs from the reel folder and render through the shared Cutwright pipeline with cutwright run.
 - `CR-E7709` (error, [page](../findings/CR-E7709.md)): **Rendered final has no review sign-off**. Approve the draft in review_notes.json before its render counts as final.
 - `CR-E7710` (error, [page](../findings/CR-E7710.md)): **Block covers the person matte**. Move the block clear of the person so its box covers at most 0.1 of the matte.
 - `CR-E7711` (error, [page](../findings/CR-E7711.md)): **Labels overlap each other**. Move one label so the labels no longer share pixels.
@@ -218,52 +218,52 @@ Every code starts with `CR-`. The letter fixes severity (`E` error, `W` warning,
 - `CR-E7726` (error, [page](../findings/CR-E7726.md)): **No caption highlights a word**. Highlight the keyword of at least one caption line with the preset highlight swatches.
 - `CR-E7727` (error, [page](../findings/CR-E7727.md)): **Picture layer follows audio outside its picture window**. Clamp the picture layer to the picture window; let only front captions follow the audio lead or tail.
 - `CR-E7728` (error, [page](../findings/CR-E7728.md)): **Still differs from its video frame**. Re-capture the still from the rendered final at this frame, or fix the render so the video shows what the still promised.
-- `CR-E7729` (error, [page](../findings/CR-E7729.md)): **Check browser crashed during still capture**. Run bash setup.sh so HyperFrames has a working Chrome browser, then run cutroom check again; missing stills are never skipped silently.
+- `CR-E7729` (error, [page](../findings/CR-E7729.md)): **Check browser crashed during still capture**. Run bash setup.sh so HyperFrames has a working Chrome browser, then run cutwright check again; missing stills are never skipped silently.
 
 ### `E8xxx`: CLI and usage
 
-- `CR-E8001` (error, [page](../findings/CR-E8001.md)): **Invalid command line**. Run cutroom <command> --help for the exact arguments and flags.
+- `CR-E8001` (error, [page](../findings/CR-E8001.md)): **Invalid command line**. Run cutwright <command> --help for the exact arguments and flags.
 - `CR-E8002` (error, [page](../findings/CR-E8002.md)): **Path not found**. Check the path, or pass --workspace <dir> for the workspace folder.
-- `CR-E8003` (error, [page](../findings/CR-E8003.md)): **Workspace already exists**. Choose another folder, or run cutroom lint in the folder that already has a workspace.
+- `CR-E8003` (error, [page](../findings/CR-E8003.md)): **Workspace already exists**. Choose another folder, or run cutwright lint in the folder that already has a workspace.
 - `CR-E8004` (error, [page](../findings/CR-E8004.md)): **File cannot be read or written**. Check the file path and its permissions, then run the command again.
-- `CR-E8101` (error, [page](../findings/CR-E8101.md)): **Path is outside the scoped edit**. Pass a path inside the edit folder given to cutroom mcp --edit, or start the server without --edit.
+- `CR-E8101` (error, [page](../findings/CR-E8101.md)): **Path is outside the scoped edit**. Pass a path inside the edit folder given to cutwright mcp --edit, or start the server without --edit.
 - `CR-E8102` (error, [page](../findings/CR-E8102.md)): **Write is outside the station files**. A station may change only edit.yaml, script.yaml, edit/choices.json, edit/segments.yaml and caption overrides.
 - `CR-E8103` (error, [page](../findings/CR-E8103.md)): **Mutating tool needs confirm**. Call the tool again with confirm: true after checking what it writes.
 - `CR-E8104` (error, [page](../findings/CR-E8104.md)): **The command behind the tool failed**. Read the finding in the envelope, fix the edit, then call the tool again.
 - `CR-E8202` (error, [page](../findings/CR-E8202.md)): **Old timeline input is invalid**. Fix timeline.json so it is valid JSON with segment ids and frame ranges, or remove it.
 - `CR-E8301` (error, [page](../findings/CR-E8301.md)): **Timeline cannot be written in the requested interchange format**. Export another format, or split the cut so it fits the format limit named in the message, then try again.
 - `CR-W8201` (warning, [page](../findings/CR-W8201.md)): **Legacy placement has no series block mapping**. Add cues for the legacy placement in the edit, or keep the old stage render for it.
-- `CR-W8301` (warning, [page](../findings/CR-W8301.md)): **Effects are not in the cut-only export**. Re-apply the effects in your editor after importing, or keep that work in Cutroom.
-- `CR-W8302` (warning, [page](../findings/CR-W8302.md)): **Retiming is not in the cut-only export**. Re-apply the speed change in your editor after importing, or keep that work in Cutroom.
-- `CR-W8303` (warning, [page](../findings/CR-W8303.md)): **Adjustment segments are not in the cut-only export**. Re-apply the adjustment in your editor after importing, or keep that work in Cutroom.
-- `CR-W8304` (warning, [page](../findings/CR-W8304.md)): **Generators are not in the cut-only export**. Import the cut and re-add the graphic in your editor, or export the finished render from Cutroom.
-- `CR-W8401` (warning, [page](../findings/CR-W8401.md)): **Installed skill version differs from the CLI**. Run cutroom skills install for this agent and scope to update the installed Cutroom skills.
+- `CR-W8301` (warning, [page](../findings/CR-W8301.md)): **Effects are not in the cut-only export**. Re-apply the effects in your editor after importing, or keep that work in Cutwright.
+- `CR-W8302` (warning, [page](../findings/CR-W8302.md)): **Retiming is not in the cut-only export**. Re-apply the speed change in your editor after importing, or keep that work in Cutwright.
+- `CR-W8303` (warning, [page](../findings/CR-W8303.md)): **Adjustment segments are not in the cut-only export**. Re-apply the adjustment in your editor after importing, or keep that work in Cutwright.
+- `CR-W8304` (warning, [page](../findings/CR-W8304.md)): **Generators are not in the cut-only export**. Import the cut and re-add the graphic in your editor, or export the finished render from Cutwright.
+- `CR-W8401` (warning, [page](../findings/CR-W8401.md)): **Installed skill version differs from the CLI**. Run cutwright skills install for this agent and scope to update the installed Cutwright skills.
 
 ### `E9xxx`: Machine and doctor
 
-- `CR-E9001` (error, [page](../findings/CR-E9001.md)): **Required tool is missing or too old**. Install the tool with the command in the finding, then run cutroom doctor again.
+- `CR-E9001` (error, [page](../findings/CR-E9001.md)): **Required tool is missing or too old**. Install the tool with the command in the finding, then run cutwright doctor again.
 - `CR-E9002` (error, [page](../findings/CR-E9002.md)): **Doctor check could not run**. Run bash setup.sh --check-only --json yourself and fix the reported problem.
 - `CR-E9101` (error, [page](../findings/CR-E9101.md)): **Process exceeded its memory cap**. Raise the memory limit for this node in its preset, or split the work into smaller steps.
-- `CR-E9110` (error, [page](../findings/CR-E9110.md)): **Node.js is missing or below the required minimum**. Install Node.js with the install command in the finding, then run cutroom doctor again.
-- `CR-E9111` (error, [page](../findings/CR-E9111.md)): **pnpm is missing or below the required minimum**. Install pnpm with the install command in the finding, then run cutroom doctor again.
-- `CR-E9112` (error, [page](../findings/CR-E9112.md)): **uv is missing or below the required minimum**. Install uv with the install command in the finding, then run cutroom doctor again.
-- `CR-E9113` (error, [page](../findings/CR-E9113.md)): **Python environments do not match uv.lock**. Run uv sync --all-packages in the py/ directory, or run cutroom doctor --fix.
-- `CR-E9114` (error, [page](../findings/CR-E9114.md)): **ffmpeg is missing or below the required minimum**. Install ffmpeg with the install command in the finding, then run cutroom doctor again.
-- `CR-E9115` (error, [page](../findings/CR-E9115.md)): **ffmpeg is missing a required encoder**. Install an ffmpeg build that provides libx264, libvpx-vp9, aac and prores_ks, then run cutroom doctor again.
-- `CR-E9116` (error, [page](../findings/CR-E9116.md)): **HyperFrames is missing or not the pinned version**. Run pnpm install --frozen-lockfile in the repo root, or run cutroom doctor --fix.
-- `CR-E9117` (error, [page](../findings/CR-E9117.md)): **The HyperFrames headless browser does not launch**. Run pnpm --filter @cutroom/render exec hyperframes browser ensure to download the headless browser.
-- `CR-E9118` (error, [page](../findings/CR-E9118.md)): **A pinned font is missing or has the wrong hash**. Run bash setup.sh --fonts-only to fetch the pinned fonts, or run cutroom doctor --fix.
-- `CR-E9122` (error, [page](../findings/CR-E9122.md)): **No memory cap mechanism works on this machine**. Install systemd and util-linux on Ubuntu, then run cutroom doctor again.
-- `CR-E9123` (error, [page](../findings/CR-E9123.md)): **Free disk space is below the doctor minimum**. Free disk space, for example by pruning the Cutroom cache, then run cutroom doctor again.
-- `CR-E9125` (error, [page](../findings/CR-E9125.md)): **A lock directory cannot be created or written**. Create the lock directories named in the finding and make them writable, then run cutroom doctor again.
-- `CR-E9127` (error, [page](../findings/CR-E9127.md)): **HyperFrames telemetry is not switched off**. Check that Cutroom passes HYPERFRAMES_NO_TELEMETRY=1 and DO_NOT_TRACK=1 in every HyperFrames child environment, then run cutroom doctor again.
-- `CR-E9220` (error, [page](../findings/CR-E9220.md)): **Bench fixture or report data is invalid**. Fix bench/fixtures.yaml or delete the invalid bench report, then run cutroom bench again.
-- `CR-E9221` (error, [page](../findings/CR-E9221.md)): **Bench report could not be written**. Check the bench folder path and its permissions, then run cutroom bench again.
+- `CR-E9110` (error, [page](../findings/CR-E9110.md)): **Node.js is missing or below the required minimum**. Install Node.js with the install command in the finding, then run cutwright doctor again.
+- `CR-E9111` (error, [page](../findings/CR-E9111.md)): **pnpm is missing or below the required minimum**. Install pnpm with the install command in the finding, then run cutwright doctor again.
+- `CR-E9112` (error, [page](../findings/CR-E9112.md)): **uv is missing or below the required minimum**. Install uv with the install command in the finding, then run cutwright doctor again.
+- `CR-E9113` (error, [page](../findings/CR-E9113.md)): **Python environments do not match uv.lock**. Run uv sync --all-packages in the py/ directory, or run cutwright doctor --fix.
+- `CR-E9114` (error, [page](../findings/CR-E9114.md)): **ffmpeg is missing or below the required minimum**. Install ffmpeg with the install command in the finding, then run cutwright doctor again.
+- `CR-E9115` (error, [page](../findings/CR-E9115.md)): **ffmpeg is missing a required encoder**. Install an ffmpeg build that provides libx264, libvpx-vp9, aac and prores_ks, then run cutwright doctor again.
+- `CR-E9116` (error, [page](../findings/CR-E9116.md)): **HyperFrames is missing or not the pinned version**. Run pnpm install --frozen-lockfile in the repo root, or run cutwright doctor --fix.
+- `CR-E9117` (error, [page](../findings/CR-E9117.md)): **The HyperFrames headless browser does not launch**. Run pnpm --filter @cutwright/render exec hyperframes browser ensure to download the headless browser.
+- `CR-E9118` (error, [page](../findings/CR-E9118.md)): **A pinned font is missing or has the wrong hash**. Run bash setup.sh --fonts-only to fetch the pinned fonts, or run cutwright doctor --fix.
+- `CR-E9122` (error, [page](../findings/CR-E9122.md)): **No memory cap mechanism works on this machine**. Install systemd and util-linux on Ubuntu, then run cutwright doctor again.
+- `CR-E9123` (error, [page](../findings/CR-E9123.md)): **Free disk space is below the doctor minimum**. Free disk space, for example by pruning the Cutwright cache, then run cutwright doctor again.
+- `CR-E9125` (error, [page](../findings/CR-E9125.md)): **A lock directory cannot be created or written**. Create the lock directories named in the finding and make them writable, then run cutwright doctor again.
+- `CR-E9127` (error, [page](../findings/CR-E9127.md)): **HyperFrames telemetry is not switched off**. Check that Cutwright passes HYPERFRAMES_NO_TELEMETRY=1 and DO_NOT_TRACK=1 in every HyperFrames child environment, then run cutwright doctor again.
+- `CR-E9220` (error, [page](../findings/CR-E9220.md)): **Bench fixture or report data is invalid**. Fix bench/fixtures.yaml or delete the invalid bench report, then run cutwright bench again.
+- `CR-E9221` (error, [page](../findings/CR-E9221.md)): **Bench report could not be written**. Check the bench folder path and its permissions, then run cutwright bench again.
 - `CR-E9230` (error, [page](../findings/CR-E9230.md)): **GPU queue job is invalid or unsafe**. Submit only an allowlisted GPU job kind (matte, transcribe, depth or segment) with typed params and workspace-relative paths; never put a shell command in a GPU job.
-- `CR-E9231` (error, [page](../findings/CR-E9231.md)): **GPU queue file could not be read or written**. Check the queue file path at .cutroom/gpu-queue.jsonl and its permissions, then run the command again.
-- `CR-E9232` (error, [page](../findings/CR-E9232.md)): **GPU queue job failed to run**. Read the job failure finding in cutroom gpu status, fix the tool or its inputs, then submit the job again.
+- `CR-E9231` (error, [page](../findings/CR-E9231.md)): **GPU queue file could not be read or written**. Check the queue file path at .cutwright/gpu-queue.jsonl and its permissions, then run the command again.
+- `CR-E9232` (error, [page](../findings/CR-E9232.md)): **GPU queue job failed to run**. Read the job failure finding in cutwright gpu status, fix the tool or its inputs, then submit the job again.
 - `CR-E9301` (error, [page](../findings/CR-E9301.md)): **Agent changed a file outside its station**. Change only the station's allowed files (edit.yaml, script.yaml, edit/choices.json, edit/segments.yaml, caption overrides).
-- `CR-E9350` (error, [page](../findings/CR-E9350.md)): **Unknown action**. Run cutroom action with no name to list the registry action names.
+- `CR-E9350` (error, [page](../findings/CR-E9350.md)): **Unknown action**. Run cutwright action with no name to list the registry action names.
 - `CR-E9351` (error, [page](../findings/CR-E9351.md)): **Invalid action input**. Fix the input named in the finding to match the action schema from GET /api/actions.
 - `CR-E9352` (error, [page](../findings/CR-E9352.md)): **Action role is too low**. Ask a member of the project with the minimum role the action names.
 - `CR-E9353` (error, [page](../findings/CR-E9353.md)): **Action is not allowed for an agent**. Let a person approve a station, request changes or decide a proposal.
@@ -276,17 +276,17 @@ Every code starts with `CR-`. The letter fixes severity (`E` error, `W` warning,
 - `CR-E9504` (error, [page](../findings/CR-E9504.md)): **Too many failed sign-in attempts**. Wait for the lockout window to pass, then sign in again.
 - `CR-E9505` (error, [page](../findings/CR-E9505.md)): **Invalid request**. Fix the request field named in the message and send the request again.
 - `CR-E9506` (error, [page](../findings/CR-E9506.md)): **CSRF token missing or wrong**. Send the csrfToken from sign-in in the x-csrf-token header with mutating requests.
-- `CR-E9507` (error, [page](../findings/CR-E9507.md)): **User not found**. Run cutroom user list to see the account names that exist.
-- `CR-E9508` (error, [page](../findings/CR-E9508.md)): **User already exists**. Pick another name, or change the password with cutroom user password <name>.
+- `CR-E9507` (error, [page](../findings/CR-E9507.md)): **User not found**. Run cutwright user list to see the account names that exist.
+- `CR-E9508` (error, [page](../findings/CR-E9508.md)): **User already exists**. Pick another name, or change the password with cutwright user password <name>.
 - `CR-E9509` (error, [page](../findings/CR-E9509.md)): **Route not found**. Check the path against GET /api/openapi.json.
-- `CR-E9510` (error, [page](../findings/CR-E9510.md)): **Accounts file is unreadable or corrupt**. Fix the accounts file named in the message or remove it, then recreate accounts with cutroom user add.
+- `CR-E9510` (error, [page](../findings/CR-E9510.md)): **Accounts file is unreadable or corrupt**. Fix the accounts file named in the message or remove it, then recreate accounts with cutwright user add.
 - `CR-E9511` (error, [page](../findings/CR-E9511.md)): **Accounts file lock timed out**. Stop the process holding the accounts lock named in the message, or remove that lock file if the process is gone, then run again.
 - `CR-E9512` (error, [page](../findings/CR-E9512.md)): **Invalid Last-Event-ID**. Send the numeric id of the last event received in the Last-Event-ID header, or omit the header to start live.
-- `CR-E9513` (error, [page](../findings/CR-E9513.md)): **Sync server did not accept the data**. Check the server address and CUTROOM_TOKEN, then run the sync again; unacknowledged events stay unsent.
+- `CR-E9513` (error, [page](../findings/CR-E9513.md)): **Sync server did not accept the data**. Check the server address and CUTWRIGHT_TOKEN, then run the sync again; unacknowledged events stay unsent.
 - `CR-E9514` (error, [page](../findings/CR-E9514.md)): **Sync file is unreadable or corrupt**. Fix the line named in the message in the sync file, or remove that line, then run the sync again.
 - `CR-E9515` (error, [page](../findings/CR-E9515.md)): **Sync event id already belongs to another author**. Push the event with the account that first sent it, or fix the event id in the sync file and push again.
 - `CR-E9601` (error, [page](../findings/CR-E9601.md)): **Job failed after 3 attempts**. Open the issue event named in the finding, fix the cause, then requeue the job from the Queue page if it is still needed.
-- `CR-E9602` (error, [page](../findings/CR-E9602.md)): **Scheduler configuration is invalid**. Fix the named scheduler setting (pool slots, pressure thresholds or bench estimate), then restart cutroom serve.
+- `CR-E9602` (error, [page](../findings/CR-E9602.md)): **Scheduler configuration is invalid**. Fix the named scheduler setting (pool slots, pressure thresholds or bench estimate), then restart cutwright serve.
 - `CR-E9603` (error, [page](../findings/CR-E9603.md)): **Worker job or configuration is invalid**. Fix the named job payload field or worker setting (pool, slots, edit id, or the database URL environment variable), then requeue the job.
 - `CR-E9604` (error, [page](../findings/CR-E9604.md)): **Worker could not mirror run state**. Check the database connection and retry the mirror from the run record; the job outcome itself was still recorded.
 - `CR-E9610` (error, [page](../findings/CR-E9610.md)): **Media object not found**. Check the SHA-256 against the completed upload that stored the object, then read the media again.
@@ -299,7 +299,7 @@ Every code starts with `CR-`. The letter fixes severity (`E` error, `W` warning,
 - `CR-E9617` (error, [page](../findings/CR-E9617.md)): **Upload size does not match the declared length**. Declare the exact byte length with POST /api/uploads and send no more bytes than that length.
 - `CR-E9618` (error, [page](../findings/CR-E9618.md)): **Media storage failed**. Check the media disk named in the message for space and permission errors, then retry.
 - `CR-E9619` (error, [page](../findings/CR-E9619.md)): **Upload is not receiving chunks**. Head the tus URL to see its offset, or declare a new upload if this one finished or was cancelled.
-- `CR-E9620` (error, [page](../findings/CR-E9620.md)): **Station not found**. Run cutroom station status <edit> --server <url> to list the station ids of the edit, then retry.
+- `CR-E9620` (error, [page](../findings/CR-E9620.md)): **Station not found**. Run cutwright station status <edit> --server <url> to list the station ids of the edit, then retry.
 - `CR-E9621` (error, [page](../findings/CR-E9621.md)): **Station state does not allow this change**. Read the station state named in the message, then send only the change that state allows (for example approve only a station awaiting approval).
 - `CR-E9622` (error, [page](../findings/CR-E9622.md)): **Another person holds this station**. Wait for the holder named in the message to release the station, or take the hold over from the app once it expires after 10 idle minutes.
 - `CR-E9623` (error, [page](../findings/CR-E9623.md)): **Direct change conflicts with an earlier change**. Read the earlier change named in the message, then send the change again with confirm set to true to keep yours.
@@ -311,10 +311,10 @@ Every code starts with `CR-`. The letter fixes severity (`E` error, `W` warning,
 - `CR-E9633` (error, [page](../findings/CR-E9633.md)): **Format not found**. List formats with GET /api/formats, then retry with a known format id.
 - `CR-E9634` (error, [page](../findings/CR-E9634.md)): **Export or import folder could not be read or written**. Check the folder path and its permissions, fix any invalid exported file, then run the command again.
 - `CR-E9635` (error, [page](../findings/CR-E9635.md)): **Git mirror export failed**. Point export.git_mirror at a writable git working tree and check its origin remote, or leave it null to skip the mirror.
-- `CR-E9636` (error, [page](../findings/CR-E9636.md)): **Pulled edit folder not found or ambiguous**. Pull one edit with cutroom pull <edit-id> <dir>, then push that edit folder or workspace folder.
+- `CR-E9636` (error, [page](../findings/CR-E9636.md)): **Pulled edit folder not found or ambiguous**. Pull one edit with cutwright pull <edit-id> <dir>, then push that edit folder or workspace folder.
 - `CR-E9637` (error, [page](../findings/CR-E9637.md)): **Format import file is invalid**. Fix the named format file (preset, golden set or folder name) so it matches the layout in spec section 1.1, then run the import again.
 - `CR-E9638` (error, [page](../findings/CR-E9638.md)): **Playbook shape is invalid**. Group the playbook rules under one heading per station on the format station line, cite (source: ...) on every rule, and give every station a rubric section, then run the import again.
-- `CR-E9640` (error, [page](../findings/CR-E9640.md)): **Project not found**. Run cutroom project list --server <url> to see the project ids you belong to, then retry.
+- `CR-E9640` (error, [page](../findings/CR-E9640.md)): **Project not found**. Run cutwright project list --server <url> to see the project ids you belong to, then retry.
 - `CR-E9641` (error, [page](../findings/CR-E9641.md)): **Invalid project request**. Fix the field named in the message (project name, daily slot limit, member or assignee) and send the request again.
 - `CR-E9642` (error, [page](../findings/CR-E9642.md)): **Project role too low**. Ask a project owner to add or raise the membership named in the message, then retry.
 - `CR-E9643` (error, [page](../findings/CR-E9643.md)): **Edit not found in any project**. Check the edit id against the edit list, then retry with a known edit id.
@@ -325,18 +325,18 @@ Every code starts with `CR-`. The letter fixes severity (`E` error, `W` warning,
 - `CR-E9804` (error, [page](../findings/CR-E9804.md)): **The proposal has no replay evaluations**. Run the replay test for this proposal and review its numbers before approving it.
 - `CR-E9805` (error, [page](../findings/CR-E9805.md)): **Triage agent output is invalid**. Reply with one JSON object matching the triage bundle contract: group every issue once, give canonical merge suggestions, and draft one task with a failing edit for each fix candidate.
 - `CR-E9806` (error, [page](../findings/CR-E9806.md)): **The replay test failed**. Check the station runner, judge port and approved edit inputs, then run the replay test again.
-- `CR-E9807` (error, [page](../findings/CR-E9807.md)): **Issue not found**. Run cutroom issues audit or cutroom issues list to see the existing issue ids, then pass a matching id.
+- `CR-E9807` (error, [page](../findings/CR-E9807.md)): **Issue not found**. Run cutwright issues audit or cutwright issues list to see the existing issue ids, then pass a matching id.
 - `CR-E9808` (error, [page](../findings/CR-E9808.md)): **Issue request is invalid**. Fix the named field: a wontfix verdict needs a reason, a duplicate needs a different primary issue, and fixed needs a commit and a regression test path.
 - `CR-E9809` (error, [page](../findings/CR-E9809.md)): **Idea issue needs the owner verdict**. Ask a project owner to decide this idea; agents never apply ideas alone.
-- `CR-E9810` (error, [page](../findings/CR-E9810.md)): **Issue audit request failed**. Pass --server with the factory server URL, set CUTROOM_TOKEN for a signed-in account with viewer access, and check the server is reachable.
+- `CR-E9810` (error, [page](../findings/CR-E9810.md)): **Issue audit request failed**. Pass --server with the factory server URL, set CUTWRIGHT_TOKEN for a signed-in account with viewer access, and check the server is reachable.
 - `CR-E9901` (error, [page](../findings/CR-E9901.md)): **Extension configuration or module is invalid**. Fix the extensions entry in factory.yaml to name a package that exports an extension with a name, declared points and a register function.
-- `CR-E9902` (error, [page](../findings/CR-E9902.md)): **Extension registration was refused**. Register only the extension points the extension declared, once per point, at an API version this Cutroom supports.
+- `CR-E9902` (error, [page](../findings/CR-E9902.md)): **Extension registration was refused**. Register only the extension points the extension declared, once per point, at an API version this Cutwright supports.
 - `CR-E9903` (error, [page](../findings/CR-E9903.md)): **Storage backend operation failed**. Check the storage endpoint, bucket and credentials named in the finding, then retry.
 - `CR-E9904` (error, [page](../findings/CR-E9904.md)): **Theme is invalid**. Fix the theme token, font or language named in the finding; color tokens need hex values with enough contrast.
-- `CR-I9001` (info, [page](../findings/CR-I9001.md)): **Optional tool is not available**. Install it only if you need it; Cutroom has a CPU fallback without it.
+- `CR-I9001` (info, [page](../findings/CR-I9001.md)): **Optional tool is not available**. Install it only if you need it; Cutwright has a CPU fallback without it.
 - `CR-I9002` (info, [page](../findings/CR-I9002.md)): **Doctor repair is not run yet**. Run bash setup.sh yourself to install missing tools; this doctor stub only checks.
 - `CR-W9119` (warning, [page](../findings/CR-W9119.md)): **No NVIDIA GPU driver is available**. Install NVIDIA drivers only if you need the GPU; GPU work falls back to the CPU without one.
-- `CR-W9120` (warning, [page](../findings/CR-W9120.md)): **Torch CUDA is unavailable in the matte environment**. Run uv sync --extra ml in py/tools/mattehq, or run cutroom doctor --fix; matte falls back to the CPU meanwhile.
+- `CR-W9120` (warning, [page](../findings/CR-W9120.md)): **Torch CUDA is unavailable in the matte environment**. Run uv sync --extra ml in py/tools/mattehq, or run cutwright doctor --fix; matte falls back to the CPU meanwhile.
 - `CR-W9121` (warning, [page](../findings/CR-W9121.md)): **Systemd user scopes are unavailable**. Nothing to fix on hosts without systemd user scopes; memory caps fall back to prlimit.
-- `CR-W9124` (warning, [page](../findings/CR-W9124.md)): **The Cutroom cache is over its size limit**. Run cutroom cache prune --max-size 20G --yes to prune the cache to its limit.
+- `CR-W9124` (warning, [page](../findings/CR-W9124.md)): **The Cutwright cache is over its size limit**. Run cutwright cache prune --max-size 20G --yes to prune the cache to its limit.
 - `CR-W9126` (warning, [page](../findings/CR-W9126.md)): **OPENROUTER_API_KEY is not set**. Set OPENROUTER_API_KEY in the environment or in the repo .env file; local transcription engines need no key.

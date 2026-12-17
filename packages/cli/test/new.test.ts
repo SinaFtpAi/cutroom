@@ -24,9 +24,9 @@ import {
 let workspaceDir = '';
 
 beforeEach(() => {
-  workspaceDir = makeTempDir('cutroom-new-');
+  workspaceDir = makeTempDir('cutwright-new-');
   writeTextFile(
-    join(workspaceDir, 'cutroom.workspace.yaml'),
+    join(workspaceDir, 'cutwright.workspace.yaml'),
     [
       'version: 1',
       'name: new-fixture',
@@ -48,7 +48,7 @@ afterEach(() => {
 /**
  * Runs the CLI in the scratch workspace and parses the envelope.
  *
- * @param args - Arguments after `cutroom`.
+ * @param args - Arguments after `cutwright`.
  * @returns The exit code and parsed envelope.
  */
 async function runNew(args: readonly string[]): Promise<{ exitCode: number; stdout: string }> {
@@ -65,7 +65,7 @@ async function runNew(args: readonly string[]): Promise<{ exitCode: number; stdo
   return { exitCode, stdout };
 }
 
-describe('cutroom new (P3.09)', () => {
+describe('cutwright new (P3.09)', () => {
   it('creates a story edit that passes lint, with its creator preset', async () => {
     const { exitCode, stdout } = await runNew(['new', '--json', 'story', 'demo', 'first-story']);
     expect(exitCode).toBe(0);
@@ -129,13 +129,13 @@ describe('cutroom new (P3.09)', () => {
     expect(finding?.code).toBe('CR-E1104');
     expect(finding?.message).toContain('demmo');
     expect(finding?.hint).toContain("Did you mean 'demo'?");
-    expect(finding?.location?.file).toContain('cutroom.workspace.yaml');
+    expect(finding?.location?.file).toContain('cutwright.workspace.yaml');
     expect(finding?.location?.keyPath).toBe('creators');
   });
 
   it('allows a valid creator when the workspace declares no creators yet', async () => {
     writeTextFile(
-      join(workspaceDir, 'cutroom.workspace.yaml'),
+      join(workspaceDir, 'cutwright.workspace.yaml'),
       [
         'version: 1',
         'name: new-fixture',
@@ -154,7 +154,7 @@ describe('cutroom new (P3.09)', () => {
   });
 
   it('refuses to run outside a workspace', async () => {
-    const emptyDir = makeTempDir('cutroom-new-empty-');
+    const emptyDir = makeTempDir('cutwright-new-empty-');
     try {
       let stdout = '';
       const exitCode = await runCli(['new', '--json', 'story', 'demo', 'orphan'], {

@@ -6,16 +6,16 @@ import {
   finding,
   listEngineChoices,
   loadBenchReportFromDir,
-} from '@cutroom/core';
-import type { BenchReport, EngineChoice, EngineSpec, Envelope } from '@cutroom/core';
+} from '@cutwright/core';
+import type { BenchReport, EngineChoice, EngineSpec, Envelope } from '@cutwright/core';
 import type {
   AppliedDoctorFix,
   DoctorFixRunner,
   DoctorOptions,
   DoctorProbes,
   DoctorReport,
-} from '@cutroom/media';
-import { applyDoctorFixes, renderFixCommand, runDoctorChecks } from '@cutroom/media';
+} from '@cutwright/media';
+import { applyDoctorFixes, renderFixCommand, runDoctorChecks } from '@cutwright/media';
 
 import { EXIT_CODES } from '../commands.js';
 import type { ExitCode } from '../commands.js';
@@ -25,12 +25,12 @@ import type { CommandContext, CommandOutcome } from '../render.js';
 const CHECK_INTERRUPTED_CODE = 'CR-E9002';
 
 /**
- * The `cutroom doctor` command (task P2.11, architecture section 7):
+ * The `cutwright doctor` command (task P2.11, architecture section 7):
  * runs the media doctor checks, optionally applies the project-local
  * fixes with `--fix` and re-checks, then returns the frozen JSON
  * envelope, the human text, the applied-fix outcomes and the system
  * commands for the user to run. System commands are printed, never
- * executed; the checks themselves live in `@cutroom/media`.
+ * executed; the checks themselves live in `@cutwright/media`.
  */
 
 /** Options for {@link runDoctorCommand}; every field has a default. */
@@ -62,7 +62,7 @@ export interface DoctorCommandOptions {
   benchHost?: string | undefined;
 }
 
-/** The full result of one `cutroom doctor` invocation. */
+/** The full result of one `cutwright doctor` invocation. */
 export interface DoctorCommandResult {
   /** Final report (after fixes and the re-check, when `--fix` ran). */
   report: DoctorReport;
@@ -101,7 +101,7 @@ export interface DoctorCommandResult {
  * @returns Human-readable doctor text without a trailing newline.
  */
 export function formatDoctorText(result: DoctorCommandResult): string {
-  const lines: string[] = ['cutroom doctor'];
+  const lines: string[] = ['cutwright doctor'];
   for (const check of result.report.checks) {
     const marker = check.ok ? 'ok' : 'FAILED';
     lines.push(`- ${marker} ${check.name}: ${check.detail}`);
@@ -146,8 +146,8 @@ export function formatDoctorText(result: DoctorCommandResult): string {
 }
 
 /**
- * Runs `cutroom doctor`: checks the local setup through
- * `@cutroom/media`, applies project-local fixes when `fix` is set and
+ * Runs `cutwright doctor`: checks the local setup through
+ * `@cutwright/media`, applies project-local fixes when `fix` is set and
  * re-checks so the returned report shows the post-fix state. System
  * repairs are returned as printed commands, never executed. The exit
  * code follows the frozen table: 1 exactly when an error finding
@@ -238,7 +238,7 @@ export async function doctorCommand(
       findings: [
         finding(CHECK_INTERRUPTED_CODE, {
           message: 'The doctor check was interrupted before it could run.',
-          hint: 'Run cutroom doctor again.',
+          hint: 'Run cutwright doctor again.',
         }),
       ],
     };

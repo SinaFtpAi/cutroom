@@ -9,7 +9,7 @@ import type {
   StationEventKind,
   StationName,
   StationState,
-} from '@cutroom/schema';
+} from '@cutwright/schema';
 
 /**
  * Kysely table types for the server database (`plan/architecture.md`

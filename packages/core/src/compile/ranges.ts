@@ -1,7 +1,7 @@
-import type { Layer } from '@cutroom/schema';
+import type { Layer } from '@cutwright/schema';
 
 import { canonicalJson } from '../canonical.js';
-import { CutroomError, finding } from '../findings.js';
+import { CutwrightError, finding } from '../findings.js';
 import type { FrameRange, Rate } from '../time.js';
 import { frameRange, rangeLength, secondsToFrame, toFrame } from '../time.js';
 
@@ -104,8 +104,8 @@ const INVALID_RANGE_PLAN_CODE = 'CR-E1001';
  * @param hint - The exact fix.
  * @returns The error to throw.
  */
-function invalidRangePlanError(message: string, hint: string): CutroomError {
-  return new CutroomError(
+function invalidRangePlanError(message: string, hint: string): CutwrightError {
+  return new CutwrightError(
     finding(INVALID_RANGE_PLAN_CODE, { message, hint }),
     // The constructor wraps a finding; severity stays error.
   );
@@ -116,7 +116,7 @@ function invalidRangePlanError(message: string, hint: string): CutroomError {
  *
  * @param handleFrames - Handle to check.
  * @returns The same count validated.
- * @throws {CutroomError} `CR-E1001` when the handle is negative or fractional.
+ * @throws {CutwrightError} `CR-E1001` when the handle is negative or fractional.
  */
 function validatedHandleFrames(handleFrames: number): number {
   if (!Number.isInteger(handleFrames) || handleFrames < 0) {
@@ -134,7 +134,7 @@ function validatedHandleFrames(handleFrames: number): number {
  * @param sourceId - Source the length belongs to, for the message.
  * @param lengthFrames - Declared total frames.
  * @returns The same count validated.
- * @throws {CutroomError} `CR-E1001` when the length is negative or fractional.
+ * @throws {CutwrightError} `CR-E1001` when the length is negative or fractional.
  */
 function validatedSourceLength(sourceId: string, lengthFrames: number): number {
   if (!Number.isInteger(lengthFrames) || lengthFrames < 0) {
@@ -184,7 +184,7 @@ export function mergeFrameRanges(ranges: readonly FrameRange[]): FrameRange[] {
  * @param handleFrames - Whole frames added on each side.
  * @param sourceLengthFrames - Total frames of the source, when known.
  * @returns The expanded, clamped range.
- * @throws {CutroomError} `CR-E1001` when the handle or length is invalid.
+ * @throws {CutwrightError} `CR-E1001` when the handle or length is invalid.
  */
 export function expandFrameRange(
   range: FrameRange,
@@ -219,7 +219,7 @@ export function expandFrameRange(
  * @param personRanges - Ranges nodes declare they need the person for.
  * @param options - Rate, handle seconds, and optional source lengths.
  * @returns The plan, keyed by source id.
- * @throws {CutroomError} `CR-E1001` when the handle seconds are
+ * @throws {CutwrightError} `CR-E1001` when the handle seconds are
  *   negative or another numeric input is invalid (through the time
  *   helpers and the validators above).
  */
@@ -310,7 +310,7 @@ export function totalMatteFrames(plan: MatteRangePlan): number {
  * @param range - The exact planned frame span.
  * @param matteParams - Matte parameters that change the alpha, as plain JSON data.
  * @returns The stable per-range cache key text.
- * @throws {CutroomError} `CR-E4501` when a matte param is not plain JSON data.
+ * @throws {CutwrightError} `CR-E4501` when a matte param is not plain JSON data.
  */
 export function matteRangeCacheKey(
   sourceId: string,

@@ -3,8 +3,8 @@ import { join } from 'node:path';
 
 import { z } from 'zod';
 
-import { loadYamlWithSchema } from '@cutroom/schema';
-import type { CaptionOverrideGroup, CaptionsOverrides } from '@cutroom/schema';
+import { loadYamlWithSchema } from '@cutwright/schema';
+import type { CaptionOverrideGroup, CaptionsOverrides } from '@cutwright/schema';
 
 import { finding } from '../findings.js';
 import type { Finding } from '../findings.js';
@@ -98,7 +98,7 @@ export async function readOldTextFile(
         findings: [
           finding(FILE_IO_CODE, {
             message: `Cannot read ${path}.`,
-            hint: 'Check the file path and its permissions, then run cutroom migrate again.',
+            hint: 'Check the file path and its permissions, then run cutwright migrate again.',
             location: { file: path },
             data: { error: error instanceof Error ? error.message : String(error) },
           }),
@@ -122,7 +122,7 @@ function missingFileFinding(oldDir: string, name: string): { ok: false; findings
     findings: [
       finding(FILE_IO_CODE, {
         message: `Cannot read ${join(oldDir, 'edit', name)} or ${join(oldDir, name)}.`,
-        hint: 'Check the file path and its permissions, then run cutroom migrate again.',
+        hint: 'Check the file path and its permissions, then run cutwright migrate again.',
         location: { file: join(oldDir, 'edit', name) },
       }),
     ],

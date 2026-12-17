@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Pick the takes of a reel line by line in a local page, then read the choices"
 requires-python = ">=3.12"
 dependencies = [
-    "cutroom-py",
+    "cutwright-py",
     "pyyaml>=6",
 ]
 
@@ -22,9 +22,9 @@ build-backend = "hatchling.build"
 packages = ["src/takepick"]
 
 [tool.uv.sources]
-cutroom-py = { workspace = true }
+cutwright-py = { workspace = true }
 
-# The workspace root syncs only cutroom-py, so pytest needs the
+# The workspace root syncs only cutwright-py, so pytest needs the
 # sources on sys.path when this tool's tests run from the root
 # project; inside the tool's own frozen project the same files
 # are found through the environment. This replaces the per-tool

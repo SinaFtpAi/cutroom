@@ -1,7 +1,7 @@
 /**
  * Feedback-event value types and vocabularies (P13.01; `plan/architecture.md`
  * section 11 `feedback_events`). The vocabularies mirror the frozen schema of
- * `@cutroom/schema` and the database CHECK constraints; `@cutroom/learn` is
+ * `@cutwright/schema` and the database CHECK constraints; `@cutwright/learn` is
  * the thinnest package and declares its dependencies here explicitly so the
  * feedback table has no runtime coupling to another workspace package.
  */
@@ -31,7 +31,7 @@ export type FeedbackEventOutcome = (typeof FEEDBACK_EVENT_OUTCOMES)[number];
 
 /**
  * Topics a feedback event carries (`feedback_events.topic`), from the
- * note topics of the `@cutroom/schema` station vocabulary.
+ * note topics of the `@cutwright/schema` station vocabulary.
  */
 export const FEEDBACK_TOPICS = ['cut', 'look', 'captions', 'graphics', 'sound', 'other'] as const;
 
@@ -86,7 +86,7 @@ export interface FeedbackDiffChange {
 
 /**
  * One stored feedback event: one row of `feedback_events` or one line of
- * `<workspace>/.cutroom/feedback.jsonl`. Null fields are SQL nulls and
+ * `<workspace>/.cutwright/feedback.jsonl`. Null fields are SQL nulls and
  * `responseDiff` is the open `jsonb` response document.
  */
 export interface FeedbackEventRow {

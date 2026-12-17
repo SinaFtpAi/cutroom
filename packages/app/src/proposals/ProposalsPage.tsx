@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { ProjectRole } from '@cutroom/schema';
+import type { ProjectRole } from '@cutwright/schema';
 
 import type { DisplayFinding } from '../api/findings.js';
 import { FindingList, displayFindingsForError } from '../app/findings-view.js';

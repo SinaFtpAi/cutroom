@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
-import type { Finding } from '@cutroom/core';
-import type { Actor, StationEventKind, StationState } from '@cutroom/schema';
+import type { Finding } from '@cutwright/core';
+import type { Actor, StationEventKind, StationState } from '@cutwright/schema';
 
 import { MAX_AUTO_FIX_ROUNDS, nextStationState } from '../contracts/stations.js';
 
@@ -38,7 +38,7 @@ import {
  * @param entry - Entry kind: fresh draft, requested revision or redo.
  * @param signal - Caller cancellation, forwarded to the attempt runs.
  * @returns The pass outcome described on {@link StationDraftOutcome}.
- * @throws {CutroomError} `CR-E1103` or `CR-E1104` for an unusable
+ * @throws {CutwrightError} `CR-E1103` or `CR-E1104` for an unusable
  *   input or a transition the state table does not allow; bundle
  *   builder codes propagate unchanged.
  */
@@ -97,7 +97,7 @@ async function runStationPass(
    * @param reason - One-line why.
    * @param draftVersionId - Draft version after the move.
    * @param rounds - Rounds after the move.
-   * @throws {CutroomError} `CR-E1104` when the table allows no such move.
+   * @throws {CutwrightError} `CR-E1104` when the table allows no such move.
    */
   async function applyTransition(
     event: StationEventKind,
@@ -709,7 +709,7 @@ async function runStationPass(
   throw drafterError(
     'CR-E1104',
     `Station '${input.station}' drafting pass ended without a verdict.`,
-    'Report this as a Cutroom bug with the station id and attempt count.',
+    'Report this as a Cutwright bug with the station id and attempt count.',
   );
 }
 
@@ -724,7 +724,7 @@ async function runStationPass(
  * @param ports - Caller effects for queue, run, store, render, checks.
  * @param signal - Caller cancellation, forwarded to the attempt runs.
  * @returns The pass outcome; `awaiting-approval` waits for a person.
- * @throws {CutroomError} `CR-E1103` or `CR-E1104` for an unusable
+ * @throws {CutwrightError} `CR-E1103` or `CR-E1104` for an unusable
  *   input (wrong starting state, empty ladder step, no version).
  */
 export function draftStation(
@@ -745,7 +745,7 @@ export function draftStation(
  * @param ports - Caller effects for queue, run, store, render, checks.
  * @param signal - Caller cancellation, forwarded to the attempt runs.
  * @returns The pass outcome; `awaiting-approval` waits for a person.
- * @throws {CutroomError} `CR-E1103` when the station has no open note
+ * @throws {CutwrightError} `CR-E1103` when the station has no open note
  *   to revise for (a resumed pass in `revising` needs none: it already
  *   recorded its entry event); `CR-E1104` for an unusable input.
  */
@@ -768,7 +768,7 @@ export function reviseStation(
  * @param ports - Caller effects for queue, run, store, render, checks.
  * @param signal - Caller cancellation, forwarded to the attempt runs.
  * @returns The pass outcome; `awaiting-approval` waits for a person.
- * @throws {CutroomError} `CR-E1103` when the reason is empty;
+ * @throws {CutwrightError} `CR-E1103` when the reason is empty;
  *   `CR-E1104` for an unusable input or starting state.
  */
 export function redoStation(

@@ -1,4 +1,4 @@
-import type { StationName } from '@cutroom/schema';
+import type { StationName } from '@cutwright/schema';
 
 import type { DraftFindingView, JudgeProblemView } from '../../station/types.js';
 
@@ -6,7 +6,7 @@ import type { DraftFindingView, JudgeProblemView } from '../../station/types.js'
  * App-side shapes for the final station (task P10.09, F-116): the
  * full-resolution review pack, frame-linked QA and judge results,
  * the cover, stills at cuts, and the earlier station a reopen note
- * names. The app may import only `@cutroom/schema` among Cutroom
+ * names. The app may import only `@cutwright/schema` among Cutwright
  * packages, so frame positions are plain frame numbers normalized
  * at the boundary in `./final.js`.
  */

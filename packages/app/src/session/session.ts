@@ -71,7 +71,7 @@ export interface KeyValueStorage {
 /**
  * Storage key of the saved session user.
  */
-export const SESSION_STORAGE_KEY = 'cutroom.session';
+export const SESSION_STORAGE_KEY = 'cutwright.session';
 
 /**
  * Saves the signed-in user so a reload keeps the session.

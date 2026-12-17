@@ -1,11 +1,11 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { runBridgeNode } from '@cutroom/bridge';
-import type { Asset, NodeContext, NodeKind, Rate } from '@cutroom/core';
-import { CutroomError, finding, frameToSeconds, toFrame } from '@cutroom/core';
-import { probeMedia, run } from '@cutroom/media';
-import type { MediaProbe } from '@cutroom/media';
+import { runBridgeNode } from '@cutwright/bridge';
+import type { Asset, NodeContext, NodeKind, Rate } from '@cutwright/core';
+import { CutwrightError, finding, frameToSeconds, toFrame } from '@cutwright/core';
+import { probeMedia, run } from '@cutwright/media';
+import type { MediaProbe } from '@cutwright/media';
 import { z } from 'zod';
 
 import type { BridgeRunner } from './internal/bridge-helpers.js';
@@ -263,13 +263,13 @@ export interface AssertMatteFrameCountOptions {
  * would matte the wrong frames and still pass as this range's matte.
  *
  * @param options - Paths, planned range and the probed alpha.
- * @throws {CutroomError} CR-E3501 when the alpha frame count is not the range length.
+ * @throws {CutwrightError} CR-E3501 when the alpha frame count is not the range length.
  */
 export function assertMatteFrameCount(options: AssertMatteFrameCountOptions): void {
   const expectedFrames = options.endFrame - options.startFrame;
   const actualFrames = Number(options.alphaProbe.durationFrames);
   if (actualFrames !== expectedFrames) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E3501', {
         message: `Matte frame count mismatch: the planned range ${String(options.startFrame)}-${String(options.endFrame)} of ${options.sourcePath} needs ${String(expectedFrames)} frames, the alpha has ${String(actualFrames)}.`,
         data: {
@@ -316,7 +316,7 @@ function ratesMatch(first: Rate, second: Rate): boolean {
  * @param runner - Bridge runner to invoke; defaults to the real runner.
  * @param mediaRun - Process runner for ffmpeg; defaults to the real one.
  * @returns The `matte` node kind.
- * @throws {CutroomError} `CR-E2001` when the engine, the source stream
+ * @throws {CutwrightError} `CR-E2001` when the engine, the source stream
  *   or its rate cannot be matted, and `CR-E3501` when the finished
  *   alpha frame count does not match the planned range.
  */

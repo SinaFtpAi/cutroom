@@ -1,0 +1,10 @@
+[Unit]
+Description=Restore the Cutwright day slice size at 07:00 (factory.yaml slice.night.to)
+
+[Timer]
+OnCalendar=*-*-* 07:00:00
+Persistent=true
+Unit=cutwright-day.service
+
+[Install]
+WantedBy=timers.target

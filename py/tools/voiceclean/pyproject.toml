@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Noise removal (DeepFilterNet 3) and a voice EQ chain (FFmpeg) for the demo_codes takes"
 requires-python = ">=3.12"
 dependencies = [
-    "cutroom-py",
+    "cutwright-py",
     # The ML stack is a regular dependency because the frozen bridge
     # command (uv run --frozen --project py/tools/<tool>) takes no
     # --extra; imports stay lazy in denoise.py so schema generation
@@ -38,7 +38,7 @@ build-backend = "hatchling.build"
 packages = ["src/voiceclean"]
 
 # CPU wheels (P8.03): the default install pulls no CUDA libraries. CUDA opt-in:
-# `CUTROOM_TORCH=cu126 bash setup.sh` relocks these sources against
+# `CUTWRIGHT_TORCH=cu126 bash setup.sh` relocks these sources against
 # https://download.pytorch.org/whl/cu126. explicit = true keeps every other
 # package on PyPI.
 [[tool.uv.index]]
@@ -47,11 +47,11 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [tool.uv.sources]
-cutroom-py = { workspace = true }
+cutwright-py = { workspace = true }
 torch = { index = "pytorch-cpu" }
 torchaudio = { index = "pytorch-cpu" }
 
-# The workspace root syncs only cutroom-py, so pytest needs the
+# The workspace root syncs only cutwright-py, so pytest needs the
 # sources on sys.path when this tool's tests run from the root
 # project; inside the tool's own frozen project the same files
 # are found through the environment. This replaces the per-tool

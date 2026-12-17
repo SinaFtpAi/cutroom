@@ -5,11 +5,11 @@ import {
   AUDIO_CHAIN_MIN_LUFS,
   AUDIO_CHAIN_MIN_LIMITER,
   AUDIO_CHAIN_MIN_TRUE_PEAK_DB,
-  CutroomError,
+  CutwrightError,
   finding,
-} from '@cutroom/core';
-import type { Frame, Rate } from '@cutroom/core';
-import type { LoudnormMeasurement } from '@cutroom/media';
+} from '@cutwright/core';
+import type { Frame, Rate } from '@cutwright/core';
+import type { LoudnormMeasurement } from '@cutwright/media';
 import { z } from 'zod';
 
 /**
@@ -97,7 +97,7 @@ export type AudioChainDeclaredShotParams = z.infer<typeof AudioChainDeclaredShot
  * on. The defaults match the base preset master (-14 LUFS, -1.5 dBTP,
  * LRA 11); the compiler always emits the preset values. The LUFS and
  * true-peak bounds are the
- * exported `@cutroom/core` constants the compiler validates preset
+ * exported `@cutwright/core` constants the compiler validates preset
  * masters against, imported here so node schema and compiler share
  * one spelling instead of two literals that can drift (task P3.08
  * review round 2, finding 9).
@@ -119,7 +119,7 @@ export const LoudnessParamsSchema = z.strictObject({
  * limiter only ceilings peaks and never pumps the level before loudnorm.
  */
 export const LimiterParamsSchema = z.strictObject({
-  // Bounds imported from `@cutroom/core` for the same single-source
+  // Bounds imported from `@cutwright/core` for the same single-source
   // reason as the loudness bounds above (finding 9).
   limit: z.number().min(AUDIO_CHAIN_MIN_LIMITER).max(AUDIO_CHAIN_MAX_LIMITER).default(0.89),
   attack: z.number().min(0.1).max(80).optional(),
@@ -203,6 +203,6 @@ export function audioChainFailure(
   message: string,
   hint: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding(code, { message, hint, data }));
+): CutwrightError {
+  return new CutwrightError(finding(code, { message, hint, data }));
 }

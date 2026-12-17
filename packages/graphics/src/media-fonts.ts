@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 import { maskHtmlComments } from './manifest.js';
 import {
@@ -144,7 +144,7 @@ export type FontLocalizeRunner = (html: string) => Promise<FontLocalizeOutcome>;
  * @param html - Page source text, possibly with remote fonts.
  * @param runner - `hyperframes-localize-fonts` runner.
  * @returns The page with local fonts only.
- * @throws {CutroomError} `CR-E2001` when the runner fails or throws;
+ * @throws {CutwrightError} `CR-E2001` when the runner fails or throws;
  *   `CR-E1104` when the localised page still fetches a remote font.
  */
 export async function localizeHtmlFonts(html: string, runner: FontLocalizeRunner): Promise<string> {
@@ -156,20 +156,20 @@ export async function localizeHtmlFonts(html: string, runner: FontLocalizeRunner
     outcome = await runner(html);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(PROCESS_FAILED_CODE, {
         message: `hyperframes-localize-fonts could not run: ${detail}`,
-        hint: 'Run cutroom doctor to fix the local setup, then run the command again.',
+        hint: 'Run cutwright doctor to fix the local setup, then run the command again.',
         data: { detail },
       }),
       { cause: error },
     );
   }
   if (outcome.status === 'failed') {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(PROCESS_FAILED_CODE, {
         message: `hyperframes-localize-fonts could not localise the page fonts: ${outcome.detail}`,
-        hint: 'Run cutroom doctor to fix the local setup, then run the command again.',
+        hint: 'Run cutwright doctor to fix the local setup, then run the command again.',
         data: { detail: outcome.detail },
       }),
     );
@@ -177,10 +177,10 @@ export async function localizeHtmlFonts(html: string, runner: FontLocalizeRunner
   const remaining = findRemoteFontReferences(outcome.html);
   const firstRemaining = remaining[0];
   if (firstRemaining !== undefined) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(INVALID_VALUE_CODE, {
         message: `Localised page still fetches a remote font ('${firstRemaining.url}' at line ${String(firstRemaining.line)}).`,
-        hint: 'Localise the font into the workspace assets/fonts folder (cutroom doctor names the pinned font location) so no render fetches from the network.',
+        hint: 'Localise the font into the workspace assets/fonts folder (cutwright doctor names the pinned font location) so no render fetches from the network.',
         location: { line: firstRemaining.line },
         data: { url: firstRemaining.url },
       }),
@@ -231,7 +231,7 @@ function listHtmlFiles(folder: string): string[] {
  * @param stageDir - Absolute stage folder holding `index.html`.
  * @param runner - `hyperframes-localize-fonts` runner.
  * @returns The checked and localised project-relative files.
- * @throws {CutroomError} `CR-E8002` when the stage folder is missing;
+ * @throws {CutwrightError} `CR-E8002` when the stage folder is missing;
  *   `CR-E8004` when a file cannot be read or written; plus every
  *   error {@link localizeHtmlFonts} raises.
  */
@@ -243,7 +243,7 @@ export async function localizeStageFonts(
   try {
     stats = statSync(stageDir);
   } catch {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(PATH_NOT_FOUND_CODE, {
         message: `Stage folder ${stageDir} was not found.`,
         hint: 'Generate the layer page into the stage folder first, then localise its fonts.',
@@ -253,7 +253,7 @@ export async function localizeStageFonts(
     );
   }
   if (!stats.isDirectory()) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(PATH_NOT_FOUND_CODE, {
         message: `Stage path ${stageDir} is not a folder.`,
         hint: 'Point font localization at the stage folder holding the generated index.html.',
@@ -272,7 +272,7 @@ export async function localizeStageFonts(
       text = readFileSync(filePath, 'utf8');
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(FILE_IO_CODE, {
           message: `Staged page ${filePath} could not be read: ${detail}`,
           hint: 'Check that the stage folder is readable, then run the command again.',
@@ -290,7 +290,7 @@ export async function localizeStageFonts(
       writeFileSync(filePath, localized, 'utf8');
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(FILE_IO_CODE, {
           message: `Localised page ${filePath} could not be written: ${detail}`,
           hint: 'Check that the stage folder is writable, then run the command again.',

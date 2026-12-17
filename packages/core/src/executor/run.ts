@@ -2,10 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type { IssueEvent } from '@cutroom/schema';
+import type { IssueEvent } from '@cutwright/schema';
 
 import { ContentStore, normalizeRate } from '../cache.js';
-import { CutroomError, finding } from '../findings.js';
+import { CutwrightError, finding } from '../findings.js';
 import type { Finding } from '../findings.js';
 import {
   outputAssetKey,
@@ -74,7 +74,7 @@ import type { ExecutePlanOptions, RunOutcome } from './types.js';
  * @param options - Run options.
  * @returns The run outcome: finished (exitCode 0) or waiting on a human
  *   gate (exitCode 3).
- * @throws {CutroomError} CR-E4305 for an invalid jobs count, memory
+ * @throws {CutwrightError} CR-E4305 for an invalid jobs count, memory
  *   budget or run id, or an input asset nobody supplied; CR-E4301 when
  *   the edit run lock is held by a live process; CR-E4302 for a corrupt
  *   persisted state; CR-E4303 for a state or lock filesystem failure;
@@ -224,7 +224,7 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
     ) {
       for (const loadedNodeId of Object.keys(loadedState.nodes)) {
         if (!specById.has(loadedNodeId)) {
-          throw new CutroomError(
+          throw new CutwrightError(
             finding(RUNSTATE_CORRUPT_CODE, {
               message: `The run state names node "${loadedNodeId}", which the plan does not contain.`,
               data: { node: loadedNodeId },
@@ -459,7 +459,7 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
     // The first failure lives in a holder object because node tasks
     // (closures) are the ones that set it: a plain let would keep its
     // initial null type in the scheduler's flow analysis.
-    const firstFailureHolder: { value: CutroomError | null } = { value: null };
+    const firstFailureHolder: { value: CutwrightError | null } = { value: null };
     const settledNodeIds = new Set<string>();
 
     /**
@@ -677,7 +677,7 @@ export async function executePlan(plan: Plan, options: ExecutePlanOptions): Prom
             // state for the next run to reload and re-derive from.
           }
         } else {
-          const failure = error instanceof CutroomError ? error : nodeFailedError(nodeId, error);
+          const failure = error instanceof CutwrightError ? error : nodeFailedError(nodeId, error);
           firstFailureHolder.value ??= failure;
           controller.abort(failure);
           try {

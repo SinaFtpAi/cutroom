@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import {
-  CutroomError,
+  CutwrightError,
   EXTENSION_API_VERSION,
   ExtensionRegistry,
   contrastRatio,
@@ -19,7 +19,7 @@ import {
   resolveExtensionSpecifier,
   validateTheme,
 } from '../src/index.js';
-import type { CutroomExtension, Theme } from '../src/index.js';
+import type { CutwrightExtension, Theme } from '../src/index.js';
 
 /**
  * Loader and registry tests for P14.09a: an extension gets only the
@@ -45,7 +45,7 @@ const goodTheme: Theme = {
  * @param name - Extension package name.
  * @returns The extension module shape.
  */
-function themeExtension(name: string): CutroomExtension {
+function themeExtension(name: string): CutwrightExtension {
   return {
     name,
     points: ['theme'],
@@ -71,7 +71,7 @@ describe('extension loader (P14.09a)', () => {
     let seenConfig: unknown;
     let seenEnv: string | undefined;
     let seenVersion = '';
-    const extension: CutroomExtension = {
+    const extension: CutwrightExtension = {
       name: '@x/ctx',
       points: ['theme'],
       register(api) {
@@ -91,7 +91,7 @@ describe('extension loader (P14.09a)', () => {
   });
 
   it('rejects an extension that registers a point it did not declare', async () => {
-    const greedy: CutroomExtension = {
+    const greedy: CutwrightExtension = {
       name: '@x/greedy',
       points: ['theme'],
       register(api) {
@@ -108,7 +108,7 @@ describe('extension loader (P14.09a)', () => {
   });
 
   it('rejects a second registration for one point by one extension', async () => {
-    const twice: CutroomExtension = {
+    const twice: CutwrightExtension = {
       name: '@x/twice',
       points: ['theme'],
       register(api) {
@@ -131,7 +131,7 @@ describe('extension loader (P14.09a)', () => {
     // register-then-throw extension must not leave its staged theme
     // visible: isolation is promised before anything lands.
     const registry = new ExtensionRegistry();
-    const thrower: CutroomExtension = {
+    const thrower: CutwrightExtension = {
       name: '@x/register-then-throw',
       points: ['theme'],
       register(api) {
@@ -149,8 +149,8 @@ describe('extension loader (P14.09a)', () => {
 
   it('closes the api after registration so a retained api cannot register late', async () => {
     const registry = new ExtensionRegistry();
-    let retained: Parameters<CutroomExtension['register']>[0] | undefined;
-    const keeper: CutroomExtension = {
+    let retained: Parameters<CutwrightExtension['register']>[0] | undefined;
+    const keeper: CutwrightExtension = {
       name: '@x/keeper',
       points: ['theme'],
       register(api) {
@@ -166,7 +166,7 @@ describe('extension loader (P14.09a)', () => {
     const lateApi = retained;
     expect(() => {
       lateApi.register('theme', { ...goodTheme, name: 'late' });
-    }).toThrow(CutroomError);
+    }).toThrow(CutwrightError);
     expect(registry.list('theme')).toHaveLength(1);
     expect(registry.get('theme')?.implementation).toEqual(goodTheme);
   });
@@ -180,15 +180,15 @@ describe('extension loader (P14.09a)', () => {
   });
 
   it('rejects undeclared and unknown points in the module shape', async () => {
-    const bad: CutroomExtension = {
+    const bad: CutwrightExtension = {
       name: '@x/bad',
       points: ['database'],
       register() {
         return undefined;
       },
-    } as unknown as CutroomExtension;
+    } as unknown as CutwrightExtension;
     await expect(registerExtension(bad, new ExtensionRegistry())).rejects.toBeInstanceOf(
-      CutroomError,
+      CutwrightError,
     );
   });
 
@@ -220,7 +220,7 @@ describe('extension loader (P14.09a)', () => {
   });
 
   it('loads a real separate package from disk by path', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-ext-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-ext-'));
     const packageDirectory = join(directory, 'my-theme');
     await mkdir(packageDirectory, { recursive: true });
     await writeFile(
@@ -248,7 +248,7 @@ describe('extension loader (P14.09a)', () => {
 
 describe('local path resolution (P14.09a, Node refuses folder imports)', () => {
   it('resolves a folder through its package entry field', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-ext-entry-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-ext-entry-'));
     await writeFile(
       join(directory, 'package.json'),
       JSON.stringify({ name: '@x/entry', exports: { '.': { import: './lib/entry.mjs' } } }),
@@ -260,7 +260,7 @@ describe('local path resolution (P14.09a, Node refuses folder imports)', () => {
   });
 
   it('falls back to index.mjs for a folder with no entry field', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-ext-index-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-ext-index-'));
     await writeFile(join(directory, 'package.json'), JSON.stringify({ name: '@x/index' }));
     await writeFile(join(directory, 'index.mjs'), 'export {};\n');
     expect(await resolveExtensionSpecifier(directory)).toBe(
@@ -270,7 +270,7 @@ describe('local path resolution (P14.09a, Node refuses folder imports)', () => {
 
   it('passes a bare specifier untouched and returns a file URL for a file', async () => {
     expect(await resolveExtensionSpecifier('@x/installed')).toBe('@x/installed');
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-ext-file-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-ext-file-'));
     const file = join(directory, 'single.mjs');
     await writeFile(file, 'export {};\n');
     expect(await resolveExtensionSpecifier(file)).toBe(pathToFileURL(file).href);
@@ -278,9 +278,9 @@ describe('local path resolution (P14.09a, Node refuses folder imports)', () => {
 
   it('rejects a missing path and a folder with no entry file', async () => {
     await expect(
-      resolveExtensionSpecifier(join(tmpdir(), 'cutroom-ext-missing-xyz')),
+      resolveExtensionSpecifier(join(tmpdir(), 'cutwright-ext-missing-xyz')),
     ).rejects.toMatchObject({ finding: { code: 'CR-E9901' } });
-    const empty = await mkdtemp(join(tmpdir(), 'cutroom-ext-empty-'));
+    const empty = await mkdtemp(join(tmpdir(), 'cutwright-ext-empty-'));
     await writeFile(join(empty, 'package.json'), JSON.stringify({ name: '@x/empty' }));
     await expect(resolveExtensionSpecifier(empty)).rejects.toMatchObject({
       finding: { code: 'CR-E9901' },
@@ -330,7 +330,7 @@ describe('theme validation (P14.09c contract helpers)', () => {
 
 describe('block pack listing (P14.09c)', () => {
   it('lists block.yaml manifests below group folders, skipping hidden folders', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'cutroom-blocks-'));
+    const root = await mkdtemp(join(tmpdir(), 'cutwright-blocks-'));
     await mkdir(join(root, 'starter', 'hello-card'), { recursive: true });
     await mkdir(join(root, '.git', 'hidden'), { recursive: true });
     await writeFile(join(root, 'starter', 'hello-card', 'block.yaml'), 'version: 1\n');
@@ -341,11 +341,11 @@ describe('block pack listing (P14.09c)', () => {
   });
 
   it('rejects a block pack root that is not a folder', async () => {
-    const missing = join(tmpdir(), 'cutroom-blocks-missing-xyz');
+    const missing = join(tmpdir(), 'cutwright-blocks-missing-xyz');
     await expect(listBlockPackManifests(missing)).rejects.toMatchObject({
       finding: { code: 'CR-E9901' },
     });
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-blocks-file-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-blocks-file-'));
     const filePath = join(directory, 'a-file.txt');
     await writeFile(filePath, 'not a folder');
     await expect(listBlockPackManifests(filePath)).rejects.toMatchObject({
@@ -369,7 +369,7 @@ describe('module shapes and error wrapping (P14.09a branches)', () => {
     ['unknown point', { extension: { name: '@x/a', points: ['nope'], register: () => undefined } }],
     ['unparseable api version', { apiVersion: 'v1', extension: themeExtension('@x/a') }],
   ])('rejects a module with %s', (_label, moduleValue) => {
-    expect(() => extensionFromModule(moduleValue, '@x/a')).toThrow(CutroomError);
+    expect(() => extensionFromModule(moduleValue, '@x/a')).toThrow(CutwrightError);
   });
 
   it('wraps a load failure with the specifier named', async () => {
@@ -380,8 +380,8 @@ describe('module shapes and error wrapping (P14.09a branches)', () => {
     ).rejects.toMatchObject({ finding: { code: 'CR-E9901', data: { package: '@x/missing' } } });
   });
 
-  it('wraps a plain register throw and passes a CutroomError through', async () => {
-    const plainThrower: CutroomExtension = {
+  it('wraps a plain register throw and passes a CutwrightError through', async () => {
+    const plainThrower: CutwrightExtension = {
       name: '@x/plain',
       points: ['theme'],
       register() {
@@ -391,11 +391,11 @@ describe('module shapes and error wrapping (P14.09a branches)', () => {
     await expect(registerExtension(plainThrower, new ExtensionRegistry())).rejects.toMatchObject({
       finding: { code: 'CR-E9902' },
     });
-    const findingThrower: CutroomExtension = {
+    const findingThrower: CutwrightExtension = {
       name: '@x/finding',
       points: ['theme'],
       register() {
-        throw new CutroomError(finding('CR-E9901', { message: 'mine own message.' }));
+        throw new CutwrightError(finding('CR-E9901', { message: 'mine own message.' }));
       },
     };
     await expect(registerExtension(findingThrower, new ExtensionRegistry())).rejects.toMatchObject({
@@ -405,7 +405,7 @@ describe('module shapes and error wrapping (P14.09a branches)', () => {
 
   it('parses config entries and lists registrations defensively', async () => {
     expect(parseExtensionConfig([{ package: '@x/a' }])).toEqual([{ package: '@x/a' }]);
-    expect(() => parseExtensionConfig({ nope: true })).toThrow(CutroomError);
+    expect(() => parseExtensionConfig({ nope: true })).toThrow(CutwrightError);
     const registry = await registerExtension(themeExtension('@x/theme'), new ExtensionRegistry());
     const listed = registry.list('theme');
     expect(listed).toHaveLength(1);

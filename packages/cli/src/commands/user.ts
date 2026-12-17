@@ -1,29 +1,29 @@
 import { join } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
-import { AuthService, FileAccountStore } from '@cutroom/server';
+import { CutwrightError, finding } from '@cutwright/core';
+import { AuthService, FileAccountStore } from '@cutwright/server';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 
 /** Environment variable carrying a new account password (never printed). */
-export const USER_PASSWORD_ENV = 'CUTROOM_USER_PASSWORD';
+export const USER_PASSWORD_ENV = 'CUTWRIGHT_USER_PASSWORD';
 
 /** Environment variable overriding the dev account file path. */
-export const ACCOUNTS_FILE_ENV = 'CUTROOM_ACCOUNTS_FILE';
+export const ACCOUNTS_FILE_ENV = 'CUTWRIGHT_ACCOUNTS_FILE';
 
 /**
  * Environment variable naming the server state directory. The
- * production units set it to `/srv/cutroom/state`, outside every
+ * production units set it to `/srv/cutwright/state`, outside every
  * release folder, so accounts and sessions survive upgrades and
  * rollbacks never resurrect revoked sessions (fix round).
  */
-export const STATE_DIR_ENV = 'CUTROOM_STATE_DIR';
+export const STATE_DIR_ENV = 'CUTWRIGHT_STATE_DIR';
 
 /**
- * Resolves the account file: `CUTROOM_ACCOUNTS_FILE` when set, else
- * `<CUTROOM_STATE_DIR>/accounts.json` when that env var is set, else
- * `<workspace>/.cutroom/accounts.json` (gitignored with `.cutroom/`).
- * The same resolution serves `cutroom serve` and `cutroom user`, so
+ * Resolves the account file: `CUTWRIGHT_ACCOUNTS_FILE` when set, else
+ * `<CUTWRIGHT_STATE_DIR>/accounts.json` when that env var is set, else
+ * `<workspace>/.cutwright/accounts.json` (gitignored with `.cutwright/`).
+ * The same resolution serves `cutwright serve` and `cutwright user`, so
  * accounts added here can sign in there, and the production units
  * pin the state directory outside the release symlink.
  *
@@ -40,7 +40,7 @@ export function accountsFileFor(context: CommandContext): string {
     return join(stateDir, 'accounts.json');
   }
   const root = context.workspaceDir ?? context.cwd;
-  return join(root, '.cutroom', 'accounts.json');
+  return join(root, '.cutwright', 'accounts.json');
 }
 
 /**
@@ -54,7 +54,7 @@ function userService(context: CommandContext): AuthService {
 }
 
 /**
- * Reads the new password from `CUTROOM_USER_PASSWORD`; a missing or
+ * Reads the new password from `CUTWRIGHT_USER_PASSWORD`; a missing or
  * empty value is a finding, never a prompt, so scripts stay headless
  * and the secret never reaches argv or the terminal.
  *
@@ -83,23 +83,23 @@ function passwordFromEnvironment(
 
 /**
  * Turns a thrown auth error into the command outcome (`CR-E9507`
- * unknown user, `CR-E9508` name taken, from `@cutroom/server`).
+ * unknown user, `CR-E9508` name taken, from `@cutwright/server`).
  *
  * @param error - The thrown value.
  * @param command - Envelope command name.
  * @returns The outcome carrying the finding.
  */
 function outcomeForError(error: unknown, command: string): CommandOutcome {
-  if (error instanceof CutroomError) {
+  if (error instanceof CutwrightError) {
     return { command, findings: [error.finding] };
   }
   throw error;
 }
 
 /**
- * `cutroom user add <name>`: creates one dev account (role viewer,
+ * `cutwright user add <name>`: creates one dev account (role viewer,
  * the safe default until a role flag or factory config exists) with
- * the password from `CUTROOM_USER_PASSWORD`.
+ * the password from `CUTWRIGHT_USER_PASSWORD`.
  *
  * @param name - Sign-in name for the new account.
  * @param context - Run context (environment, workspace).
@@ -115,7 +115,7 @@ export async function userAddCommand(
       findings: [
         finding('CR-E9505', {
           message: 'Invalid request: name is required.',
-          hint: 'Run cutroom user add <name> with the sign-in name as the argument.',
+          hint: 'Run cutwright user add <name> with the sign-in name as the argument.',
         }),
       ],
     };
@@ -151,7 +151,7 @@ export async function userAddCommand(
 }
 
 /**
- * `cutroom user list`: every dev account as a public view (names and
+ * `cutwright user list`: every dev account as a public view (names and
  * roles only, never password hashes).
  *
  * @param context - Run context (environment, workspace).
@@ -171,8 +171,8 @@ export async function userListCommand(context: CommandContext): Promise<CommandO
 }
 
 /**
- * `cutroom user password <name>`: replaces one account's password
- * with `CUTROOM_USER_PASSWORD` and signs its old sessions out.
+ * `cutwright user password <name>`: replaces one account's password
+ * with `CUTWRIGHT_USER_PASSWORD` and signs its old sessions out.
  *
  * @param name - Sign-in name to update.
  * @param context - Run context (environment, workspace).

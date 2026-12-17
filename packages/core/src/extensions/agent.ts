@@ -1,4 +1,4 @@
-import type { Note, StationName } from '@cutroom/schema';
+import type { Note, StationName } from '@cutwright/schema';
 
 import type { Finding } from '../findings.js';
 
@@ -7,9 +7,9 @@ import type { Finding } from '../findings.js';
  * from P12.01) and the `agent` extension point (section 19).
  *
  * The types live here, below every package that needs them, because the
- * package direction lets `@cutroom/extension-api` import only `schema` and
- * `core`: `@cutroom/agents` re-exports them from `src/adapter.ts` and adds
- * its own ladder and budget types, and `@cutroom/extension-api` publishes
+ * package direction lets `@cutwright/extension-api` import only `schema` and
+ * `core`: `@cutwright/agents` re-exports them from `src/adapter.ts` and adds
+ * its own ladder and budget types, and `@cutwright/extension-api` publishes
  * them for out-of-tree adapters. Changing a shape needs a root ruling.
  */
 
@@ -67,7 +67,7 @@ export interface UsageWindow {
  * event of section 16 (id, fingerprint, `source: 'agent'`, edit, run and
  * time) and stores it in `issue_events`.
  *
- * P7.09 owns the full `IssueEvent` zod schema in `@cutroom/schema`; this
+ * P7.09 owns the full `IssueEvent` zod schema in `@cutwright/schema`; this
  * input must stay assignable to that schema's agent-written fields.
  */
 export interface IssueEventInput {
@@ -109,7 +109,7 @@ export interface AgentJobBundle {
 }
 
 /**
- * The MCP server an agent talks to: `cutroom mcp --edit <path> --scope
+ * The MCP server an agent talks to: `cutwright mcp --edit <path> --scope
  * <station>`, which refuses paths outside the edit and writes outside the
  * station's allowed files (P7.04).
  */

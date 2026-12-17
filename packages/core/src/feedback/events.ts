@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
-import { FeedbackEventSchema } from '@cutroom/schema';
+import { FeedbackEventSchema } from '@cutwright/schema';
 import type {
   FeedbackEvent,
   FeedbackEventKind,
   FeedbackEventOutcome,
   FeedbackEventRange,
-} from '@cutroom/schema';
+} from '@cutwright/schema';
 
-import { CutroomError, finding, stripUndefinedValues } from '../findings.js';
+import { CutwrightError, finding, stripUndefinedValues } from '../findings.js';
 
 /**
  * Finding code for a feedback event the factory rejects (task P7.10,
@@ -57,8 +57,8 @@ export interface FeedbackEventInput {
  * @param data - Machine-readable detail for the finding.
  * @returns The error to throw.
  */
-function feedbackArgumentError(message: string, data: Record<string, unknown>): CutroomError {
-  return new CutroomError(finding(FEEDBACK_ARGUMENT_CODE, { message, data }));
+function feedbackArgumentError(message: string, data: Record<string, unknown>): CutwrightError {
+  return new CutwrightError(finding(FEEDBACK_ARGUMENT_CODE, { message, data }));
 }
 
 /**
@@ -71,7 +71,7 @@ function feedbackArgumentError(message: string, data: Record<string, unknown>): 
  * @param input - Event fields the caller knows.
  * @param options - Id and timestamp overrides; tests pass fixed values.
  * @returns The complete validated event.
- * @throws {CutroomError} CR-E4706 when the input does not satisfy the
+ * @throws {CutwrightError} CR-E4706 when the input does not satisfy the
  *   section 11 schema or the note text rule.
  */
 export function makeFeedbackEvent(

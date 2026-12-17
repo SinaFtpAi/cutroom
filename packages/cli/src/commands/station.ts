@@ -1,6 +1,6 @@
-import { finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import { CSRF_HEADER_NAME } from '@cutroom/server';
+import { finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import { CSRF_HEADER_NAME } from '@cutwright/server';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { USER_PASSWORD_ENV } from './user.js';
@@ -15,10 +15,10 @@ import { USER_PASSWORD_ENV } from './user.js';
  * depend on. Revisit when the P10 app replaces most CLI station calls;
  * expires at the P10 app integration task.
  */
-export const SERVER_URL_ENV = 'CUTROOM_SERVER_URL';
+export const SERVER_URL_ENV = 'CUTWRIGHT_SERVER_URL';
 
 /** Environment variable carrying the sign-in name for station commands. */
-export const SERVER_USER_ENV = 'CUTROOM_USER_NAME';
+export const SERVER_USER_ENV = 'CUTWRIGHT_USER_NAME';
 
 /** Arguments of the station commands as `--server` was parsed. */
 export interface StationArgs {
@@ -67,13 +67,13 @@ export function serverFindings(envelope: ServerEnvelope): Finding[] {
     : [
         finding('CR-E9505', {
           message: 'The server refused the request without a reason.',
-          hint: 'Retry with --debug for detail, or check the server is a Cutroom server.',
+          hint: 'Retry with --debug for detail, or check the server is a Cutwright server.',
         }),
       ];
 }
 
 /**
- * Resolves the server base URL from `--server` or `CUTROOM_SERVER_URL`.
+ * Resolves the server base URL from `--server` or `CUTWRIGHT_SERVER_URL`.
  *
  * @param args - Parsed station arguments.
  * @param context - Run context carrying the environment.
@@ -101,15 +101,15 @@ export function missingServerOutcome(command: string): CommandOutcome {
     findings: [
       finding('CR-E9505', {
         message: 'No server given for a station command.',
-        hint: `Pass --server <url> or set ${SERVER_URL_ENV}; start one with cutroom serve --dev.`,
+        hint: `Pass --server <url> or set ${SERVER_URL_ENV}; start one with cutwright serve --dev.`,
       }),
     ],
   };
 }
 
 /**
- * Signs in to the station server with `CUTROOM_USER_NAME` and
- * `CUTROOM_USER_PASSWORD` (never printed), returning the session cookie
+ * Signs in to the station server with `CUTWRIGHT_USER_NAME` and
+ * `CUTWRIGHT_USER_PASSWORD` (never printed), returning the session cookie
  * and CSRF token the mutations need. Each CLI invocation signs in on
  * its own; no cookie file is kept on disk.
  *
@@ -150,7 +150,7 @@ export async function signInToStationServer(
       findings: [
         finding('CR-E9505', {
           message: `Could not reach the server at ${baseUrl}.`,
-          hint: 'Start it with cutroom serve --dev, then run the station command again.',
+          hint: 'Start it with cutwright serve --dev, then run the station command again.',
         }),
       ],
     };
@@ -164,7 +164,7 @@ export async function signInToStationServer(
           ? [
               finding('CR-E9505', {
                 message: `The server at ${baseUrl} did not answer a login.`,
-                hint: 'Check the URL is a Cutroom server (GET /api/health answers ok).',
+                hint: 'Check the URL is a Cutwright server (GET /api/health answers ok).',
               }),
             ]
           : serverFindings(envelope),
@@ -182,7 +182,7 @@ export async function signInToStationServer(
       findings: [
         finding('CR-E9505', {
           message: 'The server login carried no session.',
-          hint: 'Sign in again; if it repeats, restart cutroom serve.',
+          hint: 'Sign in again; if it repeats, restart cutwright serve.',
         }),
       ],
     };
@@ -260,7 +260,7 @@ async function listStations(
       findings: [
         finding('CR-E9505', {
           message: `Could not reach the server at ${baseUrl}.`,
-          hint: 'Start it with cutroom serve --dev, then run the station command again.',
+          hint: 'Start it with cutwright serve --dev, then run the station command again.',
         }),
       ],
     };
@@ -331,7 +331,7 @@ async function stationPrologue(
 }
 
 /**
- * `cutroom station status <edit>`: the stations of one edit on a server,
+ * `cutwright station status <edit>`: the stations of one edit on a server,
  * in line order with their states.
  *
  * @param editId - Edit id to inspect.
@@ -357,7 +357,7 @@ export async function stationStatusCommand(
 }
 
 /**
- * `cutroom station approve <edit> <station>`: approves one awaiting
+ * `cutwright station approve <edit> <station>`: approves one awaiting
  * station on a server; approval starts the next station at once.
  *
  * @param editId - Edit id to work on.
@@ -396,7 +396,7 @@ export async function stationApproveCommand(
           ? [
               finding('CR-E9505', {
                 message: `Could not reach the server at ${ready.baseUrl}.`,
-                hint: 'Start it with cutroom serve --dev, then run the station command again.',
+                hint: 'Start it with cutwright serve --dev, then run the station command again.',
               }),
             ]
           : serverFindings(envelope),
@@ -427,7 +427,7 @@ function parseRangeFlag(raw: string): [number, number] | undefined {
   return Number.isInteger(start) && Number.isInteger(end) && end > start ? [start, end] : undefined;
 }
 
-/** Arguments of `cutroom station note` beyond the positionals. */
+/** Arguments of `cutwright station note` beyond the positionals. */
 export interface StationNoteArgs extends StationArgs {
   /** `--range <a-b>` frame range, when given. */
   range?: string | undefined;
@@ -436,7 +436,7 @@ export interface StationNoteArgs extends StationArgs {
 }
 
 /**
- * `cutroom station note <edit> <station> [--range a-b|--frame n] "<text>"`:
+ * `cutwright station note <edit> <station> [--range a-b|--frame n] "<text>"`:
  * adds one note at a station on a server, scoped by range, frame, or the
  * whole station when neither flag is given.
  *
@@ -510,7 +510,7 @@ export async function stationNoteCommand(
           ? [
               finding('CR-E9505', {
                 message: `Could not reach the server at ${ready.baseUrl}.`,
-                hint: 'Start it with cutroom serve --dev, then run the station command again.',
+                hint: 'Start it with cutwright serve --dev, then run the station command again.',
               }),
             ]
           : serverFindings(envelope),

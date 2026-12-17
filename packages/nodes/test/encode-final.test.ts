@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { CutroomError, cacheKey, compile, resolvePreset, toFrame } from '@cutroom/core';
-import type { MediaProbe } from '@cutroom/media';
-import { probeMedia } from '@cutroom/media';
-// `@cutroom/nodes` carries no direct `@cutroom/schema` dependency, so
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
+import { CutwrightError, cacheKey, compile, resolvePreset, toFrame } from '@cutwright/core';
+import type { MediaProbe } from '@cutwright/media';
+import { probeMedia } from '@cutwright/media';
+// `@cutwright/nodes` carries no direct `@cutwright/schema` dependency, so
 // this cross-package parse pin (finding 2) reaches the schema package
 // by relative source path, test-only, rather than adding a dependency.
 import { EditSchema, PresetSchema, loadYamlWithSchema } from '../../schema/src/index.js';
@@ -98,16 +98,16 @@ function fileAsset(path: string, type: Asset['type']): Asset {
 }
 
 /**
- * Runs a closure expected to throw a `CutroomError` and returns it.
+ * Runs a closure expected to throw a `CutwrightError` and returns it.
  *
  * @param run - Call expected to throw.
  * @returns The thrown error.
  */
-function thrownError(run: () => unknown): CutroomError {
+function thrownError(run: () => unknown): CutwrightError {
   try {
     run();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error;
     }
     throw error;
@@ -186,7 +186,7 @@ function makeContext(
   params: EncodeFinalParams,
   inputs: Record<string, Asset>,
 ): { ctx: NodeContext<EncodeFinalParams>; findings: Finding[]; tmpDir: string } {
-  const root = mkdtempSync(join(tmpdir(), 'cutroom-encode-final-ctx-'));
+  const root = mkdtempSync(join(tmpdir(), 'cutwright-encode-final-ctx-'));
   const tmpDir = join(root, 'tmp');
   const outDir = join(root, 'out');
   mkdirSync(tmpDir, { recursive: true });
@@ -323,7 +323,7 @@ function guardOptions(
 }
 
 beforeAll(() => {
-  scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-encode-final-'));
+  scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-encode-final-'));
   toneVideo = join(scratchDir, 'tone.mp4');
   captionAss = join(scratchDir, 'captions.ass');
   fontsDir = '/usr/share/fonts/truetype/dejavu';
@@ -724,8 +724,8 @@ describe('encodeFinalNode.execute', () => {
       },
     );
     const thrown = await encodeFinalNode.execute(ctx).catch((error: unknown) => error);
-    expect(thrown).toBeInstanceOf(CutroomError);
-    if (thrown instanceof CutroomError) {
+    expect(thrown).toBeInstanceOf(CutwrightError);
+    if (thrown instanceof CutwrightError) {
       expect(thrown.finding.code).toBe('CR-E3003');
       expect(thrown.finding.data).toMatchObject({ reason: 'font-family-missing' });
     }
@@ -748,7 +748,7 @@ describe('encodeFinalNode.execute', () => {
 
   it('encodes chunked through the render engine and reports rebuilt chunks', async () => {
     // Production wiring (task P8.13 fix round): chunked params route
-    // the node through @cutroom/render renderChunked instead of the
+    // the node through @cutwright/render renderChunked instead of the
     // media whole-file delivery encode, and the log line reports the
     // cache outcome a rerun can audit.
     const logs: string[] = [];
@@ -1078,7 +1078,7 @@ describe('compiled story-min params parse with the node schemas', () => {
     };
     const plan = compile(edit, libassResolved, {
       editDir: join(repoRoot, 'examples/story-min'),
-      fontsDir: '/opt/cutroom/assets/fonts',
+      fontsDir: '/opt/cutwright/assets/fonts',
     });
     const encodeFinal = plan.nodes.find((node) => node.id === 'encode-final');
     if (encodeFinal === undefined) {
@@ -1086,6 +1086,6 @@ describe('compiled story-min params parse with the node schemas', () => {
     }
     const parsed = EncodeFinalParamsSchema.parse(encodeFinal.params);
     expect(parsed.captionsEngine).toBe('libass');
-    expect(parsed.fontsDir).toBe('/opt/cutroom/assets/fonts');
+    expect(parsed.fontsDir).toBe('/opt/cutwright/assets/fonts');
   });
 });

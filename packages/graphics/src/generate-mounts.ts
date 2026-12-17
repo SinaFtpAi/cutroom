@@ -1,9 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { relative, resolve, sep } from 'node:path';
 
-import { CutroomError, frameToSeconds, toFrame } from '@cutroom/core';
-import type { Rate } from '@cutroom/core';
-import type { BlockManifest } from '@cutroom/schema';
+import { CutwrightError, frameToSeconds, toFrame } from '@cutwright/core';
+import type { Rate } from '@cutwright/core';
+import type { BlockManifest } from '@cutwright/schema';
 
 import type { ResolvedCueEffect } from './effects.js';
 import { generatorFinding, invalidValueError } from './generate-data.js';
@@ -32,7 +32,7 @@ import type { MediaStoreIndex, ResolvedMediaAsset } from './media.js';
  * @param cueIndex - Cue position for messages.
  * @param source - Block source from discovery.
  * @returns The composition segments, source path, file, id, and text.
- * @throws {CutroomError} `CR-E1104` for an unusable block name or an escaping composition; `CR-E8002` when the composition file is missing.
+ * @throws {CutwrightError} `CR-E1104` for an unusable block name or an escaping composition; `CR-E8002` when the composition file is missing.
  */
 export function compositionOfCue(
   blockName: string,
@@ -82,7 +82,7 @@ export function compositionOfCue(
     );
   }
   if (!existsSync(file)) {
-    throw new CutroomError(
+    throw new CutwrightError(
       generatorFinding(
         PATH_NOT_FOUND_CODE,
         `Composition '${source.manifest.composition}' for block '${blockName}' was not found.`,
@@ -96,7 +96,7 @@ export function compositionOfCue(
     compositionText = readFileSync(file, 'utf8');
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new CutroomError(
+    throw new CutwrightError(
       generatorFinding(
         FILE_IO_CODE,
         `Composition ${file} for block '${blockName}' could not be read: ${detail}`,
@@ -129,7 +129,7 @@ export function compositionOfCue(
  * @param trackKind - Track kind word, such as `graphics` or `effect`.
  * @param subject - What the mount belongs to, for messages.
  * @returns The mount markup with its id injected.
- * @throws {CutroomError} `CR-E0003` when the builder format changed.
+ * @throws {CutwrightError} `CR-E0003` when the builder format changed.
  */
 function mountWithElementId(
   mount: string,
@@ -142,11 +142,11 @@ function mountWithElementId(
     `<div id="${elementId}" data-track-kind="${trackKind}" class="clip"`,
   );
   if (markup === mount) {
-    throw new CutroomError(
+    throw new CutwrightError(
       generatorFinding(
         INTERNAL_ERROR_CODE,
         `${subject} did not accept its layer element id.`,
-        'This is an internal Cutroom error; rerun with --debug and report what you ran.',
+        'This is an internal Cutwright error; rerun with --debug and report what you ran.',
         { elementId },
       ),
     );
@@ -169,7 +169,7 @@ function mountWithElementId(
  * @param manifest - Component manifest declaring the effect variables.
  * @param mediaStore - Store index for media variables, when wired.
  * @returns The mount markup (one line), its fact record, and media assets to stage.
- * @throws {CutroomError} The first media resolution finding.
+ * @throws {CutwrightError} The first media resolution finding.
  */
 export function mountForEffect(
   effect: ResolvedCueEffect,
@@ -181,7 +181,7 @@ export function mountForEffect(
   const resolvedMedia = resolveMediaVariables(manifest, effect.vars, mediaStore, effect.cueIndex);
   const firstFinding = resolvedMedia.findings[0];
   if (firstFinding !== undefined) {
-    throw new CutroomError(firstFinding);
+    throw new CutwrightError(firstFinding);
   }
   const startSeconds = frameToSeconds(toFrame(effect.startFrame), rate);
   const durationSeconds = frameToSeconds(toFrame(effect.endFrame - effect.startFrame), rate);
@@ -232,7 +232,7 @@ export function mountForEffect(
  * @param rate - Timeline rate the seconds convert at.
  * @param mediaStore - Store index for media variables, when wired.
  * @returns The mount markup, its fact record, composition text, and media assets.
- * @throws {CutroomError} The first media resolution finding.
+ * @throws {CutwrightError} The first media resolution finding.
  */
 export function mountForCue(
   cue: NormalizedCue,
@@ -250,7 +250,7 @@ export function mountForCue(
   const resolvedMedia = resolveMediaVariables(source.manifest, cue.vars, mediaStore, cue.cueIndex);
   const firstFinding = resolvedMedia.findings[0];
   if (firstFinding !== undefined) {
-    throw new CutroomError(firstFinding);
+    throw new CutwrightError(firstFinding);
   }
   const startSeconds = frameToSeconds(cue.startFrame, rate);
   const durationSeconds = frameToSeconds(toFrame(cue.endFrame - cue.startFrame), rate);

@@ -1,9 +1,9 @@
 /**
- * Stable name of the `@cutroom/app` package: the factory web app (P10;
+ * Stable name of the `@cutwright/app` package: the factory web app (P10;
  * `plan/architecture.md` section 2, was `preview/` before D-27).
  *
  * The app is a browser bundle that talks to the server API only, so it
- * may import `@cutroom/schema` (API types) and no other Cutroom package;
+ * may import `@cutwright/schema` (API types) and no other Cutwright package;
  * `eslint.config.js` enforces that. Exported so workspace wiring and smoke
  * tests can verify this package loaded.
  *
@@ -14,7 +14,7 @@
  * `src/app/main.tsx` and kept out of this entry so Node-side tests
  * never pull in a browser bundle.
  */
-export const packageName = '@cutroom/app' as const;
+export const packageName = '@cutwright/app' as const;
 
 export {
   APP_LANGUAGES,

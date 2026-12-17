@@ -1,5 +1,5 @@
-import type { AgentAdapterName, AgentJobBundle, AgentRole } from '@cutroom/core';
-import type { Actor, ProjectRole } from '@cutroom/schema';
+import type { AgentAdapterName, AgentJobBundle, AgentRole } from '@cutwright/core';
+import type { Actor, ProjectRole } from '@cutwright/schema';
 import { z } from 'zod';
 
 import type { ActionBackendPort } from './ports.js';

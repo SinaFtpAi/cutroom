@@ -181,7 +181,7 @@ export function createClaudeAdapter(options: ClaudeAdapterOptions = {}): AgentAd
       const prompt = buildAgentPrompt(job);
       const mcpConfig = JSON.stringify({
         mcpServers: {
-          cutroom: { command: job.mcp.command, args: job.mcp.args },
+          cutwright: { command: job.mcp.command, args: job.mcp.args },
         },
       });
       // File tools are scoped to the sandbox (`//` anchors the pattern
@@ -199,7 +199,7 @@ export function createClaudeAdapter(options: ClaudeAdapterOptions = {}): AgentAd
         `Edit(${sandboxPattern})`,
         `Write(${sandboxPattern})`,
         ...READ_ONLY_BASH_RULES,
-        'mcp__cutroom__*',
+        'mcp__cutwright__*',
       ].join(',');
       const disallowedTools = deniedCommandPrefixes(job.sandboxDir)
         .map((command) => `Bash(${command}:*)`)

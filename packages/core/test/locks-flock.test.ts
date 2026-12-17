@@ -18,14 +18,14 @@ import {
  * inode guarded by `flock`, so a lock held on either side blocks the
  * other side. The Python probe here is a one-shot `fcntl.flock`
  * attempt on the same path, which is exactly the syscall
- * `cutroom_py.gpu_lock` uses; the Python-side test in
- * `py/cutroom_py/tests/test_gpu.py` covers the real helper.
+ * `cutwright_py.gpu_lock` uses; the Python-side test in
+ * `py/cutwright_py/tests/test_gpu.py` covers the real helper.
  */
 
 let testDirectory = '';
 
 beforeEach(() => {
-  testDirectory = mkdtempSync(join(tmpdir(), 'cutroom-flock-locks-'));
+  testDirectory = mkdtempSync(join(tmpdir(), 'cutwright-flock-locks-'));
 });
 
 afterEach(() => {
@@ -53,7 +53,7 @@ function pythonTryFlock(lockPath: string): boolean {
 }
 
 describe('GPU lock path configuration (task P14.08)', () => {
-  it('treats an unset or blank CUTROOM_GPU_LOCK_PATH as no override', () => {
+  it('treats an unset or blank CUTWRIGHT_GPU_LOCK_PATH as no override', () => {
     expect(gpuLockPathFromEnv({})).toBeUndefined();
     expect(gpuLockPathFromEnv({ [GPU_LOCK_PATH_ENV_VAR]: '   ' })).toBeUndefined();
     expect(gpuLockPathFromEnv({ [GPU_LOCK_PATH_ENV_VAR]: ' ~/shared/gpu.lock ' })).toBe(

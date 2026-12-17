@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -44,14 +44,14 @@ function generateTone(args: readonly string[], label: string): void {
 /**
  * Runs a call expected to throw and returns the thrown error.
  *
- * @param run - Call expected to throw a `CutroomError`.
+ * @param run - Call expected to throw a `CutwrightError`.
  * @returns The thrown error.
  */
-function thrownError(run: () => unknown): CutroomError {
+function thrownError(run: () => unknown): CutwrightError {
   try {
     run();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error;
     }
     throw error;
@@ -60,7 +60,7 @@ function thrownError(run: () => unknown): CutroomError {
 }
 
 beforeAll(() => {
-  scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-silence-'));
+  scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-silence-'));
   toneWav = join(scratchDir, 'tone.wav');
   generateTone(
     [

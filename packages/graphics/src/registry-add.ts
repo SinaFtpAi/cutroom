@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import { stringifyYamlValue } from '@cutroom/schema';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import { stringifyYamlValue } from '@cutwright/schema';
 
 import { parseBlockName } from './manifest.js';
 import {
@@ -128,7 +128,7 @@ export async function addRegistryBlock(
   let stagingDirectory: string;
   try {
     mkdirSync(registryDirectory, { recursive: true });
-    stagingDirectory = mkdtempSync(join(registryDirectory, '.cutroom-stage-'));
+    stagingDirectory = mkdtempSync(join(registryDirectory, '.cutwright-stage-'));
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     return {
@@ -156,7 +156,7 @@ export async function addRegistryBlock(
     outcome = await adder(registryName, stagingDirectory);
   } catch (error) {
     removeCreatedBlockDir(stagingDirectory);
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { ok: false, findings: [error.finding] };
     }
     const detail = error instanceof Error ? error.message : String(error);
@@ -182,10 +182,10 @@ export async function addRegistryBlock(
                 ? `Adding registry block '${registryName}' timed out: ${outcome.detail}`
                 : `Adding registry block '${registryName}' failed: ${outcome.detail}`,
             hint: memoryExceeded
-              ? 'Split the install into smaller steps or raise the HyperFrames memory cap, then run cutroom blocks add again.'
+              ? 'Split the install into smaller steps or raise the HyperFrames memory cap, then run cutwright blocks add again.'
               : timedOut
-                ? 'Check your network connection, then run cutroom blocks add again.'
-                : 'Check the registry name and your network connection, then run cutroom blocks add again.',
+                ? 'Check your network connection, then run cutwright blocks add again.'
+                : 'Check the registry name and your network connection, then run cutwright blocks add again.',
             location: { file: directory },
             data: { block: `registry/${registryName}`, path: directory },
           },
@@ -274,7 +274,7 @@ export async function addRegistryBlock(
       findings: [
         finding(FILE_IO_CODE, {
           message: `Cannot read installed composition ${join(directory, installed.relativePath)}: ${detail}`,
-          hint: 'Check the installed composition file and its permissions, then run cutroom blocks add again.',
+          hint: 'Check the installed composition file and its permissions, then run cutwright blocks add again.',
           location: { file: join(directory, installed.relativePath) },
           data: {
             block: `registry/${registryName}`,
@@ -298,7 +298,7 @@ export async function addRegistryBlock(
       findings: [
         finding(INVALID_VALUE_CODE, {
           message: `Registry block '${registryName}' already installed a block.yaml in ${directory}.`,
-          hint: 'Install into an empty folder, or complete the installed block.yaml by hand there, then run cutroom blocks add again for a generated manifest.',
+          hint: 'Install into an empty folder, or complete the installed block.yaml by hand there, then run cutwright blocks add again for a generated manifest.',
           location: { file: manifestFile },
           data: { block: `registry/${registryName}`, path: manifestFile },
         }),
@@ -317,7 +317,7 @@ export async function addRegistryBlock(
       findings: [
         finding(FILE_IO_CODE, {
           message: `Cannot write the generated manifest ${manifestFile}: ${detail}`,
-          hint: 'Check the block folder permissions, then run cutroom blocks add again.',
+          hint: 'Check the block folder permissions, then run cutwright blocks add again.',
           location: { file: manifestFile },
           data: { block: `registry/${registryName}`, path: manifestFile },
         }),

@@ -51,7 +51,7 @@ describe('hyperframes parity: documentation', () => {
     for (const capability of suiteCapabilitiesFromLedger()) {
       expect(listed.has(capability), `suite manifest covers ${capability}`).toBe(true);
     }
-    expect(listed.has('`telemetry`, `feedback`, `events` (off in Cutroom)')).toBe(true);
+    expect(listed.has('`telemetry`, `feedback`, `events` (off in Cutwright)')).toBe(true);
     const docs = readFileSync(join(REPO_ROOT, 'docs/parity.md'), 'utf8');
     expect(docs).not.toContain('/home/');
     expect(docs).toContain('HYPERFRAMES_NO_TELEMETRY');

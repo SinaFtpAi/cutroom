@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import {
-  CutroomError,
+  CutwrightError,
   compile,
   explainPlan,
   finding,
@@ -11,8 +11,8 @@ import {
   resolveFontsDir,
   selectTargets,
   summarizePlan,
-} from '@cutroom/core';
-import type { CompileOptions, Finding, Plan } from '@cutroom/core';
+} from '@cutwright/core';
+import type { CompileOptions, Finding, Plan } from '@cutwright/core';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { findWorkspace, loadBlockManifestsForCompile, resolveNamedPreset } from './preset.js';
@@ -70,7 +70,7 @@ export function resolveAssetTarget(plan: Plan, target: string): string {
 }
 
 /**
- * Runs `cutroom plan [path] [--explain] [--target <node>]`: loads the edit
+ * Runs `cutwright plan [path] [--explain] [--target <node>]`: loads the edit
  * (merging any external segments file and the edit's preset `overrides`),
  * compiles it with the spec compiler, and prints the node chain without
  * executing anything. `--explain` adds the planned registry's per-node
@@ -121,7 +121,7 @@ export function planCommand(
   // assets/fonts must refuse here instead of being passed blindly
   // into a silent system-font fallback (task P3.08 review round 2,
   // finding 7). The folder is configuration (task P14.08):
-  // CUTROOM_FONTS_DIR wins over the install checkout's assets/fonts.
+  // CUTWRIGHT_FONTS_DIR wins over the install checkout's assets/fonts.
   const fontsDir = resolveFontsDir(context.repoRoot, context.env);
   if (resolution.resolved.value.captions?.engine === 'libass') {
     const fontsFinding = installFontsFinding(fontsDir);
@@ -162,7 +162,7 @@ export function planCommand(
     }
     compiledPlan = compile(edit, resolution.resolved, compileOptions);
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { command, findings: [error.finding] };
     }
     throw error;
@@ -178,7 +178,7 @@ export function planCommand(
       shownPlan = selection.plan;
       selectedNodes = selection.plan.nodes.map((node) => node.id);
     } catch (error) {
-      if (error instanceof CutroomError) {
+      if (error instanceof CutwrightError) {
         return { command, findings: [error.finding] };
       }
       throw error;

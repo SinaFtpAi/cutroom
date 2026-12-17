@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { z } from 'zod';
@@ -219,7 +219,7 @@ describe('caption DOM helpers', () => {
     } catch (error) {
       caught = error;
     }
-    expect(caught).toBeInstanceOf(CutroomError);
+    expect(caught).toBeInstanceOf(CutwrightError);
   });
 
   it('renders empty text as an empty rtl line', () => {
@@ -270,8 +270,8 @@ describe('caption DOM helpers', () => {
     } catch (error) {
       caught = error;
     }
-    expect(caught).toBeInstanceOf(CutroomError);
-    if (caught instanceof CutroomError) {
+    expect(caught).toBeInstanceOf(CutwrightError);
+    if (caught instanceof CutwrightError) {
       expect(caught.finding.code).toBe('CR-E1001');
       expect(caught.finding.message).toContain('Docker');
     }

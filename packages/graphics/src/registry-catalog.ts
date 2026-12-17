@@ -1,4 +1,4 @@
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 import { hyperframesProcessFinding } from './registry-lint.js';
 import type {
@@ -10,7 +10,7 @@ import type {
 import { INVALID_VALUE_CODE } from './registry-types.js';
 
 /**
- * Searches the HyperFrames registry catalog for `cutroom blocks
+ * Searches the HyperFrames registry catalog for `cutwright blocks
  * search` (task P5.14): the injected runner wraps
  * `hyperframes catalog`, which answers offline from its cached
  * manifest on the local `words` tier. The on-device meaning tier
@@ -34,7 +34,7 @@ export async function searchCatalog(
       findings: [
         finding(INVALID_VALUE_CODE, {
           message: 'Catalog search query is empty.',
-          hint: 'Pass search words in English, for example: cutroom blocks search "lower third".',
+          hint: 'Pass search words in English, for example: cutwright blocks search "lower third".',
           data: { query },
         }),
       ],
@@ -44,7 +44,7 @@ export async function searchCatalog(
   try {
     outcome = await runner(query, { onDevice });
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { ok: false, findings: [error.finding] };
     }
     const detail = error instanceof Error ? error.message : String(error);
@@ -58,7 +58,7 @@ export async function searchCatalog(
           'hyperframes catalog',
           'for the catalog search',
           outcome,
-          'Run cutroom blocks search again; the words tier works offline from the cached catalog manifest, so only the on-device tier needs the network.',
+          'Run cutwright blocks search again; the words tier works offline from the cached catalog manifest, so only the on-device tier needs the network.',
         ),
       ],
     };

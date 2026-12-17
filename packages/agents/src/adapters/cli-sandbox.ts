@@ -17,11 +17,11 @@ import type { CliJobSpec, CliRunner, SandboxFile } from './cli-types.js';
  */
 export function buildAgentPrompt(job: AgentJob): string {
   const lines: string[] = [
-    'You are an agent working on one Cutroom edit station.',
+    'You are an agent working on one Cutwright edit station.',
     `Role: ${job.role}${job.station === undefined ? '' : ` (station: ${job.station})`}.`,
     `Working directory: ${job.sandboxDir}`,
     'That directory is the only place you may write. Change files only there.',
-    `An MCP server named "cutroom" is configured for this job: ${[job.mcp.command, ...job.mcp.args].join(' ')}. Use it for Cutroom actions, and report problems you cannot fix through it.`,
+    `An MCP server named "cutwright" is configured for this job: ${[job.mcp.command, ...job.mcp.args].join(' ')}. Use it for Cutwright actions, and report problems you cannot fix through it.`,
     '',
     'Read first:',
     `- Skill: ${job.bundle.skill}`,

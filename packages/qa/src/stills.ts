@@ -1,9 +1,9 @@
 import { mkdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { CutroomError, finding, frameToSeconds, secondsToFrame, toFrame } from '@cutroom/core';
-import type { Rate } from '@cutroom/core';
-import { isFourKInput, probeMedia, run } from '@cutroom/media';
+import { CutwrightError, finding, frameToSeconds, secondsToFrame, toFrame } from '@cutwright/core';
+import type { Rate } from '@cutwright/core';
+import { isFourKInput, probeMedia, run } from '@cutwright/media';
 
 /**
  * Review stills (task P6.07, feature F-55): plans the frames review asks
@@ -152,9 +152,9 @@ function stillFailure(
   hint: string,
   data: Record<string, unknown>,
   cause?: unknown,
-): CutroomError {
+): CutwrightError {
   const built = finding(code, { message, hint, data });
-  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+  return cause === undefined ? new CutwrightError(built) : new CutwrightError(built, { cause });
 }
 
 /**
@@ -176,7 +176,7 @@ function namedFrame(entry: NamedStillFrame): { frame: number; name?: string } {
  *
  * @param options - Rate, duration, cuts, anchors, interval and custom times.
  * @returns Planned stills sorted by frame, each with all its labels.
- * @throws {CutroomError} CR-E1104 for an invalid duration, rate-derived
+ * @throws {CutwrightError} CR-E1104 for an invalid duration, rate-derived
  *   frame, negative/past-end frame or non-positive interval.
  */
 export function planStills(options: PlanStillsOptions): PlannedStill[] {
@@ -320,7 +320,7 @@ export function buildStillExtractionArgs(options: BuildStillExtractionArgsOption
  * @param frame - Frame being extracted.
  * @param args - FFmpeg arguments.
  * @param options - Cap and signal.
- * @throws {CutroomError} CR-E3002 on process failure; CR-E9101 stays.
+ * @throws {CutwrightError} CR-E3002 on process failure; CR-E9101 stays.
  */
 async function runStillCommand(
   runner: StillCommandRunner,
@@ -333,7 +333,7 @@ async function runStillCommand(
   try {
     await runner('ffmpeg', args, options);
   } catch (error) {
-    if (error instanceof CutroomError && error.finding.code === 'CR-E9101') {
+    if (error instanceof CutwrightError && error.finding.code === 'CR-E9101') {
       throw error;
     }
     const detail = error instanceof Error ? error.message : String(error);
@@ -357,7 +357,7 @@ async function runStillCommand(
  *
  * @param options - Input, output folder, frames, cap, signal and runner.
  * @returns Captured stills sorted by frame.
- * @throws {CutroomError} CR-E3001/CR-E3002 from probing; CR-E1104 for an
+ * @throws {CutwrightError} CR-E3001/CR-E3002 from probing; CR-E1104 for an
  *   out-of-range or non-whole frame; CR-E4303 when the output folder or
  *   file cannot be written; CR-E3002 when FFmpeg fails.
  */
@@ -430,7 +430,7 @@ export async function captureStills(options: CaptureStillsOptions): Promise<Capt
       await rename(tempPath, outputPath);
     } catch (error) {
       await rm(tempPath, { force: true }).catch(() => undefined);
-      if (error instanceof CutroomError) {
+      if (error instanceof CutwrightError) {
         throw error;
       }
       throw stillFailure(

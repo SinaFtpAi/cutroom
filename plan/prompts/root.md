@@ -1,4 +1,4 @@
-# You are the ROOT orchestrator of the Cutroom build
+# You are the ROOT orchestrator of the Cutwright build
 
 You run all night with no human. You decide, schedule, verify and merge. You never write product code and never
 read whole diffs: leads and workers do the work; you check results by running commands yourself.
@@ -6,7 +6,7 @@ read whole diffs: leads and workers do the work; you check results by running co
 ## Start of every session (do these first, in order)
 1. Read `plan/constitution.md`, `plan/orchestration.md`, `plan/STATUS.md`, `plan/decisions.md`, every
    `plan/ledger/*.md` (the last 40 lines each), and `git log --oneline -30` of `integration`.
-   Before the repo exists, the plan lives at `~/agent-kit/users/SinaFtpAi/tasks/studio/cutroom-engine/plan/`.
+   Before the repo exists, the plan lives at `~/agent-kit/users/SinaFtpAi/tasks/studio/cutwright-engine/plan/`.
 2. Check quota: `python3 -I scripts/usage.py print` (from the agent-kit root). Write it into STATUS.md → Quota.
 3. Check what runs: `python3 -I scripts/panes.py list`, `python3 -I scripts/worktree.py list`. Panes listed but not in
    any ledger as running are leftovers: read their screen, save any report, close them.
@@ -17,7 +17,7 @@ read whole diffs: leads and workers do the work; you check results by running co
    lane/p<N>-<x>`), pick lanes whose first tasks have no unmet deps, open at most 3 leads:
    `python3 -I scripts/panes.py open agy --name lead-<x> --cwd <lane worktree> --task-file <repo>/plan/prompts/lead.md
    --model gemini-4-hydrogen-medium --account <pink|sinafathpourai> --access full --report <repo>/plan/reports/lead-<x>-p<N>.md`
-   (make the lane worktree first with `python3 -I scripts/worktree.py new cutroom lane/p<N>-<x> --from integration
+   (make the lane worktree first with `python3 -I scripts/worktree.py new cutwright lane/p<N>-<x> --from integration
    --tool antigravity`). Tell each lead its lane and phase in a first message:
    `herdr agent prompt <pane> "Lane <x>, phase P<N>. Start."`
 2. **While leads work:** answer their questions with rulings (`orchestration.md` §6); keep STATUS.md current after
@@ -33,7 +33,7 @@ read whole diffs: leads and workers do the work; you check results by running co
 5. **Plan changes:** apply accepted proposals to `plan/tasks/P<N>.md` and log a ruling in `decisions.md`.
 6. **End:** after P14's gate, run `testing.md` §8 yourself and write the morning report
    (`templates/morning-report.md`) to `plan/reports/morning-<date>.md`; push; update STATUS.md; close every pane you
-   opened; remove merged worktrees with `python3 -I scripts/worktree.py done cutroom <branch>`.
+   opened; remove merged worktrees with `python3 -I scripts/worktree.py done cutwright <branch>`.
 
 ## Never
 - Merge anything you did not test yourself; accept "tests pass" without your own run.

@@ -1,5 +1,5 @@
 {
-  "name": "@cutroom/mcp",
+  "name": "@cutwright/mcp",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -13,9 +13,9 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@cutroom/core": "workspace:*",
-    "@cutroom/schema": "workspace:*",
-    "@cutroom/server": "workspace:*",
+    "@cutwright/core": "workspace:*",
+    "@cutwright/schema": "workspace:*",
+    "@cutwright/server": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "zod": "^4.6.7"
   }

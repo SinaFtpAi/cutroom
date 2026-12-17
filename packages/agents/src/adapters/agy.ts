@@ -241,7 +241,7 @@ export function createAgyAdapter(options: AgyAdapterOptions = {}): AgentAdapter 
             'command(git status*)',
             'command(git diff*)',
             'command(git log*)',
-            'mcp(cutroom/*)',
+            'mcp(cutwright/*)',
           ],
           deny: deniedCommandPrefixes(job.sandboxDir).map((command) => `command(${command})`),
         },
@@ -249,7 +249,7 @@ export function createAgyAdapter(options: AgyAdapterOptions = {}): AgentAdapter 
       });
       const mcpConfig = JSON.stringify({
         mcpServers: {
-          cutroom: { command: job.mcp.command, args: job.mcp.args },
+          cutwright: { command: job.mcp.command, args: job.mcp.args },
         },
       });
       return executeCliJob(job, signal, LABEL, runner, {

@@ -50,6 +50,7 @@ def test_empty_text_normalizes_to_empty() -> None:
     assert normalize_text("...!!!") == ""
     assert tokens("") == ()
 
+
 def test_comparison_tokens_ignore_zwnj_inside_words() -> None:
     """The comparison form matches a word written with and without ZWNJ."""
     assert comparison_tokens(f"می{ZWNJ}روم") == ("میروم",)
@@ -87,9 +88,7 @@ def test_coverage_with_empty_target_is_zero() -> None:
         ((), 0),
     ],
 )
-def test_repeated_prefix_detection(
-    take_tokens: tuple[str, ...], expected: int
-) -> None:
+def test_repeated_prefix_detection(take_tokens: tuple[str, ...], expected: int) -> None:
     """Immediate repeated runs and completed fragments count as false starts."""
     assert repeated_prefix_length(take_tokens) == expected
 
@@ -104,9 +103,7 @@ def test_silence_bounds_measure_lead_tail_and_clipping() -> None:
 
 def test_silence_bounds_without_words_treat_the_range_as_dead_lead() -> None:
     """A range with no spoken words is one long dead lead."""
-    assert silence_bounds(3.0, 5.5, ()) == SilenceBounds(
-        lead=2.5, tail=0.0, clipped_words=0
-    )
+    assert silence_bounds(3.0, 5.5, ()) == SilenceBounds(lead=2.5, tail=0.0, clipped_words=0)
 
 
 @pytest.mark.parametrize(

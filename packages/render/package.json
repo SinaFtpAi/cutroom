@@ -1,5 +1,5 @@
 {
-  "name": "@cutroom/render",
+  "name": "@cutwright/render",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -13,9 +13,9 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@cutroom/core": "workspace:*",
-    "@cutroom/media": "workspace:*",
-    "@cutroom/schema": "workspace:*",
+    "@cutwright/core": "workspace:*",
+    "@cutwright/media": "workspace:*",
+    "@cutwright/schema": "workspace:*",
     "hyperframes": "0.10.42",
     "zod": "^4.6.7"
   }

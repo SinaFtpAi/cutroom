@@ -780,7 +780,7 @@ export function writeFixtureGlb(filePath: string): void {
   const indexBytes = Buffer.from(new Uint16Array(indices).buffer);
   const binary = Buffer.concat([positionBytes, normalBytes, indexBytes]);
   const json = {
-    asset: { version: '2.0', generator: 'cutroom-series-3d-test-fixture' },
+    asset: { version: '2.0', generator: 'cutwright-series-3d-test-fixture' },
     scene: 0,
     scenes: [{ nodes: [0] }],
     nodes: [{ mesh: 0 }],

@@ -3,9 +3,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
-import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutroom/core';
-import { CutroomError } from '@cutroom/core';
+import type { BridgeResponse, RunBridgeOptions } from '@cutwright/bridge';
+import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutwright/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { VoiceEnhanceParams } from '../src/voice-enhance.js';
@@ -37,7 +37,7 @@ const fakeLocks: Locks = {
 let tempDirectory = '';
 
 beforeEach(() => {
-  tempDirectory = mkdtempSync(join(tmpdir(), 'cutroom-voice-enhance-'));
+  tempDirectory = mkdtempSync(join(tmpdir(), 'cutwright-voice-enhance-'));
 });
 
 afterEach(() => {
@@ -107,21 +107,21 @@ function fakeContext(
 }
 
 /**
- * Runs a promise expected to reject and returns its CutroomError.
+ * Runs a promise expected to reject and returns its CutwrightError.
  *
  * @param promise - Node execution expected to fail.
- * @returns The CutroomError the execution threw.
+ * @returns The CutwrightError the execution threw.
  */
-async function captureCutroomError(promise: Promise<unknown>): Promise<CutroomError> {
+async function captureCutwrightError(promise: Promise<unknown>): Promise<CutwrightError> {
   let caught: unknown = null;
   try {
     await promise;
   } catch (error) {
     caught = error;
   }
-  expect(caught).toBeInstanceOf(CutroomError);
-  if (!(caught instanceof CutroomError)) {
-    throw new Error('Expected the node execution to throw a CutroomError.');
+  expect(caught).toBeInstanceOf(CutwrightError);
+  if (!(caught instanceof CutwrightError)) {
+    throw new Error('Expected the node execution to throw a CutwrightError.');
   }
   return caught;
 }
@@ -207,7 +207,7 @@ describe('voice-enhance node kind', () => {
       });
     };
 
-    const error = await captureCutroomError(createVoiceEnhanceNode(runner).execute(context));
+    const error = await captureCutwrightError(createVoiceEnhanceNode(runner).execute(context));
 
     expect(error.finding.code).toBe('CR-E2001');
     expect(runnerCalls).toBe(0);

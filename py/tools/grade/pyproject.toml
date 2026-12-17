@@ -1,10 +1,10 @@
 [project]
 name = "grade"
 version = "0.1.0"
-description = "Colour grading (Rec.709 look, HLG technical base, Apple Log through AgX) and grade checks for Cutroom"
+description = "Colour grading (Rec.709 look, HLG technical base, Apple Log through AgX) and grade checks for Cutwright"
 requires-python = ">=3.12"
 dependencies = [
-    "cutroom-py",
+    "cutwright-py",
     # The LUT bake is the only numeric work (65^3 grid through the AgX
     # and HLG curves); numpy stays below 2 for the workspace torch ABI
     # (see voiceclean), and no ML stack is needed: grading is pure
@@ -21,18 +21,18 @@ build-backend = "hatchling.build"
 packages = ["src/grade"]
 
 [tool.uv.sources]
-cutroom-py = { workspace = true }
+cutwright-py = { workspace = true }
 
 # ---------------------------------------------------------------- mypy
 [tool.mypy]
 python_version = "3.12"
 strict = true
-# Pointing mypy at the workspace cutroom_py source (relative to this
+# Pointing mypy at the workspace cutwright_py source (relative to this
 # file) lets the strict run analyze its bridge imports directly.
-mypy_path = ["src", "../../cutroom_py/src"]
+mypy_path = ["src", "../../cutwright_py/src"]
 plugins = ["pydantic.mypy"]
 
-# The workspace root syncs only cutroom-py, so pytest needs the
+# The workspace root syncs only cutwright-py, so pytest needs the
 # sources on sys.path when this tool's tests run from the root
 # project; inside the tool's own frozen project the same files
 # are found through the environment. This replaces the per-tool

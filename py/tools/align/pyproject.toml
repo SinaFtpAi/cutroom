@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Forced alignment of known Persian text against audio, for per-word times in the demo_codes reels"
 requires-python = ">=3.12"
 dependencies = [
-  "cutroom-py",
+  "cutwright-py",
   # The unified workspace pins numpy below 2 for the torch 2.11 ABI (see
   # voiceclean), so this must stay compatible with numpy>=1.26.
   "numpy>=1.26,<2",
@@ -31,7 +31,7 @@ align = "align.cli:main"
 dev = ["ruff", "mypy", "pytest", "types-PyYAML"]
 
 # CPU wheels (P8.03): this is the default, so a machine without CUDA pulls no CUDA
-# libraries. CUDA opt-in: `CUTROOM_TORCH=cu126 bash setup.sh`, which relocks these
+# libraries. CUDA opt-in: `CUTWRIGHT_TORCH=cu126 bash setup.sh`, which relocks these
 # sources against https://download.pytorch.org/whl/cu126. explicit = true keeps every
 # other package on PyPI.
 [[tool.uv.index]]
@@ -40,7 +40,7 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [tool.uv.sources]
-cutroom-py = { workspace = true }
+cutwright-py = { workspace = true }
 torch = { index = "pytorch-cpu" }
 torchaudio = { index = "pytorch-cpu" }
 
@@ -90,9 +90,9 @@ docstring-code-format = true
 [tool.mypy]
 python_version = "3.12"
 strict = true
-# Pointing mypy at the workspace cutroom_py source (relative to this
+# Pointing mypy at the workspace cutwright_py source (relative to this
 # file) lets the strict run analyze its bridge imports directly.
-mypy_path = ["src", "../../cutroom_py/src"]
+mypy_path = ["src", "../../cutwright_py/src"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]

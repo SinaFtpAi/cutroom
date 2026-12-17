@@ -1,4 +1,4 @@
-import { CutroomError, type Finding } from '@cutroom/core';
+import { CutwrightError, type Finding } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 
 import type { AgentBudgets } from '../src/index.js';
@@ -16,25 +16,25 @@ const BUDGETS: AgentBudgets = { perEditRuns: 3, perDayRuns: 5 };
  * Runs `action` and returns the finding it threw, so a parse case can pin
  * the exact code, hint and suggestions.
  *
- * @param action - The call expected to throw a CutroomError.
+ * @param action - The call expected to throw a CutwrightError.
  * @returns The thrown finding.
  */
 function findingOf(action: () => unknown): Finding {
   try {
     action();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error.finding;
     }
     throw error;
   }
-  throw new Error('Expected the call to throw a CutroomError.');
+  throw new Error('Expected the call to throw a CutwrightError.');
 }
 
 /**
  * Runs `action` and returns its finding code, for code-only cases.
  *
- * @param action - The call expected to throw a CutroomError.
+ * @param action - The call expected to throw a CutwrightError.
  * @returns The thrown finding code.
  */
 function findingCodeOf(action: () => unknown): string {

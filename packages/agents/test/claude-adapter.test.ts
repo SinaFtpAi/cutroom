@@ -72,8 +72,8 @@ describe('claude adapter (P12.02)', () => {
 
   beforeEach(async () => {
     sandboxDir = await makeCaptionSandbox();
-    homeDir = await mkdtemp(join(tmpdir(), 'cutroom-claude-home-'));
-    stateDir = await mkdtemp(join(tmpdir(), 'cutroom-claude-state-'));
+    homeDir = await mkdtemp(join(tmpdir(), 'cutwright-claude-home-'));
+    stateDir = await mkdtemp(join(tmpdir(), 'cutwright-claude-state-'));
     // The default account forwards an inherited CLAUDE_CONFIG_DIR, so
     // the host session's own value must not leak into these cases.
     vi.stubEnv('CLAUDE_CONFIG_DIR', undefined);
@@ -187,7 +187,7 @@ describe('claude adapter (P12.02)', () => {
         'Bash(git status:*)',
         'Bash(git diff:*)',
         'Bash(git log:*)',
-        'mcp__cutroom__*',
+        'mcp__cutwright__*',
       ].join(','),
       '--disallowedTools',
       [
@@ -206,8 +206,8 @@ describe('claude adapter (P12.02)', () => {
     const mcpConfig = JSON.parse(mcpJson) as {
       mcpServers?: Record<string, { command?: string; args?: string[] }>;
     };
-    expect(mcpConfig.mcpServers?.cutroom?.command).toBe('cutroom');
-    expect(mcpConfig.mcpServers?.cutroom?.args).toEqual([
+    expect(mcpConfig.mcpServers?.cutwright?.command).toBe('cutwright');
+    expect(mcpConfig.mcpServers?.cutwright?.args).toEqual([
       'mcp',
       '--edit',
       sandboxDir,

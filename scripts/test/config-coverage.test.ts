@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 /**
  * Contract tests for D-50 / task P15.03: every key in an example config
  * under `deploy/`, every field in the preset JSON Schema, and the
- * application `CUTROOM_*` variables advertised in `deploy/` must be read
+ * application `CUTWRIGHT_*` variables advertised in `deploy/` must be read
  * by production code. The negative tests prove that a new unread key or
  * variable fails loudly.
  *
@@ -29,19 +29,19 @@ interface YamlParser {
 const DEPLOY_OPERATOR_ENV_VARS: ReadonlySet<string> = new Set([
   // Bundled PostgreSQL role secrets set in compose and consumed by the
   // runbook's psql role-creation SQL, never by application code.
-  'CUTROOM_APP_DB_PASSWORD',
-  'CUTROOM_MIGRATOR_DB_PASSWORD',
+  'CUTWRIGHT_APP_DB_PASSWORD',
+  'CUTWRIGHT_MIGRATOR_DB_PASSWORD',
   // Compose image selector and image-layout/unit paths used by deploy scripts.
-  'CUTROOM_IMAGE',
-  'CUTROOM_RELEASE',
-  'CUTROOM_SYSTEMD_DIR',
+  'CUTWRIGHT_IMAGE',
+  'CUTWRIGHT_RELEASE',
+  'CUTWRIGHT_SYSTEMD_DIR',
   // Slice quota and timer helpers rendered and read by systemd units/scripts.
-  'CUTROOM_SLICE_DAY_CPU_QUOTA',
-  'CUTROOM_SLICE_DAY_MEMORY_MAX',
-  'CUTROOM_SLICE_NIGHT_CPU_QUOTA',
-  'CUTROOM_SLICE_NIGHT_MEMORY_MAX',
-  'CUTROOM_SLICE_DRY_RUN',
-  'CUTROOM_SLICE_ENV',
+  'CUTWRIGHT_SLICE_DAY_CPU_QUOTA',
+  'CUTWRIGHT_SLICE_DAY_MEMORY_MAX',
+  'CUTWRIGHT_SLICE_NIGHT_CPU_QUOTA',
+  'CUTWRIGHT_SLICE_NIGHT_MEMORY_MAX',
+  'CUTWRIGHT_SLICE_DRY_RUN',
+  'CUTWRIGHT_SLICE_ENV',
 ]);
 
 /**
@@ -264,16 +264,16 @@ function findUnconsumedSchemaKeys(
 }
 
 /**
- * Collects `CUTROOM_*` environment variable names from deploy text using
- * a word boundary so shell variables like `ETC_CUTROOM_DIR` and JS
- * properties like `__CUTROOM_RUNTIME__` do not match.
+ * Collects `CUTWRIGHT_*` environment variable names from deploy text using
+ * a word boundary so shell variables like `ETC_CUTWRIGHT_DIR` and JS
+ * properties like `__CUTWRIGHT_RUNTIME__` do not match.
  *
  * @param deployText - Text from files under `deploy/`.
  * @returns Sorted unique variable names.
  */
 function collectDeployEnvVars(deployText: string): string[] {
   const names = new Set<string>();
-  for (const match of deployText.matchAll(/(?<![A-Za-z0-9_])CUTROOM_[A-Z0-9_]+/gu)) {
+  for (const match of deployText.matchAll(/(?<![A-Za-z0-9_])CUTWRIGHT_[A-Z0-9_]+/gu)) {
     names.add(match[0]);
   }
   return [...names].sort();
@@ -335,7 +335,7 @@ describe('configuration key coverage (P15.03 / D-50)', () => {
     expect(findUnconsumedSchemaKeys(schema, sourceTokens)).toEqual([]);
   });
 
-  it('reads every CUTROOM_* variable advertised under deploy/', () => {
+  it('reads every CUTWRIGHT_* variable advertised under deploy/', () => {
     const deployFiles = collectFiles(join(repoRoot, 'deploy'), () => true);
     const deployText = deployFiles.map((filePath) => readFileSync(filePath, 'utf8')).join('\n');
     const pythonSourceText = collectPythonSourceText(repoRoot);
@@ -355,7 +355,7 @@ describe('configuration key coverage (P15.03 / D-50)', () => {
       'unread_fake_schema_field',
     ]);
 
-    const fakeEnv = 'CUTROOM_FAKE_UNREAD_VARIABLE=1\n';
+    const fakeEnv = 'CUTWRIGHT_FAKE_UNREAD_VARIABLE=1\n';
     expect(
       findUnreadDeployEnvVars(
         fakeEnv,
@@ -363,6 +363,6 @@ describe('configuration key coverage (P15.03 / D-50)', () => {
         collectPythonSourceText(repoRoot),
         DEPLOY_OPERATOR_ENV_VARS,
       ),
-    ).toEqual(['CUTROOM_FAKE_UNREAD_VARIABLE']);
+    ).toEqual(['CUTWRIGHT_FAKE_UNREAD_VARIABLE']);
   });
 });

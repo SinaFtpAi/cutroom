@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { PROJECT_ROLES } from '@cutroom/schema';
+import { PROJECT_ROLES } from '@cutwright/schema';
 
 import { CSRF_HEADER_NAME, ROUTES, createServerApp, roleAtLeast } from '../src/index.js';
 import type { RouteDefinition, RouteMinimumRole } from '../src/index.js';

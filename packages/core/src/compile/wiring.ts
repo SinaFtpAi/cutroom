@@ -1,4 +1,4 @@
-import type { Edit } from '@cutroom/schema';
+import type { Edit } from '@cutwright/schema';
 
 import { outputAssetKey, safeFilesystemName } from '../graph.js';
 import type { NodeSpec } from '../graph.js';

@@ -21,7 +21,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
  * Compares the generated files in a repository with what the generator
  * produces right now.
  *
- * @param {string} targetRepoRoot - Cutroom repository root.
+ * @param {string} targetRepoRoot - Cutwright repository root.
  * @returns {Promise<{ok: boolean, stale: string[], missing: string[], unexpected: string[]}>} Drift report.
  */
 export async function checkDrift(targetRepoRoot) {

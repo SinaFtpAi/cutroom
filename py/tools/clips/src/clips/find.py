@@ -1,7 +1,7 @@
 """Select non-overlapping short-form clip candidates from a transcript.
 
 This module ports the candidate selection of Studio's ``shorts.py``
-(task P14.10, feature F-146) to the Cutroom bridge shape: contiguous
+(task P14.10, feature F-146) to the Cutwright bridge shape: contiguous
 sentence windows of an aligned transcript, scored on a five-part
 rubric (hook, standalone sense, density, payoff, clarity), with cut
 edges padded into the gaps around boundary words so an edge never
@@ -293,8 +293,8 @@ def _word_from_row(raw_word: object) -> Word | None:
     # timing is unusable, but dropping the word would silently move
     # the sentence edges around it.
     end = max(_required_float(raw_word, "end", "word"), start)
-    # The Cutroom align tool stamps each word's score as ``confidence``
-    # (see align's ``cutroom_node._word_document``), so that key wins;
+    # The Cutwright align tool stamps each word's score as ``confidence``
+    # (see align's ``cutwright_node._word_document``), so that key wins;
     # the Studio ``score`` key stays as a fallback for older transcripts.
     # Reading only ``score`` would leave every real aligned word unscored,
     # default the sentence mean to 1.0, and silence the alignment gate.

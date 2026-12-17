@@ -2,8 +2,8 @@ import { performance } from 'node:perf_hooks';
 
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
-import { envelope } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { envelope } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 
 import { SESSION_COOKIE_NAME } from '../auth/service.js';
 
@@ -114,7 +114,7 @@ export interface LoginBody {
 
 /**
  * Reads the bearer token of an `Authorization: Bearer <token>` header:
- * the explicit credential `cutroom sync` sends from `CUTROOM_TOKEN`
+ * the explicit credential `cutwright sync` sends from `CUTWRIGHT_TOKEN`
  * (a session token, resolved by the same auth service as the cookie).
  * Non-bearer schemes are not ambient credentials and are ignored here.
  *

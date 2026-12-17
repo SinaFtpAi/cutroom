@@ -2,8 +2,8 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import * as mediaIndex from '../src/index.js';
@@ -32,7 +32,7 @@ import {
 let tempDirectory = '';
 
 beforeEach(() => {
-  tempDirectory = mkdtempSync(join(tmpdir(), 'cutroom-media-spawn-'));
+  tempDirectory = mkdtempSync(join(tmpdir(), 'cutwright-media-spawn-'));
 });
 
 afterEach(() => {
@@ -69,16 +69,16 @@ async function sleep(milliseconds: number): Promise<void> {
  * Awaits a run expected to reject and returns the finding it carried.
  *
  * @param promise - Run promise under test.
- * @returns The finding on the thrown `CutroomError`.
+ * @returns The finding on the thrown `CutwrightError`.
  */
 async function rejectionFinding(promise: Promise<unknown>): Promise<Finding> {
   try {
     await promise;
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error.finding;
     }
-    throw new Error(`expected a CutroomError, got: ${String(error)}`);
+    throw new Error(`expected a CutwrightError, got: ${String(error)}`);
   }
   throw new Error('expected the run to reject, but it resolved');
 }
@@ -148,13 +148,13 @@ describe('run basics', () => {
     const args = nodeScript(
       'envy',
       [
-        "process.stdout.write('env:' + (process.env.CUTROOM_TEST_SECRET ?? 'missing') + '\\n');",
+        "process.stdout.write('env:' + (process.env.CUTWRIGHT_TEST_SECRET ?? 'missing') + '\\n');",
         "process.stdout.write('argv:' + process.argv.join('|') + '\\n');",
       ].join('\n'),
     );
     const result = await run(process.execPath, args, {
       memoryMb: 512,
-      env: { ...process.env, CUTROOM_TEST_SECRET: secret },
+      env: { ...process.env, CUTWRIGHT_TEST_SECRET: secret },
     });
 
     expect(result.stdout).toContain(`env:${secret}`);

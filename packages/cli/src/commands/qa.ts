@@ -1,9 +1,9 @@
 import { existsSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 
-import { CutroomError, FileLocks, finding } from '@cutroom/core';
-import { EXPORT_QA_MEMORY_MB, checkExportQa } from '@cutroom/qa';
-import type { ExportQaResult, ExportQaTarget } from '@cutroom/qa';
+import { CutwrightError, FileLocks, finding } from '@cutwright/core';
+import { EXPORT_QA_MEMORY_MB, checkExportQa } from '@cutwright/qa';
+import type { ExportQaResult, ExportQaTarget } from '@cutwright/qa';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { resolveFinalGeneration } from '../render.js';
@@ -14,7 +14,7 @@ import { resolveNamedPreset } from './preset.js';
 const PATH_NOT_FOUND_CODE = 'CR-E8002';
 
 /**
- * Runs `cutroom qa [path]`: export QA over an edit's published final
+ * Runs `cutwright qa [path]`: export QA over an edit's published final
  * (using the preset's size, rate and loudness target), or over a
  * rendered video file passed directly with the default delivery
  * profile. The machine-wide heavy lock is held for the decode scans
@@ -92,7 +92,7 @@ export async function qaCommand(
         findings: [
           finding(PATH_NOT_FOUND_CODE, {
             message: `No rendered final found at ${videoPath}.`,
-            hint: `Run cutroom run ${editDir} first so a rendered final exists.`,
+            hint: `Run cutwright run ${editDir} first so a rendered final exists.`,
             location: { file: videoPath },
             data: { path: videoPath },
           }),
@@ -109,7 +109,7 @@ export async function qaCommand(
       context.signal ?? new AbortController().signal,
     );
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { command, findings: [error.finding] };
     }
     throw error;
@@ -121,7 +121,7 @@ export async function qaCommand(
     });
     return reportOutcome(result);
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { command, findings: [error.finding] };
     }
     throw error;

@@ -1,10 +1,10 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
-import { run } from '@cutroom/media';
-import { CameraDocumentSchema } from '@cutroom/nodes';
-import type { CameraDocument } from '@cutroom/nodes';
+import { CutwrightError } from '@cutwright/core';
+import { run } from '@cutwright/media';
+import { CameraDocumentSchema } from '@cutwright/nodes';
+import type { CameraDocument } from '@cutwright/nodes';
 import type {
   CheckRect,
   FrameScaleSample,
@@ -13,10 +13,10 @@ import type {
   PageFramingFacts,
   PageHeadTrack,
   PageSnapshot,
-} from '@cutroom/qa';
-import type { Edit } from '@cutroom/schema';
-import { captionLinesToHtml } from '@cutroom/text';
-import type { CaptionLine } from '@cutroom/text';
+} from '@cutwright/qa';
+import type { Edit } from '@cutwright/schema';
+import { captionLinesToHtml } from '@cutwright/text';
+import type { CaptionLine } from '@cutwright/text';
 
 import type { CommandContext } from '../render.js';
 import { readJsonArtifact } from './check-artifacts.js';
@@ -132,7 +132,7 @@ function backgroundTreatmentForLayout(layout: string): string {
 }
 
 /**
- * Builds the framing facts a real `cutroom check` run publishes on its
+ * Builds the framing facts a real `cutwright check` run publishes on its
  * generated layer pages. Camera rows supply per-layout shot scales,
  * frame-0 scale, motion samples and head tracks; edit shots are the
  * fallback when no camera artifact was persisted yet. Background
@@ -242,8 +242,8 @@ export function publishFramingFactsOnPage(pageFile: string, data: ProductionFram
   const script =
     `<script>(function(){var facts=${safeJson(data.pageFacts)};` +
     `var tracks=${safeJson(headMap)};` +
-    `window.__CUTROOM_FRAMING__=facts;` +
-    `window.__CUTROOM_APPLY_FRAMING__=function(frame){` +
+    `window.__CUTWRIGHT_FRAMING__=facts;` +
+    `window.__CUTWRIGHT_APPLY_FRAMING__=function(frame){` +
     `var track=tracks[String(Math.round(frame))];` +
     `if(track){facts.headTrack=track;}else{delete facts.headTrack;}` +
     `};})();</script>`;
@@ -409,7 +409,7 @@ export function captionLinesHtmlFor(
   try {
     return captionLinesToHtml(lines);
   } catch (error) {
-    if (!(error instanceof CutroomError)) {
+    if (!(error instanceof CutwrightError)) {
       throw error;
     }
     return captionLinesToHtml(lines.map((line) => ({ text: line.text })));

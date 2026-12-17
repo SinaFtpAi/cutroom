@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
-import { IssueEventSchema } from '@cutroom/schema';
-import type { IssueEvent, IssueEventSource, IssueReportKind } from '@cutroom/schema';
+import { IssueEventSchema } from '@cutwright/schema';
+import type { IssueEvent, IssueEventSource, IssueReportKind } from '@cutwright/schema';
 
-import { CutroomError, finding, stripUndefinedValues } from '../findings.js';
+import { CutwrightError, finding, stripUndefinedValues } from '../findings.js';
 import type { Finding } from '../findings.js';
 import { fingerprintIssue } from './fingerprint.js';
 import type { IssueFingerprintInput } from './fingerprint.js';
@@ -82,8 +82,8 @@ export interface IssueEventSink {
  * @param data - Machine-readable detail for the finding.
  * @returns The error to throw.
  */
-function issueArgumentError(message: string, data: Record<string, unknown>): CutroomError {
-  return new CutroomError(finding(ISSUES_ARGUMENT_CODE, { message, data }));
+function issueArgumentError(message: string, data: Record<string, unknown>): CutwrightError {
+  return new CutwrightError(finding(ISSUES_ARGUMENT_CODE, { message, data }));
 }
 
 /**
@@ -97,7 +97,7 @@ function issueArgumentError(message: string, data: Record<string, unknown>): Cut
  * @param input - Event fields the caller knows.
  * @param options - Id and timestamp overrides; tests pass fixed values.
  * @returns The complete validated event.
- * @throws {CutroomError} CR-E4703 when the input does not satisfy the
+ * @throws {CutwrightError} CR-E4703 when the input does not satisfy the
  *   section 16 schema (an unknown kind, an empty text, a bad frame).
  */
 export function makeIssueEvent(
@@ -256,7 +256,7 @@ export interface IssueGroup {
 
 /**
  * Builds the boundary schema for one {@link IssueGroup}, for
- * validating `cutroom issues list --json` output (task P7.09 done
+ * validating `cutwright issues list --json` output (task P7.09 done
  * criteria). The core grouping code builds plain values; this schema
  * is the contract consumers check.
  */

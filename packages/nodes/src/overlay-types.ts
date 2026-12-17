@@ -1,5 +1,5 @@
-import { CutroomError, finding } from '@cutroom/core';
-import type { Frame, Rate } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Frame, Rate } from '@cutwright/core';
 import { z } from 'zod';
 
 /**
@@ -122,8 +122,8 @@ export function overlayFailure(
   message: string,
   hint: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding(code, { message, hint, data }));
+): CutwrightError {
+  return new CutwrightError(finding(code, { message, hint, data }));
 }
 
 /**
@@ -198,7 +198,7 @@ export function requireColorToken(color: string, label: string): void {
  * @param croppedWidth - Card width after the crop, in pixels.
  * @param croppedHeight - Card height after the crop, in pixels.
  * @returns The scaled card size in pixels.
- * @throws {CutroomError} CR-E3003 when a given dimension is not positive.
+ * @throws {CutwrightError} CR-E3003 when a given dimension is not positive.
  */
 export function scaledCardSize(
   params: OverlayParams,

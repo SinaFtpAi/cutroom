@@ -16,8 +16,8 @@ import { dirname, join, relative } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { CutroomError } from '@cutroom/core';
-import { stringifyYamlValue } from '@cutroom/schema';
+import { CutwrightError } from '@cutwright/core';
+import { stringifyYamlValue } from '@cutwright/schema';
 
 import {
   EXPORT_IO_CODE,
@@ -50,7 +50,7 @@ afterEach(() => {
  * @param prefix - Prefix for the temporary folder.
  * @returns Its absolute path.
  */
-function tempDir(prefix = 'cutroom-export-'): string {
+function tempDir(prefix = 'cutwright-export-'): string {
   const directory = mkdtempSync(join(tmpdir(), prefix));
   tempDirs.push(directory);
   return directory;
@@ -61,19 +61,19 @@ function tempDir(prefix = 'cutroom-export-'): string {
  *
  * @param promise - Promise under test.
  * @param expectedCode - Expected finding code.
- * @returns The CutroomError.
+ * @returns The CutwrightError.
  */
 async function expectFinding(
   promise: Promise<unknown>,
   expectedCode: string,
-): Promise<CutroomError> {
+): Promise<CutwrightError> {
   try {
     await promise;
   } catch (error) {
-    expect(error).toBeInstanceOf(CutroomError);
-    const cutroomError = error as CutroomError;
-    expect(cutroomError.finding.code).toBe(expectedCode);
-    return cutroomError;
+    expect(error).toBeInstanceOf(CutwrightError);
+    const cutwrightError = error as CutwrightError;
+    expect(cutwrightError.finding.code).toBe(expectedCode);
+    return cutwrightError;
   }
   throw new Error(`expected finding ${expectedCode}`);
 }
@@ -203,7 +203,7 @@ function listFiles(directory: string): string[] {
 const EXPECTED_FILES = [
   'creators/demo/reels/15-launch-reel/edit.yaml',
   'creators/demo2/stories/01-night-story/edit.yaml',
-  'cutroom.workspace.yaml',
+  'cutwright.workspace.yaml',
   'formats/demo/reel/golden.yaml',
   'formats/demo/reel/playbook.md',
   'formats/demo2/story/golden.yaml',
@@ -234,7 +234,7 @@ describe('plain-file export (P9.13)', () => {
       expect(file.endsWith('.yaml') || file.endsWith('.md')).toBe(true);
     }
 
-    const workspaceText = readFileSync(join(out, 'cutroom.workspace.yaml'), 'utf8');
+    const workspaceText = readFileSync(join(out, 'cutwright.workspace.yaml'), 'utf8');
     expect(workspaceText).toContain('name: studio');
     expect(workspaceText).toContain('- demo2');
     expect(workspaceText).toContain('- demo');
@@ -583,7 +583,7 @@ describe('plain-file export (P9.13)', () => {
     await expectFinding(readExportDirectory(empty), EXPORT_IO_CODE);
     const broken = tempDir();
     writeFileSync(
-      join(broken, 'cutroom.workspace.yaml'),
+      join(broken, 'cutwright.workspace.yaml'),
       'version: 1\nname: demo\ncreators: []\npaths: {presets: presets, blocks: blocks}\n',
     );
     mkdirSync(join(broken, 'creators/demo/reels/01-bad'), { recursive: true });
@@ -606,12 +606,12 @@ describe('pull and push (P9.13)', () => {
     const editFile = join(directory, pulled.editFolder, 'edit.yaml');
     expect(readFileSync(editFile, 'utf8')).toContain('title: Launch reel');
     const pullMeta = JSON.parse(
-      readFileSync(join(directory, pulled.editFolder, '.cutroom/pull.json'), 'utf8'),
+      readFileSync(join(directory, pulled.editFolder, '.cutwright/pull.json'), 'utf8'),
     ) as { editId: string; versionId: string };
     expect(pullMeta.editId).toBe(REEL_EDIT_ID);
     expect(pullMeta.versionId).toBe(pulled.versionId);
     expect(existsSync(join(directory, 'presets/demo/reel.yaml'))).toBe(true);
-    expect(existsSync(join(directory, 'cutroom.workspace.yaml'))).toBe(true);
+    expect(existsSync(join(directory, 'cutwright.workspace.yaml'))).toBe(true);
 
     writeFileSync(
       editFile,
@@ -624,7 +624,7 @@ describe('pull and push (P9.13)', () => {
     const latest = await service.latestVersion(REEL_EDIT_ID);
     expect(latest.spec.title).toBe('Launch reel v2');
     const updatedMeta = JSON.parse(
-      readFileSync(join(directory, pulled.editFolder, '.cutroom/pull.json'), 'utf8'),
+      readFileSync(join(directory, pulled.editFolder, '.cutwright/pull.json'), 'utf8'),
     ) as { versionId: string };
     expect(updatedMeta.versionId).toBe(pushed.version.id);
 
@@ -727,7 +727,7 @@ describe('pull and push (P9.13)', () => {
     writeFileSync(join(editDir, 'edit.yaml'), 'version: 1\nkind: not-a-kind\n');
     await expectFinding(pushEdit(service, directory, { actor: 'user:editor-1' }), EXPORT_IO_CODE);
 
-    writeFileSync(join(editDir, '.cutroom/pull.json'), '{"version":1}');
+    writeFileSync(join(editDir, '.cutwright/pull.json'), '{"version":1}');
     await expectFinding(pushEdit(service, directory, { actor: 'user:editor-1' }), PULL_FOLDER_CODE);
 
     // Two pulled edits make a workspace-level push ambiguous.

@@ -32,7 +32,7 @@ export const EXECUTOR_INTERRUPTED_CODE = 'CR-E4306' as const;
  */
 export const EXECUTOR_PARAMS_INVALID_CODE = 'CR-E4307' as const;
 
-/** Run id shape: one safe directory name under `.cutroom/runs/`. */
+/** Run id shape: one safe directory name under `.cutwright/runs/`. */
 export const RUN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /** Delay between memory and decoder semaphore polls while a node waits. */
@@ -79,7 +79,7 @@ export interface ExecutePlanOptions {
   forcedNodeIds?: readonly string[];
   /**
    * Run id naming the persisted run directory
-   * (`<editDir>/.cutroom/runs/<runId>/`). When omitted, a fresh id is
+   * (`<editDir>/.cutwright/runs/<runId>/`). When omitted, a fresh id is
    * generated; resume callers pass the id of the run they continue so its
    * `state.json` is updated in place and its done nodes are reused.
    */

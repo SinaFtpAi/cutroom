@@ -1,9 +1,9 @@
-import type { IssueEventSource, IssueReportKind } from '@cutroom/schema';
+import type { IssueEventSource, IssueReportKind } from '@cutwright/schema';
 
 /**
  * App-side issue shapes (task P13.09; `plan/architecture.md` section 11
  * `issues` and `issue_events`, section 16 events). The app may import
- * only `@cutroom/schema` among Cutroom packages, so the rows the server
+ * only `@cutwright/schema` among Cutwright packages, so the rows the server
  * sends are mirrored here and parsed at the boundary in `./api.js`.
  * Narrow P9 rows carry only id, fingerprint, title, state and count;
  * events, near duplicates and the audit fields are optional and default

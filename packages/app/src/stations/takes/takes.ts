@@ -1,4 +1,4 @@
-import type { NoteInput } from '@cutroom/schema';
+import type { NoteInput } from '@cutwright/schema';
 
 import { parseNoteInput } from '../../station/frame.js';
 import type {

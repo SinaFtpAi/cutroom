@@ -1,8 +1,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { finding } from '@cutroom/core';
-import type { LockHandle, Locks } from '@cutroom/core';
+import { finding } from '@cutwright/core';
+import type { LockHandle, Locks } from '@cutwright/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { COMMANDS, runCli } from '../src/index.js';
@@ -20,7 +20,7 @@ import {
 } from './support.js';
 
 /**
- * Tests for `cutroom gpu submit|status|drain` (task P8.14, features
+ * Tests for `cutwright gpu submit|status|drain` (task P8.14, features
  * F-12/F-13): a sandboxed submit writes one validated allowlisted job
  * request to the workspace queue file, the host drain executes it
  * under the GPU lock through the bridge runner seam and writes the
@@ -32,7 +32,7 @@ import {
 let workspaceDir = '';
 
 beforeEach(() => {
-  workspaceDir = makeTempDir('cutroom-gpu-cli-');
+  workspaceDir = makeTempDir('cutwright-gpu-cli-');
   writeWorkspaceFixture(workspaceDir);
 });
 
@@ -42,7 +42,7 @@ afterEach(() => {
 
 /** Queue file path inside the scratch workspace. */
 function queueFilePath(): string {
-  return join(workspaceDir, '.cutroom', 'gpu-queue.jsonl');
+  return join(workspaceDir, '.cutwright', 'gpu-queue.jsonl');
 }
 
 /**
@@ -92,7 +92,7 @@ class FakeLocks implements Locks {
  * Runs one `gpu` subcommand in `--json` mode and returns its exit
  * code and validated envelope.
  *
- * @param args - Arguments after `cutroom gpu`.
+ * @param args - Arguments after `cutwright gpu`.
  * @returns The exit code and the parsed envelope.
  */
 async function runGpuJson(args: readonly string[]): Promise<{
@@ -104,7 +104,7 @@ async function runGpuJson(args: readonly string[]): Promise<{
   return { exitCode, envelope: parseEnvelopeJson(capture.stdoutText()) };
 }
 
-describe('cutroom gpu command data', () => {
+describe('cutwright gpu command data', () => {
   it('records the gpu submit, status and drain flags', () => {
     const submit = COMMANDS.find((command) => command.name === 'gpu submit');
     const status = COMMANDS.find((command) => command.name === 'gpu status');
@@ -123,7 +123,7 @@ describe('cutroom gpu command data', () => {
   });
 });
 
-describe('cutroom gpu submit and status', () => {
+describe('cutwright gpu submit and status', () => {
   it('writes a validated allowlisted job request that status reads back as pending', async () => {
     const submitted = await runGpuJson([
       'submit',
@@ -194,7 +194,7 @@ describe('cutroom gpu submit and status', () => {
   });
 });
 
-describe('cutroom gpu drain', () => {
+describe('cutwright gpu drain', () => {
   it('executes the queued job under the GPU lock through the bridge seam and records done', async () => {
     const submitted = await runGpuJson([
       'submit',

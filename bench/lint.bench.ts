@@ -17,7 +17,7 @@ import {
  */
 describe('performance budget: lint', () => {
   it('lints a 2-minute reel spec with a median under 1000 ms', async () => {
-    const fixtureDir = makeTempDir('cutroom-bench-lint-');
+    const fixtureDir = makeTempDir('cutwright-bench-lint-');
     try {
       writeTwoMinuteFixture(fixtureDir);
       const runLint = async (): Promise<void> => {

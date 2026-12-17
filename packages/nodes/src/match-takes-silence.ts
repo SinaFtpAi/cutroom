@@ -1,7 +1,7 @@
-import { CutroomError } from '@cutroom/core';
-import { MATCH_INPUT_CODE, matchFinding } from '@cutroom/takes';
-import type { SpeechBurst } from '@cutroom/takes';
-import { probeMedia, run } from '@cutroom/media';
+import { CutwrightError } from '@cutwright/core';
+import { MATCH_INPUT_CODE, matchFinding } from '@cutwright/takes';
+import type { SpeechBurst } from '@cutwright/takes';
+import { probeMedia, run } from '@cutwright/media';
 
 /**
  * Audio-level silence measurement for the `match-takes` node (task
@@ -28,16 +28,16 @@ export const MATCH_TAKES_MEMORY_MB = 512;
  * @param hint - One sentence saying what to do instead.
  * @param data - Machine-readable details attached to the finding.
  * @param cause - Underlying error, when this failure wraps another one.
- * @returns A CutroomError carrying the finding.
+ * @returns A CutwrightError carrying the finding.
  */
 export function matchInputFailure(
   message: string,
   hint: string,
   data: Record<string, unknown>,
   cause?: unknown,
-): CutroomError {
+): CutwrightError {
   const built = matchFinding(MATCH_INPUT_CODE, { message, hint, data });
-  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+  return cause === undefined ? new CutwrightError(built) : new CutwrightError(built, { cause });
 }
 
 /**
@@ -62,7 +62,7 @@ export const DEFAULT_SILENCE_MIN_SECONDS = 0.35;
  * @param silenceDb - Silence threshold in decibels.
  * @param silenceMinSeconds - Minimum silence in seconds that counts.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} `CR-E3701` for a non-finite threshold or a
+ * @throws {CutwrightError} `CR-E3701` for a non-finite threshold or a
  *   non-positive minimum silence.
  */
 export function buildSilenceDetectArgs(
@@ -204,7 +204,7 @@ export type MeasureSpeechBursts = (
  * @param audioPath - Audio file to measure.
  * @param options - Silence threshold, minimum and cancellation signal.
  * @returns The speech bursts of the audio, in time order.
- * @throws {CutroomError} From the media run or probe on failure.
+ * @throws {CutwrightError} From the media run or probe on failure.
  */
 export async function measureSpeechBurstsWithFfmpeg(
   audioPath: string,

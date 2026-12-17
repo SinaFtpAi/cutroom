@@ -3,7 +3,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { RouteDefinition } from '../routes/route-table.js';
 import type { StationService } from '../stations/index.js';
 import type { DirectChange } from '../contracts/stations.js';
-import type { NoteInput } from '@cutroom/schema';
+import type { NoteInput } from '@cutwright/schema';
 import { sendEnvelope } from './http.js';
 import { sendStationError, stationView } from './route-helpers.js';
 

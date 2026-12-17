@@ -18,7 +18,7 @@ import {
  * Real adapter smoke jobs (`@real`, task P12.02): each supported CLI
  * edits one caption in a temp sandbox on the build machine. A smoke job
  * runs only when its model env var is set, for example
- * `CUTROOM_REAL_OPENCODE_MODEL=opencode/<model> pnpm test:real`, so a
+ * `CUTWRIGHT_REAL_OPENCODE_MODEL=opencode/<model> pnpm test:real`, so a
  * bare `@real` run stays green on machines without CLI sign-ins.
  */
 
@@ -29,7 +29,7 @@ import {
  * @returns The model id, or undefined when the smoke job stays skipped.
  */
 function smokeModel(adapterName: string): string | undefined {
-  const model = process.env[`CUTROOM_REAL_${adapterName.toUpperCase()}_MODEL`];
+  const model = process.env[`CUTWRIGHT_REAL_${adapterName.toUpperCase()}_MODEL`];
   return model !== undefined && model.trim() !== '' ? model : undefined;
 }
 

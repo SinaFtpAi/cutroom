@@ -1,6 +1,6 @@
-import { CutroomError, finding } from '@cutroom/core';
-import type { Finding, IssueEventInput } from '@cutroom/core';
-import type { Note, StationName } from '@cutroom/schema';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Finding, IssueEventInput } from '@cutwright/core';
+import type { Note, StationName } from '@cutwright/schema';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -983,7 +983,7 @@ describe('station draft loop (P12.05)', () => {
   });
 
   it('allows a ladder step with no account for a single-account CLI', async () => {
-    // `LadderStep.account` is optional in `@cutroom/agents`; the loop
+    // `LadderStep.account` is optional in `@cutwright/agents`; the loop
     // queues and records an empty account instead of refusing.
     const harness = makeHarness([acceptedAttempt('version-2')]);
     const result = await draftStation(
@@ -1131,8 +1131,8 @@ describe('station draft loop (P12.05)', () => {
       draftInput({ parentVersionId: null, draftVersionId: null }),
       harness.ports,
     ).catch((error: unknown) => error);
-    expect(rejection).toBeInstanceOf(CutroomError);
-    if (rejection instanceof CutroomError) {
+    expect(rejection).toBeInstanceOf(CutwrightError);
+    if (rejection instanceof CutwrightError) {
       expect(rejection.finding.code).toBe('CR-E1103');
     }
   });

@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { Note } from '@cutroom/schema';
+import type { Note } from '@cutwright/schema';
 
 import { Player } from '../src/player/Player.js';
 import * as playerModule from '../src/player/index.js';

@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutroom/core';
-import { CutroomError } from '@cutroom/core';
-import { parseLoudnormMeasurement, probeMedia } from '@cutroom/media';
+import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutwright/core';
+import { CutwrightError } from '@cutwright/core';
+import { parseLoudnormMeasurement, probeMedia } from '@cutwright/media';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -72,7 +72,7 @@ function generateMedia(args: readonly string[], label: string): void {
 }
 
 beforeAll(() => {
-  scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-loudness-'));
+  scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-loudness-'));
   quietVideo = join(scratchDir, 'quiet.mp4');
   generateMedia(
     [
@@ -240,7 +240,7 @@ function fakeContext(
     warn: record('warn'),
     error: record('error'),
   };
-  const root = mkdtempSync(join(tmpdir(), 'cutroom-loudness-case-'));
+  const root = mkdtempSync(join(tmpdir(), 'cutwright-loudness-case-'));
   mkdirSync(join(root, 'tmp'), { recursive: true });
   mkdirSync(join(root, 'out'), { recursive: true });
   const context: NodeContext<LoudnessParams> = {
@@ -262,16 +262,16 @@ function fakeContext(
 }
 
 /**
- * Runs a closure expected to throw a `CutroomError` and returns it.
+ * Runs a closure expected to throw a `CutwrightError` and returns it.
  *
  * @param run - Call expected to throw, or the rejected promise.
  * @returns The thrown error.
  */
-async function thrownError(run: (() => unknown) | Promise<unknown>): Promise<CutroomError> {
+async function thrownError(run: (() => unknown) | Promise<unknown>): Promise<CutwrightError> {
   try {
     await (typeof run === 'function' ? run() : run);
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error;
     }
     throw error;

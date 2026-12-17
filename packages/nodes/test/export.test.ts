@@ -3,10 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { CutroomError, toFrame } from '@cutroom/core';
-import { probeMedia } from '@cutroom/media';
-import type { MediaProbe } from '@cutroom/media';
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
+import { CutwrightError, toFrame } from '@cutwright/core';
+import { probeMedia } from '@cutwright/media';
+import type { MediaProbe } from '@cutwright/media';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { ExportQaParamsSchema, createExportQaNode } from '../src/export-qa.js';
@@ -100,16 +100,16 @@ function fileAsset(path: string, type: Asset['type'], key = `${type}-key`): Asse
 }
 
 /**
- * Runs a closure expected to throw a `CutroomError` and returns it.
+ * Runs a closure expected to throw a `CutwrightError` and returns it.
  *
  * @param run - Call expected to throw.
  * @returns The thrown error.
  */
-function thrownError(run: () => unknown): CutroomError {
+function thrownError(run: () => unknown): CutwrightError {
   try {
     run();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error;
     }
     throw error;
@@ -124,7 +124,7 @@ function thrownError(run: () => unknown): CutroomError {
  * @returns The folder path.
  */
 function scratchDirFor(label: string): string {
-  const dir = mkdtempSync(join(tmpdir(), `cutroom-export-${label}-`));
+  const dir = mkdtempSync(join(tmpdir(), `cutwright-export-${label}-`));
   perTestDirs.push(dir);
   return dir;
 }
@@ -366,7 +366,7 @@ async function exportArgsOptions(
 }
 
 beforeAll(() => {
-  scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-export-'));
+  scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-export-'));
   fixtureVideo = join(scratchDir, 'fixture.mp4');
   generateMedia(
     [
@@ -605,15 +605,15 @@ describe('exports.yaml presets (P6.05)', () => {
       'utf8',
     );
     const thrown = await loadExportPresets(brokenPath).catch((error: unknown) => error);
-    expect(thrown).toBeInstanceOf(CutroomError);
-    if (thrown instanceof CutroomError) {
+    expect(thrown).toBeInstanceOf(CutwrightError);
+    if (thrown instanceof CutwrightError) {
       expect(thrown.finding.code).toMatch(/^CR-E11/);
     }
     const missing = await loadExportPresets(join(dir, 'missing.yaml')).catch(
       (error: unknown) => error,
     );
-    expect(missing).toBeInstanceOf(CutroomError);
-    if (missing instanceof CutroomError) {
+    expect(missing).toBeInstanceOf(CutwrightError);
+    if (missing instanceof CutwrightError) {
       expect(missing.finding.code).toBe('CR-E3003');
     }
   });
@@ -642,8 +642,8 @@ describe('exports.yaml presets (P6.05)', () => {
       readFileSync(DEFAULT_EXPORT_PRESETS_FILE, 'utf8').replace('  reel:', '  "../escape":'),
     );
     const loaded = await loadExportPresets(presetsPath).catch((error: unknown) => error);
-    expect(loaded).toBeInstanceOf(CutroomError);
-    if (loaded instanceof CutroomError) {
+    expect(loaded).toBeInstanceOf(CutwrightError);
+    if (loaded instanceof CutwrightError) {
       expect(loaded.finding.code).toMatch(/^CR-E11/);
     }
     const { ctx, tmpDir } = makeContext(
@@ -651,8 +651,8 @@ describe('exports.yaml presets (P6.05)', () => {
       { video: fileAsset(fixtureVideo, 'video') },
     );
     const executeError = await exportNode.execute(ctx).catch((error: unknown) => error);
-    expect(executeError).toBeInstanceOf(CutroomError);
-    if (executeError instanceof CutroomError) {
+    expect(executeError).toBeInstanceOf(CutwrightError);
+    if (executeError instanceof CutwrightError) {
       expect(executeError.finding.code).toMatch(/^CR-E11/);
     }
     expect(existsSync(join(tmpDir, 'escape'))).toBe(false);
@@ -835,7 +835,7 @@ describe('buildExportArgs and exportCropCommands', () => {
       { num: 30000, den: 1001 },
     );
     expect(ntsc).toBe('0.016683 crop x 2;\n');
-    expect(() => exportCropCommands([], { num: 30, den: 1 })).toThrow(CutroomError);
+    expect(() => exportCropCommands([], { num: 30, den: 1 })).toThrow(CutwrightError);
   });
 
   it('refuses a zero frame count and accepts the windows document contract', async () => {

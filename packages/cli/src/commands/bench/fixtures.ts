@@ -3,9 +3,9 @@ import { mkdir, rename, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { extname, join } from 'node:path';
 
-import type { ResolvedBenchFixture } from '@cutroom/core';
-import { run as runCappedCommand } from '@cutroom/media';
-import type { BenchFixture, BenchFixturesFile } from '@cutroom/schema';
+import type { ResolvedBenchFixture } from '@cutwright/core';
+import { run as runCappedCommand } from '@cutwright/media';
+import type { BenchFixture, BenchFixturesFile } from '@cutwright/schema';
 
 import { loadManifestFixtureFiles, resolveFixturesRoot } from './fixtures-file.js';
 import type { ManifestFixtureFiles } from './fixtures-file.js';
@@ -34,7 +34,7 @@ export interface ResolveFixturesOptions {
   env: Readonly<Record<string, string | undefined>>;
   /** Explicit fixtures root, when the caller named one. */
   fixturesRoot?: string | undefined;
-  /** Bench media cache folder; the Cutroom cache by default. */
+  /** Bench media cache folder; the Cutwright cache by default. */
   cacheDir?: string | undefined;
   /** Cancellation signal forwarded to slicing subprocesses. */
   signal?: AbortSignal | undefined;
@@ -279,7 +279,7 @@ async function resolveOneFixture(
     return {
       ...base,
       unavailableReason:
-        'fixtures root is not known (set CUTROOM_FIXTURES or fixtures_root_default)',
+        'fixtures root is not known (set CUTWRIGHT_FIXTURES or fixtures_root_default)',
     };
   }
   // A manifest fixture names its media by path, or by file name
@@ -354,7 +354,7 @@ export async function resolveBenchFixtures(
   fixturesFile: BenchFixturesFile,
   options: ResolveFixturesOptions,
 ): Promise<ResolvedBenchFixture[]> {
-  const cacheDir = options.cacheDir ?? join(homedir(), '.cache', 'cutroom', 'bench');
+  const cacheDir = options.cacheDir ?? join(homedir(), '.cache', 'cutwright', 'bench');
   const fixturesRoot = await resolveFixturesRoot(repoRoot, options.env, options.fixturesRoot);
   const resolved: ResolvedBenchFixture[] = [];
   for (const fixture of fixturesFile.fixtures) {

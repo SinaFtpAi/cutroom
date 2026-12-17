@@ -1,4 +1,4 @@
-import type { ScriptLine } from '@cutroom/schema';
+import type { ScriptLine } from '@cutwright/schema';
 
 import type { TranscriptWordView } from './types.js';
 

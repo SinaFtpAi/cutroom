@@ -5,9 +5,9 @@ import { fileURLToPath } from 'node:url';
 
 import { spawnSync } from 'node:child_process';
 
-import { CutroomError } from '@cutroom/core';
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { discoverBlocks, lintBlock } from '@cutroom/graphics';
+import { CutwrightError } from '@cutwright/core';
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
+import { discoverBlocks, lintBlock } from '@cutwright/graphics';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -40,7 +40,7 @@ const TINY_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
 beforeAll(() => {
-  sharedScratch = mkdtempSync(join(tmpdir(), 'cutroom-cover-node-'));
+  sharedScratch = mkdtempSync(join(tmpdir(), 'cutwright-cover-node-'));
   clip = join(sharedScratch, 'video.mp4');
   const generated = spawnSync(
     'ffmpeg',
@@ -91,7 +91,7 @@ afterEach(() => {
  * @returns The folder path.
  */
 function makeScratch(label: string): string {
-  const dir = mkdtempSync(join(tmpdir(), `cutroom-cover-${label}-`));
+  const dir = mkdtempSync(join(tmpdir(), `cutwright-cover-${label}-`));
   scratchDirs.push(dir);
   return dir;
 }
@@ -150,27 +150,27 @@ function makeContext(
 }
 
 /**
- * Captures a CutroomError thrown by an async action.
+ * Captures a CutwrightError thrown by an async action.
  *
  * @param action - Call expected to throw.
- * @returns The thrown CutroomError.
+ * @returns The thrown CutwrightError.
  */
-async function expectCutroomError(
+async function expectCutwrightError(
   action: Promise<unknown> | (() => unknown),
-): Promise<CutroomError> {
+): Promise<CutwrightError> {
   try {
     await (typeof action === 'function' ? action() : action);
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error;
     }
     throw error;
   }
-  throw new Error('expected a CutroomError to be thrown');
+  throw new Error('expected a CutwrightError to be thrown');
 }
 
 describe('cover block covers/title', () => {
-  it('is discovered and passes Cutroom block lint', async () => {
+  it('is discovered and passes Cutwright block lint', async () => {
     const discovered = discoverBlocks({ builtinBlocksDir: join(REPO_ROOT, 'blocks') }, {});
     expect(discovered.findings).toEqual([]);
     const cover = discovered.blocks.find((block) => block.name === 'covers/title');
@@ -203,17 +203,17 @@ describe('resolveCoverBlock', () => {
   });
 
   it('refuses non-cover names and missing blocks', async () => {
-    const wrongGroup = await expectCutroomError(() =>
+    const wrongGroup = await expectCutwrightError(() =>
       resolveCoverBlock(DEFAULT_COVER_BLOCKS_DIR, 'starter/quote-card'),
     );
     expect(wrongGroup.finding.code).toBe('CR-E1104');
 
-    const badName = await expectCutroomError(() =>
+    const badName = await expectCutwrightError(() =>
       resolveCoverBlock(DEFAULT_COVER_BLOCKS_DIR, '../escape'),
     );
     expect(badName.finding.code).toBe('CR-E1104');
 
-    const missing = await expectCutroomError(() =>
+    const missing = await expectCutwrightError(() =>
       resolveCoverBlock(DEFAULT_COVER_BLOCKS_DIR, 'covers/missing'),
     );
     expect(missing.finding.code).toBe('CR-E8002');
@@ -227,13 +227,13 @@ describe('resolveCoverBlock', () => {
       join(blockDir, 'block.yaml'),
       'version: 1\nname: covers/broken\ndescription: x\nlayer: [full]\nduration: {min_s: 0.6, default: 1}\nvariables: []\ncomposition: index.html\n',
     );
-    const missingComposition = await expectCutroomError(() =>
+    const missingComposition = await expectCutwrightError(() =>
       resolveCoverBlock(join(dir, 'blocks'), 'covers/broken'),
     );
     expect(missingComposition.finding.code).toBe('CR-E8002');
 
     writeFileSync(join(blockDir, 'block.yaml'), 'version: 1\nname: wrong/name\n');
-    const invalidManifest = await expectCutroomError(() =>
+    const invalidManifest = await expectCutwrightError(() =>
       resolveCoverBlock(join(dir, 'blocks'), 'covers/broken'),
     );
     expect(invalidManifest.finding.code).toBe('CR-E1103');
@@ -261,12 +261,12 @@ describe('resolveCoverVars and injectCoverVars', () => {
 
   it('refuses unknown variables and wrong types with CR-E1104', async () => {
     const block = resolveCoverBlock(DEFAULT_COVER_BLOCKS_DIR, 'covers/title');
-    const unknown = expectCutroomError(() => resolveCoverVars(block.manifest, { nope: 'x' }));
+    const unknown = expectCutwrightError(() => resolveCoverVars(block.manifest, { nope: 'x' }));
     const unknownError = await unknown;
     expect(unknownError.finding.code).toBe('CR-E1104');
     expect(unknownError.finding.message).toContain('Cover variable');
 
-    const wrongType = await expectCutroomError(() =>
+    const wrongType = await expectCutwrightError(() =>
       resolveCoverVars(block.manifest, { accent: 42 }),
     );
     expect(wrongType.finding.code).toBe('CR-E1104');
@@ -303,10 +303,10 @@ describe('resolveCoverVars and injectCoverVars', () => {
       'version: 1\nname: covers/req\ndescription: x\nlayer: [full]\nduration: {min_s: 0.6, default: 1}\nvariables:\n  - {id: title, type: string, description: Title}\n  - {id: color, type: color, default: "#ffffff", description: Color}\ncomposition: index.html\n',
     );
     const block = resolveCoverBlock(join(dir, 'blocks'), 'covers/req');
-    const missing = await expectCutroomError(() => resolveCoverVars(block.manifest, {}));
+    const missing = await expectCutwrightError(() => resolveCoverVars(block.manifest, {}));
     expect(missing.finding.code).toBe('CR-E1104');
 
-    const nonPrimitive = await expectCutroomError(() =>
+    const nonPrimitive = await expectCutwrightError(() =>
       resolveCoverVars(block.manifest, { title: 'ok', extra: 1 }),
     );
     expect(nonPrimitive.finding.code).toBe('CR-E1104');
@@ -318,9 +318,9 @@ describe('resolveCoverVars and injectCoverVars', () => {
       title_line1: '</script><b>',
       background: 'background.png',
     });
-    expect(injected).toContain('window.__CUTROOM__ = { vars:');
+    expect(injected).toContain('window.__CUTWRIGHT__ = { vars:');
     expect(injected).toContain('\\u003c/script>');
-    expect(injected.indexOf('window.__CUTROOM__')).toBeLessThan(injected.indexOf('</head>'));
+    expect(injected.indexOf('window.__CUTWRIGHT__')).toBeLessThan(injected.indexOf('</head>'));
 
     const noHead = injectCoverVars('<html><body>x</body></html>', { background: 'background.png' });
     expect(noHead.startsWith('<script>')).toBe(true);
@@ -423,7 +423,7 @@ describe('cover node execution', () => {
     expect(existsSync(result.cover.path)).toBe(true);
     const projectDir = requests[0]?.projectDir ?? '';
     const staged = readFileSync(join(projectDir, 'index.html'), 'utf8');
-    expect(staged).toContain('window.__CUTROOM__ = { vars:');
+    expect(staged).toContain('window.__CUTWRIGHT__ = { vars:');
     expect(staged).toContain('"title":"Alt title"');
     expect(staged).toContain('"background":"background.png"');
     expect(existsSync(join(projectDir, 'background.png'))).toBe(true);
@@ -444,7 +444,7 @@ describe('cover node execution', () => {
   it('refuses a missing video input with CR-E2001', async () => {
     const node = createCoverNode(() => Promise.resolve(''));
     const { ctx } = makeContext({ frame: 0 }, {});
-    const error = await expectCutroomError(node.execute(ctx));
+    const error = await expectCutwrightError(node.execute(ctx));
     expect(error.finding.code).toBe('CR-E2001');
   });
 
@@ -455,28 +455,28 @@ describe('cover node execution', () => {
       return Promise.resolve(outputPath);
     });
     const { ctx: notPngCtx } = makeContext({ frame: 0 }, { video: videoAsset() });
-    const badPng = await expectCutroomError(notPng.execute(notPngCtx));
+    const badPng = await expectCutwrightError(notPng.execute(notPngCtx));
     expect(badPng.finding.code).toBe('CR-E4303');
 
     const failing = createCoverNode(() => Promise.reject(new Error('browser crashed')));
     const { ctx: failingCtx } = makeContext({ frame: 0 }, { video: videoAsset() });
-    const failed = await expectCutroomError(failing.execute(failingCtx));
+    const failed = await expectCutwrightError(failing.execute(failingCtx));
     expect(failed.finding.code).toBe('CR-E2001');
 
     const oom = createCoverNode(() =>
       Promise.reject(
-        new CutroomError({ code: 'CR-E9101', severity: 'error', message: 'oom', hint: 'raise' }),
+        new CutwrightError({ code: 'CR-E9101', severity: 'error', message: 'oom', hint: 'raise' }),
       ),
     );
     const { ctx: oomCtx } = makeContext({ frame: 0 }, { video: videoAsset() });
-    const kept = await expectCutroomError(oom.execute(oomCtx));
+    const kept = await expectCutwrightError(oom.execute(oomCtx));
     expect(kept.finding.code).toBe('CR-E9101');
   });
 
   it('propagates frame errors from still extraction', async () => {
     const node = createCoverNode(() => Promise.resolve(''));
     const { ctx } = makeContext({ frame: 99 }, { video: videoAsset() });
-    const error = await expectCutroomError(node.execute(ctx));
+    const error = await expectCutwrightError(node.execute(ctx));
     expect(error.finding.code).toBe('CR-E1104');
   });
 });

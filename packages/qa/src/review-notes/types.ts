@@ -1,7 +1,7 @@
 /**
  * Shared constants, finding codes and document types for review notes.
  */
-import type { Rate } from '@cutroom/core';
+import type { Rate } from '@cutwright/core';
 
 export const REVIEW_NOTES_FILENAME = 'review_notes.json';
 

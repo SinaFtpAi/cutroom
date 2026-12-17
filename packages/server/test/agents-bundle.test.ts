@@ -3,10 +3,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CutroomError } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import { STATION_NAMES } from '@cutroom/schema';
-import type { Note, StationName } from '@cutroom/schema';
+import { CutwrightError } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import { STATION_NAMES } from '@cutwright/schema';
+import type { Note, StationName } from '@cutwright/schema';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -73,7 +73,7 @@ function sampleNote(overrides: Partial<Note> = {}): Note {
 }
 
 /**
- * Runs one call and returns the finding code of the CutroomError it
+ * Runs one call and returns the finding code of the CutwrightError it
  * threw, so rejection tests can pin the exact code.
  *
  * @param run - Call expected to throw.
@@ -83,7 +83,7 @@ function thrownFindingCode(run: () => unknown): string {
   try {
     run();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error.finding.code;
     }
     throw error;
@@ -378,8 +378,8 @@ describe('station bundle (P12.03)', () => {
   });
 
   it('refuses a skill symlink that points outside the skills folder', async () => {
-    const skillsRoot = await mkdtemp(join(tmpdir(), 'cutroom-bundle-skills-'));
-    const outsideFile = join(tmpdir(), `cutroom-bundle-outside-${String(process.pid)}.md`);
+    const skillsRoot = await mkdtemp(join(tmpdir(), 'cutwright-bundle-skills-'));
+    const outsideFile = join(tmpdir(), `cutwright-bundle-outside-${String(process.pid)}.md`);
     try {
       await writeFile(outsideFile, 'OUTSIDE-SECRET-SKILL\n', 'utf8');
       await symlink(outsideFile, join(skillsRoot, 'look.md'));

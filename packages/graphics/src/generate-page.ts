@@ -2,8 +2,8 @@ import { copyFileSync, cpSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CutroomError, finding, frameToSeconds, toFrame } from '@cutroom/core';
-import type { BlockManifest, Cue } from '@cutroom/schema';
+import { CutwrightError, finding, frameToSeconds, toFrame } from '@cutwright/core';
+import type { BlockManifest, Cue } from '@cutwright/schema';
 
 import { CUE_UNKNOWN_BLOCK_CODE } from './cues.js';
 import { resolveCueEffects } from './effects.js';
@@ -46,7 +46,7 @@ import type { BlockSoundPlacement, ResolvedMediaAsset } from './media.js';
  * this package's sources).
  *
  * @returns The template text.
- * @throws {CutroomError} `CR-E8004` when the template cannot be read.
+ * @throws {CutwrightError} `CR-E8004` when the template cannot be read.
  */
 function defaultTemplateText(): string {
   const templateFile = fileURLToPath(new URL('../templates/layer.html', import.meta.url));
@@ -54,11 +54,11 @@ function defaultTemplateText(): string {
     return readFileSync(templateFile, 'utf8');
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new CutroomError(
+    throw new CutwrightError(
       generatorFinding(
         FILE_IO_CODE,
         `Layer page template ${templateFile} could not be read: ${detail}`,
-        'Check that the Cutroom checkout is complete, then run the command again.',
+        'Check that the Cutwright checkout is complete, then run the command again.',
         { path: templateFile },
       ),
       { cause: error },
@@ -77,7 +77,7 @@ function defaultTemplateText(): string {
  * @param compositionText - Composition source text to scan.
  * @param blockName - Block the text belongs to, for the message.
  * @param compositionFile - Composition path the finding points at.
- * @throws {CutroomError} `CR-E1104` naming the first remote reference.
+ * @throws {CutwrightError} `CR-E1104` naming the first remote reference.
  */
 function refuseRemoteFonts(
   compositionText: string,
@@ -88,7 +88,7 @@ function refuseRemoteFonts(
   if (firstReference === undefined) {
     return;
   }
-  throw new CutroomError(
+  throw new CutwrightError(
     finding(INVALID_VALUE_CODE, {
       message: `Composition '${compositionFile}' of block '${blockName}' fetches a remote font ('${firstReference.url}' at line ${String(firstReference.line)}), which makes generation depend on the network.`,
       hint: `Copy the font into the workspace fonts folder and reference it by a relative path, or localise the composition fonts before generating block '${blockName}'.`,
@@ -107,7 +107,7 @@ function refuseRemoteFonts(
  *
  * @param options - Page options (geometry and cues validated here).
  * @returns The page text and the mount facts in page order.
- * @throws {CutroomError} `CR-E6110` when a cue's block has no source; `CR-E1104` for invalid geometry, cues, or compositions; `CR-E8002` for a missing composition.
+ * @throws {CutwrightError} `CR-E6110` when a cue's block has no source; `CR-E1104` for invalid geometry, cues, or compositions; `CR-E8002` for a missing composition.
  */
 function buildLayerPageWithFacts(options: BuildLayerPageOptions): {
   page: string;
@@ -130,11 +130,11 @@ function buildLayerPageWithFacts(options: BuildLayerPageOptions): {
   cues.forEach((cue) => {
     const source = options.blocks.get(cue.block);
     if (source === undefined) {
-      throw new CutroomError(
+      throw new CutwrightError(
         generatorFinding(
           CUE_UNKNOWN_BLOCK_CODE,
           `Cue ${String(cue.cueIndex)} on layer '${options.layer}' names unknown block '${cue.block}'.`,
-          `Add block '${cue.block}' to a blocks folder the generator scans (cutroom blocks list names every block it finds), or fix the cue block name.`,
+          `Add block '${cue.block}' to a blocks folder the generator scans (cutwright blocks list names every block it finds), or fix the cue block name.`,
           { block: cue.block, cueIndex: cue.cueIndex, layer: options.layer },
         ),
       );
@@ -161,7 +161,7 @@ function buildLayerPageWithFacts(options: BuildLayerPageOptions): {
     });
     const firstSoundFinding = soundFindings[0];
     if (firstSoundFinding !== undefined) {
-      throw new CutroomError(firstSoundFinding);
+      throw new CutwrightError(firstSoundFinding);
     }
     refuseRemoteFonts(mount.compositionText, cue.block, cueCompositionFile);
     if (!audioByBlock.has(cue.block)) {
@@ -201,16 +201,16 @@ function buildLayerPageWithFacts(options: BuildLayerPageOptions): {
       });
       const firstFinding = resolvedEffects.findings[0];
       if (firstFinding !== undefined) {
-        throw new CutroomError(firstFinding);
+        throw new CutwrightError(firstFinding);
       }
       for (const effect of resolvedEffects.effects) {
         const effectManifest = manifestsByName.get(effect.blockName);
         if (effectManifest === undefined) {
-          throw new CutroomError(
+          throw new CutwrightError(
             generatorFinding(
               CUE_UNKNOWN_BLOCK_CODE,
               `Cue ${String(cue.cueIndex)} effect '${effect.component}' names unknown component block '${effect.blockName}'.`,
-              `Add block '${effect.blockName}' to a blocks folder the generator scans (cutroom blocks list names every block it finds).`,
+              `Add block '${effect.blockName}' to a blocks folder the generator scans (cutwright blocks list names every block it finds).`,
               { block: effect.blockName, component: effect.component, cueIndex: cue.cueIndex },
             ),
           );
@@ -255,7 +255,7 @@ function buildLayerPageWithFacts(options: BuildLayerPageOptions): {
   );
   const firstSoundFinding = placedSounds.findings[0];
   if (firstSoundFinding !== undefined) {
-    throw new CutroomError(firstSoundFinding);
+    throw new CutwrightError(firstSoundFinding);
   }
   const template = options.templateText ?? defaultTemplateText();
   const durationSeconds = frameToSeconds(toFrame(options.totalFrames), options.rate);
@@ -270,11 +270,11 @@ function buildLayerPageWithFacts(options: BuildLayerPageOptions): {
   let page = template;
   for (const [token, value] of replacements) {
     if (!page.includes(token)) {
-      throw new CutroomError(
+      throw new CutwrightError(
         generatorFinding(
           INTERNAL_ERROR_CODE,
           `Layer page template is missing its ${token} token.`,
-          'This is an internal Cutroom error; rerun with --debug and report what you ran.',
+          'This is an internal Cutwright error; rerun with --debug and report what you ran.',
           { token },
         ),
       );
@@ -295,7 +295,7 @@ function buildLayerPageWithFacts(options: BuildLayerPageOptions): {
  *
  * @param options - Page options.
  * @returns The page HTML text, ending with a newline.
- * @throws {CutroomError} See {@link buildLayerPageWithFacts}.
+ * @throws {CutwrightError} See {@link buildLayerPageWithFacts}.
  */
 export function buildLayerPage(options: BuildLayerPageOptions): string {
   return buildLayerPageWithFacts(options).page;
@@ -308,7 +308,7 @@ export function buildLayerPage(options: BuildLayerPageOptions): string {
  *
  * @param options - Generation options carrying the runtime choice.
  * @returns The runtime bundle text.
- * @throws {CutroomError} `CR-E8004` naming the build command when the bundle cannot be read.
+ * @throws {CutwrightError} `CR-E8004` naming the build command when the bundle cannot be read.
  */
 function runtimeTextOf(options: GenerateLayerOptions): string {
   if (options.runtimeText !== undefined) {
@@ -319,11 +319,11 @@ function runtimeTextOf(options: GenerateLayerOptions): string {
     return readFileSync(runtimeFile, 'utf8');
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new CutroomError(
+    throw new CutwrightError(
       generatorFinding(
         FILE_IO_CODE,
-        `Cutroom runtime bundle ${runtimeFile} could not be read: ${detail}`,
-        'Run pnpm --filter @cutroom/graphics run build:runtime in the Cutroom checkout, then run the command again.',
+        `Cutwright runtime bundle ${runtimeFile} could not be read: ${detail}`,
+        'Run pnpm --filter @cutwright/graphics run build:runtime in the Cutwright checkout, then run the command again.',
         { path: runtimeFile },
       ),
       { cause: error },
@@ -342,7 +342,7 @@ function runtimeTextOf(options: GenerateLayerOptions): string {
  *
  * @param options - Page options plus stage folder and copy choices.
  * @returns The staged files, embedded fonts, mount facts, and data.
- * @throws {CutroomError} See {@link buildLayerPage}; `CR-E8004` when the runtime bundle or a staged copy cannot be read or written.
+ * @throws {CutwrightError} See {@link buildLayerPage}; `CR-E8004` when the runtime bundle or a staged copy cannot be read or written.
  */
 export function generateLayerPage(options: GenerateLayerOptions): GeneratedLayer {
   const fonts =
@@ -362,7 +362,7 @@ export function generateLayerPage(options: GenerateLayerOptions): GeneratedLayer
     mkdirSync(stageDir, { recursive: true });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new CutroomError(
+    throw new CutwrightError(
       generatorFinding(
         FILE_IO_CODE,
         `Stage folder ${stageDir} could not be created: ${detail}`,
@@ -397,7 +397,7 @@ export function generateLayerPage(options: GenerateLayerOptions): GeneratedLayer
         cpSync(source.directory, destination, { recursive: true });
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
-        throw new CutroomError(
+        throw new CutwrightError(
           generatorFinding(
             FILE_IO_CODE,
             `Block '${blockName}' could not be copied into ${destination}: ${detail}`,
@@ -414,7 +414,7 @@ export function generateLayerPage(options: GenerateLayerOptions): GeneratedLayer
   // honestly, so generation refuses instead of shipping a dead path.
   if (mediaAssets.length > 0) {
     if (options.mediaRoot === undefined) {
-      throw new CutroomError(
+      throw new CutwrightError(
         generatorFinding(
           PATH_NOT_FOUND_CODE,
           `Cue media assets (${mediaAssets.map((asset) => asset.assetPath).join(', ')}) have no media store root to stage from.`,
@@ -433,7 +433,7 @@ export function generateLayerPage(options: GenerateLayerOptions): GeneratedLayer
         copyFileSync(join(options.fontsDir, font.fileName), destination);
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
-        throw new CutroomError(
+        throw new CutwrightError(
           generatorFinding(
             FILE_IO_CODE,
             `Font ${font.fileName} could not be copied into ${destination}: ${detail}`,
@@ -454,7 +454,7 @@ export function generateLayerPage(options: GenerateLayerOptions): GeneratedLayer
     writeStagedFile(pageFile, page);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new CutroomError(
+    throw new CutwrightError(
       generatorFinding(
         FILE_IO_CODE,
         `Layer page for '${options.layer}' could not be written into ${stageDir}: ${detail}`,

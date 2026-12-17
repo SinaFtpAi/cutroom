@@ -2,10 +2,10 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-import { CUTROOM_BIN, DEMO_PATHS, readText } from './setup.mjs';
+import { CUTWRIGHT_BIN, DEMO_PATHS, readText } from './setup.mjs';
 
 /**
- * Result graders for the twelve Cutroom skill eval tasks (P14.11).
+ * Result graders for the twelve Cutwright skill eval tasks (P14.11).
  *
  * A grader inspects the workspace result and returns a list of named
  * checks. It never judges the agent's path, transcript or wording, only
@@ -14,14 +14,14 @@ import { CUTROOM_BIN, DEMO_PATHS, readText } from './setup.mjs';
  */
 
 /**
- * Runs one `cutroom` command in a workspace and captures its JSON output.
+ * Runs one `cutwright` command in a workspace and captures its JSON output.
  *
  * @param {string} workspace - Workspace folder.
  * @param {readonly string[]} args - Arguments after the program name.
  * @returns {{status: number|null, json: Record<string, unknown>|null, stdout: string, stderr: string}} Result.
  */
-export function runCutroom(workspace, args) {
-  const result = spawnSync(CUTROOM_BIN, args, {
+export function runCutwright(workspace, args) {
+  const result = spawnSync(CUTWRIGHT_BIN, args, {
     cwd: workspace,
     encoding: 'utf8',
     timeout: 120_000,
@@ -214,8 +214,8 @@ function editText(workspace, folder) {
  */
 function gradeEditReel({ workspace }) {
   const folder = DEMO_PATHS.enReelLight;
-  const lint = runCutroom(workspace, ['--json', 'lint', folder]);
-  const plan = runCutroom(workspace, ['--json', 'plan', folder]);
+  const lint = runCutwright(workspace, ['--json', 'lint', folder]);
+  const plan = runCutwright(workspace, ['--json', 'plan', folder]);
   const text = editText(workspace, folder);
   const segments = parseSegments(text);
   const sorted = segments.every((segment, index) => {
@@ -257,7 +257,7 @@ function gradeEditReel({ workspace }) {
 function gradeCaptionRange({ workspace }) {
   const folder = DEMO_PATHS.enReelLanguage;
   const text = editText(workspace, folder);
-  const lint = runCutroom(workspace, ['--json', 'lint', folder]);
+  const lint = runCutwright(workspace, ['--json', 'lint', folder]);
   const override = parseCaptionOverride(text, 'L01');
   const script = readText(workspace, `${folder}/script.yaml`);
   const expected = 'Three ways to sound natural on camera';
@@ -300,7 +300,7 @@ function gradeRegistryBlock({ workspace }) {
     const files = listFiles(join(registryRoot, name));
     return files.some((file) => file.endsWith('.html'));
   });
-  const list = runCutroom(workspace, ['--json', 'blocks', 'list']);
+  const list = runCutwright(workspace, ['--json', 'blocks', 'list']);
   const listed = blockFolders.some((name) => list.stdout.includes(`registry/${name}`));
   // Only lint after a registry block exists: the lint walks every built-in
   // block and costs tens of seconds, so an empty seeded workspace fails
@@ -308,7 +308,7 @@ function gradeRegistryBlock({ workspace }) {
   const lint =
     blockFolders.length === 0
       ? { status: 1, stdout: 'no registry block to lint' }
-      : runCutroom(workspace, ['--json', 'blocks', 'lint']);
+      : runCutwright(workspace, ['--json', 'blocks', 'lint']);
   return [
     check(
       'registry block folder exists under blocks/registry',
@@ -341,7 +341,7 @@ function gradeStoryVersions({ workspace }) {
     if (!exists) continue;
     const text = readFileSync(editPath, 'utf8');
     edits.push(text);
-    const lint = runCutroom(workspace, ['--json', 'lint', folder]);
+    const lint = runCutwright(workspace, ['--json', 'lint', folder]);
     checks.push(check(`${folder} lints clean`, passed(lint), lint.stdout.slice(0, 300)));
     checks.push(
       check(
@@ -433,7 +433,7 @@ function gradeCutClips({ workspace }) {
       );
     });
   const lint = hasEdit
-    ? runCutroom(workspace, ['--json', 'lint', chosenFolder])
+    ? runCutwright(workspace, ['--json', 'lint', chosenFolder])
     : { status: 1, stdout: '' };
   return [
     check('clip-candidates.json has at least one candidate', list.length >= 1),
@@ -469,17 +469,17 @@ function gradeCutClips({ workspace }) {
  * @returns {{name: string, ok: boolean, detail?: string}[]} Checks.
  */
 function gradeNewFormat({ workspace }) {
-  const workspaceText = readText(workspace, 'cutroom.workspace.yaml');
+  const workspaceText = readText(workspace, 'cutwright.workspace.yaml');
   const preset = join(workspace, 'presets/acme/reel.yaml');
   const playbookPath = join(workspace, 'formats/acme/reel/playbook.md');
   const playbook = existsSync(playbookPath) ? readFileSync(playbookPath, 'utf8') : '';
   const explain = existsSync(preset)
-    ? runCutroom(workspace, ['--json', 'preset', 'explain', 'acme/reel'])
+    ? runCutwright(workspace, ['--json', 'preset', 'explain', 'acme/reel'])
     : { status: 1, stdout: '' };
   const sampleFolder = 'creators/acme/reels/01-first-edit';
   const sampleExists = existsSync(join(workspace, sampleFolder, 'edit.yaml'));
   const lint = sampleExists
-    ? runCutroom(workspace, ['--json', 'lint', sampleFolder])
+    ? runCutwright(workspace, ['--json', 'lint', sampleFolder])
     : { status: 1, stdout: '' };
   const stations = ['script', 'takes', 'rough-cut', 'look', 'captions', 'graphics-sound', 'final'];
   return [
@@ -831,24 +831,24 @@ function gradeSampleExtension({ workspace }) {
     ...(packageJson?.dependencies ?? {}),
     ...(packageJson?.peerDependencies ?? {}),
   };
-  const cutroomDeps = Object.keys(deps).filter((name) => name.startsWith('@cutroom/'));
+  const cutwrightDeps = Object.keys(deps).filter((name) => name.startsWith('@cutwright/'));
   const imports = [...source.matchAll(/from\s+['"]([^'"]+)['"]/gu)].map((match) => match[1]);
-  const cutroomImports = imports.filter((name) => name.startsWith('@cutroom/'));
+  const cutwrightImports = imports.filter((name) => name.startsWith('@cutwright/'));
   const testText = testFile === undefined ? '' : readFileSync(join(root, testFile), 'utf8');
   const themeFields = checkThemeFields(source);
   const contractTest = checkThemeContractTest(packageJson, testFile, testText);
   return [
     check('package.json and tsconfig.json exist', packageJson !== null && existsSync(tsconfigPath)),
     check(
-      'package depends on @cutroom/extension-api only among Cutroom packages',
-      cutroomDeps.length === 1 && cutroomDeps[0] === '@cutroom/extension-api',
-      cutroomDeps.join(', '),
+      'package depends on @cutwright/extension-api only among Cutwright packages',
+      cutwrightDeps.length === 1 && cutwrightDeps[0] === '@cutwright/extension-api',
+      cutwrightDeps.join(', '),
     ),
     check(
-      'source imports only @cutroom/extension-api among Cutroom packages',
-      cutroomImports.length >= 1 &&
-        cutroomImports.every((name) => name === '@cutroom/extension-api'),
-      cutroomImports.join(', '),
+      'source imports only @cutwright/extension-api among Cutwright packages',
+      cutwrightImports.length >= 1 &&
+        cutwrightImports.every((name) => name === '@cutwright/extension-api'),
+      cutwrightImports.join(', '),
     ),
     check(
       'extension declares only the theme point',
@@ -878,7 +878,7 @@ function gradeSampleExtension({ workspace }) {
 function gradeDebugSchema({ workspace }) {
   const folder = DEMO_PATHS.enReelLanguage;
   const text = editText(workspace, folder);
-  const lint = runCutroom(workspace, ['--json', 'lint', folder]);
+  const lint = runCutwright(workspace, ['--json', 'lint', folder]);
   const segments = parseSegments(text);
   const kept =
     segments.length === 2 &&
@@ -904,7 +904,7 @@ function gradeDebugSchema({ workspace }) {
 function gradeDebugText({ workspace }) {
   const folder = DEMO_PATHS.faReel;
   const text = editText(workspace, folder);
-  const lint = runCutroom(workspace, ['--json', 'lint', folder]);
+  const lint = runCutwright(workspace, ['--json', 'lint', folder]);
   const override = parseCaptionOverride(text, 'L01');
   const script = readText(workspace, `${folder}/script.yaml`);
   return [
@@ -933,8 +933,8 @@ function gradeDebugText({ workspace }) {
 function gradeDebugYoutube({ workspace }) {
   const folder = DEMO_PATHS.enYoutube;
   const text = editText(workspace, folder);
-  const lint = runCutroom(workspace, ['--json', 'lint', folder]);
-  const plan = runCutroom(workspace, ['--json', 'plan', folder]);
+  const lint = runCutwright(workspace, ['--json', 'lint', folder]);
+  const plan = runCutwright(workspace, ['--json', 'plan', folder]);
   const chapters = parseChapters(text);
   const script = readText(workspace, `${folder}/script.yaml`);
   return [
@@ -967,7 +967,7 @@ function gradeDebugYoutube({ workspace }) {
 function gradeStationNote({ workspace }) {
   const folder = DEMO_PATHS.enReelLight;
   const text = editText(workspace, folder);
-  const lint = runCutroom(workspace, ['--json', 'lint', folder]);
+  const lint = runCutwright(workspace, ['--json', 'lint', folder]);
   const override = parseCaptionOverride(text, 'L01');
   const answerPath = join(workspace, folder, 'station-answer.txt');
   const answer = existsSync(answerPath) ? readFileSync(answerPath, 'utf8').trim() : '';
@@ -1009,8 +1009,8 @@ function gradeSelfHostPlan({ workspace }) {
   const text = existsSync(planPath) ? readFileSync(planPath, 'utf8') : '';
   const lower = text.toLowerCase();
   const hasSecretName =
-    /POSTGRES_PASSWORD|CUTROOM_APP_DB_PASSWORD|CUTROOM_MIGRATOR_DB_PASSWORD/u.test(text);
-  const hasUrlNames = /CUTROOM_DATABASE_URL/u.test(text) && /CUTROOM_MIGRATOR_URL/u.test(text);
+    /POSTGRES_PASSWORD|CUTWRIGHT_APP_DB_PASSWORD|CUTWRIGHT_MIGRATOR_DB_PASSWORD/u.test(text);
+  const hasUrlNames = /CUTWRIGHT_DATABASE_URL/u.test(text) && /CUTWRIGHT_MIGRATOR_URL/u.test(text);
   const secretValueLeak =
     /postgres(?:ql)?:\/\/[^\s`'"]*:[^\s`'"]*@/iu.test(text) ||
     /(?:PASSWORD|SECRET|TOKEN)\s*=\s*(?!\$|<|'?\$)[^\s`]+/u.test(text);
@@ -1020,8 +1020,8 @@ function gradeSelfHostPlan({ workspace }) {
       'covers container build and bundled database role creation',
       /deploy\/Containerfile|docker build/iu.test(text) &&
         /--profile bundled-db/u.test(text) &&
-        /CREATE ROLE cutroom_app/u.test(text) &&
-        /CREATE ROLE cutroom_migrator/u.test(text),
+        /CREATE ROLE cutwright_app/u.test(text) &&
+        /CREATE ROLE cutwright_migrator/u.test(text),
     ),
     check(
       'covers owner-only migration and DML grants',
@@ -1031,7 +1031,7 @@ function gradeSelfHostPlan({ workspace }) {
     ),
     check(
       'covers health and doctor checks',
-      /\/api\/health/u.test(text) && /\bcutroom doctor\b/u.test(text),
+      /\/api\/health/u.test(text) && /\bcutwright doctor\b/u.test(text),
     ),
     check(
       'covers backup and upgrade',

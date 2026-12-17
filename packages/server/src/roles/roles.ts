@@ -1,4 +1,4 @@
-import type { ProjectRole } from '@cutroom/schema';
+import type { ProjectRole } from '@cutwright/schema';
 
 /**
  * Minimum role a route demands (`plan/architecture.md` section 12): a

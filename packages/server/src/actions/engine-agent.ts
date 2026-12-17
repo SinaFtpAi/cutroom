@@ -1,4 +1,4 @@
-import { canonicalJson } from '@cutroom/core';
+import { canonicalJson } from '@cutwright/core';
 
 import { ACTION_CONFIRMATION_CODE, ACTION_EXECUTION_CODE } from './codes.js';
 import type { ActionServicePorts } from './ports.js';

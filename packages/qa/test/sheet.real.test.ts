@@ -2,7 +2,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import { FileLocks } from '@cutroom/core';
+import { FileLocks } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 
 import { CONTACT_SHEET_MEMORY_MB, renderContactSheet } from '../src/sheet.js';
@@ -17,12 +17,12 @@ import { pngSize } from './media-helpers.js';
  * written PNG.
  */
 
-const fixturesRoot = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+const fixturesRoot = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 const reel15Final = join(
   fixturesRoot,
   'creators/sina/reels/15-twenty-times-faster/renders/reel-15-twenty-times-faster-A.mp4',
 );
-const outputDir = join(homedir(), '.cache/cutroom/real/sheet');
+const outputDir = join(homedir(), '.cache/cutwright/real/sheet');
 
 describe('reel 15 contact sheet (@real)', () => {
   it.skipIf(!existsSync(reel15Final))(

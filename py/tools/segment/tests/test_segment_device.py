@@ -8,7 +8,7 @@ with the registered finding instead of loading a CUDA-only stack.
 from __future__ import annotations
 
 import pytest
-from segment.cutroom_node import (
+from segment.cutwright_node import (
     ClickPoint,
     TrackRequest,
     _effective_device,
@@ -20,7 +20,7 @@ def test_auto_resolves_to_cpu_without_a_visible_cuda_device(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """`device auto` picks the CPU when torch sees no CUDA device."""
-    monkeypatch.setattr("segment.cutroom_node._gpu_available", lambda: False)
+    monkeypatch.setattr("segment.cutwright_node._gpu_available", lambda: False)
     request = TrackRequest(points=[ClickPoint(x=10, y=20)], device="auto")
 
     device, finding = _effective_device(request)
@@ -33,7 +33,7 @@ def test_cuda_request_refused_without_a_gpu_returns_a_finding(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A `cuda` request without a GPU stops with the registered finding."""
-    monkeypatch.setattr("segment.cutroom_node._gpu_available", lambda: False)
+    monkeypatch.setattr("segment.cutwright_node._gpu_available", lambda: False)
     request = TrackRequest(points=[ClickPoint(x=10, y=20)], device="cuda", allow_cpu_fallback=False)
 
     device, finding = _effective_device(request)

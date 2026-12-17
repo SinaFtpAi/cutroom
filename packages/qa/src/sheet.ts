@@ -3,8 +3,8 @@ import { mkdir, open, rename, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CutroomError, finding } from '@cutroom/core';
-import { escapeFilterPath, escapeFilterValue, probeMedia, run } from '@cutroom/media';
+import { CutwrightError, finding } from '@cutwright/core';
+import { escapeFilterPath, escapeFilterValue, probeMedia, run } from '@cutwright/media';
 
 /**
  * Contact sheets (task P6.07, feature F-55): builds one labelled PNG
@@ -18,7 +18,7 @@ import { escapeFilterPath, escapeFilterValue, probeMedia, run } from '@cutroom/m
  *
  * The sheet is written to a pid-stamped temp sibling and renamed only
  * after FFmpeg succeeds and the PNG header verifies (C4). All child
- * processes run through `@cutroom/media`'s capped runner.
+ * processes run through `@cutwright/media`'s capped runner.
  *
  * File-size reason (quality section 1): layout constants, argument
  * builder, PNG verification and orchestration share one sheet geometry
@@ -200,9 +200,9 @@ function sheetFailure(
   hint: string,
   data: Record<string, unknown>,
   cause?: unknown,
-): CutroomError {
+): CutwrightError {
   const built = finding(code, { message, hint, data });
-  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+  return cause === undefined ? new CutwrightError(built) : new CutwrightError(built, { cause });
 }
 
 /**
@@ -307,7 +307,7 @@ function displayedDimensions(
  *
  * @param filePath - Output PNG path.
  * @returns Size in bytes.
- * @throws {CutroomError} CR-E4303 when the file is missing or not a PNG.
+ * @throws {CutwrightError} CR-E4303 when the file is missing or not a PNG.
  */
 async function verifySheetPng(filePath: string): Promise<void> {
   let header: Buffer;
@@ -349,7 +349,7 @@ async function verifySheetPng(filePath: string): Promise<void> {
  *
  * @param options - Input, output, frames, layout, font, cap and runner.
  * @returns Grid geometry and the final PNG path.
- * @throws {CutroomError} CR-E3001/CR-E3002 from probing; CR-E1104 for an
+ * @throws {CutwrightError} CR-E3001/CR-E3002 from probing; CR-E1104 for an
  *   invalid option or out-of-range frame; CR-E4303 for write failures;
  *   CR-E3002 when FFmpeg fails.
  */
@@ -473,7 +473,7 @@ export async function renderContactSheet(
         ...(options.signal === undefined ? {} : { signal: options.signal }),
       });
     } catch (error) {
-      if (error instanceof CutroomError && error.finding.code === 'CR-E9101') {
+      if (error instanceof CutwrightError && error.finding.code === 'CR-E9101') {
         throw error;
       }
       const detail = error instanceof Error ? error.message : String(error);
@@ -489,7 +489,7 @@ export async function renderContactSheet(
     await rename(tempPath, options.outputPath);
   } catch (error) {
     await rm(tempPath, { force: true }).catch(() => undefined);
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       throw error;
     }
     throw sheetFailure(

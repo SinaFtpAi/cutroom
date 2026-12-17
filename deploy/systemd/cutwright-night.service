@@ -1,0 +1,11 @@
+[Unit]
+Description=Apply the Cutwright night slice size
+
+[Service]
+Type=oneshot
+Environment=CUTWRIGHT_SLICE_ENV=/etc/cutwright/slice.env
+# Root-run helper: the installer places this copy root-owned in
+# /etc/cutwright, never through the app/current symlink, so root never
+# executes service-account-writable code.
+ExecStart=/etc/cutwright/cutwright-night.sh night
+Slice=cutwright.slice

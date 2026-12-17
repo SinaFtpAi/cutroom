@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { probeMedia } from '@cutroom/media';
-import type { EdgeSourceMeasurement } from '@cutroom/media';
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
+import { probeMedia } from '@cutwright/media';
+import type { EdgeSourceMeasurement } from '@cutwright/media';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -34,7 +34,7 @@ const scratchDirs: string[] = [];
 
 /** Creates one empty scratch folder for node inputs and outputs. */
 function scratchDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'cutroom-cut-reel-'));
+  const dir = mkdtempSync(join(tmpdir(), 'cutwright-cut-reel-'));
   scratchDirs.push(dir);
   return dir;
 }

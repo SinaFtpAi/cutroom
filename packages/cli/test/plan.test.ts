@@ -1,10 +1,10 @@
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { Asset, Finding, Locks, Logger, NodeContext } from '@cutroom/core';
-import { plannedRegistry } from '@cutroom/core';
-import type { MediaProbe } from '@cutroom/media';
-import type { HeadTrackBridgeRunner, HeadTrackProbe } from '@cutroom/nodes';
+import type { Asset, Finding, Locks, Logger, NodeContext } from '@cutwright/core';
+import { plannedRegistry } from '@cutwright/core';
+import type { MediaProbe } from '@cutwright/media';
+import type { HeadTrackBridgeRunner, HeadTrackProbe } from '@cutwright/nodes';
 import {
   HeadTrackParamsSchema,
   LoudnessParamsSchema,
@@ -17,7 +17,7 @@ import {
   loudnessNode,
   mixNode,
   musicNode,
-} from '@cutroom/nodes';
+} from '@cutwright/nodes';
 import { describe, expect, it } from 'vitest';
 
 import { RUN_IMPLEMENTED_KIND_NAMES, buildRunRegistry } from '../src/commands/run.js';
@@ -71,7 +71,7 @@ function planNodes(result: Record<string, unknown>): Record<string, unknown>[] {
   );
 }
 
-describe('cutroom plan', () => {
+describe('cutwright plan', () => {
   it('plans examples/reel-min into an enveloped node chain', async () => {
     const { exitCode, envelope, result } = await planJson(['examples/reel-min'], repoRoot);
     expect(exitCode).toBe(0);
@@ -241,7 +241,7 @@ describe('cutroom plan', () => {
     expect(registered.outputs).toEqual({ video: 'video', head: 'json' });
     const params = HeadTrackParamsSchema.parse(registered.params.parse(compiled.params));
 
-    const runDir = makeTempDir('cutroom-plan-head-track-');
+    const runDir = makeTempDir('cutwright-plan-head-track-');
     try {
       const videoPath = join(runDir, 'base.mp4');
       writeFileSync(videoPath, 'base-video-bytes');

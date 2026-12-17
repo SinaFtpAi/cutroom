@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutroom/core';
-import { CutroomError } from '@cutroom/core';
+import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutwright/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { CompositeParams } from '../src/composite.js';
@@ -26,7 +26,7 @@ import {
 let tempDirectory = '';
 
 beforeEach(() => {
-  tempDirectory = mkdtempSync(join(tmpdir(), 'cutroom-composite-'));
+  tempDirectory = mkdtempSync(join(tmpdir(), 'cutwright-composite-'));
 });
 
 afterEach(() => {
@@ -100,17 +100,17 @@ function fakeContext(
  * Runs one composite execution expected to fail and returns the error.
  *
  * @param run - The execution promise expected to reject.
- * @returns The rejection as a CutroomError, asserted by the caller.
+ * @returns The rejection as a CutwrightError, asserted by the caller.
  */
-async function compositeFailure(run: Promise<unknown>): Promise<CutroomError> {
+async function compositeFailure(run: Promise<unknown>): Promise<CutwrightError> {
   let caughtError: unknown = null;
   try {
     await run;
   } catch (error) {
     caughtError = error;
   }
-  expect(caughtError).toBeInstanceOf(CutroomError);
-  return caughtError as CutroomError;
+  expect(caughtError).toBeInstanceOf(CutwrightError);
+  return caughtError as CutwrightError;
 }
 
 /**

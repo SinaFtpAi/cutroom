@@ -24,7 +24,7 @@ import type { SpawnResult } from '../../../packages/media/src/index.js';
 
 /**
  * Shared support for the P5.12 HyperFrames parity suite: guarded
- * process launches (heavy lock plus memory cap), Cutroom CLI and
+ * process launches (heavy lock plus memory cap), Cutwright CLI and
  * generated-page helpers, workspace fixtures, still measurement and
  * golden comparison. Every browser or media launch flows through
  * {@link withHeavyProcessGuards} so parity tests obey constitution C9
@@ -114,7 +114,7 @@ export async function withHeavyProcessGuards<T>(
 export async function withTempDir(
   body: (directory: string) => Promise<void> | void,
 ): Promise<void> {
-  const directory = mkdtempSync(join(tmpdir(), 'cutroom-parity-'));
+  const directory = mkdtempSync(join(tmpdir(), 'cutwright-parity-'));
   try {
     await body(directory);
   } finally {
@@ -134,12 +134,12 @@ export function hyperframesOfflineEnv(
   }
   merged.PRODUCER_DISABLE_GPU = '1';
   merged.HYPERFRAMES_NO_UPDATE_CHECK = '1';
-  // Reuse Cutroom's own telemetry helper so the suite exercises the
+  // Reuse Cutwright's own telemetry helper so the suite exercises the
   // same switches every product spawn uses (constitution C15).
   return hyperframesTelemetryEnv(merged);
 }
 
-/** Captured result of one in-process Cutroom CLI run. */
+/** Captured result of one in-process Cutwright CLI run. */
 export interface CliRun {
   /** CLI exit code. */
   exitCode: number;
@@ -150,15 +150,15 @@ export interface CliRun {
 }
 
 /**
- * Runs the Cutroom CLI in process against a fixture workspace folder,
+ * Runs the Cutwright CLI in process against a fixture workspace folder,
  * capturing stdout and stderr exactly as a terminal would.
  *
- * @param args - Arguments after `cutroom`.
+ * @param args - Arguments after `cutwright`.
  * @param cwd - Working directory (the fixture workspace).
  * @param env - Environment for the CLI command (defaults to the test process).
  * @returns Exit code and captured streams.
  */
-export async function runCutroomCli(
+export async function runCutwrightCli(
   args: readonly string[],
   cwd: string,
   env: NodeJS.ProcessEnv = process.env,
@@ -182,15 +182,15 @@ export async function runCutroomCli(
 }
 
 /**
- * Writes a minimal `cutroom.workspace.yaml` into a fixture workspace
- * folder, so the Cutroom CLI discovers its `blocks` folder.
+ * Writes a minimal `cutwright.workspace.yaml` into a fixture workspace
+ * folder, so the Cutwright CLI discovers its `blocks` folder.
  *
  * @param workspaceDir - Workspace folder to initialise.
  */
 export function writeParityWorkspace(workspaceDir: string): void {
   mkdirSync(join(workspaceDir, 'blocks'), { recursive: true });
   writeFileSync(
-    join(workspaceDir, 'cutroom.workspace.yaml'),
+    join(workspaceDir, 'cutwright.workspace.yaml'),
     [
       'version: 1',
       'name: parity-fixture',
@@ -221,7 +221,7 @@ export function installFixtureBlock(workspaceDir: string, blockName: string): st
 
 /**
  * Installs several fixture blocks into one fresh workspace and returns
- * its folder, for tests that run Cutroom commands over them.
+ * its folder, for tests that run Cutwright commands over them.
  *
  * @param workspaceDir - Workspace folder to prepare.
  * @param blockNames - Fixture block names to copy in.
@@ -240,7 +240,7 @@ export function prepareWorkspaceBlocks(
 }
 
 /**
- * Parses one JSON envelope printed by a Cutroom `--json` command,
+ * Parses one JSON envelope printed by a Cutwright `--json` command,
  * failing the test when stdout is not a JSON object.
  *
  * @param stdout - Captured stdout text.
@@ -263,7 +263,7 @@ export function ensureRuntimeBuilt(): void {
   if (existsSync(runtimeFile)) {
     return;
   }
-  const result = spawnSync('pnpm', ['--filter', '@cutroom/graphics', 'run', 'build:runtime'], {
+  const result = spawnSync('pnpm', ['--filter', '@cutwright/graphics', 'run', 'build:runtime'], {
     cwd: REPO_ROOT,
     encoding: 'utf8',
     timeout: 120_000,
@@ -513,7 +513,7 @@ export async function psnrAverageDb(
 
 /**
  * Compares one rendered still with its committed golden, regenerating
- * the golden when `CUTROOM_UPDATE_GOLDEN=1` or `--update-golden` is
+ * the golden when `CUTWRIGHT_UPDATE_GOLDEN=1` or `--update-golden` is
  * passed. Enforces the 200 KB golden ceiling and 45 dB PSNR floor.
  *
  * @param runGuarded - Guarded runner.
@@ -528,11 +528,11 @@ export async function expectGoldenStill(
   const goldenDir = GOLDEN_DIR;
   const golden = join(goldenDir, `${name}.png`);
   mkdirSync(goldenDir, { recursive: true });
-  if (process.env.CUTROOM_UPDATE_GOLDEN === '1' || process.argv.includes('--update-golden')) {
+  if (process.env.CUTWRIGHT_UPDATE_GOLDEN === '1' || process.argv.includes('--update-golden')) {
     cpSync(rendered, golden);
   }
   if (!existsSync(golden)) {
-    throw new Error(`missing golden still ${golden}; run with CUTROOM_UPDATE_GOLDEN=1`);
+    throw new Error(`missing golden still ${golden}; run with CUTWRIGHT_UPDATE_GOLDEN=1`);
   }
   const goldenBytes = statSync(golden).size;
   if (goldenBytes <= 0 || goldenBytes >= MAX_GOLDEN_BYTES) {

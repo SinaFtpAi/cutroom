@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createFakeAdapter } from '../src/adapters/fake.js';
@@ -137,8 +137,8 @@ describe('agent job runner (P12.01)', () => {
   let otherSandboxDir: string;
 
   beforeEach(async () => {
-    sandboxDir = await mkdtemp(join(tmpdir(), 'cutroom-runner-sandbox-'));
-    otherSandboxDir = await mkdtemp(join(tmpdir(), 'cutroom-runner-other-'));
+    sandboxDir = await mkdtemp(join(tmpdir(), 'cutwright-runner-sandbox-'));
+    otherSandboxDir = await mkdtemp(join(tmpdir(), 'cutwright-runner-other-'));
     await writeFile(
       join(sandboxDir, 'edit.yaml'),
       `version: 1\ncaptions:\n  overrides:\n    L01: ${OLD_CAPTION_WORDING}\n`,
@@ -185,7 +185,7 @@ describe('agent job runner (P12.01)', () => {
       usage: () => Promise.resolve([]),
       run: async (job: AgentJob) => {
         if (job.id === 'job-broken-1') {
-          throw new CutroomError(
+          throw new CutwrightError(
             finding('CR-E8004', { message: 'The scenario file cannot be read.' }),
           );
         }
@@ -807,8 +807,8 @@ describe('agent job runner (P12.01)', () => {
         buildAgentJob(invalidInput);
         expect.unreachable('buildAgentJob should have thrown');
       } catch (error) {
-        expect(error).toBeInstanceOf(CutroomError);
-        expect((error as CutroomError).finding.code).toBe('CR-E1104');
+        expect(error).toBeInstanceOf(CutwrightError);
+        expect((error as CutwrightError).finding.code).toBe('CR-E1104');
       }
     }
   });
@@ -825,7 +825,7 @@ describe('agent job runner (P12.01)', () => {
       maxSeconds: 30,
     });
     expect(job.mcp).toEqual({
-      command: 'cutroom',
+      command: 'cutwright',
       args: ['mcp', '--edit', '/tmp/sandbox', '--scope', 'captions'],
     });
     expect(job.station).toBe('captions');
@@ -858,13 +858,13 @@ describe('agent job runner (P12.01)', () => {
         maxSeconds: 0,
       });
     };
-    expect(buildBadJob).toThrowError(CutroomError);
+    expect(buildBadJob).toThrowError(CutwrightError);
     try {
       buildBadJob();
       expect.unreachable('buildAgentJob should have thrown');
     } catch (error) {
-      expect(error).toBeInstanceOf(CutroomError);
-      expect((error as CutroomError).finding.code).toBe('CR-E1104');
+      expect(error).toBeInstanceOf(CutwrightError);
+      expect((error as CutwrightError).finding.code).toBe('CR-E1104');
     }
   });
 });

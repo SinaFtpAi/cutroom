@@ -2,9 +2,9 @@
 
 One command prepares a fresh checkout on Ubuntu, and a check-only mode
 reports every system dependency without changing anything. After setup, run
-`cutroom serve --local` in the workspace for single-operator local mode (the
-fresh-install default of `cutroom serve`, with no login and no PostgreSQL), or
-`cutroom serve --config factory.yaml` for server mode; see
+`cutwright serve --local` in the workspace for single-operator local mode (the
+fresh-install default of `cutwright serve`, with no login and no PostgreSQL), or
+`cutwright serve --config factory.yaml` for server mode; see
 [the server runbook](runbook-server.md) for both modes.
 
 ```bash

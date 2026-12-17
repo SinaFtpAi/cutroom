@@ -1,6 +1,6 @@
 /**
  * The content-addressed media store, Range parsing and disk admission
- * (P9.06): the `media` feature of `@cutroom/server`.
+ * (P9.06): the `media` feature of `@cutwright/server`.
  */
 export {
   DISK_RESERVE_CODE,

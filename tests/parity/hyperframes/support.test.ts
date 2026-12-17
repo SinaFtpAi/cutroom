@@ -6,12 +6,12 @@ import { describe, expect, it } from 'vitest';
 import { PARITY_DIR } from './support.js';
 
 /**
- * Guards the parity suite's Cutroom boundary: still capture must go
- * through Cutroom's snapshot wrapper, never a direct spawn of the pinned
- * HyperFrames CLI, so removing Cutroom's snapshot path fails these rows.
+ * Guards the parity suite's Cutwright boundary: still capture must go
+ * through Cutwright's snapshot wrapper, never a direct spawn of the pinned
+ * HyperFrames CLI, so removing Cutwright's snapshot path fails these rows.
  */
-describe('hyperframes parity: Cutroom-owned snapshot path', () => {
-  it('routes parity stills through Cutroom instead of spawning the HyperFrames CLI directly', () => {
+describe('hyperframes parity: Cutwright-owned snapshot path', () => {
+  it('routes parity stills through Cutwright instead of spawning the HyperFrames CLI directly', () => {
     const files = readdirSync(PARITY_DIR).filter(
       (name) => name !== 'support.test.ts' && (name === 'support.ts' || name.endsWith('.test.ts')),
     );
@@ -25,7 +25,7 @@ describe('hyperframes parity: Cutroom-owned snapshot path', () => {
         stillUsers += 1;
         expect(
           text,
-          `${file} must import snapshotProjectStills from Cutroom's render package`,
+          `${file} must import snapshotProjectStills from Cutwright's render package`,
         ).toContain("from '../../../packages/render/src/index.js'");
       }
     }

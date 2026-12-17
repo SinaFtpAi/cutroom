@@ -13,11 +13,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { CutroomError, NodeKindRegistry, buildPlan, executePlan } from '@cutroom/core';
-import { materializeLayerProject } from '@cutroom/graphics';
-import { stringifyYamlValue } from '@cutroom/schema';
-import type { BlockManifest } from '@cutroom/schema';
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
+import { CutwrightError, NodeKindRegistry, buildPlan, executePlan } from '@cutwright/core';
+import { materializeLayerProject } from '@cutwright/graphics';
+import { stringifyYamlValue } from '@cutwright/schema';
+import type { BlockManifest } from '@cutwright/schema';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -54,7 +54,7 @@ const scratchDirs: string[] = [];
  * @returns The folder path.
  */
 function scratchDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'cutroom-compose-node-'));
+  const dir = mkdtempSync(join(tmpdir(), 'cutwright-compose-node-'));
   scratchDirs.push(dir);
   return dir;
 }
@@ -68,7 +68,7 @@ afterEach(() => {
 // The node copies the built runtime bundle into every layer page, so
 // build it once here (the same build the runtime tests run).
 beforeAll(() => {
-  execFileSync('pnpm', ['--filter', '@cutroom/graphics', 'run', 'build:runtime'], {
+  execFileSync('pnpm', ['--filter', '@cutwright/graphics', 'run', 'build:runtime'], {
     cwd: repoRoot,
     stdio: 'pipe',
     timeout: 120_000,
@@ -408,7 +408,7 @@ describe('compose-layers node (P5.04)', () => {
     const { params } = wiredFixture();
     const captions = jsonAsset(captionsDocument(), 'captions', 'captions');
     const { ctx } = makeContext(params, { captions });
-    await expect(composeLayersNode.execute(ctx)).rejects.toBeInstanceOf(CutroomError);
+    await expect(composeLayersNode.execute(ctx)).rejects.toBeInstanceOf(CutwrightError);
   });
 
   it('forwards an unknown-block generator finding to the sink and throws it', async () => {
@@ -433,7 +433,7 @@ describe('compose-layers node (P5.04)', () => {
       'captions',
     );
     const { ctx, findings } = makeContext({}, { cues, captions });
-    await expect(composeLayersNode.execute(ctx)).rejects.toBeInstanceOf(CutroomError);
+    await expect(composeLayersNode.execute(ctx)).rejects.toBeInstanceOf(CutwrightError);
     expect(findings.some((finding) => finding.code === 'CR-E6110')).toBe(true);
   });
 
@@ -544,7 +544,7 @@ describe('compose-layers node (P5.04)', () => {
     // A real execution publishes the bundled page inside the work
     // folder, which publishOutputs accepts (fix round, finding 1).
     expect(firstBack.path.startsWith(join(root, 'work-1'))).toBe(true);
-    expect(readFileSync(firstBack.path, 'utf8')).toContain('cutroom-layer-project');
+    expect(readFileSync(firstBack.path, 'utf8')).toContain('cutwright-layer-project');
 
     // A second run in a fresh work folder is a cache hit: only the
     // bundled page materializes, and it must still carry the project.

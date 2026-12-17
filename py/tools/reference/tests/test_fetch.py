@@ -114,9 +114,10 @@ def test_height_cap_reaches_the_command_and_playlist_is_always_refused(tmp_path:
     command = " ".join(runner.commands[0])
     assert "--no-playlist" in command
     assert "height<=720" in command
-    assert build_command("https://example.com/v", directory, "reel-42", max_height=1080)[
-        -1
-    ] == "https://example.com/v"
+    assert (
+        build_command("https://example.com/v", directory, "reel-42", max_height=1080)[-1]
+        == "https://example.com/v"
+    )
 
 
 def test_more_than_one_printed_video_is_refused(tmp_path: Path) -> None:
@@ -129,9 +130,7 @@ def test_more_than_one_printed_video_is_refused(tmp_path: Path) -> None:
         second = directory / "reel-43.mp4"
         first.write_bytes(b"first")
         second.write_bytes(b"second")
-        return subprocess.CompletedProcess(
-            command, 0, f"{first}\n{second}\n", ""
-        )
+        return subprocess.CompletedProcess(command, 0, f"{first}\n{second}\n", "")
 
     with pytest.raises(ReferenceFetchError, match="more than one video"):
         fetch_reference(

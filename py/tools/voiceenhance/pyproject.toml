@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Speech enhancement: ClearerVoice-Studio MossFormer2_SE_48K on the GPU, next to voiceclean"
 requires-python = ">=3.12"
 dependencies = [
-    "cutroom-py",
+    "cutwright-py",
     # ClearVoice and torch are regular dependencies because the
     # frozen bridge command (uv run --frozen --project
     # py/tools/<tool>) takes no --extra; imports stay lazy in
@@ -31,11 +31,11 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [tool.uv.sources]
-cutroom-py = { workspace = true }
+cutwright-py = { workspace = true }
 torch = { index = "pytorch-cpu" }
 torchaudio = { index = "pytorch-cpu" }
 
-# The workspace root syncs only cutroom-py, so pytest needs the
+# The workspace root syncs only cutwright-py, so pytest needs the
 # sources on sys.path when this tool's tests run from the root
 # project; inside the tool's own frozen project the same files
 # are found through the environment. This replaces the per-tool

@@ -1,9 +1,9 @@
 /**
- * The scheduler and pools of `@cutroom/server` (P9.04, section 13):
+ * The scheduler and pools of `@cutwright/server` (P9.04, section 13):
  * host-pressure gating, pool slot derivation, job estimates and queue
- * ETAs, and the {@link Scheduler} that ties them to the `@cutroom/db`
+ * ETAs, and the {@link Scheduler} that ties them to the `@cutwright/db`
  * queue. Pure ordering and fairness rules are re-exported from
- * `@cutroom/db` so simulations and the SQL claim share one definition.
+ * `@cutwright/db` so simulations and the SQL claim share one definition.
  */
 export {
   compareQueueJobs,
@@ -11,7 +11,7 @@ export {
   isLeaseExpired,
   selectNextQueuedJob,
   sortQueueJobs,
-} from '@cutroom/db';
+} from '@cutwright/db';
 export type {
   DailyLimitSnapshot,
   DailyLimitWaitingJob,
@@ -21,7 +21,7 @@ export type {
   ProjectDailySlotLimit,
   QueueJobView,
   SelectNextOptions,
-} from '@cutroom/db';
+} from '@cutwright/db';
 export {
   DEFAULT_PRESSURE_THRESHOLDS,
   PressureGate,

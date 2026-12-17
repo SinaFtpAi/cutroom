@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import type { BlockManifest } from '@cutroom/schema';
+import type { BlockManifest } from '@cutwright/schema';
 
 import {
   compositionDeclaredVariables,
@@ -309,14 +309,14 @@ describe('lintManifestSemantics', () => {
 });
 
 describe('extractCompositionVariables', () => {
-  it('finds data-var bindings, CSS variables, and __CUTROOM__ reads with line numbers', () => {
+  it('finds data-var bindings, CSS variables, and __CUTWRIGHT__ reads with line numbers', () => {
     const compositionText = [
       '<template>', // line 1
       '  <style>#root{ color: var(--tone); }</style>', // line 2
       '  <h1 data-var-text="title">Hello</h1>', // line 3
       '  <script>', // line 4
-      '    const from = window.__CUTROOM__.vars.from;', // line 5
-      '    const to = window.__CUTROOM__?.vars?.["to"];', // line 6
+      '    const from = window.__CUTWRIGHT__.vars.from;', // line 5
+      '    const to = window.__CUTWRIGHT__?.vars?.["to"];', // line 6
       '  </script>', // line 7
       '</template>', // line 8
       '',
@@ -394,9 +394,9 @@ describe('extractCompositionVariables', () => {
     expect(extraction.uses).toEqual([{ id: 'title', line: 1 }]);
   });
 
-  it('extracts member reads through a bare __CUTROOM__.vars alias as static uses', () => {
+  it('extracts member reads through a bare __CUTWRIGHT__.vars alias as static uses', () => {
     const bareVars = extractCompositionVariables(
-      'const vars = window.__CUTROOM__.vars;\nconst v = vars.title;\n',
+      'const vars = window.__CUTWRIGHT__.vars;\nconst v = vars.title;\n',
     );
     expect(bareVars.usesDynamicVariables).toBe(false);
     expect(bareVars.uses).toEqual([{ id: 'title', line: 2 }]);
@@ -407,8 +407,8 @@ describe('extractCompositionVariables', () => {
     // the declared-but-unused check may run on the full set.
     const mixed = extractCompositionVariables(
       [
-        'const title = window.__CUTROOM__.vars.title;',
-        'const allVars = window.__CUTROOM__.vars;',
+        'const title = window.__CUTWRIGHT__.vars.title;',
+        'const allVars = window.__CUTWRIGHT__.vars;',
         'const other = allVars.other;',
         '',
       ].join('\n'),
@@ -420,8 +420,8 @@ describe('extractCompositionVariables', () => {
     ]);
     const mixedReversed = extractCompositionVariables(
       [
-        'const allVars = window.__CUTROOM__.vars;',
-        'const title = window.__CUTROOM__?.vars?.title;',
+        'const allVars = window.__CUTWRIGHT__.vars;',
+        'const title = window.__CUTWRIGHT__?.vars?.title;',
         '',
       ].join('\n'),
     );
@@ -429,12 +429,12 @@ describe('extractCompositionVariables', () => {
     expect(mixedReversed.uses).toEqual([{ id: 'title', line: 2 }]);
   });
 
-  it('extracts optional-chained __CUTROOM__ reads in both spellings as static uses', () => {
+  it('extracts optional-chained __CUTWRIGHT__ reads in both spellings as static uses', () => {
     const extraction = extractCompositionVariables(
       [
-        'const a = window.__CUTROOM__?.vars?.title;',
-        'const b = window.__CUTROOM__.vars?.count;',
-        'const c = window.__CUTROOM__?.vars?.["mode"];',
+        'const a = window.__CUTWRIGHT__?.vars?.title;',
+        'const b = window.__CUTWRIGHT__.vars?.count;',
+        'const c = window.__CUTWRIGHT__?.vars?.["mode"];',
         '',
       ].join('\n'),
     );
@@ -462,9 +462,9 @@ describe('extractCompositionVariables', () => {
     ]);
   });
 
-  it('extracts a __CUTROOM__.vars destructure as static uses', () => {
+  it('extracts a __CUTWRIGHT__.vars destructure as static uses', () => {
     const extraction = extractCompositionVariables(
-      'const { title, from } = window.__CUTROOM__?.vars;\n',
+      'const { title, from } = window.__CUTWRIGHT__?.vars;\n',
     );
     expect(extraction.usesDynamicVariables).toBe(false);
     expect(extraction.uses).toEqual([
@@ -517,7 +517,7 @@ describe('extractCompositionVariables', () => {
         .usesDynamicVariables,
     ).toBe(true);
     expect(
-      extractCompositionVariables('render(window.__CUTROOM__.vars);\n').usesDynamicVariables,
+      extractCompositionVariables('render(window.__CUTWRIGHT__.vars);\n').usesDynamicVariables,
     ).toBe(true);
   });
 
@@ -538,9 +538,9 @@ describe('extractCompositionVariables', () => {
     expect(directComputed.usesDynamicVariables).toBe(true);
   });
 
-  it('marks a dynamic bracket read of __CUTROOM__.vars as dynamic access', () => {
+  it('marks a dynamic bracket read of __CUTWRIGHT__.vars as dynamic access', () => {
     const extraction = extractCompositionVariables(
-      'const key = "title";\nconst value = window.__CUTROOM__.vars[key];\n',
+      'const key = "title";\nconst value = window.__CUTWRIGHT__.vars[key];\n',
     );
     expect(extraction.usesDynamicVariables).toBe(true);
     expect(extraction.uses).toEqual([]);
@@ -708,7 +708,7 @@ describe('findNondeterministicCompositionUses', () => {
     const uses = findNondeterministicCompositionUses(
       [
         '<script>',
-        'const frame = window.__CUTROOM__.frame;',
+        'const frame = window.__CUTWRIGHT__.frame;',
         'const seeded = seededRandom(frame)();',
         'const myRandomHelper = () => 0.5;',
         '</script>',
@@ -746,7 +746,7 @@ describe('findNondeterministicCompositionUses', () => {
         '// Date.now() in a line comment',
         '/* Math.random() in a block comment */',
         "const note = 'new Date()';",
-        'const frame = window.__CUTROOM__.frame;',
+        'const frame = window.__CUTWRIGHT__.frame;',
         '</script>',
         '',
       ].join('\n'),

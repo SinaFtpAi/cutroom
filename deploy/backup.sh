@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Nightly backup for one Cutroom instance (task P9.10): the database dump
-# plus the media backup log, run by cutroom-backup.timer.
+# Nightly backup for one Cutwright instance (task P9.10): the database dump
+# plus the media backup log, run by cutwright-backup.timer.
 #
 # Config decides who dumps the database (factory.yaml backup.mode):
 # - pg_dump:   this host runs pg_dump into backup.dir every night.
@@ -28,16 +28,16 @@ usage() {
   cat <<'EOF'
 Usage: deploy/backup.sh [--dry-run] [--config <file>] [--help]
 
-Runs the nightly Cutroom backup described by the factory config.
+Runs the nightly Cutwright backup described by the factory config.
 
   --dry-run          Print every step and change nothing.
-  --config <file>    Factory config path (default /etc/cutroom/factory.yaml).
+  --config <file>    Factory config path (default /etc/cutwright/factory.yaml).
   --help             Show this text.
 EOF
 }
 
 DRY_RUN=0
-CONFIG_PATH=/etc/cutroom/factory.yaml
+CONFIG_PATH=/etc/cutwright/factory.yaml
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -176,10 +176,10 @@ fi
 
 # Defaults keep a hand-trimmed config usable; the example config sets all.
 BACKUP_MODE=${BACKUP_MODE:-pg_dump}
-BACKUP_DIR=${BACKUP_DIR:-/srv/cutroom/backups}
+BACKUP_DIR=${BACKUP_DIR:-/srv/cutwright/backups}
 RETENTION_DAYS=${RETENTION_DAYS:-14}
-MEDIA_ROOT=${MEDIA_ROOT:-/srv/cutroom/media}
-DATABASE_URL_ENV=${DATABASE_URL_ENV:-CUTROOM_DATABASE_URL}
+MEDIA_ROOT=${MEDIA_ROOT:-/srv/cutwright/media}
+DATABASE_URL_ENV=${DATABASE_URL_ENV:-CUTWRIGHT_DATABASE_URL}
 
 # Retention deletes inside backup.dir, so the directory must be an
 # absolute path this script may prune (never a relative path decided
@@ -229,7 +229,7 @@ STAMP_RECORD_FILE="$BACKUP_DIR/backup-$STAMP.json"
 # The file account store (fix round): a database dump alone cannot
 # restore sign-ins, so the accounts file rides along with the same
 # stamp and is named in the completion record.
-ACCOUNTS_SOURCE_FILE=${CUTROOM_ACCOUNTS_FILE:-${CUTROOM_STATE_DIR:-/srv/cutroom/state}/accounts.json}
+ACCOUNTS_SOURCE_FILE=${CUTWRIGHT_ACCOUNTS_FILE:-${CUTWRIGHT_STATE_DIR:-/srv/cutwright/state}/accounts.json}
 ACCOUNTS_BACKUP_FILE="$BACKUP_DIR/accounts-$STAMP.json"
 TEMP_ACCOUNTS_FILE="$BACKUP_DIR/.accounts-$STAMP.json.tmp"
 
@@ -447,7 +447,7 @@ case "$BACKUP_MODE" in
     else
       connection_string=${!DATABASE_URL_ENV:-}
       if [ -z "$connection_string" ]; then
-        echo "backup.sh: environment variable $DATABASE_URL_ENV is not set; add it to /etc/cutroom/env by name." >&2
+        echo "backup.sh: environment variable $DATABASE_URL_ENV is not set; add it to /etc/cutwright/env by name." >&2
         exit 1
       fi
       # Never run this through step(): step prints its arguments, so a

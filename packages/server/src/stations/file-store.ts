@@ -7,8 +7,8 @@ import {
   StationEventKindSchema,
   StationNameSchema,
   StationStateSchema,
-} from '@cutroom/schema';
-import type { Note } from '@cutroom/schema';
+} from '@cutwright/schema';
+import type { Note } from '@cutwright/schema';
 
 import type { StationHold } from '../contracts/stations.js';
 import { JsonFileStore, upsertBy } from '../local/json-file.js';
@@ -164,7 +164,7 @@ function emptyStationState(): StationFileState {
 
 /**
  * JSON-file {@link StationStore} for local mode: one file under the
- * workspace's `.cutroom/local/` folder rewritten atomically on every
+ * workspace's `.cutwright/local/` folder rewritten atomically on every
  * mutation, so projects, edits, stations, versions, events, holds,
  * notes and direct changes survive a restart with no database.
  */

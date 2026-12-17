@@ -605,38 +605,38 @@ describe('browserUploadTransport', () => {
 describe('createUploadRunRegistry', () => {
   it('refuses a second loop for the same entry while the first runs', () => {
     const registry = createUploadRunRegistry();
-    const first = registry.start(1, 'cutroom.upload.a');
+    const first = registry.start(1, 'cutwright.upload.a');
     expect(first).toBeInstanceOf(AbortController);
-    expect(registry.start(1, 'cutroom.upload.a')).toBeUndefined();
+    expect(registry.start(1, 'cutwright.upload.a')).toBeUndefined();
   });
 
   it('refuses a loop for another entry of the same file', () => {
     const registry = createUploadRunRegistry();
-    expect(registry.start(1, 'cutroom.upload.a')).toBeDefined();
-    expect(registry.start(2, 'cutroom.upload.a')).toBeUndefined();
-    expect(registry.start(3, 'cutroom.upload.b')).toBeDefined();
+    expect(registry.start(1, 'cutwright.upload.a')).toBeDefined();
+    expect(registry.start(2, 'cutwright.upload.a')).toBeUndefined();
+    expect(registry.start(3, 'cutwright.upload.b')).toBeDefined();
   });
 
   it('allows a new loop once the first finishes, and ignores a stale finish', () => {
     const registry = createUploadRunRegistry();
-    const first = registry.start(1, 'cutroom.upload.a');
+    const first = registry.start(1, 'cutwright.upload.a');
     expect(first).toBeDefined();
     if (first === undefined) {
       return;
     }
     registry.finish(1, first);
-    const second = registry.start(1, 'cutroom.upload.a');
+    const second = registry.start(1, 'cutwright.upload.a');
     expect(second).toBeDefined();
     // The first loop's late finish must not free the second loop.
     registry.finish(1, first);
-    expect(registry.start(1, 'cutroom.upload.a')).toBeUndefined();
+    expect(registry.start(1, 'cutwright.upload.a')).toBeUndefined();
   });
 
   it('aborts one entry on pause and every entry on unmount', () => {
     const registry = createUploadRunRegistry();
-    const first = registry.start(1, 'cutroom.upload.a');
-    const second = registry.start(2, 'cutroom.upload.b');
-    const third = registry.start(3, 'cutroom.upload.c');
+    const first = registry.start(1, 'cutwright.upload.a');
+    const second = registry.start(2, 'cutwright.upload.b');
+    const third = registry.start(3, 'cutwright.upload.c');
     registry.abort(1);
     registry.abort(99);
     expect(first?.signal.aborted).toBe(true);

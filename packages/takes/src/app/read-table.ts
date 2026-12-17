@@ -2,7 +2,7 @@ import type { PicksManifest } from './manifest.js';
 
 /**
  * The plain choices read table (task P4.02, split from `choices.ts`):
- * the takepick tables `cutroom picks --read` prints, one row per
+ * the takepick tables `cutwright picks --read` prints, one row per
  * manifest line and question. Kept apart from validation and the
  * store so each file stays one concern; `choices.ts` re-exports
  * {@link renderChoicesTable} for existing callers.
@@ -97,7 +97,7 @@ function formatTable(header: readonly string[], rows: readonly (readonly string[
 }
 
 /**
- * Formats the saved choices as the plain tables `cutroom picks
+ * Formats the saved choices as the plain tables `cutwright picks
  * --read` prints: one row per manifest line, then one per question
  * when the document has questions. Missing parts show a dash, so a
  * partly saved file still reads.

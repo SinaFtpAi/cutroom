@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { IssueReportKind } from '@cutroom/schema';
+import type { IssueReportKind } from '@cutwright/schema';
 
 import type { DisplayFinding } from '../api/findings.js';
 import { FindingList, displayFindingsForError } from '../app/findings-view.js';

@@ -3,8 +3,8 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
-import type { AgentJobBundle } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
+import type { AgentJobBundle } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 
 import { buildAgentJob, createFakeAdapter } from '../../agents/src/index.js';
@@ -42,7 +42,7 @@ function fakeAdapterRunner(
   planFor: (request: ActionAgentRunnerRequest) => ActionAgentPlan,
 ): ActionAgentRunner {
   return async (request, signal) => {
-    const root = await mkdtemp(join(tmpdir(), 'cutroom-action-agent-'));
+    const root = await mkdtemp(join(tmpdir(), 'cutwright-action-agent-'));
     try {
       const sandboxDir = join(root, 'sandbox');
       await mkdir(sandboxDir, { recursive: true });
@@ -133,9 +133,9 @@ function makeHarness(runAgentAction: ActionAgentRunner): {
     account: 'fake-account',
     maxSeconds: 30,
     jobRole: 'triage',
-    sandboxDir: mkdtempSync(join(tmpdir(), 'cutroom-action-target-')),
+    sandboxDir: mkdtempSync(join(tmpdir(), 'cutwright-action-target-')),
     bundle: {
-      skill: 'skills/cutroom-actions/SKILL.md',
+      skill: 'skills/cutwright-actions/SKILL.md',
       playbook: 'playbook.md',
       preset: 'preset.yaml',
       examples: [],
@@ -191,16 +191,16 @@ async function dispatchAndRun(
 }
 
 /**
- * Runs one call and returns the CutroomError finding code it threw.
+ * Runs one call and returns the CutwrightError finding code it threw.
  *
- * @param run - Call expected to throw a CutroomError.
+ * @param run - Call expected to throw a CutwrightError.
  * @returns The finding code.
  */
 async function thrownCode(run: () => Promise<unknown>): Promise<string> {
   try {
     await run();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error.finding.code;
     }
     throw error;
@@ -918,7 +918,7 @@ describe('agent actions (P12.08)', () => {
         try {
           await request.invokeAction(step.action, step.input);
         } catch (error: unknown) {
-          sawRegisteredPauseError = error instanceof CutroomError;
+          sawRegisteredPauseError = error instanceof CutwrightError;
         }
       }
       return { summary: 'Swallowed the pause.', seconds: 0.1 };
@@ -1070,8 +1070,8 @@ describe('agent actions (P12.08)', () => {
     } catch (error: unknown) {
       caught = error;
     }
-    expect(caught).toBeInstanceOf(CutroomError);
-    if (!(caught instanceof CutroomError)) {
+    expect(caught).toBeInstanceOf(CutwrightError);
+    if (!(caught instanceof CutwrightError)) {
       return;
     }
     expect(caught.finding.code).toBe('CR-E9356');

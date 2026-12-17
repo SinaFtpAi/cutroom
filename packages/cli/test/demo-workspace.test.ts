@@ -1,8 +1,8 @@
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { DemoProjectsFileSchema, STATION_NAMES } from '@cutroom/server';
-import { WorkspaceSchema, loadYamlWithSchema } from '@cutroom/schema';
+import { DemoProjectsFileSchema, STATION_NAMES } from '@cutwright/server';
+import { WorkspaceSchema, loadYamlWithSchema } from '@cutwright/schema';
 import { describe, expect, it } from 'vitest';
 
 import { runCli } from '../src/index.js';
@@ -20,7 +20,7 @@ import {
   writeTextFile,
 } from './support.js';
 
-describe('cutroom init --demo', () => {
+describe('cutwright init --demo', () => {
   it('seeds a workspace with two creators, six formats, three projects and seven edits', async () => {
     const parentDir = makeTempDir();
     try {
@@ -74,7 +74,7 @@ describe('cutroom init --demo', () => {
           expect(pathExists(join(targetDir, 'formats', creator, kind, 'playbook.md'))).toBe(true);
         }
       }
-      const projectsFile = join(targetDir, '.cutroom', 'demo-projects.yaml');
+      const projectsFile = join(targetDir, '.cutwright', 'demo-projects.yaml');
       expect(pathExists(projectsFile)).toBe(true);
       const projectsLoaded = loadYamlWithSchema(
         readTextFile(projectsFile),
@@ -112,14 +112,14 @@ describe('cutroom init --demo', () => {
       const targetDir = join(parentDir, 'taken');
       const sentinel =
         'version: 1\nname: taken\ncreators: []\npaths: {presets: presets, blocks: blocks}\n';
-      writeTextFile(join(targetDir, 'cutroom.workspace.yaml'), sentinel);
+      writeTextFile(join(targetDir, 'cutwright.workspace.yaml'), sentinel);
       const captured = captureCli({ cwd: parentDir });
       const exitCode = await runCli(['init', targetDir, '--demo', '--json'], captured.io);
       expect(exitCode).toBe(1);
       const envelope = parseEnvelopeJson(captured.stdoutText());
       expect(envelope.ok).toBe(false);
       expect(envelope.findings.map((item) => item.code)).toEqual(['CR-E8003']);
-      expect(readTextFile(join(targetDir, 'cutroom.workspace.yaml'))).toBe(sentinel);
+      expect(readTextFile(join(targetDir, 'cutwright.workspace.yaml'))).toBe(sentinel);
     } finally {
       removeTempDir(parentDir);
     }

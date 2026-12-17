@@ -3,14 +3,14 @@ import { describe, expect, it } from 'vitest';
 import {
   parseEnvelope,
   prepareWorkspaceBlocks,
-  runCutroomCli,
+  runCutwrightCli,
   withHeavyProcessGuards,
   withTempDir,
 } from './support.js';
 
 /**
  * Parity rows for `lint`, `check` and the layout allow attributes:
- * Cutroom's block commands wrap the pinned HyperFrames passes,
+ * Cutwright's block commands wrap the pinned HyperFrames passes,
  * refusing nondeterministic code, accepting intentional overflow
  * markers, and mapping a real check failure to a finding carrying the
  * HyperFrames `Fix:` line.
@@ -39,10 +39,10 @@ function findingsOf(envelope: Record<string, unknown>): RawFinding[] {
 }
 
 describe('hyperframes parity: lint and check', () => {
-  it('maps cutroom blocks lint findings for nondeterministic code', async () => {
+  it('maps cutwright blocks lint findings for nondeterministic code', async () => {
     await withTempDir(async (workspaceDir) => {
       prepareWorkspaceBlocks(workspaceDir, ['parity/lint-bad']);
-      const outcome = await runCutroomCli(['blocks', 'lint', '--json'], workspaceDir);
+      const outcome = await runCutwrightCli(['blocks', 'lint', '--json'], workspaceDir);
       expect(outcome.exitCode).toBe(1);
       const findings = findingsOf(parseEnvelope(outcome.stdout));
       const nondeterministic = findings.find((finding) => finding.message.includes('Math.random'));
@@ -52,11 +52,11 @@ describe('hyperframes parity: lint and check', () => {
     });
   }, 300_000);
 
-  it('passes cutroom blocks check for intentional overflow and overlap markers', async () => {
+  it('passes cutwright blocks check for intentional overflow and overlap markers', async () => {
     await withTempDir(async (workspaceDir) => {
       prepareWorkspaceBlocks(workspaceDir, ['parity/layout-allowed']);
       await withHeavyProcessGuards(async () => {
-        const outcome = await runCutroomCli(
+        const outcome = await runCutwrightCli(
           ['blocks', 'check', 'parity/layout-allowed', '--json'],
           workspaceDir,
         );
@@ -71,7 +71,7 @@ describe('hyperframes parity: lint and check', () => {
     await withTempDir(async (workspaceDir) => {
       prepareWorkspaceBlocks(workspaceDir, ['parity/layout-bad']);
       await withHeavyProcessGuards(async () => {
-        const outcome = await runCutroomCli(
+        const outcome = await runCutwrightCli(
           ['blocks', 'check', 'parity/layout-bad', '--json'],
           workspaceDir,
         );
@@ -95,7 +95,7 @@ describe('hyperframes parity: lint and check', () => {
     await withTempDir(async (workspaceDir) => {
       prepareWorkspaceBlocks(workspaceDir, ['parity/lint-bad']);
       await withHeavyProcessGuards(async () => {
-        const outcome = await runCutroomCli(
+        const outcome = await runCutwrightCli(
           ['blocks', 'check', 'parity/lint-bad', '--json'],
           workspaceDir,
         );

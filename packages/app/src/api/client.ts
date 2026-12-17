@@ -1,5 +1,5 @@
-import { STATION_NAMES, STATION_STATES } from '@cutroom/schema';
-import type { ProjectPriority, ProjectRole, StationName, StationState } from '@cutroom/schema';
+import { STATION_NAMES, STATION_STATES } from '@cutwright/schema';
+import type { ProjectPriority, ProjectRole, StationName, StationState } from '@cutwright/schema';
 import { z } from 'zod';
 
 import { isAppLanguage, translate } from '../i18n/messages.js';

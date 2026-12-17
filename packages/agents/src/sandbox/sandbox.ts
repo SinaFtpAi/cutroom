@@ -16,7 +16,7 @@ import type { FileHandle } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 
 import {
   filesystemErrorCode,
@@ -86,7 +86,7 @@ const sandboxIdentityRecords = new Map<
  *
  * @param options - Source edit folder, bundle contents and temp settings.
  * @returns The created sandbox, ready for `buildAgentJob`.
- * @throws {CutroomError} `CR-E1103` when the source folder holds no
+ * @throws {CutwrightError} `CR-E1103` when the source folder holds no
  *   `edit.yaml` or a required bundle text is empty; `CR-E1104` for an
  *   unclean, duplicate or prefix-colliding bundle file name, a temp
  *   folder that cannot be created, or a sandbox build failure.
@@ -197,7 +197,7 @@ export async function createSandbox(options: CreateSandboxOptions): Promise<Agen
       );
     } catch (error) {
       if (
-        error instanceof CutroomError &&
+        error instanceof CutwrightError &&
         error.finding.code === 'CR-E1104' &&
         filesystemErrorCode(error.cause) === 'ENOENT'
       ) {
@@ -252,7 +252,7 @@ export async function createSandbox(options: CreateSandboxOptions): Promise<Agen
     }
     sourceBytes = bytesByPath;
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       throw error;
     }
     throw sandboxError(
@@ -381,7 +381,7 @@ export async function createSandbox(options: CreateSandboxOptions): Promise<Agen
     // A half-built sandbox is a writable copy of an edit with no
     // owner; remove it before the failure reaches the caller.
     await rm(sandboxDir, { recursive: true, force: true }).catch(() => undefined);
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       throw error;
     }
     throw sandboxError(
@@ -433,11 +433,11 @@ async function removeDirectoryContents(directoryHandle: FileHandle): Promise<voi
  * a successful disposal is a no-op.
  *
  * @param sandbox - Sandbox record from {@link createSandbox}.
- * @throws {CutroomError} `CR-E1104` when the record does not match a
+ * @throws {CutwrightError} `CR-E1104` when the record does not match a
  *   sandbox this module created, or the folder was replaced.
  */
 export async function disposeSandbox(sandbox: AgentSandbox): Promise<void> {
-  const refuse = (): CutroomError =>
+  const refuse = (): CutwrightError =>
     sandboxError(
       'CR-E1104',
       `Refusing to delete ${sandbox.dir} because it is not the sandbox folder this record created.`,
@@ -491,7 +491,7 @@ export async function disposeSandbox(sandbox: AgentSandbox): Promise<void> {
     removalFailure ??= error;
   }
   if (removalFailure !== undefined) {
-    if (removalFailure instanceof CutroomError) {
+    if (removalFailure instanceof CutwrightError) {
       throw removalFailure;
     }
     throw sandboxError(
@@ -514,7 +514,7 @@ export async function disposeSandbox(sandbox: AgentSandbox): Promise<void> {
     );
     const parentPath = `/proc/self/fd/${String(parentHandle.fd)}`;
     const oldPath = `${parentPath}/${basename(sandbox.dir)}`;
-    const tombstonePath = `${parentPath}/.cutroom-dispose-${randomUUID()}`;
+    const tombstonePath = `${parentPath}/.cutwright-dispose-${randomUUID()}`;
     try {
       await rename(oldPath, tombstonePath);
     } catch (error) {
@@ -539,7 +539,7 @@ export async function disposeSandbox(sandbox: AgentSandbox): Promise<void> {
     await rmdir(tombstonePath);
     record.disposed = true;
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       throw error;
     }
     throw refuse();

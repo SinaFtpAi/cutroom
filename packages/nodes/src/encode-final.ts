@@ -20,7 +20,7 @@
  * encode instead of reusing it. Core requires every declared input
  * wired, so non-libass runs wire a dummy captions asset this node
  * never reads, the same contract punch declares for its head track.
- * The fonts directory stays a param: fonts ship with the Cutroom
+ * The fonts directory stays a param: fonts ship with the Cutwright
  * install under `assets/fonts`, pinned by `setup.sh`. Their content
  * hashes join every cache key through `paramFilePaths` (finding 9),
  * so replacing a bundled font invalidates a stale captioned encode

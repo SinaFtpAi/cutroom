@@ -2,7 +2,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { CutroomError, finding } from '../findings.js';
+import { CutwrightError, finding } from '../findings.js';
 import type { Logger } from '../graph.js';
 import { isPlainRecord } from '../plain-record.js';
 import { ExtensionRegistry, parseExtensionConfigEntries } from './extension-registry.js';
@@ -18,7 +18,7 @@ import {
   EXTENSION_REGISTRATION_CODE,
   isExtensionPoint,
 } from './extension.js';
-import type { CutroomExtension, ExtensionApi, ExtensionPoint } from './extension.js';
+import type { CutwrightExtension, ExtensionApi, ExtensionPoint } from './extension.js';
 
 /**
  * The extension loader (`plan/architecture.md` section 19, P14.09a):
@@ -55,8 +55,8 @@ const noopLogger: Logger = {
  * @param data - Structured detail for the finding.
  * @returns The error to throw at the loader boundary.
  */
-function configInvalid(message: string, data: Record<string, unknown>): CutroomError {
-  return new CutroomError(
+function configInvalid(message: string, data: Record<string, unknown>): CutwrightError {
+  return new CutwrightError(
     finding(EXTENSION_CONFIG_INVALID_CODE, {
       message,
       hint: 'Fix the extensions entry in factory.yaml: each entry needs a package name or path and an optional config object.',
@@ -72,8 +72,8 @@ function configInvalid(message: string, data: Record<string, unknown>): CutroomE
  * @param message - What was refused and why.
  * @returns The error to throw at the loader boundary.
  */
-function registrationRefused(extensionName: string, message: string): CutroomError {
-  return new CutroomError(
+function registrationRefused(extensionName: string, message: string): CutwrightError {
+  return new CutwrightError(
     finding(EXTENSION_REGISTRATION_CODE, {
       message,
       hint: 'Register only the points declared by the extension, once per point, at a supported API version.',
@@ -120,9 +120,9 @@ function declaredApiVersion(value: unknown): string | undefined {
  * @param value - The imported module value.
  * @param specifier - The package specifier, for error messages.
  * @returns The validated extension.
- * @throws {CutroomError} `CR-E9901` when the shape is wrong.
+ * @throws {CutwrightError} `CR-E9901` when the shape is wrong.
  */
-export function extensionFromModule(value: unknown, specifier: string): CutroomExtension {
+export function extensionFromModule(value: unknown, specifier: string): CutwrightExtension {
   const candidate = ((): unknown => {
     if (!isPlainRecord(value) && typeof value !== 'function') {
       return undefined;
@@ -144,7 +144,7 @@ export function extensionFromModule(value: unknown, specifier: string): CutroomE
       package: specifier,
     });
   }
-  const extension = candidate as Partial<CutroomExtension>;
+  const extension = candidate as Partial<CutwrightExtension>;
   if (typeof extension.name !== 'string' || extension.name.length === 0) {
     throw configInvalid(`Extension package ${specifier} has no name.`, { package: specifier });
   }
@@ -177,7 +177,7 @@ export function extensionFromModule(value: unknown, specifier: string): CutroomE
       { package: specifier, extension: extension.name },
     );
   }
-  return extension as CutroomExtension;
+  return extension as CutwrightExtension;
 }
 
 /**
@@ -253,7 +253,7 @@ function packageEntryField(packageJson: unknown): string | undefined {
  * @param specifier - Package name or local path from the config entry.
  * @param cwd - Working directory local paths resolve against.
  * @returns A bare package name or a `file:` URL of the entry module.
- * @throws {CutroomError} `CR-E9901` when a local path has no entry.
+ * @throws {CutwrightError} `CR-E9901` when a local path has no entry.
  */
 export async function resolveExtensionSpecifier(
   specifier: string,
@@ -331,11 +331,11 @@ async function importExtensionModule(specifier: string): Promise<unknown> {
  * @param context - The context the extension reads (config, log, env).
  * @param apiVersion - The API version handed to the extension.
  * @returns The registry, for chaining.
- * @throws {CutroomError} `CR-E9902` for undeclared points, a second
+ * @throws {CutwrightError} `CR-E9902` for undeclared points, a second
  *   registration for one point, or a duplicate extension name.
  */
 export async function registerExtension(
-  extension: CutroomExtension,
+  extension: CutwrightExtension,
   registry: ExtensionRegistry,
   context: ExtensionApi['context'] = {
     config: {},
@@ -394,10 +394,10 @@ export async function registerExtension(
     await extension.register(api);
   } catch (error) {
     closed = true;
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       throw error;
     }
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(EXTENSION_REGISTRATION_CODE, {
         message: `Extension ${extension.name} failed while registering.`,
         hint: 'Read the extension error with --debug, fix the package, then restart.',
@@ -421,7 +421,7 @@ export async function registerExtension(
  *
  * @param value - The parsed YAML value under `extensions`.
  * @returns The validated entries.
- * @throws {CutroomError} `CR-E9901` for any malformed entry.
+ * @throws {CutwrightError} `CR-E9901` for any malformed entry.
  */
 export function parseExtensionConfig(value: unknown): ExtensionConfigEntry[] {
   return parseExtensionConfigEntries(value);
@@ -435,7 +435,7 @@ export function parseExtensionConfig(value: unknown): ExtensionConfigEntry[] {
  * @param entries - Raw config entries (validated here, at the boundary).
  * @param options - Module loader, env reader, logger and API version.
  * @returns The collected registrations.
- * @throws {CutroomError} `CR-E9901` for malformed config or modules,
+ * @throws {CutwrightError} `CR-E9901` for malformed config or modules,
  *   `CR-E9902` for refused registrations or an incompatible API major.
  */
 export async function loadExtensions(
@@ -452,7 +452,7 @@ export async function loadExtensions(
     try {
       moduleValue = await loadModule(entry.package);
     } catch (error) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(EXTENSION_CONFIG_INVALID_CODE, {
           message: `Extension package ${entry.package} could not be loaded.`,
           hint: 'Install the package named in factory.yaml, or fix its path, then restart.',
@@ -466,7 +466,7 @@ export async function loadExtensions(
     if (declaredVersion !== undefined && majorVersion(declaredVersion) !== supportedMajor) {
       throw registrationRefused(
         extension.name,
-        `Extension ${extension.name} was built for API ${declaredVersion}; this Cutroom supports ${supportedVersion}.`,
+        `Extension ${extension.name} was built for API ${declaredVersion}; this Cutwright supports ${supportedVersion}.`,
       );
     }
     const context: ExtensionApi['context'] = {

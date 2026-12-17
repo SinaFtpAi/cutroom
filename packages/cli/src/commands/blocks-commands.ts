@@ -1,7 +1,7 @@
 import { join, resolve } from 'node:path';
 
-import { finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 import {
   addRegistryBlock,
   checkBlock,
@@ -11,7 +11,7 @@ import {
   scaffoldBlock,
   searchCatalog,
   summarizeBlocks,
-} from '@cutroom/graphics';
+} from '@cutwright/graphics';
 import type {
   BlockDevMode,
   BlockDevRunner,
@@ -19,8 +19,8 @@ import type {
   HyperframesCheckRunner,
   HyperframesLintRunner,
   RegistryAdder,
-} from '@cutroom/graphics';
-import { suggest } from '@cutroom/schema';
+} from '@cutwright/graphics';
+import { suggest } from '@cutwright/schema';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { sortFindings } from '../render.js';
@@ -36,11 +36,11 @@ import {
 } from './blocks-runners.js';
 
 /**
- * The `cutroom blocks` commands (tasks P5.01 and P5.14): list, lint,
+ * The `cutwright blocks` commands (tasks P5.01 and P5.14): list, lint,
  * scaffold (`new`), registry install (`add`, blocks and components),
  * catalog search (`search`), `hyperframes check` (`check`), and dev
  * preview (`dev`) for graphics blocks. Discovery and block semantics
- * live in `@cutroom/graphics`; this file owns the workspace roots and
+ * live in `@cutwright/graphics`; this file owns the workspace roots and
  * the HyperFrames process wrappers (lint, add, catalog, check, dev),
  * which spawn the pinned CLI through the render package exactly like
  * the doctor probes do, telemetry off (constitution C15).
@@ -65,7 +65,7 @@ import {
  * folder plus, when a workspace was found, its blocks folder.
  */
 interface BlockRoots {
-  /** Absolute built-in blocks folder in the Cutroom checkout. */
+  /** Absolute built-in blocks folder in the Cutwright checkout. */
   builtinBlocksDir: string;
   /** Absolute workspace blocks folder, when a workspace was found. */
   workspaceBlocksDir?: string;
@@ -132,7 +132,7 @@ function resolveBlockRoots(
 }
 
 /**
- * Runs `cutroom blocks list`: every valid block from the built-in and
+ * Runs `cutwright blocks list`: every valid block from the built-in and
  * workspace roots with its name, description, layers, and variables,
  * plus the findings of any broken manifest so nothing hides.
  *
@@ -182,7 +182,7 @@ export function blocksListCommand(context: CommandContext): CommandOutcome {
 }
 
 /**
- * Runs `cutroom blocks lint`: manifest schemas, composition presence,
+ * Runs `cutwright blocks lint`: manifest schemas, composition presence,
  * manifest/composition variable agreement, and `hyperframes lint`
  * clean for every discovered block, all findings at once.
  *
@@ -224,7 +224,7 @@ export async function blocksLintCommand(
 }
 
 /**
- * Runs `cutroom blocks new <name>`: scaffolds a block in the workspace
+ * Runs `cutwright blocks new <name>`: scaffolds a block in the workspace
  * blocks folder that passes `blocks lint` unchanged.
  *
  * @param args - Requested block name.
@@ -253,13 +253,13 @@ export function blocksNewCommand(args: { name: string }, context: CommandContext
     findings: [],
     humanLines: [
       `Created block ${scaffolded.name} at ${scaffolded.directory}.`,
-      `Next: describe the block in ${scaffolded.manifestFile}, then run cutroom blocks lint.`,
+      `Next: describe the block in ${scaffolded.manifestFile}, then run cutwright blocks lint.`,
     ],
   };
 }
 
 /**
- * Runs `cutroom blocks add <registry-name>`: installs one HyperFrames
+ * Runs `cutwright blocks add <registry-name>`: installs one HyperFrames
  * registry block into `blocks/registry/<name>/` and generates its
  * `block.yaml` for the agent to complete.
  *
@@ -299,7 +299,7 @@ export async function blocksAddCommand(
     findings: [],
     humanLines: [
       `Added registry ${added.kind} ${added.name} at ${added.directory}.`,
-      `Next: complete ${added.manifestFile} (description, layers, duration, and variables), then run cutroom blocks lint.`,
+      `Next: complete ${added.manifestFile} (description, layers, duration, and variables), then run cutwright blocks lint.`,
     ],
   };
 }
@@ -321,14 +321,14 @@ function blockNotFoundFinding(name: string, knownNames: readonly string[]): Find
     message: `Block '${name}' was not found.`,
     hint:
       firstSuggestion !== undefined
-        ? `Did you mean '${firstSuggestion}'? Run cutroom blocks list to see known block names.`
-        : 'Run cutroom blocks list to see known block names, then pass one exactly.',
+        ? `Did you mean '${firstSuggestion}'? Run cutwright blocks list to see known block names.`
+        : 'Run cutwright blocks list to see known block names, then pass one exactly.',
     data: { block: name, suggestions },
   });
 }
 
 /**
- * Runs `cutroom blocks search "<query>"` (task P5.14): wraps
+ * Runs `cutwright blocks search "<query>"` (task P5.14): wraps
  * `hyperframes catalog` through the injected runner. The local
  * `words` tier answers offline from the cached catalog manifest; the
  * on-device meaning tier runs only when the user passes `--on-device`
@@ -374,7 +374,7 @@ export async function blocksSearchCommand(
 }
 
 /**
- * Runs `cutroom blocks check [name]` (task P5.14): `hyperframes
+ * Runs `cutwright blocks check [name]` (task P5.14): `hyperframes
  * check --json` over each selected block staged with sample
  * variables, mapped to findings carrying the `Fix:` line. Without a
  * name every discovered block is checked; manifest load findings
@@ -441,7 +441,7 @@ export async function blocksCheckCommand(
 }
 
 /**
- * Runs `cutroom blocks dev <name> [--snapshot|--keyframes]` (task
+ * Runs `cutwright blocks dev <name> [--snapshot|--keyframes]` (task
  * P5.14): HyperFrames preview of one block staged with sample
  * variables, or a snapshot/keyframes capture of it instead. The
  * staging folder is reported so the preview (or its stills) can be
@@ -463,7 +463,7 @@ export async function blocksDevCommand(
       command,
       findings: [
         finding('CR-E1104', {
-          message: 'Pass only one of --snapshot or --keyframes to cutroom blocks dev.',
+          message: 'Pass only one of --snapshot or --keyframes to cutwright blocks dev.',
           hint: 'Drop one switch: --snapshot captures stills, --keyframes lists motion keyframes, and no switch starts the preview.',
           data: { block: args.name },
         }),
@@ -516,7 +516,7 @@ export async function blocksDevCommand(
       humanLines.push(`Preview: ${dev.previewUrl}`);
     }
     humanLines.push(
-      `Stop the preview with: pnpm --filter @cutroom/render exec hyperframes preview ${dev.stagingDir} --stop`,
+      `Stop the preview with: pnpm --filter @cutwright/render exec hyperframes preview ${dev.stagingDir} --stop`,
     );
   }
   if (mode === 'keyframes') {

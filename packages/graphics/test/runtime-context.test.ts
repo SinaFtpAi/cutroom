@@ -16,20 +16,20 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
-  CutroomRuntimeError,
+  CutwrightRuntimeError,
   atMarker,
   atMarkerInContext,
   cameraAtFrame,
-  createCutroomContext,
-  installCutroomRuntime,
+  createCutwrightContext,
+  installCutwrightRuntime,
   random,
   wordFrame,
   wordFrameInContext,
 } from '../runtime/src/index.js';
 import type {
-  CutroomContext,
-  CutroomRuntimeHandle,
-  CutroomRuntimeHelpers,
+  CutwrightContext,
+  CutwrightRuntimeHandle,
+  CutwrightRuntimeHelpers,
 } from '../runtime/src/index.js';
 
 import { withHeavyProcessGuards } from './support.js';
@@ -41,31 +41,31 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
  * The global scope as the runtime installs onto it, for assertions.
  */
 interface InstalledGlobalScope {
-  /** The installed Cutroom context, when present. */
-  __CUTROOM__?: CutroomContext;
+  /** The installed Cutwright context, when present. */
+  __CUTWRIGHT__?: CutwrightContext;
   /** The installed HyperFrames-compatible seek function, when present. */
   seek?: (frame: number) => void;
   /** The published helper surface, when present. */
-  __CUTROOM_RUNTIME__?: CutroomRuntimeHelpers;
+  __CUTWRIGHT_RUNTIME__?: CutwrightRuntimeHelpers;
 }
 
 /**
- * Runs one call expected to throw a {@link CutroomRuntimeError} and
+ * Runs one call expected to throw a {@link CutwrightRuntimeError} and
  * returns the caught error, so tests can pin its finding code.
  *
  * @param call - Call that must throw.
  * @returns The caught coded runtime error.
  */
-function captureRuntimeError(call: () => unknown): CutroomRuntimeError {
+function captureRuntimeError(call: () => unknown): CutwrightRuntimeError {
   try {
     call();
   } catch (error) {
-    if (error instanceof CutroomRuntimeError) {
+    if (error instanceof CutwrightRuntimeError) {
       return error;
     }
     throw error;
   }
-  throw new Error('expected the call to throw a CutroomRuntimeError');
+  throw new Error('expected the call to throw a CutwrightRuntimeError');
 }
 
 /**
@@ -83,9 +83,9 @@ function globalScope(): InstalledGlobalScope {
  * test never sees another test's context.
  */
 function clearInstalledRuntime(): void {
-  delete globalScope().__CUTROOM__;
+  delete globalScope().__CUTWRIGHT__;
   delete globalScope().seek;
-  delete globalScope().__CUTROOM_RUNTIME__;
+  delete globalScope().__CUTWRIGHT_RUNTIME__;
   delete (globalThis as unknown as Record<string, unknown>).addEventListener;
 }
 
@@ -124,7 +124,7 @@ afterEach(() => {
  *
  * @returns The init data under test.
  */
-function lookupInit(): Parameters<typeof createCutroomContext>[0] {
+function lookupInit(): Parameters<typeof createCutwrightContext>[0] {
   return {
     words: [
       { segmentId: 'L01', text: 'سلام', startFrame: 30, endFrame: 42 },
@@ -152,13 +152,13 @@ function lookupInit(): Parameters<typeof createCutroomContext>[0] {
  *
  * @returns The context under test.
  */
-function lookupContext(): CutroomContext {
-  return createCutroomContext(lookupInit());
+function lookupContext(): CutwrightContext {
+  return createCutwrightContext(lookupInit());
 }
 
-describe('createCutroomContext', () => {
+describe('createCutwrightContext', () => {
   it('defaults to the reel format with empty data', () => {
-    const context = createCutroomContext();
+    const context = createCutwrightContext();
     expect(context.frame).toBe(0);
     expect(context.fps).toBe(30);
     expect(context.width).toBe(1080);
@@ -176,7 +176,7 @@ describe('createCutroomContext', () => {
   it('copies caller-owned collections so later mutation cannot leak in', () => {
     const words = [{ segmentId: 'L01', text: 'سلام', startFrame: 1, endFrame: 2 }];
     const palette: Record<string, string> = { brand: '#FF8A4C' };
-    const context = createCutroomContext({ words, palette });
+    const context = createCutwrightContext({ words, palette });
     words.push({ segmentId: 'L02', text: 'بعد', startFrame: 3, endFrame: 4 });
     palette.brand = '#000000';
     expect(context.words).toHaveLength(1);
@@ -184,11 +184,11 @@ describe('createCutroomContext', () => {
   });
 
   it('refuses invalid format fields', () => {
-    expect(() => createCutroomContext({ fps: 0 })).toThrow(/fps/);
-    expect(() => createCutroomContext({ width: -1 })).toThrow(/width/);
-    expect(() => createCutroomContext({ height: 0 })).toThrow(/height/);
-    expect(() => createCutroomContext({ frame: 1.5 })).toThrow(/frame/);
-    expect(() => createCutroomContext({ frame: -1 })).toThrow(/frame/);
+    expect(() => createCutwrightContext({ fps: 0 })).toThrow(/fps/);
+    expect(() => createCutwrightContext({ width: -1 })).toThrow(/width/);
+    expect(() => createCutwrightContext({ height: 0 })).toThrow(/height/);
+    expect(() => createCutwrightContext({ frame: 1.5 })).toThrow(/frame/);
+    expect(() => createCutwrightContext({ frame: -1 })).toThrow(/frame/);
   });
 });
 
@@ -222,7 +222,7 @@ describe('wordFrame', () => {
     // Regression: the task text is wordFrame(segmentId, text) with no
     // context argument, modelled on the engine's W(seg, w); it must
     // read the installed context and agree with the explicit form.
-    installCutroomRuntime(lookupInit());
+    installCutwrightRuntime(lookupInit());
     expect(wordFrame('L01', 'دنیا')).toBe(42);
     expect(wordFrame('L01', 'دنیا', { occurrence: 1 })).toBe(60);
     expect(wordFrame('L01', 'سلام', { end: true })).toBe(42);
@@ -232,7 +232,7 @@ describe('wordFrame', () => {
   it('refuses the installed-context form when nothing is installed', () => {
     const missingWord = captureRuntimeError(() => wordFrame('L01', 'دنیا'));
     expect(missingWord.code).toBe('CR-E6104');
-    expect(missingWord.message).toContain('No Cutroom context is installed');
+    expect(missingWord.message).toContain('No Cutwright context is installed');
     const missingMarker = captureRuntimeError(() => atMarker('punch'));
     expect(missingMarker.code).toBe('CR-E6104');
   });
@@ -250,7 +250,7 @@ describe('wordFrame', () => {
       severity: 'error',
       docs: 'docs/findings/CR-E6104.md',
     });
-    const invalidFormat = captureRuntimeError(() => createCutroomContext({ fps: 0 }));
+    const invalidFormat = captureRuntimeError(() => createCutwrightContext({ fps: 0 }));
     expect(invalidFormat).toBeInstanceOf(TypeError);
     expect(invalidFormat.code).toBe('CR-E6103');
   });
@@ -265,7 +265,7 @@ describe('atMarker and cameraAtFrame', () => {
   });
 
   it('supports the task signature atMarker(name) against the installed context', () => {
-    installCutroomRuntime(lookupInit());
+    installCutwrightRuntime(lookupInit());
     expect(atMarker('punch')).toBe(90);
     expect(atMarkerInContext(lookupContext(), 'intro')).toBe(12);
   });
@@ -280,30 +280,30 @@ describe('atMarker and cameraAtFrame', () => {
   });
 
   it('throws when no camera frames were provided', () => {
-    const context = createCutroomContext();
+    const context = createCutwrightContext();
     expect(() => cameraAtFrame(context, 0)).toThrow(/camera/);
   });
 });
 
-describe('installCutroomRuntime', () => {
-  it('installs window.__CUTROOM__ and a frame-based seek', () => {
-    const handle: CutroomRuntimeHandle = installCutroomRuntime({ fps: 25 });
-    expect(globalScope().__CUTROOM__).toBe(handle.context);
+describe('installCutwrightRuntime', () => {
+  it('installs window.__CUTWRIGHT__ and a frame-based seek', () => {
+    const handle: CutwrightRuntimeHandle = installCutwrightRuntime({ fps: 25 });
+    expect(globalScope().__CUTWRIGHT__).toBe(handle.context);
     expect(globalScope().seek).toBe(handle.seek);
-    expect(globalScope().__CUTROOM_RUNTIME__).toBe(handle.runtime);
+    expect(globalScope().__CUTWRIGHT_RUNTIME__).toBe(handle.runtime);
     handle.seek(48);
     expect(handle.context.frame).toBe(48);
-    expect(globalScope().__CUTROOM__?.frame).toBe(48);
+    expect(globalScope().__CUTWRIGHT__?.frame).toBe(48);
   });
 
-  it('publishes helpers bound to the installed context as __CUTROOM_RUNTIME__ (finding 4)', () => {
+  it('publishes helpers bound to the installed context as __CUTWRIGHT_RUNTIME__ (finding 4)', () => {
     // Regression: the lint fixture called
-    // window.__CUTROOM_RUNTIME__.random(frame)() on a global nothing
+    // window.__CUTWRIGHT_RUNTIME__.random(frame)() on a global nothing
     // installed. Install must publish it, with random(seed) keeping
     // its stream contract: random(seed) returns a function, and one
     // frame-pure value is random(frame)().
-    const handle = installCutroomRuntime(lookupInit());
-    const runtime = globalScope().__CUTROOM_RUNTIME__;
+    const handle = installCutwrightRuntime(lookupInit());
+    const runtime = globalScope().__CUTWRIGHT_RUNTIME__;
     expect(runtime).toBe(handle.runtime);
     expect(runtime?.context).toBe(handle.context);
     expect(runtime?.wordFrame('L01', 'دنیا')).toBe(42);
@@ -319,7 +319,7 @@ describe('installCutroomRuntime', () => {
   });
 
   it('runs frame callbacks in registration order with the context', () => {
-    const handle = installCutroomRuntime();
+    const handle = installCutwrightRuntime();
     const calls: string[] = [];
     handle.onFrame((frame, context) => {
       calls.push(`first:${String(frame)}:${String(context.frame)}`);
@@ -332,7 +332,7 @@ describe('installCutroomRuntime', () => {
   });
 
   it('stops calling a callback after unsubscribe', () => {
-    const handle = installCutroomRuntime();
+    const handle = installCutwrightRuntime();
     let callCount = 0;
     const unsubscribe = handle.onFrame(() => {
       callCount += 1;
@@ -344,7 +344,7 @@ describe('installCutroomRuntime', () => {
   });
 
   it('refuses invalid seek frames without moving the current frame', () => {
-    const handle = installCutroomRuntime();
+    const handle = installCutwrightRuntime();
     handle.seek(10);
     expect(() => {
       handle.seek(-1);
@@ -364,10 +364,10 @@ describe('installCutroomRuntime', () => {
     // timelines in seconds and dispatches `hf-seek` with detail.time
     // in seconds. The installed runtime must listen, convert at the
     // configured rate (rounding to the frame the time falls in), and
-    // keep __CUTROOM__.frame current for forward, backward, and
+    // keep __CUTWRIGHT__.frame current for forward, backward, and
     // repeated seeks alike.
     const dispatchSeek = stubWindowEventTarget();
-    const handle = installCutroomRuntime({ fps: 30 });
+    const handle = installCutwrightRuntime({ fps: 30 });
     const drawnFrames: number[] = [];
     handle.onFrame((frame) => {
       drawnFrames.push(frame);
@@ -377,7 +377,7 @@ describe('installCutroomRuntime', () => {
     };
     hfSeek(2); // forward: 2s at 30fps is frame 60
     expect(handle.context.frame).toBe(60);
-    expect(globalScope().__CUTROOM__?.frame).toBe(60);
+    expect(globalScope().__CUTWRIGHT__?.frame).toBe(60);
     hfSeek(0.5); // backward: 0.5s is frame 15
     expect(handle.context.frame).toBe(15);
     hfSeek(0.5); // repeated: draws again at the same frame
@@ -395,7 +395,7 @@ describe('installCutroomRuntime', () => {
 
   it('converts seconds with seekToSeconds and ignores stale installs', () => {
     const dispatchSeek = stubWindowEventTarget();
-    const first = installCutroomRuntime({ fps: 25 });
+    const first = installCutwrightRuntime({ fps: 25 });
     first.seekToSeconds(2);
     expect(first.context.frame).toBe(50);
     expect(() => {
@@ -407,7 +407,7 @@ describe('installCutroomRuntime', () => {
     expect(first.context.frame).toBe(50);
     // A second install replaces the first: hf-seek events now drive
     // only the newest context, never the stale one.
-    const second = installCutroomRuntime({ fps: 10 });
+    const second = installCutwrightRuntime({ fps: 10 });
     dispatchSeek({ time: 3 });
     expect(second.context.frame).toBe(30);
     expect(first.context.frame).toBe(50);
@@ -417,7 +417,7 @@ describe('installCutroomRuntime', () => {
   });
 
   it('propagates callback errors instead of swallowing them', () => {
-    const handle = installCutroomRuntime();
+    const handle = installCutwrightRuntime();
     handle.onFrame(() => {
       throw new Error('draw failed');
     });
@@ -429,19 +429,19 @@ describe('installCutroomRuntime', () => {
 });
 
 describe('HyperFrames hf-seek bridge (integration)', () => {
-  it('drives the Cutroom frame through real HyperFrames seeks, forward, backward, and repeated', async () => {
+  it('drives the Cutwright frame through real HyperFrames seeks, forward, backward, and repeated', async () => {
     // Integration regression for the same finding: a layer-page
     // composition that only registers a dummy timeline (HyperFrames
     // owns seeking) and draws from the runtime frame must follow
     // HyperFrames' own snapshot seeks -- 1s, then 2s, then back to
     // 1s, then 2s again, in one page session -- landing on identical
     // pixels whenever the seek time repeats.
-    execFileSync('pnpm', ['--filter', '@cutroom/graphics', 'run', 'build:runtime'], {
+    execFileSync('pnpm', ['--filter', '@cutwright/graphics', 'run', 'build:runtime'], {
       cwd: repoRoot,
       stdio: 'pipe',
       timeout: 120_000,
     });
-    const workDir = mkdtempSync(join(tmpdir(), 'cutroom-hf-bridge-'));
+    const workDir = mkdtempSync(join(tmpdir(), 'cutwright-hf-bridge-'));
     try {
       const compositionDir = join(workDir, 'bridge-test');
       mkdirSync(compositionDir, { recursive: true });
@@ -462,8 +462,8 @@ describe('HyperFrames hf-seek bridge (integration)', () => {
           '    </div>',
           '  </div>',
           '  <script type="module">',
-          "    import { installCutroomRuntime } from './runtime.js';",
-          '    const handle = installCutroomRuntime({ fps: 30 });',
+          "    import { installCutwrightRuntime } from './runtime.js';",
+          '    const handle = installCutwrightRuntime({ fps: 30 });',
           "    const bar = document.getElementById('bar');",
           '    handle.onFrame((frame) => {',
           "      bar.style.width = String((frame / 120) * 100) + '%';",
@@ -488,13 +488,13 @@ describe('HyperFrames hf-seek bridge (integration)', () => {
       // Codex R2 finding 7: a real browser launch goes through the
       // heavy lock and the memory-capped runner (`--no-browser-gpu`
       // pins the CPU/SwiftShader browser configuration) instead of a
-      // direct spawn that bypasses Cutroom's machine guards.
+      // direct spawn that bypasses Cutwright's machine guards.
       await withHeavyProcessGuards(async (runGuarded) => {
         await runGuarded(
           'pnpm',
           [
             '--filter',
-            '@cutroom/render',
+            '@cutwright/render',
             'exec',
             'hyperframes',
             'snapshot',
@@ -535,7 +535,7 @@ describe('runtime build', () => {
     // duplicate the tsc flags inline, so the actual build:runtime
     // entrypoint went untested in CI and the two copies drifted.
     // It now runs the package script itself and imports its output.
-    execFileSync('pnpm', ['--filter', '@cutroom/graphics', 'run', 'build:runtime'], {
+    execFileSync('pnpm', ['--filter', '@cutwright/graphics', 'run', 'build:runtime'], {
       cwd: repoRoot,
       stdio: 'pipe',
       timeout: 120_000,
@@ -546,12 +546,12 @@ describe('runtime build', () => {
     // One copied-in module must work alone in a layer page: no
     // relative imports may survive the build.
     expect(builtText).not.toMatch(/^\s*import\s/m);
-    expect(builtText).toContain('__CUTROOM__');
-    expect(builtText).toContain('__CUTROOM_RUNTIME__');
+    expect(builtText).toContain('__CUTWRIGHT__');
+    expect(builtText).toContain('__CUTWRIGHT_RUNTIME__');
     const builtModule = (await import(pathToFileURL(builtFile).href)) as Record<string, unknown>;
     expect(typeof builtModule.spring).toBe('function');
-    expect(typeof builtModule.installCutroomRuntime).toBe('function');
-    expect(typeof builtModule.CutroomRuntimeError).toBe('function');
+    expect(typeof builtModule.installCutwrightRuntime).toBe('function');
+    expect(typeof builtModule.CutwrightRuntimeError).toBe('function');
     expect(typeof builtModule.wordFrameInContext).toBe('function');
     // The single-file bundle carries its coded errors without
     // importing core/zod, including frame-zero spring validation.
@@ -568,8 +568,8 @@ describe('runtime build', () => {
     expect(builtErrorCode).toBe('CR-E6103');
     // Importing the built module must not install anything: a
     // layer page installs deliberately with its own data.
-    expect(globalScope().__CUTROOM__).toBeUndefined();
+    expect(globalScope().__CUTWRIGHT__).toBeUndefined();
     expect(globalScope().seek).toBeUndefined();
-    expect(globalScope().__CUTROOM_RUNTIME__).toBeUndefined();
+    expect(globalScope().__CUTWRIGHT_RUNTIME__).toBeUndefined();
   }, 180_000);
 });

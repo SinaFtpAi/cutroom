@@ -2,9 +2,9 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CutroomError, finding, toFrame } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import type { Note } from '@cutroom/schema';
+import { CutwrightError, finding, toFrame } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import type { Note } from '@cutwright/schema';
 import { describe, expect, it } from 'vitest';
 
 import { JudgeScoreTable, judgeRubricVersion } from '../../learn/src/judge/index.js';
@@ -109,7 +109,7 @@ function judgeInput(overrides: Partial<StationJudgeInput> = {}): StationJudgeInp
     ],
     stills: [{ name: 'cut-1.png', data: 'image-bytes', startFrame: 120, endFrame: 240 }],
     qaFindings: [sampleQaFinding()],
-    sourceEditDir: '/tmp/cutroom-source-edit',
+    sourceEditDir: '/tmp/cutwright-source-edit',
     judgeAgent: {
       adapter: 'fake',
       model: 'vision-judge',
@@ -200,14 +200,14 @@ function makeJudgeHarness(): JudgeHarness {
 /**
  * Extracts the finding code of a rejected promise.
  *
- * @param promise - Promise expected to reject with a CutroomError.
+ * @param promise - Promise expected to reject with a CutwrightError.
  * @returns The thrown finding code.
  */
 async function rejectedCode(promise: Promise<unknown>): Promise<string> {
   try {
     await promise;
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error.finding.code;
     }
     throw error;
@@ -254,7 +254,7 @@ describe('station judge step (P13.02)', () => {
       stationId: 'station-1',
       station: 'captions',
       versionId: 'version-2',
-      sourceEditDir: '/tmp/cutroom-source-edit',
+      sourceEditDir: '/tmp/cutwright-source-edit',
       agent: input.judgeAgent,
     });
     expect(request?.bundle.rubricVersion).toBe(
@@ -369,8 +369,8 @@ describe('station judge step (P13.02)', () => {
     });
     const runner = createStationJudgeRunner(harness.ports);
     const rejected = await runner(judgeInput()).catch((error: unknown) => error);
-    expect(rejected).toBeInstanceOf(CutroomError);
-    if (rejected instanceof CutroomError) {
+    expect(rejected).toBeInstanceOf(CutwrightError);
+    if (rejected instanceof CutwrightError) {
       expect(rejected.finding.code).toBe(JUDGE_OUTPUT_INVALID_CODE);
       expect(rejected.finding.message).toContain('invalid output');
       expect(rejected.finding.data).toMatchObject({

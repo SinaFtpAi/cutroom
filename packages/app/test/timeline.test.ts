@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Note } from '@cutroom/schema';
+import type { Note } from '@cutwright/schema';
 
 import { findMissingKeys } from '../src/i18n/messages.js';
 import {

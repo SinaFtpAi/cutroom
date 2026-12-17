@@ -4,9 +4,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, ExternalAsset, Finding, NodeContext, NodeSpec } from '@cutroom/core';
-import { CutroomError, NodeKindRegistry, buildPlan, toFrame } from '@cutroom/core';
-import type { MediaProbe } from '@cutroom/media';
+import type { Asset, ExternalAsset, Finding, NodeContext, NodeSpec } from '@cutwright/core';
+import { CutwrightError, NodeKindRegistry, buildPlan, toFrame } from '@cutwright/core';
+import type { MediaProbe } from '@cutwright/media';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -296,14 +296,14 @@ function fileAsset(path: string, type: Asset['type']): Asset {
 /**
  * Runs a builder expected to throw and returns the thrown error.
  *
- * @param run - Call expected to throw a `CutroomError`.
+ * @param run - Call expected to throw a `CutwrightError`.
  * @returns The thrown error.
  */
-function thrownError(run: () => unknown): CutroomError {
+function thrownError(run: () => unknown): CutwrightError {
   try {
     run();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error;
     }
     throw error;
@@ -314,7 +314,7 @@ function thrownError(run: () => unknown): CutroomError {
 /**
  * Runs a call expected to throw and returns its finding code.
  *
- * @param run - Call expected to throw a `CutroomError`.
+ * @param run - Call expected to throw a `CutwrightError`.
  * @returns The finding code on the thrown error.
  */
 function thrownFindingCode(run: () => unknown): string {
@@ -391,7 +391,7 @@ function makeContext(
   params: PunchParams,
   inputs: Record<string, Asset>,
 ): { ctx: NodeContext<PunchParams>; findings: Finding[]; tmpDir: string; outDir: string } {
-  const root = mkdtempSync(join(tmpdir(), 'cutroom-punch-ctx-'));
+  const root = mkdtempSync(join(tmpdir(), 'cutwright-punch-ctx-'));
   const tmpDir = join(root, 'tmp');
   const outDir = join(root, 'out');
   mkdirSync(tmpDir, { recursive: true });
@@ -446,7 +446,7 @@ function builderOptions(overrides: Partial<BuildPunchArgsOptions> = {}): BuildPu
 }
 
 beforeAll(() => {
-  scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-punch-'));
+  scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-punch-'));
   // One still synthetic face: a bright ellipse (radii 70x110 px) centred
   // at (200, 300) on a dark background, the geq form of make.sh's
   // talking-head fixture reduced to one frame so generation stays fast.
@@ -1732,8 +1732,8 @@ describe('punch node kind (P3.02)', () => {
     // The timeline runs at 30 fps (makeContext) and the fixture at 25 fps:
     // retiming it silently would desync the copied audio from the picture.
     const thrown = await punchNode.execute(ctx).catch((error: unknown) => error);
-    expect(thrown).toBeInstanceOf(CutroomError);
-    if (thrown instanceof CutroomError) {
+    expect(thrown).toBeInstanceOf(CutwrightError);
+    if (thrown instanceof CutwrightError) {
       expect(thrown.finding.code).toBe('CR-E3002');
       expect(thrown.finding.data).toMatchObject({ reason: 'frame-rate-mismatch' });
     }

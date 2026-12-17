@@ -1,6 +1,6 @@
-import { CutroomError, ISSUES_ARGUMENT_CODE, finding, groupIssueEvents } from '@cutroom/core';
-import type { Finding, IssueGroup } from '@cutroom/core';
-import type { IssueEvent } from '@cutroom/schema';
+import { CutwrightError, ISSUES_ARGUMENT_CODE, finding, groupIssueEvents } from '@cutwright/core';
+import type { Finding, IssueGroup } from '@cutwright/core';
+import type { IssueEvent } from '@cutwright/schema';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { compareIssueTimestamps } from './issues-time.js';
@@ -23,7 +23,7 @@ export { resolveIssueStore };
 export type { IssueStoreResolution };
 
 /**
- * `cutroom issues list` and `cutroom issues show` (P7.09): local
+ * `cutwright issues list` and `cutwright issues show` (P7.09): local
  * workspace issue grouping, fingerprint lookup and event listing.
  */
 
@@ -50,7 +50,7 @@ function formatIssueGroup(group: IssueGroup): string[] {
 }
 
 /**
- * Runs `cutroom issues list`: groups the workspace issue events by
+ * Runs `cutwright issues list`: groups the workspace issue events by
  * fingerprint with count, first and last seen, and prints
  * near-duplicate titles under each group.
  *
@@ -67,7 +67,7 @@ export async function issuesListCommand(context: CommandContext): Promise<Comman
   try {
     events = await resolution.store.readAll();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { command, findings: [error.finding] };
     }
     throw error;
@@ -135,7 +135,7 @@ function missingIdFinding(id: string): Finding {
   return finding(ISSUES_ARGUMENT_CODE, {
     message: `No issue group or event has id '${id}'.`,
     hint:
-      'Run cutroom issues list to see the issue fingerprints, then show one of them ' +
+      'Run cutwright issues list to see the issue fingerprints, then show one of them ' +
       `(the full fingerprint, or its first ${String(MIN_FINGERPRINT_PREFIX)} or more characters).`,
     data: { id },
   });
@@ -202,7 +202,7 @@ function selectIssueShow(
 }
 
 /**
- * Runs `cutroom issues show <id>`: lists the events of one issue
+ * Runs `cutwright issues show <id>`: lists the events of one issue
  * group. The id is a fingerprint (the whole group), a unique
  * fingerprint prefix of at least 8 hex characters (such as the 12
  * `issues list` prints), or one event's id (that single event,
@@ -227,7 +227,7 @@ export async function issuesShowCommand(
   try {
     events = await resolution.store.readAll();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { command, findings: [error.finding] };
     }
     throw error;

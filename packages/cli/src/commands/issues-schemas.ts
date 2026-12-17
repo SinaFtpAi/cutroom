@@ -1,5 +1,5 @@
-import { IssueGroupSchema } from '@cutroom/core';
-import { IssueEventSchema } from '@cutroom/schema';
+import { IssueGroupSchema } from '@cutwright/core';
+import { IssueEventSchema } from '@cutwright/schema';
 import { z } from 'zod';
 
 import { ISSUE_OPEN_STATES, ISSUE_STATES } from './issues-vocabulary.js';
@@ -11,7 +11,7 @@ import { ISSUE_OPEN_STATES, ISSUE_STATES } from './issues-vocabulary.js';
  */
 
 /**
- * Result of `cutroom issues list --json`: the fingerprint groups.
+ * Result of `cutwright issues list --json`: the fingerprint groups.
  * The envelope test validates command output against this schema
  * (task P7.09 done criteria).
  */
@@ -20,7 +20,7 @@ export const IssuesListResultSchema = z.strictObject({
 });
 
 /**
- * Result of `cutroom issues show --json`: one group plus the events
+ * Result of `cutwright issues show --json`: one group plus the events
  * the id matched (the whole group by fingerprint, one event by id).
  */
 export const IssueShowResultSchema = z.strictObject({
@@ -35,7 +35,7 @@ const IssueNearDuplicateSchema = z.strictObject({
 });
 
 /**
- * One open issue in `cutroom issues audit --json`: the row summary plus
+ * One open issue in `cutwright issues audit --json`: the row summary plus
  * near-duplicates and the owner-verdict flag for idea events.
  */
 export const IssueAuditEntrySchema = z.strictObject({
@@ -56,7 +56,7 @@ export const IssueAuditEntrySchema = z.strictObject({
 });
 
 /**
- * Result of `cutroom issues audit --json`: open issues ordered
+ * Result of `cutwright issues audit --json`: open issues ordered
  * regressed first, then count, then last seen.
  */
 export const IssuesAuditResultSchema = z.strictObject({
@@ -88,7 +88,7 @@ export const ServerIssueRowSchema = z.object({
 export type ServerIssueRow = z.infer<typeof ServerIssueRowSchema>;
 
 /**
- * Result of `cutroom issues close --json`: the updated issue row the
+ * Result of `cutwright issues close --json`: the updated issue row the
  * server returned.
  */
 export const IssuesCloseResultSchema = z.strictObject({

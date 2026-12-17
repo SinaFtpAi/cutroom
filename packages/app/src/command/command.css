@@ -9,9 +9,9 @@
   flex-direction: column;
   gap: 0.5rem;
   padding-block: 0.5rem;
-  color: var(--cutroom-text);
-  background-color: var(--cutroom-background);
-  font-family: var(--cutroom-font-sans);
+  color: var(--cutwright-text);
+  background-color: var(--cutwright-background);
+  font-family: var(--cutwright-font-sans);
 }
 
 [data-testid='command-box'] form {
@@ -31,7 +31,7 @@
 [data-testid='command-box'] button:focus-visible,
 [data-testid='action-status-error'] button:focus-visible,
 [data-testid='command-box'] section button:focus-visible {
-  outline: 2px solid var(--cutroom-primary);
+  outline: 2px solid var(--cutwright-primary);
   outline-offset: 2px;
 }
 
@@ -39,8 +39,8 @@
 [data-testid='command-actions'],
 [data-testid='command-box'] section {
   padding: 0.75rem;
-  background-color: var(--cutroom-surface);
-  border: 1px solid var(--cutroom-border);
+  background-color: var(--cutwright-surface);
+  border: 1px solid var(--cutwright-border);
   border-radius: 0.5rem;
 }
 
@@ -53,7 +53,7 @@
 
 [data-testid='command-proposal'] {
   padding-block: 0.5rem;
-  border-block-start: 1px solid var(--cutroom-border);
+  border-block-start: 1px solid var(--cutwright-border);
 }
 
 [data-testid='command-proposal']:first-child {
@@ -61,7 +61,7 @@
 }
 
 [data-testid='command-needs-confirmation'] {
-  color: var(--cutroom-danger);
+  color: var(--cutwright-danger);
 }
 
 [data-testid^='action-status-'] {

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import { CutroomError, finding, frameToSeconds, toFrame } from '@cutroom/core';
-import type { Rate } from '@cutroom/core';
+import { CutwrightError, finding, frameToSeconds, toFrame } from '@cutwright/core';
+import type { Rate } from '@cutwright/core';
 import {
   DEFAULT_SILENCE_MIN_SECONDS,
   DEFAULT_SILENCE_NOISE_DB,
@@ -9,8 +9,8 @@ import {
   measureEdgeTrace,
   measureLevelWindowsDb,
   measureSilences,
-} from '@cutroom/media';
-import type { EdgeCheckSegment, EdgeSourceMeasurement, EdgeViolation } from '@cutroom/media';
+} from '@cutwright/media';
+import type { EdgeCheckSegment, EdgeSourceMeasurement, EdgeViolation } from '@cutwright/media';
 import { z } from 'zod';
 
 import type { CutReelClip } from './cut-reel-params.js';
@@ -95,7 +95,7 @@ export function edgeViolationMessage(violation: EdgeViolation): string {
  * proving the other sources against words that never sounded there.
  *
  * @param options - Clips, words path, measurement settings and signal.
- * @throws {CutroomError} `CR-E3301` naming the first bad edge;
+ * @throws {CutwrightError} `CR-E3301` naming the first bad edge;
  *   `CR-E3003` when the clips span more than one source or the
  *   words file cannot be read as a words document; the measurement
  *   codes when ffmpeg fails.
@@ -116,7 +116,7 @@ export async function proveTimelineEdges(options: ProveTimelineEdgesOptions): Pr
       JSON.parse(await readFile(options.wordsPath, 'utf8')) as unknown,
     );
   } catch (error) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E3003', {
         message: `Could not read the aligned words file as a words document: ${options.wordsPath}.`,
         hint: 'Wire the words.json asset the align node wrote (a flat word list with text, start and end seconds), then run again.',
@@ -179,7 +179,7 @@ export async function proveTimelineEdges(options: ProveTimelineEdgesOptions): Pr
     firstViolation.side,
     { signal: options.signal },
   );
-  throw new CutroomError(
+  throw new CutwrightError(
     finding(EDGE_SILENCE_CODE, {
       message: edgeViolationMessage(firstViolation),
       location: {

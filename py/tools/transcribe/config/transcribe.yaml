@@ -11,7 +11,7 @@ engine: taraneh
 device: auto
 
 # Where model code and converted checkpoints are cached.
-cache_dir: ~/.cache/cutroom/transcribe
+cache_dir: ~/.cache/cutwright/transcribe
 
 # Tech terms the model writes in Persian script, mapped back to Latin script.
 glossary: glossary.yaml
@@ -59,7 +59,7 @@ gemini:
   audio_bitrate: 48k
   # 20 minutes; longer audio risks a truncated reply in one call.
   max_audio_s: 1200
-  app_url: https://cutroom.example
+  app_url: https://cutwright.example
   app_title: studio transcribe
   prompt: |
     Transcribe this audio exactly as spoken. It is {duration} seconds long. The speech is mostly

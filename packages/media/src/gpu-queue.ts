@@ -3,18 +3,18 @@ import { mkdir, open, readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
 import {
-  CutroomError,
+  CutwrightError,
   FileLocks,
   FindingSchema,
   finding,
   parsedFindingToFinding,
-} from '@cutroom/core';
-import type { Finding, Locks } from '@cutroom/core';
+} from '@cutwright/core';
+import type { Finding, Locks } from '@cutwright/core';
 import { z } from 'zod';
 
 /**
  * The host GPU queue (task P8.14, features F-12/F-13): one append-only
- * JSON-lines file in the workspace (`.cutroom/gpu-queue.jsonl`) that a
+ * JSON-lines file in the workspace (`.cutwright/gpu-queue.jsonl`) that a
  * sandboxed worker submits typed GPU jobs to and the host drains outside
  * the sandbox. A submission is accepted only when its kind is allowlisted,
  * its inputs match the kind contract, every path stays inside the
@@ -240,14 +240,14 @@ export interface GpuDrainResult {
 
 /**
  * Returns the default queue file path for one workspace:
- * `<workspaceDir>/.cutroom/gpu-queue.jsonl`, the one file sandboxed
+ * `<workspaceDir>/.cutwright/gpu-queue.jsonl`, the one file sandboxed
  * submitters and the host drain share.
  *
- * @param workspaceDir - Workspace folder holding `.cutroom/`.
+ * @param workspaceDir - Workspace folder holding `.cutwright/`.
  * @returns The absolute queue file path.
  */
 export function gpuQueuePath(workspaceDir: string): string {
-  return join(resolve(workspaceDir), '.cutroom', 'gpu-queue.jsonl');
+  return join(resolve(workspaceDir), '.cutwright', 'gpu-queue.jsonl');
 }
 
 /** Boundary schema for one submission before semantic checks. */
@@ -300,8 +300,8 @@ const GpuJobResultLineSchema = z.strictObject({
  * @param data - Machine-readable detail for the finding.
  * @returns The error to throw.
  */
-function invalidJobError(message: string, data: Record<string, unknown>): CutroomError {
-  return new CutroomError(finding(GPU_QUEUE_INVALID_CODE, { message, data }));
+function invalidJobError(message: string, data: Record<string, unknown>): CutwrightError {
+  return new CutwrightError(finding(GPU_QUEUE_INVALID_CODE, { message, data }));
 }
 
 /**
@@ -312,11 +312,11 @@ function invalidJobError(message: string, data: Record<string, unknown>): Cutroo
  * @param cause - Underlying failure, kept for `--debug`.
  * @returns The error to throw.
  */
-function queueIoError(message: string, queuePath: string, cause: unknown): CutroomError {
-  if (cause instanceof CutroomError && cause.finding.code === GPU_QUEUE_IO_CODE) {
+function queueIoError(message: string, queuePath: string, cause: unknown): CutwrightError {
+  if (cause instanceof CutwrightError && cause.finding.code === GPU_QUEUE_IO_CODE) {
     return cause;
   }
-  return new CutroomError(
+  return new CutwrightError(
     finding(GPU_QUEUE_IO_CODE, {
       message,
       location: { file: queuePath },
@@ -453,7 +453,7 @@ interface GpuJobFields {
  * @param queuePath - Queue file the job targets, for finding data.
  * @param schema - The strict boundary schema the value must satisfy.
  * @returns The schema-validated job fields.
- * @throws {CutroomError} `CR-E9230` when the value does not match the schema.
+ * @throws {CutwrightError} `CR-E9230` when the value does not match the schema.
  */
 function parseGpuJobPayload<T extends GpuJobFields>(
   rawJob: unknown,
@@ -481,7 +481,7 @@ function parseGpuJobPayload<T extends GpuJobFields>(
  * @param job - Schema-validated job fields.
  * @param queuePath - Queue file the job targets, for finding data.
  * @returns The allowlisted job kind.
- * @throws {CutroomError} `CR-E9230` when the job is unsafe or inconsistent.
+ * @throws {CutwrightError} `CR-E9230` when the job is unsafe or inconsistent.
  */
 function validateGpuJobSemantics(job: GpuJobFields, queuePath: string): GpuJobKind {
   if (!(GPU_JOB_KINDS as readonly string[]).includes(job.kind)) {
@@ -546,7 +546,7 @@ function validateGpuJobSemantics(job: GpuJobFields, queuePath: string): GpuJobKi
  * @param rawJob - The untrusted submission value.
  * @param queuePath - Queue file the job targets, for finding data.
  * @returns The validated request ready to store.
- * @throws {CutroomError} `CR-E9230` when the job is invalid or unsafe.
+ * @throws {CutwrightError} `CR-E9230` when the job is invalid or unsafe.
  */
 function validateGpuJobSubmission(rawJob: unknown, queuePath: string): GpuJobRequest {
   const submission = parseGpuJobPayload(rawJob, queuePath, GpuJobSubmissionSchema);
@@ -570,7 +570,7 @@ function validateGpuJobSubmission(rawJob: unknown, queuePath: string): GpuJobReq
  * @param rawJob - The untrusted stored job value.
  * @param queuePath - Queue file the line came from, for finding data.
  * @returns The validated stored request.
- * @throws {CutroomError} `CR-E9230` when the stored job is invalid or unsafe.
+ * @throws {CutwrightError} `CR-E9230` when the stored job is invalid or unsafe.
  */
 function validateStoredGpuJob(rawJob: unknown, queuePath: string): GpuJobRequest {
   const stored = parseGpuJobPayload(rawJob, queuePath, GpuJobStoredSchema);
@@ -615,7 +615,7 @@ async function writeAllToHandle(
  * @param queuePath - Queue file to append to.
  * @param line - The plain JSON value to store as one line.
  * @param signal - Aborts the lock wait when the caller is interrupted.
- * @throws {CutroomError} `CR-E9231` when the append cannot complete.
+ * @throws {CutwrightError} `CR-E9231` when the append cannot complete.
  */
 async function appendQueueLine(
   queuePath: string,
@@ -659,7 +659,7 @@ async function appendQueueLine(
  * @param submission - The untrusted job from the submitter.
  * @param options - Optional abort signal for the append lock wait.
  * @returns The validated request exactly as stored.
- * @throws {CutroomError} `CR-E9230` for an invalid job, `CR-E9231` when the
+ * @throws {CutwrightError} `CR-E9230` for an invalid job, `CR-E9231` when the
  *   append fails.
  */
 export async function submitGpuJob(
@@ -684,7 +684,7 @@ export async function submitGpuJob(
  * @param queuePath - Queue file to read.
  * @param options - Optional abort signal checked before the read.
  * @returns The valid entries in submit order, and one finding per bad line.
- * @throws {CutroomError} `CR-E9231` when the file cannot be read for a
+ * @throws {CutwrightError} `CR-E9231` when the file cannot be read for a
  *   reason other than not existing.
  */
 export async function readGpuQueue(
@@ -755,7 +755,7 @@ export async function readGpuQueue(
       try {
         request = validateStoredGpuJob(lineRecord.job, resolvedQueuePath);
       } catch (error) {
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           findings.push(error.finding);
           continue;
         }
@@ -844,7 +844,7 @@ function jobFailedFinding(request: GpuJobRequest, cause: unknown): Finding {
  * @param queuePath - Queue file to drain.
  * @param options - Workspace, executor, locks and abort signal.
  * @returns The results appended by this drain, and every finding seen.
- * @throws {CutroomError} `CR-E9231` when a result cannot be appended;
+ * @throws {CutwrightError} `CR-E9231` when a result cannot be appended;
  *   lock-acquisition failures propagate as their own finding codes.
  */
 export async function drainGpuQueue(
@@ -896,7 +896,7 @@ export async function drainGpuQueue(
           ok: false,
           outputs: {},
           findings: [
-            error instanceof CutroomError ? error.finding : jobFailedFinding(request, error),
+            error instanceof CutwrightError ? error.finding : jobFailedFinding(request, error),
           ],
         };
       }

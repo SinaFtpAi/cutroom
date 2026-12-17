@@ -1,4 +1,4 @@
-import type { StationName, StationState } from '@cutroom/schema';
+import type { StationName, StationState } from '@cutwright/schema';
 
 import type { UploadRecord, UploadStore } from '../uploads/index.js';
 import type { IntakeService } from './service.js';

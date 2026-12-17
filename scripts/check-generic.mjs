@@ -1,10 +1,10 @@
 /**
  * Genericity check for task P14.08 part a (constitution C17).
  *
- * Cutroom must stay generic and publishable: nothing outside `plan/`
+ * Cutwright must stay generic and publishable: nothing outside `plan/`
  * names the maintainer's company, people, hosts or private paths. The
  * banned list itself therefore lives outside this repository, in the
- * plain text file named by the `CUTROOM_BANNED_FILE` environment
+ * plain text file named by the `CUTWRIGHT_BANNED_FILE` environment
  * variable on the build machine and in CI. One entry per line: a plain
  * line is a literal banned string matched case-insensitively on word
  * edges (so `name` matches `name/reel` but not inside `isNamed`), a
@@ -12,7 +12,7 @@
  * case-insensitive, for private path shapes), blank lines and lines
  * starting with `#` are ignored.
  *
- * Without `CUTROOM_BANNED_FILE` the check reports SKIP and exits 0: it
+ * Without `CUTWRIGHT_BANNED_FILE` the check reports SKIP and exits 0: it
  * never reports PASS on an absent list, because that would claim a
  * proof nobody ran. A named list that cannot be read, holds no
  * patterns, or holds an invalid regex fails the check instead of
@@ -185,11 +185,11 @@ export function scanText(text, filePath, entries) {
  * empty or whitespace-only value as "no list named". The value itself
  * is a machine-local path and callers must never print it.
  *
- * @param env - Environment to read `CUTROOM_BANNED_FILE` from.
+ * @param env - Environment to read `CUTWRIGHT_BANNED_FILE` from.
  * @returns The trimmed path, or undefined when unset.
  */
 export function bannedListPathFromEnv(env) {
-  const value = env?.CUTROOM_BANNED_FILE;
+  const value = env?.CUTWRIGHT_BANNED_FILE;
   if (typeof value !== 'string') {
     return undefined;
   }
@@ -252,7 +252,7 @@ function readBlob(repoRoot, blobSha) {
 }
 
 /**
- * CLI entry point. With no banned list named by `CUTROOM_BANNED_FILE`
+ * CLI entry point. With no banned list named by `CUTWRIGHT_BANNED_FILE`
  * it prints SKIP and succeeds without scanning. Otherwise it scans
  * every blob of the chosen mode (git index by default, the target
  * commit under CI or with `--commit <ref>`), prints `file:line` plus
@@ -266,7 +266,7 @@ function main() {
   const bannedListPath = bannedListPathFromEnv(process.env);
   if (bannedListPath === undefined) {
     console.log(
-      'generic check SKIP: CUTROOM_BANNED_FILE is not set, so the banned list ' +
+      'generic check SKIP: CUTWRIGHT_BANNED_FILE is not set, so the banned list ' +
         'outside the repo is unavailable; this is not a pass.',
     );
     return;
@@ -278,7 +278,7 @@ function main() {
   } catch {
     // The path is a machine-local location; name only the variable.
     console.error(
-      'generic check failed: cannot read the banned list named by CUTROOM_BANNED_FILE.',
+      'generic check failed: cannot read the banned list named by CUTWRIGHT_BANNED_FILE.',
     );
     process.exitCode = 1;
     return;
@@ -295,7 +295,7 @@ function main() {
   }
   if (entries.length === 0) {
     console.error(
-      'generic check failed: the banned list named by CUTROOM_BANNED_FILE holds no patterns.',
+      'generic check failed: the banned list named by CUTWRIGHT_BANNED_FILE holds no patterns.',
     );
     process.exitCode = 1;
     return;

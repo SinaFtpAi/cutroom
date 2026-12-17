@@ -6,7 +6,7 @@ import {
 import {
   atMarkerInContext,
   cameraAtFrame,
-  createCutroomContext,
+  createCutwrightContext,
   wordFrameInContext,
 } from './runtime-context.js';
 import type { WordFrameOptions } from './runtime-context.js';
@@ -23,7 +23,11 @@ import {
 import { interpolate } from './runtime-interpolate.js';
 import { all, delay, loop, random, sequence } from './runtime-motion.js';
 import { SPRING_PRESETS, spring } from './runtime-spring.js';
-import type { CutroomCameraFrame, CutroomContext, CutroomContextInit } from './runtime-types.js';
+import type {
+  CutwrightCameraFrame,
+  CutwrightContext,
+  CutwrightContextInit,
+} from './runtime-types.js';
 
 /**
  * The global fields this runtime installs, narrowed for assignment
@@ -41,12 +45,12 @@ interface HyperFramesSeekEvent {
 }
 
 interface InstalledGlobalScope {
-  /** Installed Cutroom context, read by compositions as `window.__CUTROOM__`. */
-  __CUTROOM__?: CutroomContext;
+  /** Installed Cutwright context, read by compositions as `window.__CUTWRIGHT__`. */
+  __CUTWRIGHT__?: CutwrightContext;
   /** Installed frame seek, callable as `window.seek(frame)`. */
   seek?: (frame: number) => void;
-  /** Helpers bound to the installed context, as `window.__CUTROOM_RUNTIME__`. */
-  __CUTROOM_RUNTIME__?: CutroomRuntimeHelpers;
+  /** Helpers bound to the installed context, as `window.__CUTWRIGHT_RUNTIME__`. */
+  __CUTWRIGHT_RUNTIME__?: CutwrightRuntimeHelpers;
   /** Event registration the HyperFrames bridge subscribes with, when available. */
   addEventListener?: (type: string, listener: (event: HyperFramesSeekEvent) => void) => void;
 }
@@ -55,22 +59,22 @@ interface InstalledGlobalScope {
  * One frame draw callback, invoked by `seek` in registration order
  * with the frame and the installed context.
  */
-export type FrameCallback = (frame: number, context: CutroomContext) => void;
+export type FrameCallback = (frame: number, context: CutwrightContext) => void;
 
 /**
- * The helper surface {@link installCutroomRuntime} publishes as
- * `window.__CUTROOM_RUNTIME__`: the installed context and seek plus
+ * The helper surface {@link installCutwrightRuntime} publishes as
+ * `window.__CUTWRIGHT_RUNTIME__`: the installed context and seek plus
  * every pure helper, with the context-bound lookups (`wordFrame`,
  * `atMarker`, `cameraAtFrame`) pre-bound to the installed context.
  * This is the access contract block scripts use (task P5.04): a
  * plain composition script calls
- * `window.__CUTROOM_RUNTIME__.spring({...})` or
- * `window.__CUTROOM_RUNTIME__.random(seed)()` with no module import,
+ * `window.__CUTWRIGHT_RUNTIME__.spring({...})` or
+ * `window.__CUTWRIGHT_RUNTIME__.random(seed)()` with no module import,
  * because a copied-in ES module's exports are not globals in a page.
  */
-export interface CutroomRuntimeHelpers {
+export interface CutwrightRuntimeHelpers {
   /** The installed context these helpers are bound to. */
-  context: CutroomContext;
+  context: CutwrightContext;
   /** Seeks the runtime to a whole frame, then draws every callback. */
   seek: (frame: number) => void;
   /** Seeks by seconds (the HyperFrames time base), rounding to a frame. */
@@ -82,7 +86,7 @@ export interface CutroomRuntimeHelpers {
   /** Task-form marker lookup in the installed context. */
   atMarker: (name: string) => number;
   /** Camera lookup in the installed context, clamped like the engine. */
-  cameraAtFrame: (frame: number) => CutroomCameraFrame;
+  cameraAtFrame: (frame: number) => CutwrightCameraFrame;
   /** Keyframed range mapping; see {@link interpolate}. */
   interpolate: typeof interpolate;
   /** Physics spring with named presets; see {@link spring}. */
@@ -115,21 +119,21 @@ export interface CutroomRuntimeHelpers {
   loop: typeof loop;
   /** Seeded random stream factory returning a stream function. */
   random: typeof random;
-  /** Context factory; see {@link createCutroomContext}. */
-  createCutroomContext: typeof createCutroomContext;
-  /** Replaces the installed runtime; see {@link installCutroomRuntime}. */
-  installCutroomRuntime: typeof installCutroomRuntime;
+  /** Context factory; see {@link createCutwrightContext}. */
+  createCutwrightContext: typeof createCutwrightContext;
+  /** Replaces the installed runtime; see {@link installCutwrightRuntime}. */
+  installCutwrightRuntime: typeof installCutwrightRuntime;
 }
 
 /**
- * The handle {@link installCutroomRuntime} returns: the live
+ * The handle {@link installCutwrightRuntime} returns: the live
  * context, the frame seek, frame-callback registration, and the
  * published helper surface (`runtime`, the same object installed as
- * `window.__CUTROOM_RUNTIME__`).
+ * `window.__CUTWRIGHT_RUNTIME__`).
  */
-export interface CutroomRuntimeHandle {
+export interface CutwrightRuntimeHandle {
   /** The installed context; its `frame` field follows `seek`. */
-  context: CutroomContext;
+  context: CutwrightContext;
   /** Seeks the runtime to a whole frame, then draws every callback. */
   seek: (frame: number) => void;
   /**
@@ -146,8 +150,8 @@ export interface CutroomRuntimeHandle {
    * @returns An unsubscribe function; later seeks skip the callback.
    */
   onFrame: (callback: FrameCallback) => () => void;
-  /** The helper surface published as `window.__CUTROOM_RUNTIME__`. */
-  runtime: CutroomRuntimeHelpers;
+  /** The helper surface published as `window.__CUTWRIGHT_RUNTIME__`. */
+  runtime: CutwrightRuntimeHelpers;
 }
 
 /**
@@ -159,7 +163,7 @@ export interface CutroomRuntimeHandle {
  * @param timeSeconds - Seek time in seconds.
  * @param fps - Frames per second of the timeline.
  * @returns The whole frame number at or after 0.
- * @throws {CutroomRuntimeError} When the time or rate is invalid.
+ * @throws {CutwrightRuntimeError} When the time or rate is invalid.
  */
 export function seekTimeToFrame(timeSeconds: number, fps: number): number {
   assertFiniteNumber(timeSeconds, 'seek time');
@@ -174,12 +178,12 @@ export function seekTimeToFrame(timeSeconds: number, fps: number): number {
 
 /**
  * Installs the runtime on the global scope: creates the context,
- * publishes it as `window.__CUTROOM__`, publishes `window.seek`
+ * publishes it as `window.__CUTWRIGHT__`, publishes `window.seek`
  * (the frame-based seek contract the series engine uses), bridges
  * HyperFrames seeks by listening for its `hf-seek` events and
  * converting `detail.time` (seconds) to a frame at the configured
  * rate (see {@link seekTimeToFrame}), publishes the helper surface
- * as `window.__CUTROOM_RUNTIME__` (see {@link CutroomRuntimeHelpers}),
+ * as `window.__CUTWRIGHT_RUNTIME__` (see {@link CutwrightRuntimeHelpers}),
  * and returns the handle for registering draw callbacks.
  * Installing twice replaces the previous context, seek, and helper
  * surface; the older install's `hf-seek` listener then goes silent
@@ -192,11 +196,11 @@ export function seekTimeToFrame(timeSeconds: number, fps: number): number {
  *
  * @param init - Context data from the layer page generator.
  * @returns The installed runtime handle.
- * @throws {CutroomRuntimeError} When the context data is invalid (see
- *   {@link createCutroomContext}).
+ * @throws {CutwrightRuntimeError} When the context data is invalid (see
+ *   {@link createCutwrightContext}).
  */
-export function installCutroomRuntime(init: CutroomContextInit = {}): CutroomRuntimeHandle {
-  const context = createCutroomContext(init);
+export function installCutwrightRuntime(init: CutwrightContextInit = {}): CutwrightRuntimeHandle {
+  const context = createCutwrightContext(init);
   const frameCallbacks: FrameCallback[] = [];
   const seek = (frame: number): void => {
     if (!Number.isInteger(frame) || frame < 0) {
@@ -223,9 +227,9 @@ export function installCutroomRuntime(init: CutroomContextInit = {}): CutroomRun
     };
   };
   // The published helpers close over this install's context, so a
-  // block script calling window.__CUTROOM_RUNTIME__.wordFrame(...)
+  // block script calling window.__CUTWRIGHT_RUNTIME__.wordFrame(...)
   // reads the same data the page installed, never a stale global.
-  const runtime: CutroomRuntimeHelpers = {
+  const runtime: CutwrightRuntimeHelpers = {
     context,
     seek,
     seekToSeconds,
@@ -249,13 +253,13 @@ export function installCutroomRuntime(init: CutroomContextInit = {}): CutroomRun
     sequence,
     loop,
     random,
-    createCutroomContext,
-    installCutroomRuntime,
+    createCutwrightContext,
+    installCutwrightRuntime,
   };
   const globalScope = globalThis as unknown as InstalledGlobalScope;
-  globalScope.__CUTROOM__ = context;
+  globalScope.__CUTWRIGHT__ = context;
   globalScope.seek = seek;
-  globalScope.__CUTROOM_RUNTIME__ = runtime;
+  globalScope.__CUTWRIGHT_RUNTIME__ = runtime;
   // The HyperFrames bridge: pinned HyperFrames seeks registered
   // timelines in seconds and dispatches `hf-seek` with detail.time
   // in seconds, never the frame-based window.seek above, so the
@@ -263,7 +267,7 @@ export function installCutroomRuntime(init: CutroomContextInit = {}): CutroomRun
   // answers while this install is the installed context, which
   // silences listeners left behind by a replaced install.
   const onHyperFramesSeek = (event: HyperFramesSeekEvent): void => {
-    if (globalScope.__CUTROOM__ !== context) {
+    if (globalScope.__CUTWRIGHT__ !== context) {
       return;
     }
     const timeSeconds = event.detail?.time;

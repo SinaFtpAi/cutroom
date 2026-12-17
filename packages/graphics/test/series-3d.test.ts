@@ -37,7 +37,7 @@ import { withHeavyProcessGuards } from './support.js';
  * cue variables, seeded randomness and workspace GLB paths; the browser
  * suite pins golden stills at PSNR 45 dB and byte-identical CPU renders
  * across two snapshot runs (`plan/testing.md` section 3). Regenerate
- * goldens with `CUTROOM_UPDATE_GOLDEN=1`.
+ * goldens with `CUTWRIGHT_UPDATE_GOLDEN=1`.
  */
 
 /** Canonical shared 3D library folder. */
@@ -258,7 +258,7 @@ async function rejectionOf(promise: Promise<void> | undefined): Promise<unknown>
 /** Pins one rejection to the registered runtime finding shape. */
 function expectCodedRuntimeError(error: unknown, code: string): CodedRuntimeError {
   expect(error).toMatchObject({
-    name: 'CutroomRuntimeError',
+    name: 'CutwrightRuntimeError',
     code,
     finding: { code, severity: 'error', docs: `docs/findings/${code}.md` },
   });
@@ -270,7 +270,7 @@ function expectCodedRuntimeError(error: unknown, code: string): CodedRuntimeErro
 
 /** Whether the golden files should be overwritten from this render. */
 function updateGoldensRequested(): boolean {
-  return process.env.CUTROOM_UPDATE_GOLDEN === '1' || process.argv.includes('--update-golden');
+  return process.env.CUTWRIGHT_UPDATE_GOLDEN === '1' || process.argv.includes('--update-golden');
 }
 
 /** Runs one HyperFrames snapshot of the scratch project at the given times. */
@@ -308,7 +308,7 @@ async function runSnapshot(
  * and determinism tests.
  */
 async function captureGoldenProject(): Promise<GoldenCapture> {
-  scratchRoot = mkdtempSync(join(tmpdir(), 'cutroom-series-3d-'));
+  scratchRoot = mkdtempSync(join(tmpdir(), 'cutwright-series-3d-'));
   projectDir = join(scratchRoot, 'project');
   mkdirSync(join(projectDir, 'blocks', 'series'), { recursive: true });
   const blocks = discoverSeries3dBlocks();
@@ -459,7 +459,7 @@ describe('series 3D props library and blocks (P5.08)', () => {
       expect(compositionText, block.name).toContain('data-composition-variables');
       expect(compositionText, block.name).toContain('dir="rtl"');
       expect(compositionText, block.name).toContain('<script src="props3d.js"></script>');
-      expect(compositionText, block.name).not.toContain('__CUTROOM__.vars');
+      expect(compositionText, block.name).not.toContain('__CUTWRIGHT__.vars');
       expect(compositionText, block.name).toContain('./assets/three/three.module.min.js');
       expect(compositionText, block.name).not.toMatch(/https?:\/\//);
       const moduleMatch = /<script type="module">([\s\S]*?)<\/script>/.exec(compositionText);

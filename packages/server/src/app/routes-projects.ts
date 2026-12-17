@@ -1,6 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
-import type { ProjectRole } from '@cutroom/schema';
+import type { ProjectRole } from '@cutwright/schema';
 import type { RouteDefinition } from '../routes/route-table.js';
 import type { InboxService } from '../inbox/index.js';
 import type { ProjectService } from '../projects/index.js';

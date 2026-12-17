@@ -1,10 +1,10 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import { EditSchema, WorkspaceSchema, loadYamlWithSchema } from '@cutroom/schema';
-import type { Edit, Preset, StationKind, Workspace } from '@cutroom/schema';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import { EditSchema, WorkspaceSchema, loadYamlWithSchema } from '@cutwright/schema';
+import type { Edit, Preset, StationKind, Workspace } from '@cutwright/schema';
 
 import { loadFormatContent } from '../import/sources.js';
 import { EXPORT_IO_CODE } from '../versions/codes.js';
@@ -49,7 +49,7 @@ export interface ImportedEdit {
 
 /** The plain files of one export read back into memory. */
 export interface ExportedWorkspace {
-  /** Parsed `cutroom.workspace.yaml`. */
+  /** Parsed `cutwright.workspace.yaml`. */
   workspace: Workspace;
   /** Formats found under `presets/`. */
   formats: ImportedFormat[];
@@ -116,7 +116,7 @@ function parseExportYaml<T>(
   const loaded = loadYamlWithSchema(text, schema, { file: path, env: {}, envAllowedKeyPaths: [] });
   if (!loaded.ok) {
     const first = loaded.findings[0];
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(EXPORT_IO_CODE, {
         message: `Export file ${path} is invalid: ${first?.message ?? 'schema check failed'}.`,
         hint: `${first?.hint ?? 'Fix the file to match its schema.'} Fix the exported file and read the folder again.`,
@@ -133,10 +133,10 @@ function parseExportYaml<T>(
  * format-reader finding, keeping the export reader's single error code.
  *
  * @param sourceFinding - Finding raised by the shared format reader.
- * @throws {CutroomError} Always, carrying the wrapped finding.
+ * @throws {CutwrightError} Always, carrying the wrapped finding.
  */
 function throwFormatReadFinding(sourceFinding: Finding): never {
-  throw new CutroomError(
+  throw new CutwrightError(
     finding(EXPORT_IO_CODE, {
       message: sourceFinding.message,
       hint: sourceFinding.hint,
@@ -173,7 +173,7 @@ export async function readExportDirectory(directory: string): Promise<ExportedWo
       }
       const kind = presetEntry.name.slice(0, -'.yaml'.length);
       if (kind !== 'reel' && kind !== 'story' && kind !== 'youtube') {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding(EXPORT_IO_CODE, {
             message: `Preset file ${presetEntry.name} under ${creatorSlug} is not named reel, story or youtube.`,
             hint: 'Name preset files `<kind>.yaml` with kind reel, story or youtube.',
@@ -236,7 +236,7 @@ export async function readExportDirectory(directory: string): Promise<ExportedWo
         }
         const parsedName = parseEditFolderName(editEntry.name);
         if (parsedName === undefined) {
-          throw new CutroomError(
+          throw new CutwrightError(
             finding(EXPORT_IO_CODE, {
               message: `Edit folder ${editEntry.name} is not named NN-slug.`,
               hint: 'Name edit folders `<two digit number>-<slug>`, such as 01-launch-reel.',
@@ -254,7 +254,7 @@ export async function readExportDirectory(directory: string): Promise<ExportedWo
         const specText = (await readText(specPath, true)) ?? '';
         const spec = parseExportYaml(specPath, specText, EditSchema);
         if (kind !== 'youtube' && spec.kind !== kind) {
-          throw new CutroomError(
+          throw new CutwrightError(
             finding(EXPORT_IO_CODE, {
               message: `Edit ${editEntry.name} says kind ${spec.kind} but sits under ${kindEntry.name}.`,
               hint: 'Place reel specs under reels/ and story specs under stories/.',

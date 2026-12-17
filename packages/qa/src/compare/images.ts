@@ -20,7 +20,7 @@ import type { CompareImagesOptions, ImageCompareResult } from './shared.js';
  *
  * @param options - Image paths, floor and optional runner/cap/signal.
  * @returns The measured PSNR and threshold verdict.
- * @throws {CutroomError} CR-E3001 for a missing file; CR-E3002 when the
+ * @throws {CutwrightError} CR-E3001 for a missing file; CR-E3002 when the
  *   images cannot be compared or FFmpeg reports no PSNR summary.
  */
 export async function compareImages(options: CompareImagesOptions): Promise<ImageCompareResult> {

@@ -15,9 +15,9 @@ import type {
   HyperframesLintRunner,
   RegistryAdder,
   RegistryAddOutcome,
-} from '@cutroom/graphics';
+} from '@cutwright/graphics';
 
-import type { MemoryCapProbes } from '@cutroom/media';
+import type { MemoryCapProbes } from '@cutwright/media';
 
 import type { CommandContext } from '../render.js';
 import {
@@ -86,7 +86,7 @@ export function createHyperframesLintRunner(
   return async (compositionFile: string): Promise<HyperframesLintOutcome> => {
     const captured = await runChildCapture(
       'pnpm',
-      ['--filter', '@cutroom/render', 'exec', 'hyperframes', 'lint', '--json', compositionFile],
+      ['--filter', '@cutwright/render', 'exec', 'hyperframes', 'lint', '--json', compositionFile],
       {
         cwd: context.repoRoot,
         env: hyperframesChildEnv(context),
@@ -275,7 +275,7 @@ export function createRegistryAdder(
       'pnpm',
       [
         '--filter',
-        '@cutroom/render',
+        '@cutwright/render',
         'exec',
         'hyperframes',
         'add',
@@ -432,7 +432,7 @@ export function createHyperframesCatalogRunner(
       'pnpm',
       [
         '--filter',
-        '@cutroom/render',
+        '@cutwright/render',
         'exec',
         'hyperframes',
         'catalog',
@@ -583,7 +583,7 @@ export function createHyperframesCheckRunner(
   return async (stagedDir): Promise<HyperframesCheckOutcome> => {
     const captured = await runChildCapture(
       'pnpm',
-      ['--filter', '@cutroom/render', 'exec', 'hyperframes', 'check', stagedDir, '--json'],
+      ['--filter', '@cutwright/render', 'exec', 'hyperframes', 'check', stagedDir, '--json'],
       hyperframesCaptureOptions(context, options, HYPERFRAMES_CHECK_TIMEOUT_MS),
     );
     if (captured.failureDetail !== undefined) {
@@ -721,7 +721,7 @@ export function createBlockDevRunner(
       'pnpm',
       [
         '--filter',
-        '@cutroom/render',
+        '@cutwright/render',
         'exec',
         'hyperframes',
         hyperframesCommand,

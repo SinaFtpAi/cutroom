@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rename, rm, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 
 import type { ContentStore } from '../cache.js';
-import { CutroomError } from '../findings.js';
+import { CutwrightError } from '../findings.js';
 import type { Finding } from '../findings.js';
 import { outputAssetKey } from '../graph.js';
 import type { AnyNodeKind, Asset, NodeSpec, PortType } from '../graph.js';
@@ -180,7 +180,7 @@ export async function publishOutputs(
     }
     await rm(generationDir, { recursive: true, force: true }).catch(() => undefined);
     await rm(backupDir, { recursive: true, force: true }).catch(() => undefined);
-    throw error instanceof CutroomError ? error : nodeFailedError(spec.id, error);
+    throw error instanceof CutwrightError ? error : nodeFailedError(spec.id, error);
   }
   await rm(generationDir, { recursive: true, force: true }).catch(() => undefined);
   await rm(backupDir, { recursive: true, force: true }).catch(() => undefined);

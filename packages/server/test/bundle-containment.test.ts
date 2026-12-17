@@ -42,8 +42,8 @@ describe('station skill containment at open time (P12.03)', () => {
   });
 
   it('refuses an ancestor swap after path checks even when the outside file shares the inode', async () => {
-    const skillsRoot = await mkdtemp(join(tmpdir(), 'cutroom-skill-root-'));
-    const outside = await mkdtemp(join(tmpdir(), 'cutroom-skill-outside-'));
+    const skillsRoot = await mkdtemp(join(tmpdir(), 'cutwright-skill-root-'));
+    const outside = await mkdtemp(join(tmpdir(), 'cutwright-skill-outside-'));
     scratchDirs.push(skillsRoot, outside);
     await mkdir(join(skillsRoot, 'sub'));
     const skillPath = join(skillsRoot, 'sub', 'look.md');

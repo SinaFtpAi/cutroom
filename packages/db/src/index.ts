@@ -1,11 +1,11 @@
 /**
- * Stable name of the `@cutroom/db` package: the server database schema,
+ * Stable name of the `@cutwright/db` package: the server database schema,
  * forward-only migrations, typed queries and the job queue primitives (P9;
  * `plan/architecture.md` section 11). Only this package holds SQL.
  *
  * Exported so workspace wiring and smoke tests can verify this package loaded.
  */
-export const packageName = '@cutroom/db' as const;
+export const packageName = '@cutwright/db' as const;
 
 export {
   JOB_FAILED_CODE,

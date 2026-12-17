@@ -1,4 +1,4 @@
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 import type { EventHub, Subscription } from './hub.js';
 import type { EventViewer } from './membership.js';
@@ -78,7 +78,7 @@ export interface SseRawResponse {
  *
  * @param header - The raw header value (string, repeated header, or absent).
  * @returns The cursor, or undefined when the header is absent.
- * @throws {CutroomError} `CR-E9512` when the value is not a sequence number.
+ * @throws {CutwrightError} `CR-E9512` when the value is not a sequence number.
  */
 export function parseLastEventId(header: string | string[] | undefined): number | undefined {
   if (header === undefined) {
@@ -86,7 +86,7 @@ export function parseLastEventId(header: string | string[] | undefined): number 
   }
   const raw = Array.isArray(header) ? header[0] : header;
   if (raw === undefined || !/^\d+$/.test(raw)) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(INVALID_EVENT_ID_CODE, {
         message: `Invalid Last-Event-ID "${raw ?? ''}": send the numeric id of the last event received, or omit the header.`,
       }),
@@ -94,7 +94,7 @@ export function parseLastEventId(header: string | string[] | undefined): number 
   }
   const cursor = Number(raw);
   if (!Number.isSafeInteger(cursor)) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(INVALID_EVENT_ID_CODE, {
         message: `Invalid Last-Event-ID "${raw}": send the numeric id of the last event received, or omit the header.`,
       }),

@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 
-import { finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import { BlockManifestSchema, loadYamlWithSchema } from '@cutroom/schema';
-import type { BlockManifest, BlockVariable, LoadFinding } from '@cutroom/schema';
+import { finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import { BlockManifestSchema, loadYamlWithSchema } from '@cutwright/schema';
+import type { BlockManifest, BlockVariable, LoadFinding } from '@cutwright/schema';
 
 /**
  * Block manifest loading and checks (task P5.01, architecture section
@@ -94,7 +94,7 @@ export interface CompositionVariableExtraction {
 }
 
 /**
- * Converts loader findings from `@cutroom/schema` into core findings.
+ * Converts loader findings from `@cutwright/schema` into core findings.
  * The docs page and registry defaults come from core's `finding()`
  * helper, so this stays a thin field mapper instead of a second copy
  * of the docs-page rule; the CLI's own converter in `preset.ts` cannot

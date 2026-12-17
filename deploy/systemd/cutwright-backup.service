@@ -1,0 +1,14 @@
+[Unit]
+Description=Cutwright nightly backup (database dump and media backup log)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=cutwright
+Group=cutwright
+WorkingDirectory=/srv/cutwright/app/current
+EnvironmentFile=-/etc/cutwright/env
+ExecStart=/srv/cutwright/app/current/deploy/backup.sh --config /etc/cutwright/factory.yaml
+NoNewPrivileges=true
+UMask=0077
+Slice=cutwright.slice

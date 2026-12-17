@@ -134,7 +134,7 @@ export function registerContentCommands(
   const stationStatusCmd = new Command('status')
     .description('Show the stations of one edit')
     .argument('<edit>', 'Edit id on the server')
-    .option('--server <url>', 'Server base URL (or CUTROOM_SERVER_URL)');
+    .option('--server <url>', 'Server base URL (or CUTWRIGHT_SERVER_URL)');
   addGlobalOptions(stationStatusCmd);
   stationStatusCmd.action(async (editArg: unknown, _options: unknown, command: Command) => {
     const globals = mergedOptions(command);
@@ -158,7 +158,7 @@ export function registerContentCommands(
     .description('Approve one awaiting station')
     .argument('<edit>', 'Edit id on the server')
     .argument('<station>', 'Station name, such as captions')
-    .option('--server <url>', 'Server base URL (or CUTROOM_SERVER_URL)');
+    .option('--server <url>', 'Server base URL (or CUTWRIGHT_SERVER_URL)');
   addGlobalOptions(stationApproveCmd);
   stationApproveCmd.action(
     async (editArg: unknown, stationArg: unknown, _options: unknown, command: Command) => {
@@ -186,7 +186,7 @@ export function registerContentCommands(
     .argument('<edit>', 'Edit id on the server')
     .argument('<station>', 'Station name, such as captions')
     .argument('<text>', 'Note text in Persian or English')
-    .option('--server <url>', 'Server base URL (or CUTROOM_SERVER_URL)')
+    .option('--server <url>', 'Server base URL (or CUTWRIGHT_SERVER_URL)')
     .option('--range <a-b>', 'Frame range the note points at, such as 120-240')
     .option('--frame <n>', 'Single frame the note points at');
   addGlobalOptions(stationNoteCmd);
@@ -353,7 +353,7 @@ export function registerContentCommands(
   const projectNewCmd = new Command('new')
     .description('Create a project; you become its owner')
     .argument('<name>', 'Project name')
-    .option('--server <url>', 'Server base URL (or CUTROOM_SERVER_URL)')
+    .option('--server <url>', 'Server base URL (or CUTWRIGHT_SERVER_URL)')
     .option('--priority <priority>', 'Project priority')
     .option('--daily-limit <seconds>', 'Daily slot-seconds limit');
   addGlobalOptions(projectNewCmd);
@@ -383,7 +383,7 @@ export function registerContentCommands(
 
   const projectListCmd = new Command('list')
     .description('List the projects you belong to')
-    .option('--server <url>', 'Server base URL (or CUTROOM_SERVER_URL)');
+    .option('--server <url>', 'Server base URL (or CUTWRIGHT_SERVER_URL)');
   addGlobalOptions(projectListCmd);
   projectListCmd.action(async (_options: unknown, command: Command) => {
     const globals = mergedOptions(command);
@@ -405,7 +405,7 @@ export function registerContentCommands(
   const projectMembersCmd = new Command('members')
     .description("List a project's members, or add one with --add and --role")
     .argument('<project>', 'Project id on the server')
-    .option('--server <url>', 'Server base URL (or CUTROOM_SERVER_URL)')
+    .option('--server <url>', 'Server base URL (or CUTWRIGHT_SERVER_URL)')
     .option('--add <user>', 'Account id to add or re-role in the project')
     .option('--role <role>', 'Role to grant the added member: owner, approver, operator or viewer');
   addGlobalOptions(projectMembersCmd);
@@ -431,10 +431,10 @@ export function registerContentCommands(
   program.addCommand(projectCmd);
 
   const skillsCmd = new Command('skills').description(
-    'Install, check and list the Cutroom skill pack',
+    'Install, check and list the Cutwright skill pack',
   );
   const skillsInstallCmd = new Command('install')
-    .description('Install the Cutroom skill pack for one or every agent')
+    .description('Install the Cutwright skill pack for one or every agent')
     .option('--agent <agent>', 'Agent: claude, codex, opencode, cursor, agy or all')
     .option('--scope <scope>', 'Install scope: user or project')
     .option('--with-hyperframes', 'Also install the pinned official HyperFrames skills', false);
@@ -477,7 +477,7 @@ export function registerContentCommands(
   });
   skillsCmd.addCommand(skillsCheckCmd);
 
-  const skillsListCmd = new Command('list').description('List every skill in the Cutroom pack');
+  const skillsListCmd = new Command('list').description('List every skill in the Cutwright pack');
   addGlobalOptions(skillsListCmd);
   skillsListCmd.action(async (_options: unknown, command: Command) => {
     const globals = mergedOptions(command);

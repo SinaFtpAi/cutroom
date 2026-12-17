@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
-import { CutroomError, canonicalJson, finding } from '@cutroom/core';
-import { isActor, resolveStationNames } from '@cutroom/schema';
-import type { Actor, Preset, StationKind, StationName } from '@cutroom/schema';
+import { CutwrightError, canonicalJson, finding } from '@cutwright/core';
+import { isActor, resolveStationNames } from '@cutwright/schema';
+import type { Actor, Preset, StationKind, StationName } from '@cutwright/schema';
 
 import { EDIT_NOT_FOUND_CODE } from '../stations/codes.js';
 import { sha256HexOf } from '../stations/hashes.js';
@@ -74,7 +74,7 @@ export interface CreateFormatInput {
   kind: StationKind;
   /** Path-safe creator slug; defaults to the creator id. */
   creatorSlug?: string | undefined;
-  /** Workspace name for exported `cutroom.workspace.yaml`; defaults to `cutroom`. */
+  /** Workspace name for exported `cutwright.workspace.yaml`; defaults to `cutwright`. */
   workspaceName?: string | undefined;
 }
 
@@ -176,10 +176,10 @@ export class VersionService {
    * @param message - What is wrong.
    * @param hint - How to fix it.
    * @param data - Optional context.
-   * @returns The CutroomError.
+   * @returns The CutwrightError.
    */
-  #invalid(message: string, hint: string, data?: Record<string, unknown>): CutroomError {
-    return new CutroomError(
+  #invalid(message: string, hint: string, data?: Record<string, unknown>): CutwrightError {
+    return new CutwrightError(
       finding(VERSION_INVALID_CODE, { message, hint, ...(data !== undefined ? { data } : {}) }),
     );
   }
@@ -241,7 +241,7 @@ export class VersionService {
   async requireEdit(editId: string): Promise<StationEditRecord> {
     const edit = await this.#editStore.getEdit(editId);
     if (edit === undefined) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(EDIT_NOT_FOUND_CODE, {
           message: `No edit with id ${editId} exists.`,
           hint: 'Check the edit id against the edit list, then retry with a known edit id.',
@@ -271,7 +271,7 @@ export class VersionService {
   async requireEditVersion(versionId: string): Promise<StationVersionRecord> {
     const version = await this.#editStore.getVersion(versionId);
     if (version === undefined) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(VERSION_NOT_FOUND_CODE, {
           message: `No edit version with id ${versionId} exists.`,
           hint: 'List the edit versions and retry with a known version id.',
@@ -301,7 +301,7 @@ export class VersionService {
   async requireFormat(formatId: string): Promise<FormatRecord> {
     const format = await this.#metaStore.getFormat(formatId);
     if (format === undefined) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(FORMAT_NOT_FOUND_CODE, {
           message: `No format with id ${formatId} exists.`,
           hint: 'List formats with GET /api/formats and retry with a known format id.',
@@ -331,7 +331,7 @@ export class VersionService {
   async requireFormatVersion(versionId: string): Promise<FormatVersionRecord> {
     const version = await this.#metaStore.getFormatVersion(versionId);
     if (version === undefined) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(VERSION_NOT_FOUND_CODE, {
           message: `No format version with id ${versionId} exists.`,
           hint: 'List the format versions and retry with a known version id.',
@@ -476,7 +476,7 @@ export class VersionService {
   async latestVersion(editId: string): Promise<StationVersionRecord> {
     const edit = await this.requireEdit(editId);
     if (edit.latestVersionId === null) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(EDIT_NOT_FOUND_CODE, {
           message: `Edit ${editId} has no spec version yet.`,
           hint: 'Seed the edit with its first spec version first.',
@@ -501,7 +501,7 @@ export class VersionService {
       const edit = await this.requireEdit(input.editId);
       const latestId = edit.latestVersionId;
       if (input.baseVersionId !== undefined && input.baseVersionId !== latestId) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding(STALE_VERSION_CODE, {
             message: `Push base version ${input.baseVersionId} is not the latest version ${latestId ?? '(none)'} of edit ${input.editId}.`,
             hint: 'Pull the edit again, reapply your changes, then push the new base.',
@@ -601,7 +601,7 @@ export class VersionService {
       kind: input.kind,
       currentVersionId: null,
       creatorSlug,
-      workspaceName: input.workspaceName ?? 'cutroom',
+      workspaceName: input.workspaceName ?? 'cutwright',
       createdAt: this.#nowIso(),
     };
     return this.#metaStore.saveFormat(record);

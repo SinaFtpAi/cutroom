@@ -1,6 +1,6 @@
 import { lstat, readdir, realpath, stat } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join, resolve, sep } from 'node:path';
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 import type { ResolveSfxSoundFileResult, SfxAnchorParams, SfxAnchorTables } from './sfx-types.js';
 import { SFX_AUDIO_EXTENSIONS, sfxFailure } from './sfx-types.js';
@@ -17,7 +17,7 @@ import { SFX_AUDIO_EXTENSIONS, sfxFailure } from './sfx-types.js';
  * @param tables - Measured segments, markers and words.
  * @param cueLabel - Cue name for error messages, such as `sfx[0]`.
  * @returns The anchor frame in timeline frames.
- * @throws {CutroomError} CR-E3003 when the anchor names a segment,
+ * @throws {CutwrightError} CR-E3003 when the anchor names a segment,
  *   marker or word the tables do not carry, or carries no usable kind
  *   (the schema rejects the last shape for parsed params; direct
  *   callers get the same refusal here).
@@ -122,7 +122,7 @@ export function isSoundCredited(creditsText: string, stem: string): boolean {
  * @param libraryDir - Library folder to walk.
  * @param sound - Sound name for error messages.
  * @returns Sorted audio file paths under the library.
- * @throws {CutroomError} CR-E4303 when the library cannot be read.
+ * @throws {CutwrightError} CR-E4303 when the library cannot be read.
  */
 export async function listLibraryAudioFiles(libraryDir: string, sound: string): Promise<string[]> {
   const found: string[] = [];
@@ -131,7 +131,7 @@ export async function listLibraryAudioFiles(libraryDir: string, sound: string): 
     try {
       entries = await readdir(directory, { withFileTypes: true });
     } catch (error) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding('CR-E4303', {
           message: `Could not read the sfx library folder: ${directory}.`,
           hint: 'Check that the workspace sound/sfx folder exists and is readable.',
@@ -178,7 +178,7 @@ export function isInsideFolder(candidate: string, folder: string): boolean {
  * @param sound - Cue sound as the edit wrote it, for the message.
  * @param libraryDir - Library folder as passed, for the message.
  * @param libraryRoot - Absolute, normalised library folder.
- * @throws {CutroomError} CR-E3003 when the path or its real path
+ * @throws {CutwrightError} CR-E3003 when the path or its real path
  *   escapes the library, or a link at the path does not resolve;
  *   CR-E4303 when the library folder cannot be
  *   resolved.
@@ -222,7 +222,7 @@ export async function assertInsideLibrary(
   try {
     realLibraryRoot = await realpath(libraryRoot);
   } catch (error) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E4303', {
         message: `Could not read the sfx library folder: ${libraryDir}.`,
         hint: 'Check that the workspace sound/sfx folder exists and is readable.',
@@ -255,7 +255,7 @@ export async function assertInsideLibrary(
  *   path inside the library.
  * @param libraryDir - Workspace library folder, such as `sound/sfx`.
  * @returns The one matching file and its stem.
- * @throws {CutroomError} CR-E3003 when no file or more than one file
+ * @throws {CutwrightError} CR-E3003 when no file or more than one file
  *   matches, or a path or symlink escapes the library; CR-E4303 when
  *   the library folder cannot be read.
  */

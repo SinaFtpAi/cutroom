@@ -8,7 +8,7 @@ import type {
   CatalogRunner,
   HyperframesCheckRunner,
   RegistryAdder,
-} from '@cutroom/graphics';
+} from '@cutwright/graphics';
 
 import {
   blocksAddCommand,
@@ -100,7 +100,7 @@ function writeCounterBlock(workspaceDir: string): void {
   );
 }
 
-describe('cutroom blocks list', () => {
+describe('cutwright blocks list', () => {
   it('lists workspace blocks with name, description, layers, and variables', () => {
     const fixtureDir = makeTempDir();
     try {
@@ -128,7 +128,7 @@ describe('cutroom blocks list', () => {
 
   it('includes built-in blocks from the checkout root', () => {
     const fixtureDir = makeTempDir();
-    const builtinRoot = makeTempDir('cutroom-builtin-');
+    const builtinRoot = makeTempDir('cutwright-builtin-');
     try {
       writeWorkspaceFixture(fixtureDir);
       writeTextFile(
@@ -200,7 +200,7 @@ describe('cutroom blocks list', () => {
   });
 });
 
-describe('cutroom blocks new', () => {
+describe('cutwright blocks new', () => {
   it('scaffolds a block inside the workspace blocks folder', () => {
     const fixtureDir = makeTempDir();
     try {
@@ -252,7 +252,7 @@ describe('cutroom blocks new', () => {
   });
 });
 
-describe('cutroom blocks lint', () => {
+describe('cutwright blocks lint', () => {
   it('passes a scaffolded block through the real CLI including hyperframes lint', async () => {
     const fixtureDir = makeTempDir();
     try {
@@ -456,7 +456,7 @@ describe('cutroom blocks lint', () => {
   }, 60_000);
 });
 
-describe('cutroom blocks add', () => {
+describe('cutwright blocks add', () => {
   it('wraps a registry install and generates the block manifest', async () => {
     const fixtureDir = makeTempDir();
     try {
@@ -556,7 +556,7 @@ describe('cutroom blocks add', () => {
     }
   });
 
-  it('reports the real registry adder as failed outside a Cutroom checkout', async () => {
+  it('reports the real registry adder as failed outside a Cutwright checkout', async () => {
     const fixtureDir = makeTempDir();
     try {
       writeWorkspaceFixture(fixtureDir);
@@ -652,7 +652,7 @@ describe('hyperframes process wrappers', () => {
     // Regression (finding 9): the HyperFrames subprocess ran with no
     // memory cap, so the child and its descendants could exhaust
     // machine memory before the timeout fired. The runner must wrap
-    // the child in Cutroom's capped command (here forced to prlimit
+    // the child in Cutwright's capped command (here forced to prlimit
     // so the wrapper is observable) and map a cap kill onto the
     // typed memory finding, while the timeout path above keeps its
     // own CR-E2002 mapping.
@@ -767,7 +767,7 @@ describe('hyperframes process wrappers', () => {
   });
 });
 
-describe('cutroom blocks search (P5.14)', () => {
+describe('cutwright blocks search (P5.14)', () => {
   it('searches on the offline words tier unless the user opts into on-device', async () => {
     const fixtureDir = makeTempDir();
     try {
@@ -873,7 +873,7 @@ describe('cutroom blocks search (P5.14)', () => {
   });
 });
 
-describe('cutroom blocks check (P5.14)', () => {
+describe('cutwright blocks check (P5.14)', () => {
   it('maps hyperframes check findings onto findings carrying the Fix line', async () => {
     const fixtureDir = makeTempDir();
     try {
@@ -945,7 +945,7 @@ describe('cutroom blocks check (P5.14)', () => {
       expect(calls).toBe(0);
       expect(outcome.findings.map((item) => item.code)).toEqual(['CR-E1104']);
       expect(outcome.findings[0]?.message).toContain('series/missing');
-      expect(outcome.findings[0]?.hint).toContain('cutroom blocks list');
+      expect(outcome.findings[0]?.hint).toContain('cutwright blocks list');
     } finally {
       removeTempDir(fixtureDir);
     }
@@ -1021,7 +1021,7 @@ describe('cutroom blocks check (P5.14)', () => {
   });
 });
 
-describe('cutroom blocks dev (P5.14)', () => {
+describe('cutwright blocks dev (P5.14)', () => {
   it('previews one staged block and reports the staging folder', async () => {
     const fixtureDir = makeTempDir();
     let stagingDir: string | undefined;
@@ -1151,7 +1151,7 @@ describe('cutroom blocks dev (P5.14)', () => {
     try {
       writeWorkspaceFixture(fixtureDir);
       writeCounterBlock(fixtureDir);
-      const studioUrl = 'http://127.0.0.1:3002/#project/cutroom-blocks-dev-smoke';
+      const studioUrl = 'http://127.0.0.1:3002/#project/cutwright-blocks-dev-smoke';
       const { context, evidenceFile } = devContextWithFakePnpm(
         fixtureDir,
         `{"schemaVersion":1,"operation":"start","ok":true,"result":{"state":"started","mode":"background","serverUrl":"http://127.0.0.1:3002","studioUrl":"${studioUrl}","browserOpened":false}}`,

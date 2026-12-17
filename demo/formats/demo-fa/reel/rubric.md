@@ -1,6 +1,6 @@
 # demo-fa reel rubric
 
-Extends the generic Cutroom judge rubric (the `cutroom-judge` skill's
+Extends the generic Cutwright judge rubric (the `cutwright-judge` skill's
 `rubric.md`): the generic criteria apply to every station, and the rules
 below add or tighten this format's own taste. Score each station from
 0 to 10 on the generic rubric's scale. Report every problem with a time

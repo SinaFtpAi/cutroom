@@ -5,8 +5,8 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { parseTakesYaml } from '@cutroom/takes';
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
+import { parseTakesYaml } from '@cutwright/takes';
 import { describe, expect, it } from 'vitest';
 
 import { MatchTakesParamsSchema, matchTakesNode } from '../src/match-takes.js';
@@ -33,8 +33,8 @@ import type { MatchTakesParams } from '../src/match-takes.js';
 
 /** Repository root, resolved from this test file (`packages/nodes/test/`). */
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-/** Fixtures root: `$CUTROOM_FIXTURES`, defaulting to the studio checkout. */
-const fixturesRoot = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+/** Fixtures root: `$CUTWRIGHT_FIXTURES`, defaulting to the studio checkout. */
+const fixturesRoot = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 /** Reel 15 folder under the fixtures root. */
 const reel15Dir = join(fixturesRoot, 'creators/sina/reels/15-twenty-times-faster');
 /** The voice audio the hand takes were cut from. */
@@ -46,7 +46,7 @@ const handTakesPath = join(reel15Dir, 'edit/takes.yaml');
 /** Whether every reel-15 fixture is on this machine. */
 const fixturesPresent = existsSync(audioPath) && existsSync(wordsPath) && existsSync(handTakesPath);
 /** Cache folder for real-test outputs. */
-const realCacheDir = join(homedir(), '.cache/cutroom/real/match-takes');
+const realCacheDir = join(homedir(), '.cache/cutwright/real/match-takes');
 
 /**
  * Whether the frozen takepick project can import its config loader.
@@ -63,7 +63,7 @@ function takepickLoaderAvailable(): boolean {
       timeout: 240_000,
       env: {
         ...process.env,
-        UV_CACHE_DIR: process.env.UV_CACHE_DIR ?? join(homedir(), '.cache/cutroom/uv-cache'),
+        UV_CACHE_DIR: process.env.UV_CACHE_DIR ?? join(homedir(), '.cache/cutwright/uv-cache'),
       },
     },
   );
@@ -265,7 +265,7 @@ describe('match-takes on real footage (@real)', () => {
               env: {
                 ...process.env,
                 UV_CACHE_DIR:
-                  process.env.UV_CACHE_DIR ?? join(homedir(), '.cache/cutroom/uv-cache'),
+                  process.env.UV_CACHE_DIR ?? join(homedir(), '.cache/cutwright/uv-cache'),
               },
             },
           );

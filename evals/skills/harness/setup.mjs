@@ -3,10 +3,10 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * Task workspace setup mutations for the Cutroom skill evals (P14.11).
+ * Task workspace setup mutations for the Cutwright skill evals (P14.11).
  *
  * The base workspace is the neutral demo workspace made by
- * `cutroom init --demo`; each task setup copies it and applies only the
+ * `cutwright init --demo`; each task setup copies it and applies only the
  * seeded state the prompt names. Every helper here is synchronous and
  * idempotent over its target copy so tests and the runner share one
  * definition of each starting workspace.
@@ -15,8 +15,8 @@ import { fileURLToPath } from 'node:url';
 /** Repository root, derived from this harness file's location. */
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
-/** Cutroom CLI binary in this checkout. */
-export const CUTROOM_BIN = join(REPO_ROOT, 'packages', 'cli', 'bin', 'cutroom');
+/** Cutwright CLI binary in this checkout. */
+export const CUTWRIGHT_BIN = join(REPO_ROOT, 'packages', 'cli', 'bin', 'cutwright');
 
 /** Cached paths under one materialized demo workspace. */
 export const DEMO_PATHS = {
@@ -292,8 +292,8 @@ export function prepareTaskWorkspace(baseWorkspace, targetWorkspace, setupName) 
   if (setup === undefined) {
     throw new Error(`Unknown task setup '${setupName}'.`);
   }
-  if (!existsSync(join(baseWorkspace, 'cutroom.workspace.yaml'))) {
-    throw new Error(`Base workspace ${baseWorkspace} is not a Cutroom workspace.`);
+  if (!existsSync(join(baseWorkspace, 'cutwright.workspace.yaml'))) {
+    throw new Error(`Base workspace ${baseWorkspace} is not a Cutwright workspace.`);
   }
   rmSync(targetWorkspace, { recursive: true, force: true });
   cpSync(baseWorkspace, targetWorkspace, { recursive: true });

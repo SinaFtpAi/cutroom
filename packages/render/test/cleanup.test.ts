@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { CutroomError } from '../../core/src/index.js';
+import { CutwrightError } from '../../core/src/index.js';
 import {
   BoundedSpool,
   SPOOL_MAX_BYTES,
@@ -30,7 +30,7 @@ const scratchDirs: string[] = [];
  * @returns The folder path.
  */
 function scratchDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'cutroom-cleanup-'));
+  const dir = mkdtempSync(join(tmpdir(), 'cutwright-cleanup-'));
   scratchDirs.push(dir);
   return dir;
 }
@@ -82,7 +82,7 @@ describe('BoundedSpool', () => {
     // Back-pressure: the next frame would pass the cap, so the push
     // refuses instead of growing the spool pile past its bound.
     await expect(spool.push('frames/b.png', Buffer.from('12345'))).rejects.toBeInstanceOf(
-      CutroomError,
+      CutwrightError,
     );
     await spool.release('frames/a.png');
     expect(spool.bytes).toBe(0);
@@ -103,12 +103,12 @@ describe('BoundedSpool', () => {
   it('refuses duplicate names and names escaping the spool folder', async () => {
     const spool = new BoundedSpool(scratchDir(), 100);
     await spool.push('a.png', Buffer.from('x'));
-    await expect(spool.push('a.png', Buffer.from('y'))).rejects.toBeInstanceOf(CutroomError);
+    await expect(spool.push('a.png', Buffer.from('y'))).rejects.toBeInstanceOf(CutwrightError);
     await expect(spool.push('../escape.png', Buffer.from('y'))).rejects.toBeInstanceOf(
-      CutroomError,
+      CutwrightError,
     );
     await expect(spool.push('/absolute.png', Buffer.from('y'))).rejects.toBeInstanceOf(
-      CutroomError,
+      CutwrightError,
     );
   });
 });

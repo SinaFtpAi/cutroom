@@ -1,10 +1,10 @@
-import type { Rate } from '@cutroom/core';
+import type { Rate } from '@cutwright/core';
 import {
   EDGE_FLOOR_PERCENTILE,
   EDGE_LEVEL_WINDOW_SECONDS,
   EDGE_QUIET_ABOVE_FLOOR_DB,
   buildJoinFadeFilter,
-} from '@cutroom/media';
+} from '@cutwright/media';
 
 import { roundSeconds, tightenFailure } from './tighten-plan.js';
 import type { TightenSpeechSpan } from './tighten-types.js';
@@ -145,7 +145,7 @@ export function findUnclaimedBursts(options: FindUnclaimedBurstsOptions): Tighte
  *
  * @param tempo - Tempo factor to spell (above 1 speeds up).
  * @returns The comma-joined filter text, or empty at tempo 1.
- * @throws {CutroomError} `CR-E3003` for a non-positive or non-finite factor.
+ * @throws {CutwrightError} `CR-E3003` for a non-positive or non-finite factor.
  */
 export function buildTightenAtempoChain(tempo: number): string {
   if (!Number.isFinite(tempo) || tempo <= 0) {

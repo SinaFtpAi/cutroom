@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 import { MEDIA_STORAGE_FAILED_CODE } from '../media/store.js';
 
@@ -161,13 +161,13 @@ function filesystemErrorCode(error: unknown): string | undefined {
  * @param cause - The underlying read or parse error.
  * @returns The error to throw at the store boundary.
  */
-function uploadStoreFileError(filePath: string, detail: string, cause?: unknown): CutroomError {
+function uploadStoreFileError(filePath: string, detail: string, cause?: unknown): CutwrightError {
   const built = finding(MEDIA_STORAGE_FAILED_CODE, {
     message: `The upload records file at ${filePath} ${detail}; staged uploads were left untouched.`,
     hint: `Repair or restore the upload records file at ${filePath}, then restart the server; staged .part files were not swept.`,
     data: { filePath },
   });
-  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+  return cause === undefined ? new CutwrightError(built) : new CutwrightError(built, { cause });
 }
 
 /**
@@ -220,7 +220,7 @@ export class FileUploadStore implements UploadStore {
    * `CR-E9618` before the sweep runs, so corrupt state never deletes
    * resumable staged uploads.
    *
-   * @throws {CutroomError} `CR-E9618` when the file is unreadable, not
+   * @throws {CutwrightError} `CR-E9618` when the file is unreadable, not
    *   valid JSON, or not the expected JSON array.
    */
   async #load(): Promise<void> {

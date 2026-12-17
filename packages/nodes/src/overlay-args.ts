@@ -1,4 +1,4 @@
-import { frameToSeconds } from '@cutroom/core';
+import { frameToSeconds } from '@cutwright/core';
 import {
   crop as cropFilter,
   fade,
@@ -9,8 +9,8 @@ import {
   pad,
   scale,
   setptsForRate,
-} from '@cutroom/media';
-import type { MediaProbe } from '@cutroom/media';
+} from '@cutwright/media';
+import type { MediaProbe } from '@cutwright/media';
 import { DURATION_DECIMALS } from './internal/media-helpers.js';
 
 import type { BuildOverlayArgsOptions, OverlayParams } from './overlay-types.js';
@@ -50,7 +50,7 @@ export interface BuildCardPrepareArgsOptions {
  *
  * @param options - Card path, output, params and probed card size.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} CR-E3003 when a card size is not positive or
+ * @throws {CutwrightError} CR-E3003 when a card size is not positive or
  *   the crop leaves the card (the same geometry rules the composite
  *   builder enforces).
  */
@@ -143,7 +143,7 @@ export function buildCardPrepareArgs(options: BuildCardPrepareArgsOptions): stri
  *
  * @param options - Inputs, output, params and probed sizes.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} CR-E3003 for an invalid window, fade, colour,
+ * @throws {CutwrightError} CR-E3003 for an invalid window, fade, colour,
  *   crop, scale or placement; CR-E3101 for a zero frame count; CR-E3003
  *   also for an invalid frame rate (from the filter builders).
  */
@@ -509,7 +509,7 @@ export interface AssertOverlayOutputOptions {
  * this guard directly.
  *
  * @param options - Output, source, expectations and the probed output.
- * @throws {CutroomError} CR-E3101 when frames, codec or size disagree.
+ * @throws {CutwrightError} CR-E3101 when frames, codec or size disagree.
  */
 export function assertOverlayOutput(options: AssertOverlayOutputOptions): void {
   const actualFrames = Number(options.outputProbe.durationFrames);

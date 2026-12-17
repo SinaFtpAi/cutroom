@@ -2,10 +2,17 @@ import { copyFile, mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 
-import { CutroomError, envelope, finding } from '@cutroom/core';
-import { isFourKInput } from '@cutroom/media';
-import type { Envelope, ExecutePlanOptions, Finding, Locks, Plan, RunOutcome } from '@cutroom/core';
-import type { DoctorFixRunner, DoctorProbes } from '@cutroom/media';
+import { CutwrightError, envelope, finding } from '@cutwright/core';
+import { isFourKInput } from '@cutwright/media';
+import type {
+  Envelope,
+  ExecutePlanOptions,
+  Finding,
+  Locks,
+  Plan,
+  RunOutcome,
+} from '@cutwright/core';
+import type { DoctorFixRunner, DoctorProbes } from '@cutwright/media';
 import type { ZodType } from 'zod';
 
 import { findWorkspace } from './commands/preset.js';
@@ -155,7 +162,7 @@ export function parseNumberFlag(
 /**
  * Runs one bridge operation in a fresh staging folder and hands back the
  * result plus a cleanup that removes the staging folder. A thrown
- * `CutroomError` from the runner (a crash, a timeout) becomes its
+ * `CutwrightError` from the runner (a crash, a timeout) becomes its
  * finding; any other throw becomes a generic process finding, because
  * raw exception text must not reach the envelope. Shared by the
  * reference and broll commands (task P7.12), which otherwise stage
@@ -213,7 +220,7 @@ export async function runStagedBridgeOperation(
     return { result, cleanup };
   } catch (error) {
     await cleanup();
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { findings: [error.finding] };
     }
     return {
@@ -339,9 +346,9 @@ export interface CliIO {
   doctorProbes?: Partial<DoctorProbes>;
   /** Doctor project-fix runner for tests; real spawns by default. */
   doctorFixRunner?: DoctorFixRunner;
-  /** Fetch implementation for `cutroom sync`; the global one by default. */
+  /** Fetch implementation for `cutwright sync`; the global one by default. */
   syncFetch?: typeof fetch;
-  /** Cutroom checkout root; defaults to this package's own location. */
+  /** Cutwright checkout root; defaults to this package's own location. */
   repoRoot?: string;
   /** Aborted when the user interrupts the run. */
   signal?: AbortSignal;
@@ -357,7 +364,7 @@ export interface CliIO {
 
 /**
  * The per-run context command handlers work against: where they run, which
- * workspace the user named, and where the Cutroom checkout lives (for the
+ * workspace the user named, and where the Cutwright checkout lives (for the
  * built-in base presets and `setup.sh`).
  */
 export interface CommandContext {
@@ -367,7 +374,7 @@ export interface CommandContext {
   env: Readonly<Record<string, string | undefined>>;
   /** `--workspace` value as given, when the user passed one. */
   workspaceDir?: string;
-  /** Absolute Cutroom checkout root holding `presets/base` and `setup.sh`. */
+  /** Absolute Cutwright checkout root holding `presets/base` and `setup.sh`. */
   repoRoot: string;
   /** Aborted when the user interrupts the run. */
   signal?: AbortSignal;
@@ -379,7 +386,7 @@ export interface CommandContext {
   runExecutor?: (plan: Plan, options: ExecutePlanOptions) => Promise<RunOutcome>;
   /** Openverse bridge runner override for tests; the real runner by default. */
   soundRunner?: SoundBridgeRunner;
-  /** Fetch implementation for `cutroom sync`; the global one by default. */
+  /** Fetch implementation for `cutwright sync`; the global one by default. */
   syncFetch?: typeof fetch;
   /** Generic bridge runner override for tests (reference and broll, P7.12). */
   toolRunner?: ToolBridgeRunner;

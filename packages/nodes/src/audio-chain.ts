@@ -72,7 +72,7 @@ export {
 export type { AssertAudioChainOutputOptions } from './audio-chain-args.js';
 export { createAudioChainNode, audioChainNode } from './audio-chain-node.js';
 
-// Re-exported so `@cutroom/nodes` consumers keep one import path; the
-// parser home is beside the loudnorm builders in `@cutroom/media`
+// Re-exported so `@cutwright/nodes` consumers keep one import path; the
+// parser home is beside the loudnorm builders in `@cutwright/media`
 // (task P3.08 review, finding 11).
-export { parseLoudnormMeasurement } from '@cutroom/media';
+export { parseLoudnormMeasurement } from '@cutwright/media';

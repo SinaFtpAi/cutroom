@@ -20,7 +20,7 @@ export const IssueEventSourceSchema = z
 export type IssueEventSource = z.infer<typeof IssueEventSourceSchema>;
 
 /**
- * Kinds `cutroom report` accepts (architecture section 7): the kit
+ * Kinds `cutwright report` accepts (architecture section 7): the kit
  * lesson kinds plus `crash` for a failed node or run. The executor
  * writes `crash` events for thrown node failures and `wrong` events
  * for runs that end with error findings.
@@ -57,7 +57,7 @@ const FINDING_CODE_PATTERN = /^CR-[EWI]\d{4}$/;
  * One issue event (architecture section 16, frozen from P7.09): one
  * recorded failure or report, fingerprinted so repeated occurrences
  * group into one issue. The same shape is one line of
- * `<workspace>/.cutroom/issues.jsonl` and one row of the server
+ * `<workspace>/.cutwright/issues.jsonl` and one row of the server
  * `issue_events` table (section 11).
  *
  * `data` is required open JSON (the node id, the finding hint, an

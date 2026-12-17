@@ -1,7 +1,7 @@
 /**
  * Replay-test value types and vocabularies (P13.06; `plan/architecture.md`
  * section 11 `proposals` and `proposal_evals`, `plan/factory.md` section 6).
- * `@cutroom/learn` has no workspace dependencies, so it declares the shapes
+ * `@cutwright/learn` has no workspace dependencies, so it declares the shapes
  * it reads and writes here instead of importing another workspace package.
  */
 

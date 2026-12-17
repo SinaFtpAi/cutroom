@@ -1,10 +1,10 @@
 [project]
-name = "cutroom-echo"
+name = "cutwright-echo"
 version = "0.1.0"
-description = "Tiny echo bridge tool used by the Cutroom bridge contract tests."
+description = "Tiny echo bridge tool used by the Cutwright bridge contract tests."
 requires-python = ">=3.12"
 dependencies = [
-    "cutroom-py",
+    "cutwright-py",
 ]
 
 [build-system]
@@ -15,4 +15,4 @@ build-backend = "hatchling.build"
 packages = ["src/echo"]
 
 [tool.uv.sources]
-cutroom-py = { workspace = true }
+cutwright-py = { workspace = true }

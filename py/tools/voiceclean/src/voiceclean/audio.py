@@ -92,9 +92,7 @@ class FfmpegAudio:
             str(path),
         ]
         payload = np.ascontiguousarray(samples, dtype="<f4").tobytes()
-        result = subprocess.run(
-            command, input=payload, capture_output=True, check=False
-        )
+        result = subprocess.run(command, input=payload, capture_output=True, check=False)
         if result.returncode != 0:
             msg = f"FFmpeg could not write {path}: {result.stderr.decode(errors='replace')}"
             raise RuntimeError(msg)

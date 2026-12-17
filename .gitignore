@@ -1,6 +1,6 @@
 node_modules/
 dist/
-.cutroom/
+.cutwright/
 **/footage/
 **/renders/
 **/audio/
@@ -17,7 +17,7 @@ dist/
 coverage/
 playwright-report/
 test-results/
-.cutroom-agent/
+.cutwright-agent/
 tests/fixtures/media/out/
 assets/fonts/*
 !assets/fonts/.gitkeep

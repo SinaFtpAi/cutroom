@@ -167,7 +167,12 @@ def run_grade_encode(
         preset_cube_name=preset_cube_name,
     )
     command: list[str] = [
-        "ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", LOCAL_PROTOCOLS,
+        "ffmpeg",
+        "-nostdin",
+        "-v",
+        "error",
+        "-protocol_whitelist",
+        LOCAL_PROTOCOLS,
     ]
     if _is_four_k(metadata):
         command += ["-threads", "2"]
@@ -192,17 +197,29 @@ def run_grade_encode(
                 command += [f"-c:a:{output_audio_index}", "copy"]
             else:
                 command += [
-                    f"-c:a:{output_audio_index}", "aac",
-                    f"-b:a:{output_audio_index}", _AUDIO_REENCODE_BITRATE,
+                    f"-c:a:{output_audio_index}",
+                    "aac",
+                    f"-b:a:{output_audio_index}",
+                    _AUDIO_REENCODE_BITRATE,
                 ]
     command += ["-vf", chain, "-c:v", "libx264", "-preset", "medium", "-crf", _GRADE_CRF]
     if _is_four_k(metadata):
         command += ["-threads", "2"]
     command += [
-        "-map_metadata", "-1", "-map_chapters", "-1",
-        "-color_primaries", "bt709", "-color_trc", "bt709",
-        "-colorspace", "bt709", "-color_range", "tv",
-        "-y", str(output),
+        "-map_metadata",
+        "-1",
+        "-map_chapters",
+        "-1",
+        "-color_primaries",
+        "bt709",
+        "-color_trc",
+        "bt709",
+        "-colorspace",
+        "bt709",
+        "-color_range",
+        "tv",
+        "-y",
+        str(output),
     ]
     result = subprocess.run(command, cwd=lut_dir, capture_output=True, text=True, check=False)
     if result.returncode != 0:

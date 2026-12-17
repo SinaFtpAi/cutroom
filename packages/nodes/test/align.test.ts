@@ -3,11 +3,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { CutroomError } from '@cutroom/core';
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
+import type { BridgeResponse, RunBridgeOptions } from '@cutwright/bridge';
 
 import { ALIGN_MEMORY_MB, AlignParamsSchema, alignNode, createAlignNode } from '../src/align.js';
 import type { AlignParams } from '../src/align.js';
@@ -30,7 +30,7 @@ const scratchDirs: string[] = [];
  * @returns The folder path.
  */
 function scratchDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'cutroom-align-node-'));
+  const dir = mkdtempSync(join(tmpdir(), 'cutwright-align-node-'));
   scratchDirs.push(dir);
   return dir;
 }
@@ -315,7 +315,7 @@ describe('align node kind (P2.08)', () => {
     await expect(node.execute(ctx)).rejects.toMatchObject({
       finding: { code: 'CR-E5102', message: 'The tool failed.' },
     });
-    await expect(node.execute(ctx)).rejects.toBeInstanceOf(CutroomError);
+    await expect(node.execute(ctx)).rejects.toBeInstanceOf(CutwrightError);
   });
 
   it('throws when the audio input asset is missing', async () => {

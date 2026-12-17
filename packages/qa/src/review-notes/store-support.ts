@@ -32,7 +32,7 @@ export interface ImportedNoteExtras {
  *
  * @param region - Region to validate.
  * @returns The stored normalized region.
- * @throws {CutroomError} CR-E7402 when the region is out of bounds.
+ * @throws {CutwrightError} CR-E7402 when the region is out of bounds.
  */
 export function validateRegionInput(region: ReviewRegion): ReviewRegion {
   denormalizeRegion(region, 1, 1);
@@ -49,7 +49,7 @@ export function validateRegionInput(region: ReviewRegion): ReviewRegion {
  *
  * @param segments - Segment map, when supplied.
  * @returns A validated copy.
- * @throws {CutroomError} CR-E7402 for invalid bounds or fingerprints.
+ * @throws {CutwrightError} CR-E7402 for invalid bounds or fingerprints.
  */
 export function validateSegmentsInput(
   segments: Readonly<Record<string, ReviewSegment>> | undefined,
@@ -105,7 +105,7 @@ export function validateSegmentsInput(
  *
  * @param sourceFingerprints - Source map, when supplied.
  * @returns A validated copy.
- * @throws {CutroomError} CR-E7402 for a blank key or non-string value.
+ * @throws {CutwrightError} CR-E7402 for a blank key or non-string value.
  */
 export function validateSourceFingerprintsInput(
   sourceFingerprints: Readonly<Record<string, string>> | undefined,
@@ -133,7 +133,7 @@ export function validateSourceFingerprintsInput(
  *
  * @param crop - Crop, null or undefined.
  * @returns A validated crop or null.
- * @throws {CutroomError} CR-E7402 for non-finite or non-positive values.
+ * @throws {CutwrightError} CR-E7402 for non-finite or non-positive values.
  */
 export function validateCropInput(
   crop: Readonly<ReviewCrop> | null | undefined,

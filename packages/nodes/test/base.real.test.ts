@@ -2,9 +2,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset } from '@cutroom/core';
-import { NodeKindRegistry, buildPlan, executePlan, outputAssetKey } from '@cutroom/core';
-import { run as runCappedMedia } from '@cutroom/media';
+import type { Asset } from '@cutwright/core';
+import { NodeKindRegistry, buildPlan, executePlan, outputAssetKey } from '@cutwright/core';
+import { run as runCappedMedia } from '@cutwright/media';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -30,12 +30,12 @@ import { hashFileSha256 } from '../src/internal/media-helpers.js';
  * real file locks (the grade real-check pattern), so the heavy
  * lock, memory admission and 4K decoder guard apply here exactly
  * as in production (constitution C9). Outputs land under
- * `~/.cache/cutroom/real/base/` and are removed after the check;
+ * `~/.cache/cutwright/real/base/` and are removed after the check;
  * fixtures are never copied into the repo.
  */
 
-/** Fixtures root: `$CUTROOM_FIXTURES`, defaulting to the studio checkout. */
-const fixturesRoot = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+/** Fixtures root: `$CUTWRIGHT_FIXTURES`, defaulting to the studio checkout. */
+const fixturesRoot = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 /** Reel 15 folder under the fixtures root. */
 const reel15Dir = join(fixturesRoot, 'creators/sina/reels/15-twenty-times-faster');
 /** Reel 15 joined source footage. */
@@ -59,7 +59,7 @@ const fixturesPresent =
   existsSync(reel15TakesPath) &&
   existsSync(reel15AlphaPath);
 /** Cache folder for real-test outputs. */
-const realCacheDir = join(homedir(), '.cache/cutroom/real/base');
+const realCacheDir = join(homedir(), '.cache/cutwright/real/base');
 /** Frames compared against the stored base (spans both L01B shots). */
 const COMPARE_FRAMES = [0, 15, 30, 45, 60, 75, 88, 89, 90, 105, 120, 136];
 /** Done-when PSNR floor per sampled frame (task R-17(b)). */

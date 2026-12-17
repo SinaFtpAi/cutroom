@@ -8,8 +8,8 @@ import {
   WorkspaceSchema,
   loadYamlWithSchema,
   resolveStationNames,
-} from '@cutroom/schema';
-import type { StationName } from '@cutroom/schema';
+} from '@cutwright/schema';
+import type { StationName } from '@cutwright/schema';
 import type { z } from 'zod';
 
 import { DEMO_INVALID_CODE, DEMO_IO_CODE, demoError } from './codes.js';
@@ -44,7 +44,7 @@ export type {
  *
  * @param path - Absolute file path.
  * @returns The file text.
- * @throws {CutroomError} `CR-E8004` when the file cannot be read.
+ * @throws {CutwrightError} `CR-E8004` when the file cannot be read.
  */
 export function readDemoText(path: string): string {
   try {
@@ -53,7 +53,7 @@ export function readDemoText(path: string): string {
     throw demoError(
       DEMO_IO_CODE,
       `The demo file ${path} could not be read.`,
-      'Restore the demo folder from the Cutroom checkout, then run the command again.',
+      'Restore the demo folder from the Cutwright checkout, then run the command again.',
       path,
       error,
     );
@@ -68,7 +68,7 @@ export function readDemoText(path: string): string {
  * @param text - YAML text to parse.
  * @param schema - Zod schema of the document.
  * @returns The parsed document.
- * @throws {CutroomError} `CR-E1104` when the YAML or shape is invalid.
+ * @throws {CutwrightError} `CR-E1104` when the YAML or shape is invalid.
  */
 function parseDemoYaml<T>(path: string, text: string, schema: z.ZodType<T>): T {
   const loaded = loadYamlWithSchema(text, schema, {
@@ -111,7 +111,7 @@ export function demoKindFolder(kind: DemoFormatKind): string {
  *
  * @param path - Folder to list.
  * @returns Sorted entry names.
- * @throws {CutroomError} `CR-E8004` when the folder cannot be read.
+ * @throws {CutwrightError} `CR-E8004` when the folder cannot be read.
  */
 function listDirectoryNames(path: string): string[] {
   if (!existsSync(path)) {
@@ -126,7 +126,7 @@ function listDirectoryNames(path: string): string[] {
     throw demoError(
       DEMO_IO_CODE,
       `The demo folder ${path} could not be read.`,
-      'Restore the demo folder from the Cutroom checkout, then run the command again.',
+      'Restore the demo folder from the Cutwright checkout, then run the command again.',
       path,
       error,
     );
@@ -139,7 +139,7 @@ function listDirectoryNames(path: string): string[] {
  *
  * @param demoDir - Absolute demo source folder.
  * @returns Formats sorted by creator and kind.
- * @throws {CutroomError} `CR-E8004` or `CR-E1104` for unreadable or
+ * @throws {CutwrightError} `CR-E8004` or `CR-E1104` for unreadable or
  *   invalid demo format files.
  */
 function loadDemoFormats(demoDir: string): DemoFormatSource[] {
@@ -179,7 +179,7 @@ function loadDemoFormats(demoDir: string): DemoFormatSource[] {
  *
  * @param source - Loaded demo data (formats, projects, edits).
  * @param projectsPath - Path of `demo/projects.yaml` for findings.
- * @throws {CutroomError} `CR-E1104` for a broken reference or duplicate.
+ * @throws {CutwrightError} `CR-E1104` for a broken reference or duplicate.
  */
 function validateDemoReferences(
   source: Pick<DemoSource, 'formats' | 'projects' | 'edits'>,
@@ -296,16 +296,16 @@ function loadDemoEdit(demoDir: string, ref: DemoProject['edits'][number]): DemoE
 /**
  * Loads the demo workspace source from `<repoRoot>/demo`: workspace
  * file, format presets and playbooks, project assignments and every
- * edit spec and script. This is the one reader `cutroom init --demo`
+ * edit spec and script. This is the one reader `cutwright init --demo`
  * and the server demo seed share, so both always see the same data.
  *
  * @param demoDir - Absolute demo source folder.
  * @returns The validated demo source.
- * @throws {CutroomError} `CR-E8004` for unreadable files and
+ * @throws {CutwrightError} `CR-E8004` for unreadable files and
  *   `CR-E1104` for invalid YAML, schema failures or broken references.
  */
 export function loadDemoSource(demoDir: string): DemoSource {
-  const workspacePath = join(demoDir, 'cutroom.workspace.yaml');
+  const workspacePath = join(demoDir, 'cutwright.workspace.yaml');
   const workspace = parseDemoYaml(workspacePath, readDemoText(workspacePath), WorkspaceSchema);
 
   const projectsPath = join(demoDir, 'projects.yaml');

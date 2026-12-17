@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
-import { extractTranscriptWords } from '@cutroom/core';
+import { extractTranscriptWords } from '@cutwright/core';
 import type {
   Asset,
   BenchRunOutcome,
@@ -14,8 +14,8 @@ import type {
   NodeKind,
   PortType,
   TranscriptWord,
-} from '@cutroom/core';
-import { hashFileSha256 } from '@cutroom/nodes';
+} from '@cutwright/core';
+import { hashFileSha256 } from '@cutwright/nodes';
 
 import type { BridgeMeasurement } from './measured-bridge.js';
 

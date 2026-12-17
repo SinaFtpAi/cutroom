@@ -1,10 +1,10 @@
 [project]
 name = "openverse"
 version = "0.1.0"
-description = "Openverse openly licensed sound search and fetch for Cutroom edits, with source records"
+description = "Openverse openly licensed sound search and fetch for Cutwright edits, with source records"
 requires-python = ">=3.12"
 dependencies = [
-    "cutroom-py",
+    "cutwright-py",
     "pydantic>=2",
 ]
 
@@ -16,7 +16,7 @@ build-backend = "hatchling.build"
 packages = ["src/openverse"]
 
 [tool.uv.sources]
-cutroom-py = { workspace = true }
+cutwright-py = { workspace = true }
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "tests"]

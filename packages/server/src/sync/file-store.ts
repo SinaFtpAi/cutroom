@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 
 import { z } from 'zod';
 
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 import { JsonFileStore } from '../local/json-file.js';
 import { EXPORT_IO_CODE } from '../versions/codes.js';
@@ -83,15 +83,15 @@ function emptySyncEventState(): SyncEventFileState {
  * @param filePath - Data file path.
  * @param detail - What failed.
  * @param cause - Underlying parse or validation error.
- * @returns The CutroomError.
+ * @returns The CutwrightError.
  */
-function syncFileError(filePath: string, detail: string, cause?: unknown): CutroomError {
+function syncFileError(filePath: string, detail: string, cause?: unknown): CutwrightError {
   const built = finding(EXPORT_IO_CODE, {
     message: `The local store data file at ${filePath} ${detail}.`,
-    hint: `Fix or remove the data file at ${filePath}, then restart cutroom serve.`,
+    hint: `Fix or remove the data file at ${filePath}, then restart cutwright serve.`,
     data: { filePath },
   });
-  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+  return cause === undefined ? new CutwrightError(built) : new CutwrightError(built, { cause });
 }
 
 /**
@@ -130,7 +130,7 @@ function loadSyncSnapshot(filePath: string): SyncEventFileState {
 
 /**
  * JSON-file {@link SyncEventStore} for local mode: issue and feedback
- * events accepted over the sync routes persist under `.cutroom/local/`
+ * events accepted over the sync routes persist under `.cutwright/local/`
  * with the same per-event idempotence and author-conflict rules as the
  * in-memory store. A synchronous snapshot keeps the interface's list
  * methods answering directly.
@@ -167,7 +167,7 @@ export class FileSyncEventStore implements SyncEventStore {
         input.id === undefined ? undefined : state.issues.find((event) => event.id === input.id);
       if (existing !== undefined) {
         if (existing.authorId !== input.authorId) {
-          throw new CutroomError(
+          throw new CutwrightError(
             finding(SYNC_EVENT_CONFLICT_CODE, {
               message: `Issue event ${existing.id} was already sent by another author.`,
               data: { id: existing.id },
@@ -191,7 +191,7 @@ export class FileSyncEventStore implements SyncEventStore {
         input.id === undefined ? undefined : state.feedback.find((event) => event.id === input.id);
       if (existing !== undefined) {
         if (existing.authorId !== input.sessionAuthorId) {
-          throw new CutroomError(
+          throw new CutwrightError(
             finding(SYNC_EVENT_CONFLICT_CODE, {
               message: `Feedback event ${existing.id} was already sent by another author.`,
               data: { id: existing.id },

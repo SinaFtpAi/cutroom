@@ -16,7 +16,7 @@ import { createServerModeMcpServer } from '../src/server-mode/index.js';
  * round P10.12): the fake-fetch suite in `server-mode.test.ts` cannot
  * prove what a documented token may actually do, because it never
  * talks to the factory server. This suite spawns the real dev server
- * (`cutroom serve --dev`, the documented path in
+ * (`cutwright serve --dev`, the documented path in
  * `docs/claude-code.md`), creates the documented viewer account
  * through the real CLI, promotes a second account the documented
  * dev way, signs both in over HTTP, and drives the server-mode MCP
@@ -25,7 +25,7 @@ import { createServerModeMcpServer } from '../src/server-mode/index.js';
  * The pinned behaviour is the role gate `docs/claude-code.md` now
  * states: `metrics` and `note_add` need operator or above
  * (`packages/server/src/routes/route-table.ts`), so the viewer
- * account `cutroom user add` creates is refused with `CR-E9502`,
+ * account `cutwright user add` creates is refused with `CR-E9502`,
  * while the promoted operator passes both gates. Passing the gate
  * is asserted, not handler success: the metrics and notes handlers
  * are not built yet in this codebase and answer the not-implemented
@@ -38,7 +38,7 @@ import { createServerModeMcpServer } from '../src/server-mode/index.js';
 const repoRoot = new URL('../../../', import.meta.url).pathname;
 
 /** The real CLI binary the dev server and account commands run through. */
-const CLI_BIN = join(repoRoot, 'packages', 'cli', 'bin', 'cutroom');
+const CLI_BIN = join(repoRoot, 'packages', 'cli', 'bin', 'cutwright');
 
 /** Password both spawned-CLI accounts are created with; never printed. */
 const ACCOUNT_PASSWORD = 'real-server-test-password';
@@ -101,7 +101,7 @@ async function freePort(): Promise<number> {
 
 /**
  * Signs one account in over real HTTP and returns the session token
- * from the `cutroom_session` cookie, which is the same bearer
+ * from the `cutwright_session` cookie, which is the same bearer
  * credential the MCP server-mode token carries (`docs/claude-code.md`
  * section 3). The token itself is never printed by this test.
  *
@@ -119,7 +119,7 @@ async function loginToken(baseUrl: string, name: string): Promise<string> {
   const setCookie = response.headers.get('set-cookie') ?? '';
   const cookiePair = setCookie.split(';')[0] ?? '';
   const [cookieName, ...cookieValueParts] = cookiePair.split('=');
-  expect(cookieName).toBe('cutroom_session');
+  expect(cookieName).toBe('cutwright_session');
   const token = cookieValueParts.join('=');
   expect(token.length).toBeGreaterThan(0);
   return token;
@@ -202,15 +202,15 @@ afterAll(() => {
 
 describe('server-mode tools against a real serve --dev server', () => {
   it('refuses metrics and note_add for the viewer user add creates, and passes both gates for a promoted operator', async () => {
-    const scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-server-mode-real-'));
+    const scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-server-mode-real-'));
     scratchDirs.push(scratchDir);
-    const accountsFile = join(scratchDir, '.cutroom', 'accounts.json');
+    const accountsFile = join(scratchDir, '.cutwright', 'accounts.json');
     const accountEnv = {
-      CUTROOM_ACCOUNTS_FILE: accountsFile,
-      CUTROOM_USER_PASSWORD: ACCOUNT_PASSWORD,
+      CUTWRIGHT_ACCOUNTS_FILE: accountsFile,
+      CUTWRIGHT_USER_PASSWORD: ACCOUNT_PASSWORD,
     };
 
-    // The documented account path: `cutroom user add` creates viewer
+    // The documented account path: `cutwright user add` creates viewer
     // accounts only, whatever name is passed.
     for (const name of ['viewer1', 'operator1']) {
       const added = await runCliBin(['user', 'add', name, '--json'], accountEnv);
@@ -240,9 +240,9 @@ describe('server-mode tools against a real serve --dev server', () => {
       cwd: scratchDir,
       env: {
         ...process.env,
-        CUTROOM_ACCOUNTS_FILE: accountsFile,
-        CUTROOM_SERVE_PORT: String(port),
-        CUTROOM_SERVE_HOST: '127.0.0.1',
+        CUTWRIGHT_ACCOUNTS_FILE: accountsFile,
+        CUTWRIGHT_SERVE_PORT: String(port),
+        CUTWRIGHT_SERVE_HOST: '127.0.0.1',
       },
     });
     let serverOutput = '';

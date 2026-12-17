@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { ENGINE_REGISTRY, parseBenchReport } from '@cutroom/core';
+import { ENGINE_REGISTRY, parseBenchReport } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 
 /** Repo root: this file lives in packages/server/test. */
@@ -105,16 +105,16 @@ function parseCap(block: string, pattern: RegExp): number | undefined {
 }
 
 describe('deploy/Containerfile (task P14.02)', () => {
-  it('pins Node 22, installs ffmpeg as a separate program, and runs as cutroom', async () => {
+  it('pins Node 22, installs ffmpeg as a separate program, and runs as cutwright', async () => {
     const containerfile = await readRepoFile('deploy', 'Containerfile');
     expect(containerfile).toMatch(/FROM node:22/);
     expect(containerfile).toContain('ffmpeg');
-    expect(containerfile).toContain('USER cutroom');
-    expect(containerfile).toContain('WORKDIR /srv/cutroom/app/current');
+    expect(containerfile).toContain('USER cutwright');
+    expect(containerfile).toContain('WORKDIR /srv/cutwright/app/current');
     expect(containerfile).toContain('--frozen-lockfile');
     expect(containerfile).toContain('uv sync --all-packages');
     expect(containerfile).toContain('setup.sh --fonts-only');
-    expect(containerfile).toContain('"serve", "--config", "/etc/cutroom/factory.yaml"');
+    expect(containerfile).toContain('"serve", "--config", "/etc/cutwright/factory.yaml"');
     // No secret value may be baked into the image; names only.
     expect(containerfile).not.toMatch(/PASSWORD=\S+/);
     expect(containerfile).not.toMatch(/_URL=postgres(ql)?:\/\/\S+:\S+@/);
@@ -154,7 +154,7 @@ describe('deploy/Containerfile (task P14.02)', () => {
     // not contain; the app build must run in this stage after the
     // full COPY that brings the app sources in.
     const copyAt = build.search(/^COPY .+ \.$/m);
-    const appBuildAt = build.indexOf('pnpm --filter @cutroom/app build');
+    const appBuildAt = build.indexOf('pnpm --filter @cutwright/app build');
     expect(copyAt).toBeGreaterThan(-1);
     expect(appBuildAt).toBeGreaterThan(copyAt);
     // pg_dump/pg_restore for the runbook backup path ship in the
@@ -178,13 +178,13 @@ describe('deploy/compose.yaml bundled-database install (task P14.02)', () => {
     const compose = await readRepoFile('deploy', 'compose.yaml');
     // Quote style is the formatter's choice; the frozen argument order is the contract.
     expect(serviceBlock(compose, 'server')).toMatch(
-      /serve[^\n]*--config[^\n]*\/etc\/cutroom\/factory\.yaml/,
+      /serve[^\n]*--config[^\n]*\/etc\/cutwright\/factory\.yaml/,
     );
     expect(serviceBlock(compose, 'worker-heavy')).toMatch(/worker[^\n]*--pool[^\n]*heavy/);
     expect(serviceBlock(compose, 'worker-render')).toMatch(/worker[^\n]*--pool[^\n]*render/);
     expect(serviceBlock(compose, 'worker-light')).toMatch(/worker[^\n]*--pool[^\n]*light/);
     expect(serviceBlock(compose, 'agents')).toMatch(/command:.*agents/);
-    // The frozen db CLI is `cutroom db migrate|status [--dry-run]`
+    // The frozen db CLI is `cutwright db migrate|status [--dry-run]`
     // (plan/architecture.md): it takes no --config flag, unlike
     // `serve`. Passing --config would fail with a usage error once
     // the CLI lands, and the one-off service must really migrate,
@@ -200,20 +200,25 @@ describe('deploy/compose.yaml bundled-database install (task P14.02)', () => {
   it('maps section 18 folders to volumes and mounts config read-only', async () => {
     const compose = await readRepoFile('deploy', 'compose.yaml');
     for (const path of [
-      '/srv/cutroom/media',
-      '/srv/cutroom/cache',
-      '/srv/cutroom/export',
-      '/srv/cutroom/backups',
-      '/etc/cutroom/factory.yaml',
+      '/srv/cutwright/media',
+      '/srv/cutwright/cache',
+      '/srv/cutwright/export',
+      '/srv/cutwright/backups',
+      '/etc/cutwright/factory.yaml',
     ]) {
       expect(compose, path).toContain(path);
     }
-    // Only factory.yaml is mounted, never the whole /etc/cutroom folder:
+    // Only factory.yaml is mounted, never the whole /etc/cutwright folder:
     // on a host that also has the systemd install that folder holds the
     // env secret file, which no container may read.
-    expect(compose).toContain('/etc/cutroom/factory.yaml:/etc/cutroom/factory.yaml:ro');
-    expect(compose).not.toContain('/etc/cutroom:/etc/cutroom:ro');
-    for (const volume of ['cutroom-media', 'cutroom-cache', 'cutroom-export', 'cutroom-backups']) {
+    expect(compose).toContain('/etc/cutwright/factory.yaml:/etc/cutwright/factory.yaml:ro');
+    expect(compose).not.toContain('/etc/cutwright:/etc/cutwright:ro');
+    for (const volume of [
+      'cutwright-media',
+      'cutwright-cache',
+      'cutwright-export',
+      'cutwright-backups',
+    ]) {
       expect(compose, volume).toContain(volume);
     }
   });
@@ -246,30 +251,30 @@ describe('deploy/compose.yaml bundled-database install (task P14.02)', () => {
     expect(totalMemGb).toBeLessThanOrEqual(16);
     // External database: the app must not hard-depend on the bundled one.
     expect(compose).toContain('required: false');
-    expect(compose).toContain('CUTROOM_DATABASE_URL');
-    expect(compose).toContain('CUTROOM_MIGRATOR_URL');
+    expect(compose).toContain('CUTWRIGHT_DATABASE_URL');
+    expect(compose).toContain('CUTWRIGHT_MIGRATOR_URL');
     expect(compose).not.toMatch(/:\/\/[^/\s]*:[^/\s*@]+@/);
   });
 
   it('passes the app-role password into postgres and parametrizes the image tag', async () => {
     const compose = await readRepoFile('deploy', 'compose.yaml');
-    // The bundled psql reads CUTROOM_APP_DB_PASSWORD inside the
+    // The bundled psql reads CUTWRIGHT_APP_DB_PASSWORD inside the
     // postgres container; without interpolation it expands empty and
     // the app role cannot authenticate with the configured password.
     expect(serviceBlock(compose, 'postgres')).toContain(
-      '${CUTROOM_APP_DB_PASSWORD:?CUTROOM_APP_DB_PASSWORD must be set in deploy/.env}',
+      '${CUTWRIGHT_APP_DB_PASSWORD:?CUTWRIGHT_APP_DB_PASSWORD must be set in deploy/.env}',
     );
-    // Upgrade and rollback select the image through CUTROOM_IMAGE;
+    // Upgrade and rollback select the image through CUTWRIGHT_IMAGE;
     // a pinned tag would make both procedures no-ops.
-    expect(compose).toContain('${CUTROOM_IMAGE:-cutroom:local}');
+    expect(compose).toContain('${CUTWRIGHT_IMAGE:-cutwright:local}');
   });
 });
 
 describe('deploy/compose.external.yaml external-database override (task P14.02)', () => {
   it('requires the operator database URL by name and keeps bundled postgres off', async () => {
     const override = await readRepoFile('deploy', 'compose.external.yaml');
-    expect(override).toContain('CUTROOM_DATABASE_URL');
-    expect(override).toMatch(/\$\{CUTROOM_DATABASE_URL:\?/);
+    expect(override).toContain('CUTWRIGHT_DATABASE_URL');
+    expect(override).toMatch(/\$\{CUTWRIGHT_DATABASE_URL:\?/);
     expect(override).not.toContain('postgres:17');
     expect(override).not.toMatch(/:\/\/[^/\s]*:[^/\s*@]+@/);
   });
@@ -331,7 +336,7 @@ describe('docs/runbook-server.md container install (task P14.02)', () => {
       'bundled database',
       'containerfile',
       'compose.external.yaml',
-      'cutroom doctor --instance',
+      'cutwright doctor --instance',
       '/api/health',
       'upgrade',
       'rollback',
@@ -341,8 +346,8 @@ describe('docs/runbook-server.md container install (task P14.02)', () => {
       expect(lower, topic).toContain(topic);
     }
     expect(runbook).toMatch(/owner asks/i);
-    expect(runbook).toContain('CUTROOM_MIGRATOR_URL');
-    expect(runbook).toContain('CUTROOM_DATABASE_URL');
+    expect(runbook).toContain('CUTWRIGHT_MIGRATOR_URL');
+    expect(runbook).toContain('CUTWRIGHT_DATABASE_URL');
     // Secrets are named, never shown with a value.
     expect(runbook).not.toMatch(/PASSWORD=\S+/);
     expect(runbook).not.toMatch(/:\/\/[^/\s]*:[^/\s*@]+@/);
@@ -366,12 +371,12 @@ describe('docs/runbook-server.md container install (task P14.02)', () => {
     // the only app-side container that ever receives the migrator URL;
     // the long-running server service never carries it.
     expect(runbook).toContain(
-      'docker compose -f deploy/compose.yaml --profile bundled-db --profile migrate run --rm migrate cutroom db migrate',
+      'docker compose -f deploy/compose.yaml --profile bundled-db --profile migrate run --rm migrate cutwright db migrate',
     );
     expect(runbook).toContain(
-      'docker compose -f deploy/compose.yaml -f deploy/compose.external.yaml --profile migrate run --rm migrate cutroom db migrate',
+      'docker compose -f deploy/compose.yaml -f deploy/compose.external.yaml --profile migrate run --rm migrate cutwright db migrate',
     );
-    const migrateAt = runbook.indexOf('run --rm migrate cutroom db migrate');
+    const migrateAt = runbook.indexOf('run --rm migrate cutwright db migrate');
     const bundledUpAt = runbook.indexOf(
       'docker compose -f deploy/compose.yaml --profile bundled-db up -d server',
     );
@@ -379,25 +384,25 @@ describe('docs/runbook-server.md container install (task P14.02)', () => {
     expect(bundledUpAt).toBeGreaterThan(migrateAt);
     // The app-role password reaches the postgres container by name,
     // and the DML grants are exact commands, not prose.
-    expect(runbook).toContain('CUTROOM_APP_DB_PASSWORD');
+    expect(runbook).toContain('CUTWRIGHT_APP_DB_PASSWORD');
     expect(runbook).toContain('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES');
     expect(runbook).toContain('GRANT USAGE, SELECT ON ALL SEQUENCES');
-    // Upgrade and rollback select the image tag through CUTROOM_IMAGE.
-    expect(runbook).toContain('CUTROOM_IMAGE=cutroom:<new-version>');
-    expect(runbook).toContain('CUTROOM_IMAGE=cutroom:<previous-version>');
+    // Upgrade and rollback select the image tag through CUTWRIGHT_IMAGE.
+    expect(runbook).toContain('CUTWRIGHT_IMAGE=cutwright:<new-version>');
+    expect(runbook).toContain('CUTWRIGHT_IMAGE=cutwright:<previous-version>');
     // The container backup path exists (pg_dump in the app image,
     // dump in the backups volume) and restore proves itself with
     // db status afterwards.
     expect(runbook).toContain('pg_dump');
-    expect(runbook).toContain('cutroom db status');
+    expect(runbook).toContain('cutwright db status');
     // The P9.10 systemd procedures survive beside the container
     // sections; this page extends that runbook, never replaces it.
     for (const systemdTopic of [
       'install.sh --dry-run',
       'install.sh --migrate',
-      'cutroom.slice',
-      'cutroom-backup.timer',
-      'cutroom-export.timer',
+      'cutwright.slice',
+      'cutwright-backup.timer',
+      'cutwright-export.timer',
       'media-backup.log',
       'systemd-analyze verify',
     ]) {
@@ -425,11 +430,11 @@ describe('deploy security hardening (task P14.02 fix round)', () => {
     expect(anchor).not.toContain('env_file');
     for (const service of ['server', 'worker-heavy', 'worker-render', 'worker-light', 'agents']) {
       const block = serviceBlock(compose, service);
-      expect(block, service).toContain('${CUTROOM_DATABASE_URL:?');
-      expect(block, service).not.toContain('CUTROOM_MIGRATOR_URL');
+      expect(block, service).toContain('${CUTWRIGHT_DATABASE_URL:?');
+      expect(block, service).not.toContain('CUTWRIGHT_MIGRATOR_URL');
       expect(block, service).not.toContain('POSTGRES_PASSWORD');
-      expect(block, service).not.toContain('CUTROOM_APP_DB_PASSWORD');
-      expect(block, service).not.toContain('CUTROOM_MIGRATOR_DB_PASSWORD');
+      expect(block, service).not.toContain('CUTWRIGHT_APP_DB_PASSWORD');
+      expect(block, service).not.toContain('CUTWRIGHT_MIGRATOR_DB_PASSWORD');
     }
     // The migrator URL goes only to the profile-gated one-off service,
     // and the bundled postgres container alone receives the passwords
@@ -437,11 +442,11 @@ describe('deploy security hardening (task P14.02 fix round)', () => {
     const migrate = serviceBlock(compose, 'migrate');
     expect(migrate).not.toBe('');
     expect(migrate).toContain('migrate');
-    expect(migrate).toMatch(/\$\{CUTROOM_MIGRATOR_URL:\?/);
-    expect(migrate).not.toContain('CUTROOM_DATABASE_URL');
+    expect(migrate).toMatch(/\$\{CUTWRIGHT_MIGRATOR_URL:\?/);
+    expect(migrate).not.toContain('CUTWRIGHT_DATABASE_URL');
     expect(migrate).not.toContain('POSTGRES_PASSWORD');
     const postgres = serviceBlock(compose, 'postgres');
-    expect(postgres).toContain('${CUTROOM_MIGRATOR_DB_PASSWORD:?');
+    expect(postgres).toContain('${CUTWRIGHT_MIGRATOR_DB_PASSWORD:?');
   });
 
   it('keeps nested env files out of the build context and the image layers', async () => {
@@ -494,19 +499,25 @@ describe('deploy security hardening (task P14.02 fix round)', () => {
     const containerfile = await readRepoFile('deploy', 'Containerfile');
     const chownLine = containerfile
       .split('\n')
-      .find((line) => line.includes('chown -R cutroom:cutroom'));
+      .find((line) => line.includes('chown -R cutwright:cutwright'));
     expect(chownLine, 'chown line').toBeDefined();
-    for (const dataDir of ['/srv/cutroom/media', '/srv/cutroom/cache', '/srv/cutroom/backups']) {
+    for (const dataDir of [
+      '/srv/cutwright/media',
+      '/srv/cutwright/cache',
+      '/srv/cutwright/backups',
+    ]) {
       expect(chownLine, dataDir).toContain(dataDir);
     }
     // The installed code stays root-owned: a compromised app process
     // must not be able to rewrite its own code.
-    expect(chownLine).not.toContain('/srv/cutroom/app');
+    expect(chownLine).not.toContain('/srv/cutwright/app');
   });
 
   it('publishes the server port on loopback only and documents TLS termination', async () => {
     const compose = await readRepoFile('deploy', 'compose.yaml');
-    expect(serviceBlock(compose, 'server')).toContain('127.0.0.1:${CUTROOM_SERVE_PORT:-4310}:4310');
+    expect(serviceBlock(compose, 'server')).toContain(
+      '127.0.0.1:${CUTWRIGHT_SERVE_PORT:-4310}:4310',
+    );
     const runbook = await readRepoFile('docs', 'runbook-server.md');
     const lower = runbook.toLowerCase();
     expect(lower).toContain('reverse proxy');
@@ -515,37 +526,37 @@ describe('deploy security hardening (task P14.02 fix round)', () => {
 
   it('restores into a unique database and refuses to drop the live one', async () => {
     const runbook = await readRepoFile('docs', 'runbook-server.md');
-    expect(runbook).toContain('RESTORE_DB="cutroom_restore_$RESTORE_STAMP"');
+    expect(runbook).toContain('RESTORE_DB="cutwright_restore_$RESTORE_STAMP"');
     expect(runbook).toContain('refusing to drop');
-    expect(runbook).toContain('CUTROOM_DATABASE_URL');
-    expect(runbook).not.toContain('DROP DATABASE IF EXISTS cutroom_restore WITH');
-    expect(runbook).not.toContain('-d cutroom_restore');
-    expect(runbook).not.toContain('"cutroom" becomes\n    `cutroom_restore`');
+    expect(runbook).toContain('CUTWRIGHT_DATABASE_URL');
+    expect(runbook).not.toContain('DROP DATABASE IF EXISTS cutwright_restore WITH');
+    expect(runbook).not.toContain('-d cutwright_restore');
+    expect(runbook).not.toContain('"cutwright" becomes\n    `cutwright_restore`');
   });
 
   it('dumps with a dbname URI and splits external backups from the dump', async () => {
     const runbook = await readRepoFile('docs', 'runbook-server.md');
     // libpq expands a connection URI only as the dbname parameter, not
     // from PGDATABASE, so the dump must pass --dbname.
-    expect(runbook).toContain('pg_dump --dbname="$CUTROOM_DATABASE_URL"');
+    expect(runbook).toContain('pg_dump --dbname="$CUTWRIGHT_DATABASE_URL"');
     expect(runbook).not.toContain('PGDATABASE=');
     expect(runbook).toContain('media-inventory-only');
   });
 
   it('grants future tables through default privileges for the migrator role', async () => {
     const runbook = await readRepoFile('docs', 'runbook-server.md');
-    expect(runbook).toContain('ALTER DEFAULT PRIVILEGES FOR ROLE cutroom_migrator');
+    expect(runbook).toContain('ALTER DEFAULT PRIVILEGES FOR ROLE cutwright_migrator');
   });
 
   it('uses the configured serve port in every host health curl', async () => {
     const runbook = await readRepoFile('docs', 'runbook-server.md');
     // Proxy examples may name the default port; host curls may not,
-    // because a changed CUTROOM_SERVE_PORT would make them lie.
+    // because a changed CUTWRIGHT_SERVE_PORT would make them lie.
     const bareCurls = runbook
       .split('\n')
       .filter((line) => line.includes('curl') && line.includes('127.0.0.1:4310'));
     expect(bareCurls).toEqual([]);
-    expect(runbook).toContain('127.0.0.1:${CUTROOM_SERVE_PORT:-4310}/api/health');
+    expect(runbook).toContain('127.0.0.1:${CUTWRIGHT_SERVE_PORT:-4310}/api/health');
   });
 
   it('marks the systemd sections and staging gate as pending the P9 series', async () => {
@@ -566,7 +577,7 @@ describe('deploy targeted fix round (task P14.02)', () => {
   it('sends psql -v variable SQL on stdin because psql -c does not interpolate', async () => {
     const runbook = await readRepoFile('docs', 'runbook-server.md');
     const blocks = fencedCodeBlocks(runbook, 'sh');
-    const roleBlock = blocks.find((block) => block.includes('CREATE ROLE cutroom_app'));
+    const roleBlock = blocks.find((block) => block.includes('CREATE ROLE cutwright_app'));
     const restoreBlock = blocks.find(
       (block) => block.includes('CREATE DATABASE') && block.includes('restore_db'),
     );
@@ -588,7 +599,7 @@ describe('deploy targeted fix round (task P14.02)', () => {
     expect(roleBlock).toContain('exec -T postgres');
     expect(restoreBlock).toContain('exec -T -e RESTORE_DB postgres');
     expect(restoreBlock).toContain('DROP DATABASE IF EXISTS :"restore_db" WITH (FORCE);');
-    expect(restoreBlock).toContain('CREATE DATABASE :"restore_db" OWNER cutroom_migrator;');
+    expect(restoreBlock).toContain('CREATE DATABASE :"restore_db" OWNER cutwright_migrator;');
   });
 
   it('checks the restored schema through the migrate service, not server', async () => {
@@ -598,11 +609,11 @@ describe('deploy targeted fix round (task P14.02)', () => {
     const restoreSection =
       restoreStart < 0 || restoreEnd < 0 ? '' : runbook.slice(restoreStart, restoreEnd);
     expect(restoreSection, 'restore container section').not.toBe('');
-    expect(restoreSection).not.toContain('run --rm server cutroom db status');
+    expect(restoreSection).not.toContain('run --rm server cutwright db status');
     // db status needs the migrator URL, which only the migrate service
     // receives; the server service carries the app URL alone.
     expect(restoreSection).toContain(
-      'docker compose -f deploy/compose.yaml --profile bundled-db --profile migrate run --rm migrate cutroom db status',
+      'docker compose -f deploy/compose.yaml --profile bundled-db --profile migrate run --rm migrate cutwright db status',
     );
   });
 });

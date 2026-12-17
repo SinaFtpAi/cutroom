@@ -4,9 +4,9 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CutroomError, toFrame } from '@cutroom/core';
-import type { BlockManifest, Cue } from '@cutroom/schema';
-import { stringifyYamlValue } from '@cutroom/schema';
+import { CutwrightError, toFrame } from '@cutwright/core';
+import type { BlockManifest, Cue } from '@cutwright/schema';
+import { stringifyYamlValue } from '@cutwright/schema';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -586,8 +586,8 @@ describe('generator media, effects, and sounds (P5.13)', () => {
       } catch (error) {
         unlistedError = error;
       }
-      expect(unlistedError).toBeInstanceOf(CutroomError);
-      if (unlistedError instanceof CutroomError) {
+      expect(unlistedError).toBeInstanceOf(CutwrightError);
+      if (unlistedError instanceof CutwrightError) {
         expect(unlistedError.finding.code).toBe('CR-E1104');
         expect(unlistedError.finding.message).toContain('whoosh');
       }
@@ -612,8 +612,8 @@ describe('generator media, effects, and sounds (P5.13)', () => {
       } catch (error) {
         duplicateError = error;
       }
-      expect(duplicateError).toBeInstanceOf(CutroomError);
-      if (duplicateError instanceof CutroomError) {
+      expect(duplicateError).toBeInstanceOf(CutwrightError);
+      if (duplicateError instanceof CutwrightError) {
         expect(duplicateError.finding.code).toBe('CR-E1104');
         expect(duplicateError.finding.message).toContain('Duplicate audio id');
       }
@@ -652,8 +652,8 @@ describe('generator media, effects, and sounds (P5.13)', () => {
       } catch (error) {
         thrown = error;
       }
-      expect(thrown).toBeInstanceOf(CutroomError);
-      if (thrown instanceof CutroomError) {
+      expect(thrown).toBeInstanceOf(CutwrightError);
+      if (thrown instanceof CutwrightError) {
         expect(thrown.finding.code).toBe('CR-E1104');
         expect(thrown.finding.message).toContain('remote font');
       }
@@ -663,7 +663,7 @@ describe('generator media, effects, and sounds (P5.13)', () => {
 
   it('generates an effects page that passes real hyperframes lint (fix round finding 10)', async () => {
     const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-    execFileSync('pnpm', ['--filter', '@cutroom/graphics', 'run', 'build:runtime'], {
+    execFileSync('pnpm', ['--filter', '@cutwright/graphics', 'run', 'build:runtime'], {
       cwd: repoRoot,
       stdio: 'pipe',
       timeout: 120_000,

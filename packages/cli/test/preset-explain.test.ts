@@ -29,7 +29,7 @@ function explanationEntries(result: Record<string, unknown>): Record<string, unk
   );
 }
 
-describe('cutroom preset explain', () => {
+describe('cutwright preset explain', () => {
   it('explains a workspace preset with the layer that set each key', async () => {
     const captured = captureCli({ cwd: repoRoot });
     const exitCode = await runCli(
@@ -299,7 +299,7 @@ describe('cutroom preset explain', () => {
           'creators:',
           '  - demo',
           'paths:',
-          "  presets: '${CUTROOM_SECRET_PRESETS}'",
+          "  presets: '${CUTWRIGHT_SECRET_PRESETS}'",
           '  blocks: blocks',
           '',
         ].join('\n'),
@@ -310,7 +310,7 @@ describe('cutroom preset explain', () => {
       );
       const captured = captureCli({
         cwd: fixtureDir,
-        env: { CUTROOM_SECRET_PRESETS: `${expandedSecret}/presets` },
+        env: { CUTWRIGHT_SECRET_PRESETS: `${expandedSecret}/presets` },
       });
       const exitCode = await runCli(
         ['preset', 'explain', 'demo/reel', '--json', '--workspace', fixtureDir],
@@ -321,7 +321,7 @@ describe('cutroom preset explain', () => {
 
       const missing = captureCli({
         cwd: fixtureDir,
-        env: { CUTROOM_SECRET_PRESETS: `${expandedSecret}/presets` },
+        env: { CUTWRIGHT_SECRET_PRESETS: `${expandedSecret}/presets` },
       });
       const missingExit = await runCli(
         ['preset', 'explain', 'nope/reel', '--json', '--workspace', fixtureDir],
@@ -330,8 +330,8 @@ describe('cutroom preset explain', () => {
       expect(missingExit).toBe(1);
       const missingText = missing.stdoutText();
       expect(missingText).not.toContain(expandedSecret);
-      expect(missingText).toContain('${CUTROOM_SECRET_PRESETS}');
-      expect(missingText).toContain('CUTROOM_SECRET_PRESETS');
+      expect(missingText).toContain('${CUTWRIGHT_SECRET_PRESETS}');
+      expect(missingText).toContain('CUTWRIGHT_SECRET_PRESETS');
     } finally {
       removeTempDir(fixtureDir);
     }

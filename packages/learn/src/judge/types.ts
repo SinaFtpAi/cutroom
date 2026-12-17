@@ -2,7 +2,7 @@
  * Judge value types and vocabularies (P13.02; `plan/architecture.md`
  * section 11 `judge_scores` and `plan/factory.md` section 5). The
  * vocabularies mirror the frozen station names, the server drafter's
- * judged stations and the stored review output. `@cutroom/learn` stays
+ * judged stations and the stored review output. `@cutwright/learn` stays
  * the thinnest package, so it declares the shapes it reads and writes
  * here without importing another workspace package.
  */
@@ -128,7 +128,7 @@ export interface JudgeNote {
 
 /**
  * Location fields of one QA finding that the judge sees. Mirrors the
- * relevant part of `Location` in `@cutroom/core`.
+ * relevant part of `Location` in `@cutwright/core`.
  */
 export interface JudgeQaLocation {
   /** Frame the finding points at, when known. */
@@ -141,7 +141,7 @@ export interface JudgeQaLocation {
 
 /**
  * One QA report finding supplied to the judge (lint, check, export QA
- * or cue QA), mirroring the fields of `Finding` in `@cutroom/core`.
+ * or cue QA), mirroring the fields of `Finding` in `@cutwright/core`.
  */
 export interface JudgeQaFinding {
   /** Finding code such as `CR-E1104`. */

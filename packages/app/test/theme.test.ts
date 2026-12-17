@@ -67,8 +67,8 @@ describe('themeCssVariables', () => {
     const variables = themeCssVariables(
       resolveTheme({ tokens: { primary: '#b91c1c' }, logo: { src: '/logo.svg' } }),
     );
-    expect(variables['--cutroom-primary']).toBe('#b91c1c');
-    expect(variables['--cutroom-background']).toBe(defaultTheme.tokens.background);
-    expect(variables['--cutroom-font-sans']).toBe(defaultTheme.fonts.sans);
+    expect(variables['--cutwright-primary']).toBe('#b91c1c');
+    expect(variables['--cutwright-background']).toBe(defaultTheme.tokens.background);
+    expect(variables['--cutwright-font-sans']).toBe(defaultTheme.fonts.sans);
   });
 });

@@ -1,4 +1,4 @@
-import type { Layer } from '@cutroom/schema';
+import type { Layer } from '@cutwright/schema';
 
 /** Finding code for a path that does not exist (the CLI path code). */
 export const PATH_NOT_FOUND_CODE = 'CR-E8002';

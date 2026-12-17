@@ -1,4 +1,4 @@
-import type { StationKind } from '@cutroom/schema';
+import type { StationKind } from '@cutwright/schema';
 
 /** Two-digit minimum width of the edit folder number in `spec.md` section 1.1. */
 const EDIT_NUMBER_WIDTH = 2;

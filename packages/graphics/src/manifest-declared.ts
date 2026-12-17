@@ -1,10 +1,10 @@
-import { finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import type { BlockManifest, BlockVariable } from '@cutroom/schema';
+import { finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import type { BlockManifest, BlockVariable } from '@cutwright/schema';
 
 import { USAGE_FINDING_CODE } from './manifest-load.js';
 import {
-  CUTROOM_VARS_SOURCE_PATTERN,
+  CUTWRIGHT_VARS_SOURCE_PATTERN,
   lineAtOffset,
   maskExecutableCompositionText,
 } from './manifest-text.js';
@@ -13,36 +13,36 @@ import {
 const DECLARED_VARIABLES_PATTERN = /\bdata-composition-variables\s*=\s*(["'])([\s\S]*?)\1/g;
 
 /**
- * One read of the removed Cutroom vars path (`window.__CUTROOM__.vars`,
+ * One read of the removed Cutwright vars path (`window.__CUTWRIGHT__.vars`,
  * task P5.14), with its 1-based line so `blocks lint` can point at the
  * exact place to fix. Member reads, literal bracket reads, bare object
  * reads, and optional-chaining forms all count: each is one read.
  */
-export interface CutroomVarsUse {
+export interface CutwrightVarsUse {
   /** 1-based line of the read in the composition text. */
   line: number;
 }
 
 /**
- * Finds every executable read of the removed Cutroom vars path in one
- * composition (task P5.14, one way only): `__CUTROOM__.vars` member,
+ * Finds every executable read of the removed Cutwright vars path in one
+ * composition (task P5.14, one way only): `__CUTWRIGHT__.vars` member,
  * literal bracket, bare-object, and optional-chaining reads in inline
  * scripts. Inert text never flags, because only the masked executable
  * regions are scanned (the same mask the nondeterminism scan uses), so
  * mentions in comments, strings, and prose stay silent. A read through
- * an alias (`const v = window.__CUTROOM__.vars`) still contains the
- * `__CUTROOM__.vars` expression itself, so it flags at that line; a
+ * an alias (`const v = window.__CUTWRIGHT__.vars`) still contains the
+ * `__CUTWRIGHT__.vars` expression itself, so it flags at that line; a
  * read through an alias of the whole context (`const c =
- * window.__CUTROOM__; c.vars`) has no such expression and is not
+ * window.__CUTWRIGHT__; c.vars`) has no such expression and is not
  * detected here.
  *
  * @param compositionText - Composition source text.
  * @returns One entry per read, in document order.
  */
-export function findCutroomVarsUses(compositionText: string): CutroomVarsUse[] {
+export function findCutwrightVarsUses(compositionText: string): CutwrightVarsUse[] {
   const maskedText = maskExecutableCompositionText(compositionText);
-  const uses: CutroomVarsUse[] = [];
-  for (const match of maskedText.matchAll(CUTROOM_VARS_SOURCE_PATTERN)) {
+  const uses: CutwrightVarsUse[] = [];
+  for (const match of maskedText.matchAll(CUTWRIGHT_VARS_SOURCE_PATTERN)) {
     uses.push({ line: lineAtOffset(compositionText, match.index) });
   }
   return uses;
@@ -55,7 +55,7 @@ const DECLARED_VARIABLE_TYPES: readonly string[] = ['string', 'number', 'boolean
  * Extracts the string form of a declared default for a string-like
  * manifest variable. HyperFrames `font` defaults may be `{name, source}`
  * objects and `image` defaults `{url, alt?, fit?}` objects, so the
- * `name` or `url` string is what a Cutroom `string` variable can carry;
+ * `name` or `url` string is what a Cutwright `string` variable can carry;
  * a plain string default passes through unchanged.
  *
  * @param value - Declared default value, at the JSON boundary.
@@ -207,7 +207,7 @@ export function scaffoldBlockManifest(blockName: string): BlockManifest {
  * HyperFrames document (the shape `hyperframes lint` accepts for a
  * single file) that binds the manifest `title` variable and registers
  * a fixed-length timeline. HyperFrames binds `data-var-text` without
- * script (task P5.14 removed the Cutroom vars path), so the script
+ * script (task P5.14 removed the Cutwright vars path), so the script
  * records the duration only; the bound fallback text is what renders
  * until a host mount sets sample values.
  *

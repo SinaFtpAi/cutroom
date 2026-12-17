@@ -8,14 +8,14 @@ import { WorkspaceSchema } from './workspace.js';
 
 /**
  * Kinds of user files that have a JSON Schema, in the order the
- * `cutroom schema` command lists them (see
+ * `cutwright schema` command lists them (see
  * `packages/cli/src/commands.ts`).
  */
 export type JsonSchemaKind = 'workspace' | 'preset' | 'edit' | 'block' | 'cues';
 
 /**
  * Every JSON Schema kind, in canonical order. The order matches the
- * `cutroom schema` argument list so the command, these files and the
+ * `cutwright schema` argument list so the command, these files and the
  * committed schemas at the repo root always agree.
  */
 export const JSON_SCHEMA_KINDS: readonly JsonSchemaKind[] = [

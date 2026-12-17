@@ -1,5 +1,5 @@
-import { finding } from '@cutroom/core';
-import { PROJECT_ROLES } from '@cutroom/schema';
+import { finding } from '@cutwright/core';
+import { PROJECT_ROLES } from '@cutwright/schema';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import {
@@ -15,11 +15,11 @@ import type { ServerEnvelope, StationArgs, StationSession } from './station.js';
  * The `project` commands (P9.11): create and list projects and read or
  * add project members — the multi-operator layer of factory section 4a,
  * over the same server sign-in the station commands use
- * (`CUTROOM_SERVER_URL`, `CUTROOM_USER_NAME`, `CUTROOM_USER_PASSWORD`;
+ * (`CUTWRIGHT_SERVER_URL`, `CUTWRIGHT_USER_NAME`, `CUTWRIGHT_USER_PASSWORD`;
  * the password is read by name and never printed).
  */
 
-/** Arguments of `cutroom project new` beyond `--server`. */
+/** Arguments of `cutwright project new` beyond `--server`. */
 export interface ProjectNewArgs extends StationArgs {
   /** `--priority <urgent|high|normal|low>` value, when given. */
   priority?: string | undefined;
@@ -27,7 +27,7 @@ export interface ProjectNewArgs extends StationArgs {
   dailyLimit?: string | undefined;
 }
 
-/** Arguments of `cutroom project members` beyond `--server`. */
+/** Arguments of `cutwright project members` beyond `--server`. */
 export interface ProjectMembersArgs extends StationArgs {
   /** `--add <user>` account id to add or re-role, when given. */
   add?: string | undefined;
@@ -97,7 +97,7 @@ async function projectCall(
       findings: [
         finding('CR-E9505', {
           message: `Could not reach the server at ${ready.baseUrl}.`,
-          hint: 'Start it with cutroom serve --dev, then run the project command again.',
+          hint: 'Start it with cutwright serve --dev, then run the project command again.',
         }),
       ],
     };
@@ -144,7 +144,7 @@ function rowLines(rows: unknown, format: (row: Record<string, unknown>) => strin
 }
 
 /**
- * `cutroom project list`: the projects the signed-in user belongs to,
+ * `cutwright project list`: the projects the signed-in user belongs to,
  * with priority and daily limit.
  *
  * @param args - Parsed `--server` argument.
@@ -174,7 +174,7 @@ export async function projectListCommand(
 }
 
 /**
- * `cutroom project new <name> [--priority p] [--daily-limit seconds]`:
+ * `cutwright project new <name> [--priority p] [--daily-limit seconds]`:
  * creates one project; the caller becomes its owner.
  *
  * @param name - Project name as typed.
@@ -216,7 +216,7 @@ export async function projectNewCommand(
 }
 
 /**
- * `cutroom project members <project>`: lists the members of one project
+ * `cutwright project members <project>`: lists the members of one project
  * with their roles, or, with both `--add <user>` and `--role <role>`,
  * adds or re-roles that member (owner only, enforced by the server).
  *

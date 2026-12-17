@@ -22,7 +22,7 @@ export type ProjectRole = z.infer<typeof ProjectRoleSchema>;
 /**
  * A project's scheduling priority (`projects.priority`), most urgent
  * first. The job queue stores it as a number so `ORDER BY priority DESC`
- * sorts correctly; see `PROJECT_PRIORITY_RANK` in `@cutroom/db`.
+ * sorts correctly; see `PROJECT_PRIORITY_RANK` in `@cutwright/db`.
  */
 export const PROJECT_PRIORITIES = ['urgent', 'high', 'normal', 'low'] as const;
 

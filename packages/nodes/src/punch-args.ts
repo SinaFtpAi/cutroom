@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { CutroomError, finding, frameToSeconds } from '@cutroom/core';
+import { CutwrightError, finding, frameToSeconds } from '@cutwright/core';
 import {
   concat as concatFilter,
   format as pixelFormat,
@@ -8,8 +8,8 @@ import {
   setptsForRate,
   split as splitFilter,
   unsharp,
-} from '@cutroom/media';
-import type { MediaProbe } from '@cutroom/media';
+} from '@cutwright/media';
+import type { MediaProbe } from '@cutwright/media';
 import { DURATION_DECIMALS } from './internal/media-helpers.js';
 
 import { anchorShareForShot, punchCropRectangle, shotChain } from './punch-geometry.js';
@@ -30,7 +30,7 @@ import { PUNCH_VIDEO_CRF, PunchHeadTrackSchema, punchFailure } from './punch-typ
  *
  * @param options - Input, output, params and probed sizes.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} CR-E3003 for invalid sizes, shots that do not
+ * @throws {CutwrightError} CR-E3003 for invalid sizes, shots that do not
  *   tile the input, a zoom below 1, a head anchor without its track
  *   entry, an invalid preset unsharp or pixel format; CR-E3101 for a
  *   zero frame count.
@@ -261,7 +261,7 @@ export interface AssertPunchOutputOptions {
  * tests drive this guard directly.
  *
  * @param options - Output, source, expectations and the probed output.
- * @throws {CutroomError} CR-E3101 when frames, codec or size disagree.
+ * @throws {CutwrightError} CR-E3101 when frames, codec or size disagree.
  */
 export function assertPunchOutput(options: AssertPunchOutputOptions): void {
   const actualFrames = Number(options.outputProbe.durationFrames);
@@ -305,7 +305,7 @@ export function assertPunchOutput(options: AssertPunchOutputOptions): void {
  *
  * @param path - Head track file path from the wired asset.
  * @returns The parsed head track document.
- * @throws {CutroomError} CR-E4303 when the file cannot be read;
+ * @throws {CutwrightError} CR-E4303 when the file cannot be read;
  *   CR-E3003 when its JSON or shape is not a version 1 head track.
  */
 export async function readHeadTrack(path: string): Promise<PunchHeadTrack> {
@@ -313,7 +313,7 @@ export async function readHeadTrack(path: string): Promise<PunchHeadTrack> {
   try {
     text = await readFile(path, 'utf8');
   } catch (error) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E4303', {
         message: `Could not read the head track file: ${path}.`,
         hint: 'Check that the head track asset exists and is readable, then run again.',
@@ -327,7 +327,7 @@ export async function readHeadTrack(path: string): Promise<PunchHeadTrack> {
   try {
     parsedJson = JSON.parse(text) as unknown;
   } catch (error) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E3003', {
         message: `Head track file is not valid JSON: ${path}.`,
         hint: 'Fix the head track JSON to version 1 with per-frame x_share and y_share entries.',

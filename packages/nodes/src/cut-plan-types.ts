@@ -1,6 +1,6 @@
-import { CutroomError, finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import type { SilenceSpan } from '@cutroom/media';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import type { SilenceSpan } from '@cutwright/media';
 import { z } from 'zod';
 
 /**
@@ -299,8 +299,8 @@ export function cutPlanFailure(
   message: string,
   hint: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding(code, { message, hint, data }));
+): CutwrightError {
+  return new CutwrightError(finding(code, { message, hint, data }));
 }
 
 /**
@@ -309,7 +309,7 @@ export function cutPlanFailure(
  * @param value - Frame count to check.
  * @param label - Argument name for the message.
  * @param segmentId - Segment the value belongs to.
- * @throws {CutroomError} CR-E3003 when the value is not usable.
+ * @throws {CutwrightError} CR-E3003 when the value is not usable.
  */
 export function assertFrameCount(value: number, label: string, segmentId: string): void {
   if (!Number.isInteger(value) || value < 0) {
@@ -329,7 +329,7 @@ export function assertFrameCount(value: number, label: string, segmentId: string
  * @param value - Handle in seconds to check.
  * @param label - Argument name for the message.
  * @param segmentId - Segment the value belongs to.
- * @throws {CutroomError} CR-E3003 when the value is not usable.
+ * @throws {CutwrightError} CR-E3003 when the value is not usable.
  */
 export function assertHandleSeconds(value: number, label: string, segmentId: string): void {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
@@ -348,7 +348,7 @@ export function assertHandleSeconds(value: number, label: string, segmentId: str
  * @param range - `[min, max]` seconds, when the segment declares one.
  * @param label - Range name for messages, such as `expect.in`.
  * @param segmentId - Segment the range belongs to.
- * @throws {CutroomError} CR-E3003 when a bound is negative, not finite,
+ * @throws {CutwrightError} CR-E3003 when a bound is negative, not finite,
  *   or the range is inverted.
  */
 export function assertExpectRange(
@@ -394,8 +394,8 @@ export function expectedEdgeFailure(
   reason: string,
   detail: string,
   extra: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(
+): CutwrightError {
+  return new CutwrightError(
     cutPlanFinding({
       message: detail,
       location: { file: measurement.sourcePath, node: segment.id },

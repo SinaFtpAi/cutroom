@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 
-import { CutroomError, finding, frameToSeconds, toFrame } from '@cutroom/core';
-import type { Frame, Rate } from '@cutroom/core';
+import { CutwrightError, finding, frameToSeconds, toFrame } from '@cutwright/core';
+import type { Frame, Rate } from '@cutwright/core';
 
 import { isFourKInput } from './encode.js';
 import { select } from './filters/index.js';
@@ -188,8 +188,8 @@ export function unreadableError(
   filePath: string,
   frame?: Frame,
   data?: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(
+): CutwrightError {
+  return new CutwrightError(
     finding(UNREADABLE_MEDIA_CODE, {
       message,
       hint,
@@ -212,9 +212,9 @@ export function processFailedError(
   message: string,
   data: Record<string, unknown>,
   cause?: unknown,
-): CutroomError {
+): CutwrightError {
   const options = cause === undefined ? undefined : { cause };
-  return new CutroomError(finding(PROCESS_FAILED_CODE, { message, data }), options);
+  return new CutwrightError(finding(PROCESS_FAILED_CODE, { message, data }), options);
 }
 
 /**
@@ -232,8 +232,8 @@ export function memoryLimitError(
   memoryMb: number,
   capKind: MemoryCapKind,
   outcome: { exitCode: number | null; signal: string | null; stderrTail: readonly string[] },
-): CutroomError {
-  return new CutroomError(
+): CutwrightError {
+  return new CutwrightError(
     finding(MEMORY_LIMIT_CODE, {
       message: `Frame decode exceeded its ${String(memoryMb)} MB memory cap: ffmpeg.`,
       hint:
@@ -270,7 +270,7 @@ export function signalAborted(signal: AbortSignal | undefined): boolean {
  * @param label - Option name for messages, for example `cacheCapacity`.
  * @param filePath - Media path, for the finding location.
  * @returns The validated option value.
- * @throws {CutroomError} CR-E3002 when the value is not a whole number at least 1.
+ * @throws {CutwrightError} CR-E3002 when the value is not a whole number at least 1.
  */
 export function positiveFrameCountOption(
   value: number | undefined,
@@ -297,7 +297,7 @@ export function positiveFrameCountOption(
  * @param value - Cap in megabytes as supplied, or undefined for the default.
  * @param filePath - Media path, for the finding location.
  * @returns The validated cap, or null when unset (defaulted after probing).
- * @throws {CutroomError} CR-E3002 when the value is not a positive finite number.
+ * @throws {CutwrightError} CR-E3002 when the value is not a positive finite number.
  */
 export function memoryCapOption(value: number | undefined, filePath: string): number | null {
   if (value === undefined) {
@@ -337,7 +337,7 @@ export function memoryCapOption(value: number | undefined, filePath: string): nu
  *
  * @param options - Input path, segment bounds, rate and probed dimensions.
  * @returns ffmpeg arguments in spawn order, ending in `-` (the pipe).
- * @throws {CutroomError} CR-E3002 when the segment length is below 1;
+ * @throws {CutwrightError} CR-E3002 when the segment length is below 1;
  *   CR-E1001 (from the time conversion) for an invalid frame or rate.
  */
 export function buildFrameDecodeArgs(options: BuildFrameDecodeArgsOptions): string[] {

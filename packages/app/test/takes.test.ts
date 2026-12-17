@@ -27,7 +27,7 @@ import type { TakeLineView } from '../src/stations/takes/types.js';
  * rough-cut station shows as changed. Nobody answers questions in a
  * headless run, so the frame based draft shape below is the smallest
  * contract the port needs: the app may import only
- * `@cutroom/schema`, and frames (never float seconds) ride inside
+ * `@cutwright/schema`, and frames (never float seconds) ride inside
  * the app per constitution C3, the way the player stores frames.
  */
 

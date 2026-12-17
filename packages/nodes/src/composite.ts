@@ -1,16 +1,16 @@
 import { copyFile, mkdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type { Asset, FindingSink, NodeContext, NodeKind } from '@cutroom/core';
-import { CutroomError } from '@cutroom/core';
-import { probeMedia, run } from '@cutroom/media';
+import type { Asset, FindingSink, NodeContext, NodeKind } from '@cutwright/core';
+import { CutwrightError } from '@cutwright/core';
+import { probeMedia, run } from '@cutwright/media';
 import {
   alphaModeAtFrame,
   buildCompositeArgs,
   compositeRatesMatch,
   compositeSegments,
   isStillImagePath,
-} from '@cutroom/render';
+} from '@cutwright/render';
 import { z } from 'zod';
 
 import { processFailure } from './internal/bridge-helpers.js';
@@ -23,7 +23,7 @@ import { hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
  * full-frame layer (which drops the person), and the front layer over
  * everything. Layer order, float alpha arithmetic, the 3-channel
  * opaque rule and the x264 CRF 12 master live in
- * `@cutroom/render`'s `buildCompositeArgs`.
+ * `@cutwright/render`'s `buildCompositeArgs`.
  *
  * The matte is read only inside the ranges `planMatteRanges` planned
  * (P8.06); outside them the person is opaque over the base, which is
@@ -120,7 +120,7 @@ export type {
   BuildCompositeArgsOptions,
   CompositeAlphaMode,
   CompositeSegment,
-} from '@cutroom/render';
+} from '@cutwright/render';
 
 /**
  * One probed composite input and the label its finding messages use.
@@ -182,7 +182,7 @@ interface CompositeStreamShape {
  *
  * @param options - Input assets, params, signal and finding sink.
  * @returns The base stream shape the output is checked against.
- * @throws {CutroomError} `CR-E2001` naming the mismatched input.
+ * @throws {CutwrightError} `CR-E2001` naming the mismatched input.
  */
 async function assertCompositeInputsAligned(
   options: AssertCompositeInputsAlignedOptions,
@@ -527,7 +527,7 @@ export function createCompositeNode(): NodeKind<CompositeParams, { video: 'video
       } catch (error) {
         await rm(tempPath, { force: true }).catch(() => undefined);
         await rm(outputPath, { force: true }).catch(() => undefined);
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           throw error;
         }
         throw processFailure(

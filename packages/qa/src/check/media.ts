@@ -1,5 +1,5 @@
-import { finding, toFrame } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { finding, toFrame } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 
 import { CHECK_BLACK_EDGE_CODE, CHECK_FROZEN_EDGE_CODE, CHECK_LOUDNESS_CODE } from './types.js';
 import type { LoudnessReading, MediaAuditOptions, MediaEdgeSample } from './types.js';

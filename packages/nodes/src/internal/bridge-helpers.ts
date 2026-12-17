@@ -10,9 +10,9 @@ import {
   type BridgeLogLine,
   type BridgeResponse,
   type RunBridgeOptions,
-} from '@cutroom/bridge';
-import { CutroomError, finding } from '@cutroom/core';
-import type { Asset, Finding, Logger, PortType } from '@cutroom/core';
+} from '@cutwright/bridge';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Asset, Finding, Logger, PortType } from '@cutwright/core';
 
 /**
  * Shared bridge-node helpers for Python-backed nodes (`transcribe`, `align`,
@@ -39,20 +39,20 @@ export async function privateBridgeOutDir(tmpDir: string): Promise<string> {
 }
 
 /**
- * Builds a `CR-E2001` CutroomError for a bridge wiring or output failure.
+ * Builds a `CR-E2001` CutwrightError for a bridge wiring or output failure.
  *
  * @param message - One sentence naming what failed.
  * @param hint - One sentence telling the user how to fix it.
  * @param data - Machine-readable details attached to the finding.
  * @param cause - Underlying error, when this failure wraps another one.
- * @returns A `CR-E2001` CutroomError carrying the finding.
+ * @returns A `CR-E2001` CutwrightError carrying the finding.
  */
 export function processFailure(
   message: string,
   hint: string,
   data: Record<string, unknown>,
   cause?: unknown,
-): CutroomError {
+): CutwrightError {
   // Data crossing into a finding is an export boundary: scrub
   // secret-shaped values from the detail fields (finding 9).
   const safeData = sanitizeValue(data) as Record<string, unknown>;
@@ -61,7 +61,7 @@ export function processFailure(
     hint: redactSecretValues(hint),
     data: safeData,
   });
-  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+  return cause === undefined ? new CutwrightError(built) : new CutwrightError(built, { cause });
 }
 
 /**
@@ -84,10 +84,10 @@ export type BridgeRunner = (options: RunBridgeOptions) => Promise<BridgeResponse
  * names the missing wiring or output so the user can fix the plan.
  *
  * @param message - One sentence naming what went wrong.
- * @returns A CutroomError carrying the finding.
+ * @returns A CutwrightError carrying the finding.
  */
-export function bridgeOperationFailure(message: string): CutroomError {
-  return new CutroomError(
+export function bridgeOperationFailure(message: string): CutwrightError {
+  return new CutwrightError(
     finding('CR-E2001', {
       message,
       hint: 'Fix the node wiring or the tool inputs, then run the node again.',
@@ -107,7 +107,7 @@ export function bridgeOperationFailure(message: string): CutroomError {
 export const audioOperationFailure: typeof bridgeOperationFailure = bridgeOperationFailure;
 
 /**
- * Forwards one bridge stderr log line to a Cutroom logger.
+ * Forwards one bridge stderr log line to a Cutwright logger.
  *
  * Bridge levels `debug`, `warn`/`warning`, and `error` map onto the matching
  * logger methods, and every other level maps to `info`. Extra fields travel
@@ -192,7 +192,7 @@ function detailFromFindingData(data: Record<string, unknown> | undefined): strin
  * @param toolName - Human-readable tool name for the fallback message.
  * @param stderrTail - The tool's captured stderr lines, when the runner kept any.
  * @returns Never; this function always throws.
- * @throws {CutroomError} The first error finding, or `CR-E2001`.
+ * @throws {CutwrightError} The first error finding, or `CR-E2001`.
  */
 export function throwToolFailure(
   findings: Finding[],
@@ -210,9 +210,9 @@ export function throwToolFailure(
   if (errorFinding !== undefined) {
     const detail = detailFromFindingData(errorFinding.data) || tailDetail;
     if (detail === '') {
-      throw new CutroomError(errorFinding);
+      throw new CutwrightError(errorFinding);
     }
-    throw new CutroomError({
+    throw new CutwrightError({
       ...errorFinding,
       message: redactSecretValues(
         errorFinding.message.includes(detail)
@@ -247,8 +247,8 @@ export function throwToolFailure(
  * Reads, hashes, and stamps a JSON output file produced by a bridge tool.
  *
  * @param options - Output file location and provenance metadata.
- * @returns The stamped Cutroom asset.
- * @throws {CutroomError} `CR-E2001` if the output file cannot be read.
+ * @returns The stamped Cutwright asset.
+ * @throws {CutwrightError} `CR-E2001` if the output file cannot be read.
  */
 export async function stampJsonAsset(options: {
   outputPath: string;

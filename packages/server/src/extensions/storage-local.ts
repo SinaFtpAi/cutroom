@@ -3,14 +3,14 @@ import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readdir, rename, stat, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { CutroomError, STORAGE_OPERATION_CODE, finding } from '@cutroom/core';
+import { CutwrightError, STORAGE_OPERATION_CODE, finding } from '@cutwright/core';
 import type {
-  CutroomExtension,
+  CutwrightExtension,
   StorageBackend,
   StorageGetOptions,
   StorageObjectInfo,
   StoragePutOptions,
-} from '@cutroom/core';
+} from '@cutwright/core';
 
 import { isSha256Hex, mediaPathFor } from '../media/store.js';
 
@@ -36,8 +36,8 @@ export function storageOperationFailed(
   operation: string,
   sha256: string | undefined,
   cause: unknown,
-): CutroomError {
-  return new CutroomError(
+): CutwrightError {
+  return new CutwrightError(
     finding(STORAGE_OPERATION_CODE, {
       message: `Storage ${operation} failed${sha256 === undefined ? '' : ` for object ${sha256}`}.`,
       hint: 'Check the storage disk or endpoint named in the finding for space and permission errors, then retry.',
@@ -54,11 +54,11 @@ export function storageOperationFailed(
  *
  * @param sha256 - The candidate hash.
  * @param operation - The operation asking, for the error message.
- * @throws {CutroomError} `CR-E9903` for a malformed hash.
+ * @throws {CutwrightError} `CR-E9903` for a malformed hash.
  */
 export function assertObjectHash(sha256: string, operation: string): void {
   if (!isSha256Hex(sha256)) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(STORAGE_OPERATION_CODE, {
         message: `Storage ${operation} needs a 64 character lowercase SHA-256 hex digest.`,
         hint: 'Pass the SHA-256 hex digest of the object bytes as its name.',
@@ -75,7 +75,7 @@ export function assertObjectHash(sha256: string, operation: string): void {
  * @param endExclusive - One past the last byte (default the size).
  * @param bytes - The object size.
  * @param sha256 - The object hash, for the error data.
- * @throws {CutroomError} `CR-E9903` when the range falls outside.
+ * @throws {CutwrightError} `CR-E9903` when the range falls outside.
  */
 export function assertGetRange(
   start: number,
@@ -90,7 +90,7 @@ export function assertGetRange(
     endExclusive < start ||
     endExclusive > bytes
   ) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(STORAGE_OPERATION_CODE, {
         message: `Storage get range ${String(start)} to ${String(endExclusive)} is outside the ${String(bytes)} byte object ${sha256}.`,
         hint: 'Ask for a byte range inside the object, for example start 0 and end 1000 for a 1000 byte object.',
@@ -136,7 +136,7 @@ export class LocalDiskStorageBackend implements StorageBackend {
    * @param sha256 - The object's SHA-256 hex digest (its only name).
    * @param source - The object bytes as a stream.
    * @param options - Exact byte count and abort signal.
-   * @throws {CutroomError} `CR-E9903` on mismatch, abort or IO failure.
+   * @throws {CutwrightError} `CR-E9903` on mismatch, abort or IO failure.
    */
   async put(
     sha256: string,
@@ -180,7 +180,7 @@ export class LocalDiskStorageBackend implements StorageBackend {
     const digestMatches = hash.digest('hex') === sha256;
     if (bytes !== options.bytes || !digestMatches) {
       await unlink(tempPath).catch(() => undefined);
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(STORAGE_OPERATION_CODE, {
           message: `Storage put for ${sha256} got ${String(bytes)} bytes with a different digest than promised.`,
           hint: 'Send the exact object bytes whose SHA-256 is the object name, with their exact byte count.',
@@ -202,7 +202,7 @@ export class LocalDiskStorageBackend implements StorageBackend {
    * @param sha256 - The object hash.
    * @param options - Optional range and abort signal.
    * @returns The byte stream, or undefined when no object has that hash.
-   * @throws {CutroomError} `CR-E9903` for a bad range or a read failure.
+   * @throws {CutwrightError} `CR-E9903` for a bad range or a read failure.
    */
   async get(
     sha256: string,
@@ -236,7 +236,7 @@ export class LocalDiskStorageBackend implements StorageBackend {
    *
    * @param sha256 - The object hash.
    * @returns True when the object file exists.
-   * @throws {CutroomError} `CR-E9903` for a malformed hash.
+   * @throws {CutwrightError} `CR-E9903` for a malformed hash.
    */
   async has(sha256: string): Promise<boolean> {
     assertObjectHash(sha256, 'has');
@@ -297,7 +297,7 @@ export class LocalDiskStorageBackend implements StorageBackend {
    *
    * @param sha256 - The object hash.
    * @returns True when an object was removed.
-   * @throws {CutroomError} `CR-E9903` for a malformed hash or IO failure.
+   * @throws {CutwrightError} `CR-E9903` for a malformed hash or IO failure.
    */
   async delete(sha256: string): Promise<boolean> {
     assertObjectHash(sha256, 'delete');
@@ -317,11 +317,11 @@ export class LocalDiskStorageBackend implements StorageBackend {
  * Builds the extension that registers the local-disk storage backend.
  *
  * @param root - Storage root directory.
- * @returns The `@cutroom/storage-local` extension shape.
+ * @returns The `@cutwright/storage-local` extension shape.
  */
-export function createLocalStorageExtension(root: string): CutroomExtension {
+export function createLocalStorageExtension(root: string): CutwrightExtension {
   return {
-    name: '@cutroom/storage-local',
+    name: '@cutwright/storage-local',
     points: ['storage'],
     register(api) {
       api.register('storage', new LocalDiskStorageBackend(root));

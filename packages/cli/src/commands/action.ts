@@ -1,25 +1,25 @@
-import { finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 import {
   ACTION_EXECUTION_CODE,
   ACTION_UNKNOWN_CODE,
   buildActionCliBindings,
   getActionDefinition,
   requiresPersonConfirmation,
-} from '@cutroom/server';
-import type { ActionCliBinding } from '@cutroom/server';
+} from '@cutwright/server';
+import type { ActionCliBinding } from '@cutwright/server';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 
 /**
  * Environment variable carrying the server authorization token. Matches
  * the name P9.12 sync and the server-mode MCP client read, so one exported
- * `CUTROOM_TOKEN` authenticates every CLI command.
+ * `CUTWRIGHT_TOKEN` authenticates every CLI command.
  */
-export const CUTROOM_TOKEN_ENV = 'CUTROOM_TOKEN';
+export const CUTWRIGHT_TOKEN_ENV = 'CUTWRIGHT_TOKEN';
 
 /**
- * `cutroom action` (P12.08): the CLI binding generated from the server
+ * `cutwright action` (P12.08): the CLI binding generated from the server
  * action registry. With no action name it lists every registry binding;
  * with an action name it validates input against the action's strict
  * schema and forwards one request to the injected server transport.
@@ -129,8 +129,8 @@ function parseInputJson(
 }
 
 /**
- * Builds the default server transport for `cutroom action` from the
- * CLI environment. `CUTROOM_SERVER_URL` names the server; `CUTROOM_TOKEN`,
+ * Builds the default server transport for `cutwright action` from the
+ * CLI environment. `CUTWRIGHT_SERVER_URL` names the server; `CUTWRIGHT_TOKEN`,
  * when set, authenticates the request so the server can derive the person
  * and role. Without a server URL the command has no transport and says so.
  *
@@ -138,11 +138,11 @@ function parseInputJson(
  * @returns The transport, or undefined when no server URL is configured.
  */
 export function createServerActionExecutor(context: CommandContext): ActionCliExecutor | undefined {
-  const serverUrl = context.env.CUTROOM_SERVER_URL?.trim();
+  const serverUrl = context.env.CUTWRIGHT_SERVER_URL?.trim();
   if (serverUrl === undefined || serverUrl === '') {
     return undefined;
   }
-  const serverToken = context.env[CUTROOM_TOKEN_ENV];
+  const serverToken = context.env[CUTWRIGHT_TOKEN_ENV];
   return async (request) => {
     try {
       const response = await fetch(
@@ -177,8 +177,8 @@ export function createServerActionExecutor(context: CommandContext): ActionCliEx
         ok: false,
         findings: [
           finding(ACTION_EXECUTION_CODE, {
-            message: `Could not reach the Cutroom server: ${reason}.`,
-            hint: 'Check CUTROOM_SERVER_URL and CUTROOM_TOKEN, start the server, then run the action again.',
+            message: `Could not reach the Cutwright server: ${reason}.`,
+            hint: 'Check CUTWRIGHT_SERVER_URL and CUTWRIGHT_TOKEN, start the server, then run the action again.',
             data: { action: request.name },
           }),
         ],
@@ -188,7 +188,7 @@ export function createServerActionExecutor(context: CommandContext): ActionCliEx
 }
 
 /**
- * Runs `cutroom action [name]`: lists generated bindings when no action
+ * Runs `cutwright action [name]`: lists generated bindings when no action
  * is named, otherwise validates the action name, JSON input, schema and
  * confirmation flag and forwards the request to `execute`.
  *
@@ -217,7 +217,7 @@ export async function actionCommand(
     return refusal(
       ACTION_UNKNOWN_CODE,
       `Unknown action '${actionName}'.`,
-      'Run cutroom action with no name to list the registry actions.',
+      'Run cutwright action with no name to list the registry actions.',
       { action: actionName },
     );
   }
@@ -240,7 +240,7 @@ export async function actionCommand(
     return refusal(
       'CR-E9354',
       `Action '${actionName}' is ${definition.publish ? 'publish' : 'destructive'} and needs --confirm.`,
-      `Review the action, then run cutroom action ${actionName} with --confirm.`,
+      `Review the action, then run cutwright action ${actionName} with --confirm.`,
       { action: actionName },
     );
   }
@@ -249,7 +249,7 @@ export async function actionCommand(
     return refusal(
       ACTION_EXECUTION_CODE,
       'The CLI action command has no server transport.',
-      'Set CUTROOM_SERVER_URL and CUTROOM_TOKEN for the Cutroom server, or run the action through the server API.',
+      'Set CUTWRIGHT_SERVER_URL and CUTWRIGHT_TOKEN for the Cutwright server, or run the action through the server API.',
       { action: actionName },
     );
   }

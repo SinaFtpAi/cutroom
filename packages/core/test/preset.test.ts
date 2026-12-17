@@ -4,12 +4,12 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { PresetSchema, loadYamlWithSchema } from '@cutroom/schema';
+import { PresetSchema, loadYamlWithSchema } from '@cutwright/schema';
 
 import type { Finding } from '../src/index.js';
 import {
   CompletePresetSchema,
-  CutroomError,
+  CutwrightError,
   explainPreset,
   resolvePreset,
   textBanDashes,
@@ -84,7 +84,7 @@ function baseLayer(name = 'base/reel'): { name: string; data: unknown } {
 }
 
 /**
- * Runs a closure expected to throw a {@link CutroomError} and returns its
+ * Runs a closure expected to throw a {@link CutwrightError} and returns its
  * finding, failing the test when the closure returns or throws otherwise.
  *
  * @param run - The call expected to throw.
@@ -98,9 +98,9 @@ function expectFindingCode(run: () => unknown, code: string): Finding {
   } catch (error) {
     caughtError = error;
   }
-  expect(caughtError).toBeInstanceOf(CutroomError);
-  if (!(caughtError instanceof CutroomError)) {
-    throw new Error(`expected a CutroomError with code ${code}`);
+  expect(caughtError).toBeInstanceOf(CutwrightError);
+  if (!(caughtError instanceof CutwrightError)) {
+    throw new Error(`expected a CutwrightError with code ${code}`);
   }
   expect(caughtError.finding.code).toBe(code);
   return caughtError.finding;

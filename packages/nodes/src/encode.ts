@@ -1,10 +1,18 @@
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { CutroomError, finding, frameToSeconds } from '@cutroom/core';
-import type { Asset, FindingSink, Frame, Logger, NodeContext, NodeKind, Rate } from '@cutroom/core';
-import { isFourKInput, probeMedia, run, scale } from '@cutroom/media';
-import type { MediaProbe } from '@cutroom/media';
+import { CutwrightError, finding, frameToSeconds } from '@cutwright/core';
+import type {
+  Asset,
+  FindingSink,
+  Frame,
+  Logger,
+  NodeContext,
+  NodeKind,
+  Rate,
+} from '@cutwright/core';
+import { isFourKInput, probeMedia, run, scale } from '@cutwright/media';
+import type { MediaProbe } from '@cutwright/media';
 import { z } from 'zod';
 
 import {
@@ -28,9 +36,9 @@ import { ExportParamsSchema, exportNode } from './export.js';
  *
  * The profile size and preset rules mirror
  * `packages/render/src/profile.ts` (`resolveRenderProfile`): this
- * package does not depend on `@cutroom/render`, so the saved copy of
+ * package does not depend on `@cutwright/render`, so the saved copy of
  * the draft height and x264 preset list here is kept in step with it
- * (and with `X264PresetNameSchema` in `@cutroom/schema`) by the
+ * (and with `X264PresetNameSchema` in `@cutwright/schema`) by the
  * comments on each constant. The compiler resolves the preset
  * `render` section into these plain params when it wires the kind.
  */
@@ -111,8 +119,8 @@ function profileFailure(
   message: string,
   hint: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding(code, { message, hint, data }));
+): CutwrightError {
+  return new CutwrightError(finding(code, { message, hint, data }));
 }
 
 /**
@@ -221,7 +229,7 @@ function roundToEvenPixels(pixels: number): number {
  *
  * @param options - Input size, profile and explicit pair.
  * @returns Target width and height in pixels.
- * @throws {CutroomError} CR-E6601 for a lone width or height, or a
+ * @throws {CutwrightError} CR-E6601 for a lone width or height, or a
  *   non-positive or non-whole size.
  */
 export function resolveProfileTargetSize(options: ResolveProfileTargetSizeOptions): {
@@ -306,7 +314,7 @@ export interface BuildProfileEncodeArgsOptions {
  *
  * @param options - Input, output, size, encode settings and streams.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} CR-E6601 for an invalid size or CRF, or a
+ * @throws {CutwrightError} CR-E6601 for an invalid size or CRF, or a
  *   zero frame count; CR-E1001 for an invalid frame or rate (from
  *   the time conversion).
  */
@@ -421,7 +429,7 @@ export interface AssertProfileEncodeOutputOptions {
  * is renamed into place.
  *
  * @param options - Output, source, expectations and the probed output.
- * @throws {CutroomError} CR-E6602 when frames, codec, size or audio disagree.
+ * @throws {CutwrightError} CR-E6602 when frames, codec, size or audio disagree.
  */
 export function assertProfileEncodeOutput(options: AssertProfileEncodeOutputOptions): void {
   const actualFrames = Number(options.outputProbe.durationFrames);
@@ -529,7 +537,7 @@ export interface ProfileEncodeRequest {
  *
  * @param request - Source, resolved settings and context pieces.
  * @returns The stamped video asset for the finished encode.
- * @throws {CutroomError} CR-E3002 when the source has no usable
+ * @throws {CutwrightError} CR-E3002 when the source has no usable
  *   video; CR-E6601 for invalid target settings; CR-E6602 when the
  *   encoded output disagrees; CR-E4303 when the output cannot be
  *   written or read back.
@@ -615,10 +623,10 @@ export async function executeProfileEncode(request: ProfileEncodeRequest): Promi
   } catch (error) {
     await rm(tempPath, { force: true }).catch(() => undefined);
     await rm(outputPath, { force: true }).catch(() => undefined);
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       throw error;
     }
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E4303', {
         message: `Could not write the profile encode output file: ${outputPath}.`,
         hint: 'Check that the output directory exists, is writable and has enough free space.',
@@ -634,7 +642,7 @@ export async function executeProfileEncode(request: ProfileEncodeRequest): Promi
   try {
     ({ sha256, bytes } = await hashFileSha256(outputPath));
   } catch (error) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E4303', {
         message: `Could not read the finished profile encode output: ${outputPath}.`,
         hint: 'Check that the output directory exists, is writable and has enough free space.',

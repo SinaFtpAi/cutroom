@@ -1,8 +1,8 @@
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 
-import { CutroomError, finding, frameToSeconds, toFrame } from '@cutroom/core';
-import type { Asset, Frame, NodeContext, NodeKind, PortType, Rate } from '@cutroom/core';
+import { CutwrightError, finding, frameToSeconds, toFrame } from '@cutwright/core';
+import type { Asset, Frame, NodeContext, NodeKind, PortType, Rate } from '@cutwright/core';
 import {
   asetpts,
   atrim,
@@ -11,8 +11,8 @@ import {
   probeMedia,
   run,
   setptsForRate,
-} from '@cutroom/media';
-import type { MediaProbe } from '@cutroom/media';
+} from '@cutwright/media';
+import type { MediaProbe } from '@cutwright/media';
 import { z } from 'zod';
 
 import { DURATION_DECIMALS, hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
@@ -45,7 +45,7 @@ import { DURATION_DECIMALS, hashFileSha256, tempSiblingPath } from './internal/m
  *   duration the same way.
  *
  * The joined encode is libx264 CRF 12 (the `master` preset quality of
- * `@cutroom/media`) at the `veryfast` preset: measured on this machine,
+ * `@cutwright/media`) at the `veryfast` preset: measured on this machine,
  * a 4K input under the `-threads 2` machine rule encodes at about
  * 4 frames/s at x264's default medium preset but about 14 frames/s at
  * veryfast, and CRF 12 keeps the picture at master quality either way.
@@ -219,8 +219,8 @@ function ingestFailure(
   message: string,
   hint: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding(code, { message, hint, data }));
+): CutwrightError {
+  return new CutwrightError(finding(code, { message, hint, data }));
 }
 
 /**
@@ -236,7 +236,7 @@ function frameCountMismatch(
   outputPath: string,
   expectedFrames: number,
   actualFrames: number,
-): CutroomError {
+): CutwrightError {
   return ingestFailure(
     'CR-E3101',
     `Joined frame count mismatch for ${outputPath}: expected ${String(expectedFrames)} frames (the sum of its parts), got ${String(actualFrames)}.`,
@@ -255,7 +255,7 @@ function frameCountMismatch(
  * @param outputPath - Output path named in the failure.
  * @param expectedFrames - Sum of the part frame counts.
  * @param actualFrames - Frame count probed from the joined output.
- * @throws {CutroomError} CR-E3101 when the counts disagree.
+ * @throws {CutwrightError} CR-E3101 when the counts disagree.
  */
 export function assertJoinedFrameCount(
   outputPath: string,
@@ -279,7 +279,7 @@ export function assertJoinedFrameCount(
  * @param expectedSeconds - Joined picture duration in seconds.
  * @param actualSeconds - Joined audio duration in seconds, or null.
  * @param toleranceSeconds - Largest allowed absolute difference.
- * @throws {CutroomError} CR-E3101 when the durations disagree.
+ * @throws {CutwrightError} CR-E3101 when the durations disagree.
  */
 export function assertJoinedAudioDuration(
   outputPath: string,
@@ -341,7 +341,7 @@ export function buildIngestCopyArgs(options: BuildIngestCopyArgsOptions): string
  *
  * @param options - Parts, output, summed frame count, rate, audio and threads.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} CR-E3003 for an empty part list or a malformed
+ * @throws {CutwrightError} CR-E3003 for an empty part list or a malformed
  *   rate (from the filter builders); CR-E3101 for a zero frame count;
  *   CR-E1001 for an invalid frame or rate (from the time conversion).
  */
@@ -470,7 +470,7 @@ export function buildIngestConcatArgs(options: BuildIngestConcatArgsOptions): st
  *
  * @param ctx - Node context carrying params and inputs.
  * @returns The part paths in join order.
- * @throws {CutroomError} CR-E2001 when no source file is given anywhere.
+ * @throws {CutwrightError} CR-E2001 when no source file is given anywhere.
  */
 function resolvePartPaths(ctx: NodeContext<IngestParams>): string[] {
   if (ctx.params.parts !== undefined && ctx.params.parts.length > 0) {
@@ -498,7 +498,7 @@ function resolvePartPaths(ctx: NodeContext<IngestParams>): string[] {
  * @param partPath - Part file to probe.
  * @param ctx - Node context for the signal and findings sink.
  * @returns The probe result.
- * @throws {CutroomError} Whatever probing throws (CR-E3001/CR-E3002);
+ * @throws {CutwrightError} Whatever probing throws (CR-E3001/CR-E3002);
  *   CR-E3002 when the part has no usable video.
  */
 async function probePart(partPath: string, ctx: NodeContext<IngestParams>): Promise<MediaProbe> {
@@ -569,7 +569,7 @@ function formatRate(rate: Rate): string {
  * @param partPaths - Part path per probe, for messages.
  * @param explicitRate - Declared output rate (the params `rate`) a
  *   multi-part join must match, or undefined when none was declared.
- * @throws {CutroomError} CR-E3002 naming the first disagreement; a
+ * @throws {CutwrightError} CR-E3002 naming the first disagreement; a
  *   frame-rate disagreement names both rates.
  */
 function assertPartsCompatible(
@@ -582,7 +582,7 @@ function assertPartsCompatible(
   if (first === undefined || firstPath === undefined) {
     return;
   }
-  const disagree = (partPath: string, what: string): CutroomError =>
+  const disagree = (partPath: string, what: string): CutwrightError =>
     ingestFailure(
       'CR-E3002',
       `Source parts disagree on ${what}: ${firstPath} and ${partPath} cannot be one continuous source.`,
@@ -686,7 +686,7 @@ function partRecordOf(partPath: string, probe: MediaProbe): IngestPartRecord {
  * @param producedBy - Provenance stamp for the asset.
  * @param outputPathForError - Final path named in a failure (the output).
  * @returns The stamped asset.
- * @throws {CutroomError} CR-E4303 when the output cannot be read back.
+ * @throws {CutwrightError} CR-E4303 when the output cannot be read back.
  */
 async function assetOfFile(
   path: string,
@@ -698,10 +698,10 @@ async function assetOfFile(
     const { sha256, bytes } = await hashFileSha256(path);
     return { key: sha256, type, path, sha256, bytes, producedBy };
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       throw error;
     }
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E4303', {
         message: `Could not read the finished ingest output: ${outputPathForError}.`,
         hint: 'Check that the output directory exists, is writable and has enough free space.',
@@ -865,10 +865,10 @@ export function createIngestNode(): NodeKind<IngestParams, { video: 'video'; sou
         await rm(tempSourcesPath, { force: true }).catch(() => undefined);
         await rm(videoPath, { force: true }).catch(() => undefined);
         await rm(sourcesPath, { force: true }).catch(() => undefined);
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           throw error;
         }
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not write the ingest output files: ${videoPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',

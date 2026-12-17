@@ -165,7 +165,7 @@ describe('codex adapter (P12.02)', () => {
 
   beforeEach(async () => {
     sandboxDir = await makeCaptionSandbox();
-    homeDir = await mkdtemp(join(tmpdir(), 'cutroom-codex-home-'));
+    homeDir = await mkdtemp(join(tmpdir(), 'cutwright-codex-home-'));
     // The default account forwards an inherited CODEX_HOME, so the host
     // shell's own value must not leak into these cases.
     vi.stubEnv('CODEX_HOME', undefined);
@@ -209,8 +209,8 @@ describe('codex adapter (P12.02)', () => {
     // The MCP server is configured through Codex config overrides, and
     // approvals never prompt in headless runs.
     const joined = call.args.join(' ');
-    expect(joined).toContain('mcp_servers.cutroom.command=');
-    expect(joined).toContain('mcp_servers.cutroom.args=');
+    expect(joined).toContain('mcp_servers.cutwright.command=');
+    expect(joined).toContain('mcp_servers.cutwright.args=');
     expect(joined).toContain('approval_policy="never"');
     // The prompt arrives on stdin (the `-` argument), never in argv logs.
     expect(call.args[call.args.length - 1]).toBe('-');
@@ -350,7 +350,7 @@ describe('codex adapter (P12.02)', () => {
   });
 
   it('groups rollouts by creator account and samples only the requested account', async () => {
-    const stateDir = await mkdtemp(join(tmpdir(), 'cutroom-codex-state-'));
+    const stateDir = await mkdtemp(join(tmpdir(), 'cutwright-codex-state-'));
     try {
       await writeCodexAccountNames(stateDir, {
         'creator-main': 'main',
@@ -398,7 +398,7 @@ describe('codex adapter (P12.02)', () => {
   });
 
   it('samples the folderless live default login for the default account, never a profiled one', async () => {
-    const stateDir = await mkdtemp(join(tmpdir(), 'cutroom-codex-state-'));
+    const stateDir = await mkdtemp(join(tmpdir(), 'cutwright-codex-state-'));
     try {
       // Live-shaped kit map: the default-home login is named `demo`
       // and has no `.codex-demo` folder, while `the-other-one` runs
@@ -445,7 +445,7 @@ describe('codex adapter (P12.02)', () => {
   });
 
   it('keeps scanning past empty snapshots and other accounts for a named account', async () => {
-    const stateDir = await mkdtemp(join(tmpdir(), 'cutroom-codex-state-'));
+    const stateDir = await mkdtemp(join(tmpdir(), 'cutwright-codex-state-'));
     try {
       await writeCodexAccountNames(stateDir, {
         'creator-work': 'work',

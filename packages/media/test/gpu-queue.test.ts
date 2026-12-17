@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
-import type { Finding, LockHandle, Locks } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Finding, LockHandle, Locks } from '@cutwright/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
@@ -31,7 +31,7 @@ let workspaceDir = '';
 let queuePath = '';
 
 beforeEach(() => {
-  workspaceDir = mkdtempSync(join(tmpdir(), 'cutroom-gpu-queue-'));
+  workspaceDir = mkdtempSync(join(tmpdir(), 'cutwright-gpu-queue-'));
   queuePath = gpuQueuePath(workspaceDir);
 });
 
@@ -69,7 +69,7 @@ async function refusalCode(promise: Promise<unknown>): Promise<string> {
   try {
     await promise;
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error.finding.code;
     }
     throw error;
@@ -508,7 +508,7 @@ describe('gpu queue read', () => {
   });
 
   it('refuses a stored submit line that omits id, createdAt or memoryMb', async () => {
-    mkdirSync(join(workspaceDir, '.cutroom'), { recursive: true });
+    mkdirSync(join(workspaceDir, '.cutwright'), { recursive: true });
     const completeJob = {
       id: 'job-stored-1',
       kind: 'matte',

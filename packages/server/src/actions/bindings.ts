@@ -68,7 +68,7 @@ export function buildActionMcpBindings(): ActionMcpBinding[] {
  * Generates the CLI option list for one action binding.
  *
  * @param definition - Registry definition.
- * @returns Flags accepted by `cutroom action <name>`.
+ * @returns Flags accepted by `cutwright action <name>`.
  */
 function cliOptionsFor(definition: ActionDefinition): ActionCliOption[] {
   const options: ActionCliOption[] = [
@@ -89,7 +89,7 @@ function cliOptionsFor(definition: ActionDefinition): ActionCliOption[] {
 
 /**
  * Generates the CLI bindings from the registry. Every action is a leaf
- * of the `cutroom action` command; destructive and publish actions add
+ * of the `cutwright action` command; destructive and publish actions add
  * `--confirm`.
  *
  * @returns One binding per registry action, in registry order.
@@ -100,7 +100,7 @@ export function buildActionCliBindings(): ActionCliBinding[] {
     return {
       action: definition.name,
       command: 'action',
-      usage: `cutroom action ${definition.name} --input '<json>'${confirmSuffix}`,
+      usage: `cutwright action ${definition.name} --input '<json>'${confirmSuffix}`,
       title: definition.title,
       description: definition.description,
       options: cliOptionsFor(definition),

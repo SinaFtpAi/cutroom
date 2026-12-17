@@ -1,4 +1,4 @@
-import { IssueStore, makeIssueEvent } from '@cutroom/core';
+import { IssueStore, makeIssueEvent } from '@cutwright/core';
 
 import { runCli } from '../src/index.js';
 import { captureCli } from './support.js';

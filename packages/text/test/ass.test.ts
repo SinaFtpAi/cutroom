@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CutroomError, frameRange, toFrame } from '@cutroom/core';
+import { CutwrightError, frameRange, toFrame } from '@cutwright/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { z } from 'zod';
@@ -28,7 +28,7 @@ import { buildAssScript, stripTrailingCaptionPunctuation } from '../src/index.js
  * punctuation removed, and every valid Persian corpus line renders through
  * ffmpeg's `subtitles` filter with `fontsdir` to a golden still.
  *
- * The filter string is built here rather than through `@cutroom/media`:
+ * The filter string is built here rather than through `@cutwright/media`:
  * `media` and `text` sit in the same package tier, so the direction rule
  * (architecture section 2) forbids `text` from importing it. The tmp paths
  * and the repo fonts path hold no filter-special characters, so the plain
@@ -146,7 +146,7 @@ function timedGroup(
 }
 
 /**
- * Asserts `body` throws a `CutroomError` carrying code CR-E1001, returning
+ * Asserts `body` throws a `CutwrightError` carrying code CR-E1001, returning
  * its message so tests can pin what it names. A try/catch keeps the caught
  * finding typed under the strict lint rules, like `caption-times.test.ts`.
  *
@@ -160,8 +160,8 @@ function expectAssError(body: () => unknown): string {
   } catch (error) {
     caught = error;
   }
-  expect(caught).toBeInstanceOf(CutroomError);
-  return (caught as CutroomError).finding.message;
+  expect(caught).toBeInstanceOf(CutwrightError);
+  return (caught as CutwrightError).finding.message;
 }
 
 /**
@@ -841,10 +841,10 @@ function renderVideoFrames(assPath: string, framePattern: string, frameCount: nu
 /**
  * Whether this run should regenerate goldens instead of comparing them.
  *
- * @returns True when CUTROOM_UPDATE_GOLDEN=1 or --update-golden was passed.
+ * @returns True when CUTWRIGHT_UPDATE_GOLDEN=1 or --update-golden was passed.
  */
 function updateGoldensRequested(): boolean {
-  return process.env.CUTROOM_UPDATE_GOLDEN === '1' || process.argv.includes('--update-golden');
+  return process.env.CUTWRIGHT_UPDATE_GOLDEN === '1' || process.argv.includes('--update-golden');
 }
 
 /**
@@ -860,7 +860,7 @@ let renderedStills: Map<string, string> | undefined;
 /**
  * Golden still tests: every valid corpus line renders through libass to
  * the still in `tests/golden/ass/` at PSNR at least 45 dB. Regenerate
- * with `CUTROOM_UPDATE_GOLDEN=1` and say why in the ledger.
+ * with `CUTWRIGHT_UPDATE_GOLDEN=1` and say why in the ledger.
  */
 describe('ASS golden stills', () => {
   const validCases = loadCorpus().filter(
@@ -874,7 +874,7 @@ describe('ASS golden stills', () => {
           '(or bash setup.sh --fonts-only) before making ASS caption goldens.',
       );
     }
-    scratchRoot = mkdtempSync(join(tmpdir(), 'cutroom-ass-golden-'));
+    scratchRoot = mkdtempSync(join(tmpdir(), 'cutwright-ass-golden-'));
     renderedStills = new Map<string, string>();
     for (const corpusCase of validCases) {
       const highlights =
@@ -937,7 +937,7 @@ describe('ASS golden stills', () => {
     // frame 2 (67 ms) must already be brand, never blue again.
     const blue: readonly [number, number, number] = [0x7e, 0xc8, 0xff];
     const brand: readonly [number, number, number] = [0xff, 0xd1, 0x66];
-    const scratch = mkdtempSync(join(tmpdir(), 'cutroom-ass-cut-'));
+    const scratch = mkdtempSync(join(tmpdir(), 'cutwright-ass-cut-'));
     try {
       const script = buildAssScript(
         [
@@ -978,7 +978,7 @@ describe('ASS golden stills', () => {
     const safe: readonly [number, number, number] = [0x71, 0xe3, 0x9b];
     const blue: readonly [number, number, number] = [0x7e, 0xc8, 0xff];
     const brand: readonly [number, number, number] = [0xff, 0xd1, 0x66];
-    const scratch = mkdtempSync(join(tmpdir(), 'cutroom-ass-suffix-'));
+    const scratch = mkdtempSync(join(tmpdir(), 'cutwright-ass-suffix-'));
     try {
       const text = 'یه agent plan\u200Cت رو';
       const script = buildAssScript(

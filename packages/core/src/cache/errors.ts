@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { CutroomError, FindingSchema, finding, parsedFindingToFinding } from '../findings.js';
+import { CutwrightError, FindingSchema, finding, parsedFindingToFinding } from '../findings.js';
 
 import { CACHE_ARGUMENT_CODE, CACHE_CORRUPT_CODE, CACHE_IO_CODE, SHA256_PATTERN } from './types.js';
 import type { ActionEntry } from './types.js';
@@ -24,8 +24,8 @@ const StoredActionEntrySchema = z.strictObject({
  * @param data - Machine-readable detail for the finding.
  * @returns The error to throw.
  */
-export function cacheArgumentError(message: string, data: Record<string, unknown>): CutroomError {
-  return new CutroomError(finding(CACHE_ARGUMENT_CODE, { message, data }));
+export function cacheArgumentError(message: string, data: Record<string, unknown>): CutwrightError {
+  return new CutwrightError(finding(CACHE_ARGUMENT_CODE, { message, data }));
 }
 
 /**
@@ -40,25 +40,25 @@ export function cacheCorruptError(
   message: string,
   data: Record<string, unknown>,
   cause?: unknown,
-): CutroomError {
+): CutwrightError {
   const options = cause === undefined ? undefined : { cause };
-  return new CutroomError(finding(CACHE_CORRUPT_CODE, { message, data }), options);
+  return new CutwrightError(finding(CACHE_CORRUPT_CODE, { message, data }), options);
 }
 
 /**
  * Wraps a failed store filesystem operation as CR-E4503, keeping the
- * original error as the cause. An existing {@link CutroomError} (for
+ * original error as the cause. An existing {@link CutwrightError} (for
  * example an aborted write) passes through unchanged.
  *
  * @param message - What the store was trying to do, in plain words.
  * @param cause - The underlying failure.
  * @returns The error to throw.
  */
-export function cacheIoError(message: string, cause: unknown): CutroomError {
-  if (cause instanceof CutroomError) {
+export function cacheIoError(message: string, cause: unknown): CutwrightError {
+  if (cause instanceof CutwrightError) {
     return cause;
   }
-  return new CutroomError(finding(CACHE_IO_CODE, { message }), { cause });
+  return new CutwrightError(finding(CACHE_IO_CODE, { message }), { cause });
 }
 
 /**
@@ -91,7 +91,7 @@ export function isMissingFile(error: unknown): boolean {
  *
  * @param value - Candidate key or hash.
  * @param argumentLabel - What the value was passed as, for the message.
- * @throws {CutroomError} CR-E4504 when `value` is not 64 lowercase hex
+ * @throws {CutwrightError} CR-E4504 when `value` is not 64 lowercase hex
  *   characters.
  */
 export function assertValidSha256(value: string, argumentLabel: string): void {
@@ -108,11 +108,11 @@ export function assertValidSha256(value: string, argumentLabel: string): void {
  * as CR-E4503 with the abort reason kept as the cause.
  *
  * @param signal - Caller cancellation signal, when one was passed.
- * @throws {CutroomError} CR-E4503 when the signal is already aborted.
+ * @throws {CutwrightError} CR-E4503 when the signal is already aborted.
  */
 export function throwIfAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted === true) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(CACHE_IO_CODE, { message: 'Cache operation was aborted before it finished.' }),
       { cause: signal.reason },
     );

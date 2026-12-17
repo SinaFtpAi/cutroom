@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cutroom one-command setup (task P0.04, feature F-13).
+# Cutwright one-command setup (task P0.04, feature F-13).
 #
 #   bash setup.sh                        check tools, offer missing installs,
 #                                        then pnpm install, uv sync, fonts
@@ -10,7 +10,7 @@
 #                                          "installHint", "required"}}}
 #   bash setup.sh --yes                  skip every [y/N] install prompt
 #   bash setup.sh --fonts-only           fetch only the pinned fonts
-#                                        (used by cutroom doctor --fix;
+#                                        (used by cutwright doctor --fix;
 #                                        task P2.11 setup v2)
 #
 # Minimums and install hints live in scripts/versions.json (the GPU PC
@@ -592,15 +592,15 @@ main() {
   (cd "$SCRIPT_DIR" && pnpm install --frozen-lockfile)
 
   log 'Installing the Playwright Chromium browser for the picks e2e tests'
-  (cd "$SCRIPT_DIR" && pnpm --filter @cutroom/takes exec playwright install chromium)
+  (cd "$SCRIPT_DIR" && pnpm --filter @cutwright/takes exec playwright install chromium)
 
   if [[ -f "$SCRIPT_DIR/py/pyproject.toml" ]]; then
     # Torch comes from the CPU index by default, so a machine without CUDA
-    # pulls no CUDA wheels (P8.03). CUTROOM_TORCH=cu126 opts in to the CUDA
+    # pulls no CUDA wheels (P8.03). CUTWRIGHT_TORCH=cu126 opts in to the CUDA
     # 12.6 builds: the named index is overridden during lock, which rewrites
     # py/uv.lock to the cu126 wheels. Run setup.sh without the variable (or
     # `git checkout py/uv.lock`) to return to the CPU default.
-    local torch_channel="${CUTROOM_TORCH:-cpu}"
+    local torch_channel="${CUTWRIGHT_TORCH:-cpu}"
     local -a torch_index_args=()
     case "$torch_channel" in
       cpu) ;;
@@ -614,7 +614,7 @@ main() {
         log 'CUDA 12.6 torch opt-in: relocking and syncing the Python workspace'
         ;;
       *)
-        printf 'error: CUTROOM_TORCH must be cpu or cu126, got %s\n' "$torch_channel" >&2
+        printf 'error: CUTWRIGHT_TORCH must be cpu or cu126, got %s\n' "$torch_channel" >&2
         return 1
         ;;
     esac

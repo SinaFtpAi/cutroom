@@ -6,7 +6,7 @@ import { homedir, tmpdir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
 import type { AddressInfo } from 'node:net';
 
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 import { snapshotExpression } from './extractor.js';
 import { parsePageSnapshot } from './snapshot-parse.js';
@@ -14,7 +14,7 @@ import { CHECK_BROWSER_FAILED_CODE } from './types.js';
 import type { PageSnapshot } from './types.js';
 
 /**
- * One headless Chrome session for the `cutroom check` page audits (task
+ * One headless Chrome session for the `cutwright check` page audits (task
  * P7.01): one browser process, one static HTTP server for the staged
  * layer pages, and one page per layer opened through the Chrome
  * DevTools Protocol over Node's built-in WebSocket. No Playwright or
@@ -56,14 +56,14 @@ function browserFailure(
   message: string,
   data: Record<string, unknown> = {},
   cause?: unknown,
-): CutroomError {
+): CutwrightError {
   const failure = finding(CHECK_BROWSER_FAILED_CODE, { message, data });
-  return cause === undefined ? new CutroomError(failure) : new CutroomError(failure, { cause });
+  return cause === undefined ? new CutwrightError(failure) : new CutwrightError(failure, { cause });
 }
 
 /**
  * Finds the headless Chrome executable the check session launches. An
- * explicit `CUTROOM_CHROME_PATH` wins; otherwise the HyperFrames-managed
+ * explicit `CUTWRIGHT_CHROME_PATH` wins; otherwise the HyperFrames-managed
  * Chrome cache is searched first, then Playwright's Chromium cache, so
  * a checkout that ran setup or the e2e tests already has a browser.
  *
@@ -73,7 +73,7 @@ function browserFailure(
 export function resolveChromeExecutable(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): string | undefined {
-  const explicit = env.CUTROOM_CHROME_PATH;
+  const explicit = env.CUTWRIGHT_CHROME_PATH;
   if (explicit !== undefined && explicit !== '' && existsSync(explicit)) {
     return explicit;
   }
@@ -175,7 +175,7 @@ export interface CheckBrowserOptions {
 }
 
 /** Virtual path the session serves the injected HyperFrames runtime from. */
-const RUNTIME_SCRIPT_ROUTE = '/__cutroom__/hyperframes-runtime.js';
+const RUNTIME_SCRIPT_ROUTE = '/__cutwright__/hyperframes-runtime.js';
 
 /** A pending CDP call resolver. */
 interface PendingCall {
@@ -281,7 +281,7 @@ export async function openCheckBrowser(options: CheckBrowserOptions): Promise<Ch
       { runtimeScriptPath: options.runtimeScriptPath },
     );
   }
-  const profileDir = mkdtempSync(join(tmpdir(), 'cutroom-check-profile-'));
+  const profileDir = mkdtempSync(join(tmpdir(), 'cutwright-check-profile-'));
   let staticServer: { server: Server; origin: string };
   try {
     staticServer = await startStaticServer(options.staticRoot, options.runtimeScriptPath);

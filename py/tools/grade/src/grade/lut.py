@@ -118,8 +118,13 @@ def _agx_sigmoid(x: NDArray[np.float64]) -> NDArray[np.float64]:
     x2 = x * x
     x4 = x2 * x2
     result = (
-        15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x
-        + 0.4298 * x2 + 0.1191 * x - 0.00232
+        15.5 * x4 * x2
+        - 40.14 * x4 * x
+        + 31.96 * x4
+        - 6.868 * x2 * x
+        + 0.4298 * x2
+        + 0.1191 * x
+        - 0.00232
     )
     return cast("NDArray[np.float64]", result)
 
@@ -284,8 +289,7 @@ def bake_lut(
     looked = apply_look(base, saturation=saturation, s_curve_gain=s_curve_gain, warm_skin=warm_skin)
     with path.open("w", encoding="utf-8") as handle:
         handle.write(
-            f'TITLE "cutroom grade {kind} {exposure_stops:+.2f} stops"\n'
-            f"LUT_3D_SIZE {LUT_SIZE}\n"
+            f'TITLE "cutwright grade {kind} {exposure_stops:+.2f} stops"\nLUT_3D_SIZE {LUT_SIZE}\n'
         )
         for red_value, green_value, blue_value in looked:
             handle.write(f"{red_value:.6f} {green_value:.6f} {blue_value:.6f}\n")

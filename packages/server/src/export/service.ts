@@ -1,7 +1,7 @@
 import { mkdir, readdir, rmdir, unlink } from 'node:fs/promises';
 
-import { CutroomError, finding } from '@cutroom/core';
-import { stringifyYamlValue } from '@cutroom/schema';
+import { CutwrightError, finding } from '@cutwright/core';
+import { stringifyYamlValue } from '@cutwright/schema';
 
 import { compareText } from '../compare-text.js';
 import { isEmptyGoldenSet } from '../import/sources.js';
@@ -224,7 +224,7 @@ export class ExportService {
       const version = await this.#versions.getFormatVersion(format.currentVersionId);
       const key = `${format.creatorSlug}/${format.kind}`;
       if (formatKeys.has(key)) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding(EXPORT_IO_CODE, {
             message: `Two formats named ${key} would write the same preset file.`,
             hint: 'Give each format of a creator a distinct kind before running the export.',
@@ -297,7 +297,7 @@ export class ExportService {
       );
       const previousEditId = editFolders.get(folder);
       if (previousEditId !== undefined) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding(EXPORT_IO_CODE, {
             message: `Two edits would write the same folder ${folder}.`,
             hint: 'Give each edit a distinct creator, kind, number or slug before running the export.',
@@ -317,7 +317,7 @@ export class ExportService {
       creators.add(entry.creatorSlug);
     }
     const workspaceName =
-      options.workspaceName ?? formatEntries[0]?.format.workspaceName ?? 'cutroom';
+      options.workspaceName ?? formatEntries[0]?.format.workspaceName ?? 'cutwright';
     fileMap.set(
       WORKSPACE_FILE_NAME,
       stringifyYamlValue({

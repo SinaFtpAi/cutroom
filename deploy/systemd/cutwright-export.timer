@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the Cutwright nightly export at 04:00
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+Persistent=true
+Unit=cutwright-export.service
+
+[Install]
+WantedBy=timers.target

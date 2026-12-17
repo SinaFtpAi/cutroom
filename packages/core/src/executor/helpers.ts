@@ -5,7 +5,7 @@ import { dirname, join, resolve, sep } from 'node:path';
 
 import { z } from 'zod';
 
-import { CutroomError, finding } from '../findings.js';
+import { CutwrightError, finding } from '../findings.js';
 import type { AnyNodeKind, Asset, NodeSpec } from '../graph.js';
 import type { NodeRunRecord } from '../runstate.js';
 
@@ -26,8 +26,8 @@ import {
 export function executorArgumentError(
   message: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding(EXECUTOR_ARGUMENT_CODE, { message, data }));
+): CutwrightError {
+  return new CutwrightError(finding(EXECUTOR_ARGUMENT_CODE, { message, data }));
 }
 
 /**
@@ -37,9 +37,9 @@ export function executorArgumentError(
  * @param cause - Underlying failure.
  * @returns The error to throw.
  */
-export function nodeFailedError(nodeId: string, cause?: unknown): CutroomError {
+export function nodeFailedError(nodeId: string, cause?: unknown): CutwrightError {
   const options = cause === undefined ? undefined : { cause };
-  return new CutroomError(
+  return new CutwrightError(
     finding(EXECUTOR_NODE_FAILED_CODE, {
       message: `Node "${nodeId}" failed.`,
       data: { node: nodeId },
@@ -57,8 +57,8 @@ export function nodeFailedError(nodeId: string, cause?: unknown): CutroomError {
  * @param signal - The aborted caller signal.
  * @returns The error to throw.
  */
-export function interruptedError(signal: AbortSignal): CutroomError {
-  return new CutroomError(
+export function interruptedError(signal: AbortSignal): CutwrightError {
+  return new CutwrightError(
     finding(EXECUTOR_INTERRUPTED_CODE, {
       message: 'Run was interrupted before it finished.',
     }),
@@ -222,8 +222,8 @@ export function isPathInsideDirectory(candidatePath: string, directoryPath: stri
  * @param issueSummaries - `path (code)` summaries from the schema.
  * @returns The error to throw.
  */
-export function paramsInvalidError(nodeId: string, issueSummaries: string[]): CutroomError {
-  return new CutroomError(
+export function paramsInvalidError(nodeId: string, issueSummaries: string[]): CutwrightError {
+  return new CutwrightError(
     finding(EXECUTOR_PARAMS_INVALID_CODE, {
       message: `Node "${nodeId}" parameters are invalid: ${issueSummaries.join('; ')}.`,
       data: { node: nodeId, issues: issueSummaries },

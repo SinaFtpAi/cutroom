@@ -85,8 +85,8 @@ describe('media uploads over HTTP (P9.06)', () => {
   let viewer: { cookie: string; csrfToken: string };
 
   beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'cutroom-media-http-'));
-    stagingDir = await mkdtemp(join(tmpdir(), 'cutroom-upload-http-staging-'));
+    root = await mkdtemp(join(tmpdir(), 'cutwright-media-http-'));
+    stagingDir = await mkdtemp(join(tmpdir(), 'cutwright-upload-http-staging-'));
     const options: ServerAppOptions = { mediaRoot: root, uploadStagingDir: stagingDir };
     app = createServerApp(options);
     await seedUser(app, 'operator1', 'operator');

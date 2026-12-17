@@ -4,7 +4,7 @@ import { link, lstat, mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentSandbox, SandboxBundleContents } from '../src/sandbox/index.js';
@@ -104,8 +104,8 @@ describe('sandbox containment at open time (P12.03)', () => {
   });
 
   it('refuses an ancestor swap after path checks even when the outside file shares the inode', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'cutroom-contained-root-'));
-    const outside = await mkdtemp(join(tmpdir(), 'cutroom-contained-outside-'));
+    const root = await mkdtemp(join(tmpdir(), 'cutwright-contained-root-'));
+    const outside = await mkdtemp(join(tmpdir(), 'cutwright-contained-outside-'));
     scratchDirs.push(root, outside);
     await mkdir(join(root, 'sub'));
     const target = join(root, 'sub', 'file.txt');
@@ -122,7 +122,7 @@ describe('sandbox containment at open time (P12.03)', () => {
   });
 
   it('does not block on a FIFO substituted between lstat and open', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'cutroom-contained-fifo-'));
+    const root = await mkdtemp(join(tmpdir(), 'cutwright-contained-fifo-'));
     scratchDirs.push(root);
     const target = join(root, 'file.yaml');
     await writeFile(target, 'title: Inside\n', 'utf8');
@@ -138,7 +138,7 @@ describe('sandbox containment at open time (P12.03)', () => {
   });
 
   it('never deletes a replacement directory planted after dispose opens its lstat', async () => {
-    const source = await mkdtemp(join(tmpdir(), 'cutroom-contained-source-'));
+    const source = await mkdtemp(join(tmpdir(), 'cutwright-contained-source-'));
     scratchDirs.push(source);
     await writeFile(join(source, 'edit.yaml'), 'version: 1\ntitle: Demo\n', 'utf8');
     const sandbox: AgentSandbox = await createSandbox({
@@ -156,12 +156,12 @@ describe('sandbox containment at open time (P12.03)', () => {
     };
     hooks.afterLstat = replace;
     hooks.beforeOpen = replace;
-    await expect(disposeSandbox(sandbox)).rejects.toBeInstanceOf(CutroomError);
+    await expect(disposeSandbox(sandbox)).rejects.toBeInstanceOf(CutwrightError);
     expect(existsSync(join(sandbox.dir, 'marker.txt'))).toBe(true);
   });
 
   it('reports a file that disappears between the output-check scan and read as CR-E1104', async () => {
-    const source = await mkdtemp(join(tmpdir(), 'cutroom-contained-source-'));
+    const source = await mkdtemp(join(tmpdir(), 'cutwright-contained-source-'));
     scratchDirs.push(source);
     await writeFile(join(source, 'edit.yaml'), 'version: 1\ntitle: Demo\n', 'utf8');
     const sandbox = await createSandbox({ sourceEditDir: source, contents: bundleContents() });
@@ -190,8 +190,8 @@ describe('sandbox containment at open time (P12.03)', () => {
     });
   });
 
-  it('wraps a dispose filesystem failure in a CutroomError', async () => {
-    const source = await mkdtemp(join(tmpdir(), 'cutroom-contained-source-'));
+  it('wraps a dispose filesystem failure in a CutwrightError', async () => {
+    const source = await mkdtemp(join(tmpdir(), 'cutwright-contained-source-'));
     scratchDirs.push(source);
     await writeFile(join(source, 'edit.yaml'), 'version: 1\ntitle: Demo\n', 'utf8');
     const sandbox = await createSandbox({ sourceEditDir: source, contents: bundleContents() });
@@ -204,7 +204,7 @@ describe('sandbox containment at open time (P12.03)', () => {
   });
 
   it('still disposes a normal sandbox through its opened directory handle', async () => {
-    const source = await mkdtemp(join(tmpdir(), 'cutroom-contained-source-'));
+    const source = await mkdtemp(join(tmpdir(), 'cutwright-contained-source-'));
     scratchDirs.push(source);
     await writeFile(join(source, 'edit.yaml'), 'version: 1\ntitle: Demo\n', 'utf8');
     const sandbox = await createSandbox({ sourceEditDir: source, contents: bundleContents() });

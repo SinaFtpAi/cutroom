@@ -1,42 +1,42 @@
-# The Cutroom factory
+# The Cutwright factory
 
-What Cutroom becomes after the engine (P0 to P6): a 24/7 editing factory that any team can run on its own server.
+What Cutwright becomes after the engine (P0 to P6): a 24/7 editing factory that any team can run on its own server.
 Creators shoot and upload; agents on the server edit every reel, story and YouTube video through a
 fixed line of stations; a person approves every station in one web app with short notes ("I don't like 4 to 8 s,
 tighten it"); and the factory learns each format from those approvals and notes, so the same note is not needed
 twice. Decided with Sina on 2026-12-12 (`decisions.md` D-15 to D-47). Where this file and `spec.md` disagree, this
 file wins until the root folds the difference into `spec.md`; the constitution wins over both.
 
-## 0. Cutroom is generic; Studio is one company's instance (D-40, constitution C17)
+## 0. Cutwright is generic; Studio is one company's instance (D-40, constitution C17)
 
-Everything in this file describes **Cutroom**, a generic product that anyone could self-host, and that Sina may
+Everything in this file describes **Cutwright**, a generic product that anyone could self-host, and that Sina may
 publish later. Nothing in it names a person, a company, a server, a database host, a storage provider or a language
-as a fixed choice: those are configuration, data or extensions. **Studio** is Sina's company's instance of Cutroom,
-a separate repo built **after** Cutroom is finished (phases S1 to S4, `studio.md`).
+as a fixed choice: those are configuration, data or extensions. **Studio** is Sina's company's instance of Cutwright,
+a separate repo built **after** Cutwright is finished (phases S1 to S4, `studio.md`).
 
-| Cutroom (this repo, generic, public-ready) | Studio (separate repo, Sina's company) |
+| Cutwright (this repo, generic, public-ready) | Studio (separate repo, Sina's company) |
 |---|---|
-| Engine, CLI, MCP, CPU engines, chunked render | Nothing of its own; it uses a released Cutroom version |
-| `cutroom serve`: API, scheduler, workers, media store, agents runner, learning loops, issue loop | The instance config: which database, which machine share, which agent accounts and budgets |
-| The Cutroom app (web UI) with English and Persian (RTL) built in, a theme system and the action registry | Branding and theme, Persian as the default language |
+| Engine, CLI, MCP, CPU engines, chunked render | Nothing of its own; it uses a released Cutwright version |
+| `cutwright serve`: API, scheduler, workers, media store, agents runner, learning loops, issue loop | The instance config: which database, which machine share, which agent accounts and budgets |
+| The Cutwright app (web UI) with English and Persian (RTL) built in, a theme system and the action registry | Branding and theme, Persian as the default language |
 | Generic base presets (reel, story, youtube), neutral demo formats and examples | The creators, formats, presets, playbooks, golden sets and block packs of Sina, Sepehr, Siavash and later ones |
 | Extension points: storage backends, auth, agent adapters, importers, publish targets (later) | Its extensions: Arvan S3 backup, the importer for the old Studio repo, later Meta publishing for its accounts |
-| Self-hosting: a container image and a compose file with a bundled database, systemd units with a configurable resource slice, a runbook | The company's server setup: the central PostgreSQL instance, `cutroom.slice` sizes on the shared 80-vCPU machine, HTTPS, people's accounts |
+| Self-hosting: a container image and a compose file with a bundled database, systemd units with a configurable resource slice, a runbook | The company's server setup: the central PostgreSQL instance, `cutwright.slice` sizes on the shared 80-vCPU machine, HTTPS, people's accounts |
 | Acceptance on demo data and the maintainer's real-footage suite | Acceptance on real shoots by Sina, then by the operators |
 
-## 0.1 Two ways to run Cutroom: local mode and server mode (D-53)
+## 0.1 Two ways to run Cutwright: local mode and server mode (D-53)
 
-Cutroom runs one engine in two modes. Only the storage and auth layers differ, behind the same
+Cutwright runs one engine in two modes. Only the storage and auth layers differ, behind the same
 interfaces in `packages/server`; server mode adds PostgreSQL, the scheduler and multiple operators.
 
-| | Local mode (`cutroom serve --local`; default on a fresh install) | Server mode (`cutroom serve --config factory.yaml` or `--server`) |
+| | Local mode (`cutwright serve --local`; default on a fresh install) | Server mode (`cutwright serve --config factory.yaml` or `--server`) |
 |---|---|---|
 | Operators | one operator, no login (fixed local owner session behind the same auth interface) | many operators, accounts, roles and sign-in |
-| State | files under `<workspace>/.cutroom/local/` for accounts, projects, stations, versions, events, notifications and media; no PostgreSQL | PostgreSQL database and media store from `factory.yaml` |
-| Work | same engine, nodes, stations and web app; local GPU when present, under the same local machine locks (`~/.cache/cutroom/heavy.lock`, `~/.cache/cutroom/gpu.lock`) | scheduler pools, workers and agent runner from `factory.md` |
+| State | files under `<workspace>/.cutwright/local/` for accounts, projects, stations, versions, events, notifications and media; no PostgreSQL | PostgreSQL database and media store from `factory.yaml` |
+| Work | same engine, nodes, stations and web app; local GPU when present, under the same local machine locks (`~/.cache/cutwright/heavy.lock`, `~/.cache/cutwright/gpu.lock`) | scheduler pools, workers and agent runner from `factory.md` |
 | When | laptop or single creator; fresh install with no `factory.yaml` or PostgreSQL URL configured | shared team server or any deployment with PostgreSQL |
 
-`cutroom serve` with no flags chooses local mode when no `factory.yaml` or PostgreSQL URL is
+`cutwright serve` with no flags chooses local mode when no `factory.yaml` or PostgreSQL URL is
 configured. `--config <factory.yaml>`, `--server` or a configured server deployment selects server
 mode unchanged. `--dev` keeps the development file-account server.
 
@@ -46,7 +46,7 @@ mode unchanged. `--dev` keeps the development file-account server.
  SHOOT ──► UPLOAD ──► INTAKE ──► 1 SCRIPT ─► 2 TAKES ─► 3 ROUGH CUT ─► 4 LOOK ─► 5 CAPTIONS ─► 6 GRAPHICS+SOUND ─► 7 FINAL ─► DONE
  (phone)   (web app)  (server:    │           │           │               │          │              │                   │      (later:
                       proxy,      └───────────┴───────────┴───────────────┴──────────┴──────────────┴───────────────────┘       publish,
-                      transcribe, each station: an agent drafts ─► Cutroom renders a draft ─► QA + judge ─► a person          metrics)
+                      transcribe, each station: an agent drafts ─► Cutwright renders a draft ─► QA + judge ─► a person          metrics)
                       align)      approves, or asks for changes with notes on time ranges ─► the agent revises ─► again
                                                 │
                                                 ▼
@@ -54,7 +54,7 @@ mode unchanged. `--dev` keeps the development file-account server.
                                                 │
                ┌────────────────────────────────┴───────────────────────────────┐
                ▼                                                                 ▼
-   TASTE LOOP (data: formats)                                      ENGINE LOOP (code, Cutroom)
+   TASTE LOOP (data: formats)                                      ENGINE LOOP (code, Cutwright)
    notes cluster per format and station ─► a learning agent        failures, QA misses, agent reports and flags
    proposes a preset value, a playbook rule or a golden example    become fingerprinted issues ─► the owner audits weekly
    ─► replay test on past reels ─► the owner approves ─► new format version ─► a fix lands only with a regression test
@@ -72,9 +72,9 @@ Three things make it a factory and not a tool:
 
 | Part | Holds | Never holds |
 |---|---|---|
-| **The Cutroom app** (`packages/app`, served by `cutroom serve`) | The interface for everything: projects, creators and formats (presets, playbooks, golden sets), reels, stories and videos, stations, the queue, issues, proposals, the dashboard; every button either does a small exact thing at once or asks an agent to do the work (§4b) | Engine logic; its own copy of any data (it reads and writes through the API) |
-| **Cutroom engine** | All technical work: nodes, tools, rendering, QA, the CLI, the MCP server | Any creator's taste (that is preset and playbook data, C2) |
-| **Cutroom server** (`cutroom serve`) | The API, the scheduler and workers, the media store, the agents runner, the event stream | State outside the database and the media store |
+| **The Cutwright app** (`packages/app`, served by `cutwright serve`) | The interface for everything: projects, creators and formats (presets, playbooks, golden sets), reels, stories and videos, stations, the queue, issues, proposals, the dashboard; every button either does a small exact thing at once or asks an agent to do the work (§4b) | Engine logic; its own copy of any data (it reads and writes through the API) |
+| **Cutwright engine** | All technical work: nodes, tools, rendering, QA, the CLI, the MCP server | Any creator's taste (that is preset and playbook data, C2) |
+| **Cutwright server** (`cutwright serve`) | The API, the scheduler and workers, the media store, the agents runner, the event stream | State outside the database and the media store |
 | **The database** (PostgreSQL: any reachable instance, or the one bundled in the compose file; D-34) | Everything that is text or a record: projects, creators, formats and their versions, edits and every spec version, scripts, stations, notes, jobs, runs, issues, feedback, proposals, evaluations, judge scores, agent runs and usage, users, metrics | Media bytes; anything sent to a third-party telemetry service (C15) |
 | **Media store** (local disk by default; a storage backend extension can mirror originals elsewhere) | Footage, proxies, renders, render chunks, caches, stills, content-addressed by SHA-256 | Text records |
 
@@ -84,9 +84,9 @@ Three things make it a factory and not a tool:
   mirror), so nothing is locked in the database.
 - **Importers.** An importer extension turns another system's content into creators, formats and edits (P14.09
   defines the interface; Studio's importer for its old repo is S2's).
-- **Standalone mode stays.** The CLI still works on a laptop with plain files (P0 to P6): `cutroom pull <edit>`
-  writes an edit and its format as files, `cutroom push <edit>` sends a changed spec back as a new version, and
-  `.cutroom/issues.jsonl` and `.cutroom/feedback.jsonl` sync up with `cutroom sync push` (F-66).
+- **Standalone mode stays.** The CLI still works on a laptop with plain files (P0 to P6): `cutwright pull <edit>`
+  writes an edit and its format as files, `cutwright push <edit>` sends a changed spec back as a new version, and
+  `.cutwright/issues.jsonl` and `.cutwright/feedback.jsonl` sync up with `cutwright sync push` (F-66).
 
 ## 3. The stations
 
@@ -149,10 +149,10 @@ Every piece of work reports progress, and every screen shows it without a refres
 
 ## 4. Agents on the server
 
-- **Runner.** `cutroom-agents` (a systemd service) takes agent jobs from the queue and runs a headless agent CLI
+- **Runner.** `cutwright-agents` (a systemd service) takes agent jobs from the queue and runs a headless agent CLI
   through an adapter (`opencode`, `codex`, `claude`, `agy`; F-120). Each job gets a sandbox: a temp copy of that
   edit's text files, the station skill, the format's playbook, preset and golden examples, the notes, stills at the
-  noted ranges, and the Cutroom MCP tools scoped to that edit. The agent's only output is a changed spec (C1); the
+  noted ranges, and the Cutwright MCP tools scoped to that edit. The agent's only output is a changed spec (C1); the
   server diffs it, rejects changes outside the allowed files, lints it and applies it atomically (F-124).
 - **Provider ladder and budget.** Each agent role has an ordered list of model and account choices (as the build
   uses the Muse Ember ladder). The runner tracks usage per account, moves down the ladder when one is exhausted,
@@ -217,9 +217,9 @@ fairly and urgent work goes first.
 
 ### Living on a shared machine
 
-Many teams will run Cutroom on a machine that also serves other work (Studio does: `studio.md`). Cutroom takes a
+Many teams will run Cutwright on a machine that also serves other work (Studio does: `studio.md`). Cutwright takes a
 bounded share and gives way when others need the machine (D-35):
-- **Its own resource slice.** The systemd units run inside `cutroom.slice` (or the compose file's CPU and memory
+- **Its own resource slice.** The systemd units run inside `cutwright.slice` (or the compose file's CPU and memory
   limits) with a CPU quota, a memory limit and lower IO weight; an optional night size applies in a configured window.
   The scheduler's pool slots are derived from the slice, never from the whole machine.
 - **Backs off under pressure.** The scheduler reads Linux pressure stall information (CPU, memory, IO) for the host
@@ -227,12 +227,12 @@ bounded share and gives way when others need the machine (D-35):
   falls. Running nodes are never killed for this.
 - **Heavy background work in a quiet window.** Learning passes, replay tests, quality engines for non-urgent finals
   and cache prune run in the configured quiet window by default.
-- **Measured, not guessed.** `cutroom bench` runs inside the slice, so engine choices and ETAs match what Cutroom
+- **Measured, not guessed.** `cutwright bench` runs inside the slice, so engine choices and ETAs match what Cutwright
   really gets.
 
 ## 4b. Buttons, with an agent doing the work
 
-The Cutroom app has a proper interface with buttons for everything, and agents do the work behind them (D-36):
+The Cutwright app has a proper interface with buttons for everything, and agents do the work behind them (D-36):
 - **Small exact actions run at once:** approve, pick another take, fix a caption word, nudge a cut by frames, move
   a station's priority. They are plain API calls, recorded as feedback.
 - **Everything else is an agent action:** "New project", "Add a format for a new map series", "Make three story
@@ -253,10 +253,10 @@ app's built-in browser pane, where Sina works all day (D-32): open the app's URL
 web app beside the chat, with the sign-in kept: inbox, stations, approvals, the Queue page and every live progress
 bar (§3.3). Nothing needs installing in Claude Code.
 - Every page works at the browser pane's narrow width as well as full screen and on a phone (P10.10).
-- `cutroom serve --local` (the default on a fresh install) runs the same app on `localhost` against
-  files under `<workspace>/.cutroom/local/` with no login; `cutroom serve --config factory.yaml` runs
+- `cutwright serve --local` (the default on a fresh install) runs the same app on `localhost` against
+  files under `<workspace>/.cutwright/local/` with no login; `cutwright serve --config factory.yaml` runs
   it in server mode.
-- Any MCP-capable agent can help through `cutroom mcp --server <url>` (read the inbox, queue, progress, issues and
+- Any MCP-capable agent can help through `cutwright mcp --server <url>` (read the inbox, queue, progress, issues and
   metrics; write notes); it has no approve tool: approving stays a person's click in the app (C13).
 
 ## 5. Quality: how outputs stay high
@@ -297,7 +297,7 @@ How it learns:
    id and evidence as its reason), reject with a reason (kept, so it is not proposed again), or ask for a change.
    Nothing changes a format without the owner's yes (C14).
 
-## 7. The engine loop (Cutroom improves)
+## 7. The engine loop (Cutwright improves)
 
 Built on agent-kit's lesson loop (`rules/global/durable-work.md`, `scripts/lessons.py`, `workflows/gather-lessons.md`):
 record at the moment, gather on a schedule, one verdict per item, every fix gets a guard, ideas need the owner's yes,
@@ -305,23 +305,23 @@ prune what is done. Adapted for an engine, with error-tracker grouping:
 
 1. **Capture** (F-66 local, F-132 server). An issue event is written automatically for: a failed node or run, a
    lint, check or QA error on a draft the agent could not fix in its 2 rounds, a judge flag the approver agreed with, a
-   station that took more than 3 revision rounds. Agents add events with `cutroom report <kind> "<what happened>"`
+   station that took more than 3 revision rounds. Agents add events with `cutwright report <kind> "<what happened>"`
    (kinds from the kit: `slowed`, `wrong`, `missing`, `conflict`, `dead-weight`, `idea`, plus `crash`). People add
    them with the app's "flag a problem" button on any frame.
 2. **Fingerprint and group.** `fingerprint = sha256(code | node kind | node version | preset family | normalised
    message)`. Events with one fingerprint are one issue with a count, first and last seen, affected edits and
    stills. Near-duplicate issues (text similarity at or above 0.8, as `lessons.py` does) are shown side by side for
    merging.
-3. **Audit** (`cutroom issues audit`, and the app's Issues page): weekly, from a board reminder. Each issue gets one
-   verdict: `fix` (becomes a Cutroom task), `wontfix` with a reason, `duplicate` of another, `needs-info`. Issues of
+3. **Audit** (`cutwright issues audit`, and the app's Issues page): weekly, from a board reminder. Each issue gets one
+   verdict: `fix` (becomes a Cutwright task), `wontfix` with a reason, `duplicate` of another, `needs-info`. Issues of
    kind `idea` are always shown with evidence and wait for the owner's yes, never applied by an agent alone.
 4. **Fix with a guard.** An issue closes as fixed only with a link to the commit and the regression test built from
    the edit that showed it (C5). A fixed issue whose fingerprint appears again reopens as `regressed` and is shown
    first.
 5. **Prune.** Closed issues older than 90 days drop their event detail and keep the summary row.
 
-Fixes are made by the normal Cutroom development flow (agent-kit dispatch, review, merge), never by an agent on the
-production server, and a new Cutroom version reaches a production server only when its owner deploys it (C16).
+Fixes are made by the normal Cutwright development flow (agent-kit dispatch, review, merge), never by an agent on the
+production server, and a new Cutwright version reaches a production server only when its owner deploys it (C16).
 
 ## 8. Efficiency without a GPU
 
@@ -333,7 +333,7 @@ per tool:
    picks. Cache everything by hash (F-04) so a revision reruns only what changed.
 2. **Draft fast, finish once.** Stations 2 to 6 render 720p proxies with a fast encode; the full-resolution render
    with the slow, high-quality settings runs once, at station 7.
-3. **Measure on the real server.** `cutroom bench` (F-90) runs every engine of every tool on fixed fixtures on the
+3. **Measure on the real server.** `cutwright bench` (F-90) runs every engine of every tool on fixed fixtures on the
    server itself and writes `bench/<host>.json`; each tool's default engine for that host is the fastest one that
    passes the tool's quality check, recorded in the server config. Runtime choice (ONNX Runtime by default, OpenVINO
    when the server is an Intel CPU with AVX-512 or AMX and the bench shows a win) is made by the same bench.
@@ -358,7 +358,7 @@ frame count and timing, no decode errors, and every frame at each seam within PS
 QA runs on the joined file, and cue QA runs on the changed range. If a change does touch the whole timeline (a new
 grade, a music change), the same machinery simply rebuilds every chunk.
 
-| Node | Today in Cutroom | CPU-first default (server) | Quality or fallback engine | Work avoided |
+| Node | Today in Cutwright | CPU-first default (server) | Quality or fallback engine | Work avoided |
 |---|---|---|---|---|
 | `transcribe` | Taraneh-WLarge (Whisper large-v3 fine-tune, MIT) with a CTranslate2 decoder | Taraneh converted to CTranslate2 **int8**, faster-whisper on CPU, VAD skips silence | `gemini` cloud engine (exists) | Proxy audio once per source, cached by audio hash |
 | `align` | wav2vec2 CTC (transformers) | Same model on CPU fp32; ONNX Runtime export if the bench shows a win; aligned per segment window | none needed | After picks, only chosen takes need exact word times |
@@ -373,7 +373,7 @@ grade, a music change), the same machinery simply rebuilds every chunk.
 | `render-layer` | HyperFrames, headless Chromium, `--disable-gpu` | Same; workers = cores minus 2; unique caption keyframes only (F-49) | none | Proxy size for stations 2 to 6 |
 | `encode` | x264 | Drafts: 720p `veryfast`; final: preset `slow` and CRF | none | Final once |
 
-Banned on licence grounds (C6): RVM (GPL-3.0; the old Studio CPU matte uses it, Cutroom must not), MODNet until its
+Banned on licence grounds (C6): RVM (GPL-3.0; the old Studio CPU matte uses it, Cutwright must not), MODNet until its
 current licence is verified in writing (sources disagree), MMAudio weights, Depth Anything V2 Base and Large.
 
 ## 9. Data model (server Postgres; frozen shapes in `architecture.md` §11)
@@ -407,6 +407,6 @@ later `publications`, `post_metrics`.
 
 Sina's answers of 2026-12-12 about the company's server (80 vCPU and 128 GB shared), its central PostgreSQL
 instance, agent accounts, the time target and the design review are Studio's, recorded in `studio.md` with the
-inputs Studio still needs. Cutroom keeps only the generic capabilities they asked for: an external or bundled
+inputs Studio still needs. Cutwright keeps only the generic capabilities they asked for: an external or bundled
 database with a connection budget and a pooler fallback (D-34), a resource slice and pressure back-off (D-35), and
 time per edit tracked as "lower is better" (D-38).

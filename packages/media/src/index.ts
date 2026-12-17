@@ -1,9 +1,9 @@
 /**
- * Stable name of the `@cutroom/media` package.
+ * Stable name of the `@cutwright/media` package.
  *
  * Exported so workspace wiring and smoke tests can verify this package loaded.
  */
-export const packageName = '@cutroom/media' as const;
+export const packageName = '@cutwright/media' as const;
 
 export {
   DEFAULT_KILL_GRACE_MS,

@@ -1,6 +1,6 @@
-import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
-import { runBridgeNode } from '@cutroom/bridge';
-import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
+import type { BridgeResponse, RunBridgeOptions } from '@cutwright/bridge';
+import { runBridgeNode } from '@cutwright/bridge';
+import type { Asset, NodeContext, NodeKind } from '@cutwright/core';
 import { z } from 'zod';
 
 import {

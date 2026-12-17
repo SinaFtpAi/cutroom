@@ -224,7 +224,7 @@ describe('invalid fixtures', () => {
 describe('valid loading', () => {
   it('parses and validates a workspace document', () => {
     const result = loadYamlWithSchema(yamlDocument(validWorkspaceLines), WorkspaceSchema, {
-      file: 'cutroom.workspace.yaml',
+      file: 'cutwright.workspace.yaml',
       env: {},
     });
     const data = expectData(result);
@@ -235,7 +235,7 @@ describe('valid loading', () => {
 
   it('records value locations by key path on a successful load', () => {
     const result = loadYamlWithSchema(yamlDocument(validWorkspaceLines), WorkspaceSchema, {
-      file: 'cutroom.workspace.yaml',
+      file: 'cutwright.workspace.yaml',
       env: {},
     });
     expectData(result);
@@ -268,8 +268,12 @@ describe('valid loading', () => {
 
   it('parses without a schema and expands allowed environment values', () => {
     const parsed = loadYaml(
-      yamlDocument(['fixtures: ${CUTROOM_FIXTURES}/clips', 'paths:', '  presets: ${PRESETS_DIR}']),
-      { env: { CUTROOM_FIXTURES: '/srv/fixtures', PRESETS_DIR: 'shared/presets' } },
+      yamlDocument([
+        'fixtures: ${CUTWRIGHT_FIXTURES}/clips',
+        'paths:',
+        '  presets: ${PRESETS_DIR}',
+      ]),
+      { env: { CUTWRIGHT_FIXTURES: '/srv/fixtures', PRESETS_DIR: 'shared/presets' } },
     );
     expect(parsed.findings).toEqual([]);
     expect(parsed.data).toEqual({
@@ -290,7 +294,7 @@ describe('valid loading', () => {
         '  blocks: blocks',
       ]),
       WorkspaceSchema,
-      { file: 'cutroom.workspace.yaml', env: {} },
+      { file: 'cutwright.workspace.yaml', env: {} },
     );
     expect(expectData(result).creators).toEqual(['studio']);
   });
@@ -326,7 +330,7 @@ describe('environment expansion', () => {
       yamlDocument([
         'version: 1',
         'name: studio',
-        'fixtures: ${CUTROOM_FIXTURES}',
+        'fixtures: ${CUTWRIGHT_FIXTURES}',
         'creators:',
         '  - demo',
         'paths:',
@@ -335,8 +339,8 @@ describe('environment expansion', () => {
       ]),
       WorkspaceSchema,
       {
-        file: 'cutroom.workspace.yaml',
-        env: { CUTROOM_FIXTURES: '/srv/fixtures', PRESETS_DIR: 'shared/presets' },
+        file: 'cutwright.workspace.yaml',
+        env: { CUTWRIGHT_FIXTURES: '/srv/fixtures', PRESETS_DIR: 'shared/presets' },
       },
     );
     const data = expectData(result);
@@ -432,7 +436,7 @@ describe('environment expansion', () => {
         '  blocks: blocks',
       ]),
       WorkspaceSchema,
-      { file: 'cutroom.workspace.yaml', env: {} },
+      { file: 'cutwright.workspace.yaml', env: {} },
     );
     expect(result.ok).toBe(false);
     expect(result.findings.map((foundFinding) => foundFinding.code)).toEqual([
@@ -459,7 +463,7 @@ describe('environment expansion', () => {
         '  blocks: blocks',
       ]),
       WorkspaceSchema,
-      { file: 'cutroom.workspace.yaml', env: { STUDIO_NAME: secretValue } },
+      { file: 'cutwright.workspace.yaml', env: { STUDIO_NAME: secretValue } },
     );
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1106');
@@ -478,7 +482,7 @@ describe('environment expansion', () => {
         '  blocks: blocks',
       ]),
       WorkspaceSchema,
-      { file: 'cutroom.workspace.yaml', env: { CREATOR: 'demo' } },
+      { file: 'cutwright.workspace.yaml', env: { CREATOR: 'demo' } },
     );
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1106');
@@ -491,7 +495,7 @@ describe('environment expansion', () => {
       yamlDocument([
         'version: 1',
         'name: studio',
-        'fixtures: ${CUTROOM_FIXTURES}',
+        'fixtures: ${CUTWRIGHT_FIXTURES}',
         'creators:',
         '  - demo',
         'paths:',
@@ -500,8 +504,8 @@ describe('environment expansion', () => {
       ]),
       WorkspaceSchema,
       {
-        file: 'cutroom.workspace.yaml',
-        env: { CUTROOM_FIXTURES: '/srv/fixtures' },
+        file: 'cutwright.workspace.yaml',
+        env: { CUTWRIGHT_FIXTURES: '/srv/fixtures' },
         envAllowedKeyPaths: [],
       },
     );
@@ -515,7 +519,7 @@ describe('environment expansion', () => {
       yamlDocument([
         'version: 1',
         'name: studio',
-        'fixtures: ${CUTROOM_FIXTURES}',
+        'fixtures: ${CUTWRIGHT_FIXTURES}',
         'creators:',
         '  - demo',
         'paths:',
@@ -523,7 +527,7 @@ describe('environment expansion', () => {
         '  blocks: blocks',
       ]),
       WorkspaceSchema,
-      { file: 'cutroom.workspace.yaml', env: { CUTROOM_FIXTURES: '' } },
+      { file: 'cutwright.workspace.yaml', env: { CUTWRIGHT_FIXTURES: '' } },
     );
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1104');
@@ -682,7 +686,7 @@ describe('schema issue mapping', () => {
     const result = loadYamlWithSchema(
       yamlDocument(['version: 1', 'name: studio', 'creators: []', 'paths:', '  blocks: blocks']),
       WorkspaceSchema,
-      { file: 'cutroom.workspace.yaml', env: {} },
+      { file: 'cutwright.workspace.yaml', env: {} },
     );
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1103');
@@ -933,7 +937,7 @@ describe('sorting', () => {
         '  blocks: blocks',
       ]),
       WorkspaceSchema,
-      { file: 'cutroom.workspace.yaml', env: { STUDIO_NAME: 'studio' } },
+      { file: 'cutwright.workspace.yaml', env: { STUDIO_NAME: 'studio' } },
     );
     expect(result.ok).toBe(false);
     expect(result.findings.map((foundFinding) => foundFinding.location.line)).toEqual([1, 2, 3, 4]);
@@ -949,7 +953,7 @@ describe('sorting', () => {
     const result = loadYamlWithSchema(
       yamlDocument(['version: 1', 'paths:', '  presets: presets', '  blocks: blocks']),
       WorkspaceSchema,
-      { file: 'cutroom.workspace.yaml', env: {} },
+      { file: 'cutwright.workspace.yaml', env: {} },
     );
     expect(result.ok).toBe(false);
     expect(result.findings.map((foundFinding) => foundFinding.location.keyPath)).toEqual([
@@ -996,7 +1000,7 @@ describe('sorting', () => {
 describe('syntax errors and degenerate documents', () => {
   it('reports a tab indentation error at the parser position', () => {
     const result = loadYamlWithSchema('version: 1\n\tname: studio\n', WorkspaceSchema, {
-      file: 'cutroom.workspace.yaml',
+      file: 'cutwright.workspace.yaml',
       env: {},
     });
     const foundFinding = expectSingleFinding(result);
@@ -1008,7 +1012,7 @@ describe('syntax errors and degenerate documents', () => {
 
   it('reports every parser error when several are found', () => {
     const result = loadYamlWithSchema('version: 1\nname: studio\n- oops\n', WorkspaceSchema, {
-      file: 'cutroom.workspace.yaml',
+      file: 'cutwright.workspace.yaml',
       env: {},
     });
     expect(result.ok).toBe(false);
@@ -1030,7 +1034,7 @@ describe('syntax errors and degenerate documents', () => {
         '  blocks: blocks',
       ]),
       WorkspaceSchema,
-      { file: 'cutroom.workspace.yaml', env: {} },
+      { file: 'cutwright.workspace.yaml', env: {} },
     );
     const foundFinding = expectSingleFinding(result);
     expect(foundFinding.code).toBe('CR-E1105');
@@ -1056,7 +1060,7 @@ describe('syntax errors and degenerate documents', () => {
 
   it('reports an empty document as a wrong type at line one', () => {
     const result = loadYamlWithSchema('', WorkspaceSchema, {
-      file: 'cutroom.workspace.yaml',
+      file: 'cutwright.workspace.yaml',
       env: {},
     });
     const foundFinding = expectSingleFinding(result);
@@ -1068,7 +1072,7 @@ describe('syntax errors and degenerate documents', () => {
 
   it('reports a scalar root document as a wrong type at line one', () => {
     const result = loadYamlWithSchema('42\n', WorkspaceSchema, {
-      file: 'cutroom.workspace.yaml',
+      file: 'cutwright.workspace.yaml',
       env: {},
     });
     const foundFinding = expectSingleFinding(result);

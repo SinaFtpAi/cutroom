@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { frameRange, toFrame } from '@cutroom/core';
-import type { StationName } from '@cutroom/schema';
+import { frameRange, toFrame } from '@cutwright/core';
+import type { StationName } from '@cutwright/schema';
 
 import {
   CSRF_HEADER_NAME,

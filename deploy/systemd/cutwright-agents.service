@@ -1,0 +1,18 @@
+[Unit]
+Description=Cutwright agent runner
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=cutwright
+Group=cutwright
+WorkingDirectory=/srv/cutwright/app/current
+EnvironmentFile=-/etc/cutwright/env
+ExecStart=/srv/cutwright/app/current/packages/cli/bin/cutwright agents
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+Slice=cutwright.slice
+
+[Install]
+WantedBy=multi-user.target

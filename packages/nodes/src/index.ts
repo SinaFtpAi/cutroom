@@ -1,9 +1,9 @@
 /**
- * Stable name of the `@cutroom/nodes` package.
+ * Stable name of the `@cutwright/nodes` package.
  *
  * Exported so workspace wiring and smoke tests can verify this package loaded.
  */
-export const packageName = '@cutroom/nodes' as const;
+export const packageName = '@cutwright/nodes' as const;
 
 export { ALIGN_MEMORY_MB, AlignParamsSchema, alignNode, createAlignNode } from './align.js';
 export {
@@ -631,11 +631,11 @@ export type {
 // <<< P8 end.
 
 // >>> P9 begin: server.
-//   Node kinds stay engine-side; server code lives in @cutroom/server, which nodes must not import.
+//   Node kinds stay engine-side; server code lives in @cutwright/server, which nodes must not import.
 // <<< P9 end.
 
 // >>> P10 begin: app.
-//   No node kinds; the app imports only @cutroom/schema.
+//   No node kinds; the app imports only @cutwright/schema.
 // <<< P10 end.
 
 // >>> P12 begin: agents.

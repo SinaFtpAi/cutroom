@@ -1,5 +1,5 @@
 {
-  "name": "@cutroom/cli",
+  "name": "@cutwright/cli",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -7,7 +7,7 @@
     ".": "./src/index.ts"
   },
   "bin": {
-    "cutroom": "./bin/cutroom"
+    "cutwright": "./bin/cutwright"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -16,17 +16,17 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@cutroom/bridge": "workspace:*",
-    "@cutroom/core": "workspace:*",
-    "@cutroom/db": "workspace:*",
-    "@cutroom/graphics": "workspace:*",
-    "@cutroom/media": "workspace:*",
-    "@cutroom/nodes": "workspace:*",
-    "@cutroom/qa": "workspace:*",
-    "@cutroom/schema": "workspace:*",
-    "@cutroom/server": "workspace:*",
-    "@cutroom/takes": "workspace:*",
-    "@cutroom/text": "workspace:*",
+    "@cutwright/bridge": "workspace:*",
+    "@cutwright/core": "workspace:*",
+    "@cutwright/db": "workspace:*",
+    "@cutwright/graphics": "workspace:*",
+    "@cutwright/media": "workspace:*",
+    "@cutwright/nodes": "workspace:*",
+    "@cutwright/qa": "workspace:*",
+    "@cutwright/schema": "workspace:*",
+    "@cutwright/server": "workspace:*",
+    "@cutwright/takes": "workspace:*",
+    "@cutwright/text": "workspace:*",
     "commander": "^15.1.0",
     "zod": "^4.6.7"
   },

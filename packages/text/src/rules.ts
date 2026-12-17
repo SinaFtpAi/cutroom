@@ -1,6 +1,6 @@
-import { FINDINGS, finding } from '@cutroom/core';
+import { FINDINGS, finding } from '@cutwright/core';
 
-import type { Finding, Location } from '@cutroom/core';
+import type { Finding, Location } from '@cutwright/core';
 
 import type { HighlightSpan } from './bidi.js';
 import { bidiRuns, clampHighlightSpans } from './bidi.js';
@@ -115,7 +115,7 @@ function findingWithFallback(
 
 /**
  * Builds a finding for a Persian text code. When the code is registered
- * in `@cutroom/core` the registry entry supplies the defaults, exactly
+ * in `@cutwright/core` the registry entry supplies the defaults, exactly
  * like `finding()`; until Root registers these codes at the P3 gate the
  * local fallback entry supplies them instead, with the same docs page
  * convention. Per-occurrence overrides (message, location, data) win

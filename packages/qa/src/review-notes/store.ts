@@ -109,7 +109,7 @@ export class ReviewNotesStore {
    * `review_notes.json` exists yet.
    *
    * @returns The parsed document.
-   * @throws {CutroomError} CR-E7401 for malformed JSON or shape;
+   * @throws {CutwrightError} CR-E7401 for malformed JSON or shape;
    *   CR-E7404 when the file cannot be read.
    */
   async load(): Promise<ReviewNotesDocument> {
@@ -123,7 +123,7 @@ export class ReviewNotesStore {
    *
    * @param input - Draft ids, video, frame map or hashes, and metadata.
    * @returns The stored draft record.
-   * @throws {CutroomError} CR-E7402 for invalid input or a different
+   * @throws {CutwrightError} CR-E7402 for invalid input or a different
    *   video under an existing draft id without overwrite; CR-E7404 for
    *   a file write failure.
    */
@@ -234,7 +234,7 @@ export class ReviewNotesStore {
    *
    * @param input - Draft, frame, text and optional placement metadata.
    * @returns The created note.
-   * @throws {CutroomError} CR-E7402 for unknown draft, changed video,
+   * @throws {CutwrightError} CR-E7402 for unknown draft, changed video,
    *   out-of-range frame, blank text or invalid region; CR-E7401 for a
    *   missing or corrupt frame map.
    */
@@ -261,7 +261,7 @@ export class ReviewNotesStore {
    * @param noteId - Note id such as `N001`.
    * @param options - Actor and optional comment.
    * @returns The updated note.
-   * @throws {CutroomError} CR-E7402 when the note does not exist.
+   * @throws {CutwrightError} CR-E7402 when the note does not exist.
    */
   async resolveNote(noteId: string, options: NoteTransitionOptions = {}): Promise<ReviewNote> {
     return this.#transitionNote(noteId, 'resolved', options);
@@ -273,7 +273,7 @@ export class ReviewNotesStore {
    * @param noteId - Note id such as `N001`.
    * @param options - Actor and optional comment.
    * @returns The updated note.
-   * @throws {CutroomError} CR-E7402 when the note does not exist.
+   * @throws {CutwrightError} CR-E7402 when the note does not exist.
    */
   async reopenNote(noteId: string, options: NoteTransitionOptions = {}): Promise<ReviewNote> {
     return this.#transitionNote(noteId, 'reopened', options);
@@ -308,7 +308,7 @@ export class ReviewNotesStore {
    * @param draftId - Registered draft id.
    * @param options - Reviewer actor.
    * @returns The stored approval.
-   * @throws {CutroomError} CR-E7402 for an unknown draft or a video
+   * @throws {CutwrightError} CR-E7402 for an unknown draft or a video
    *   that changed on disk; CR-E7401 for a missing frame map.
    */
   async approveDraft(draftId: string, options: ApprovalOptions = {}): Promise<ReviewApproval> {
@@ -362,7 +362,7 @@ export class ReviewNotesStore {
    * renders, including note-frame content hashes.
    *
    * @returns Validity verdict and reasons per variant.
-   * @throws {CutroomError} CR-E7401 when a latest draft's frame map is
+   * @throws {CutwrightError} CR-E7401 when a latest draft's frame map is
    *   missing or corrupt.
    */
   async checkApprovals(): Promise<Record<string, ReviewApprovalStatus>> {
@@ -422,7 +422,7 @@ export class ReviewNotesStore {
    * @param entries - Timestamp and text pairs to import.
    * @param options - Optional timeline and author.
    * @returns The created notes in input order.
-   * @throws {CutroomError} CR-E7402 for unknown draft, invalid entry or
+   * @throws {CutwrightError} CR-E7402 for unknown draft, invalid entry or
    *   unparseable timestamp; CR-E7401 for a missing frame map.
    */
   async importTimestampNotes(
@@ -490,7 +490,7 @@ export class ReviewNotesStore {
    * @param newStatus - Target status.
    * @param options - Actor and optional comment.
    * @returns The updated note.
-   * @throws {CutroomError} CR-E7402 when the note does not exist.
+   * @throws {CutwrightError} CR-E7402 when the note does not exist.
    */
   async #transitionNote(
     noteId: string,
@@ -553,7 +553,7 @@ export class ReviewNotesStore {
    * refreshed lease, safe stale takeover and a wait cap.
    *
    * @returns A release function that removes only its own lock.
-   * @throws {CutroomError} CR-E7404 when the edit folder is unusable or
+   * @throws {CutwrightError} CR-E7404 when the edit folder is unusable or
    *   the lock wait times out.
    */
   async #acquireLock(): Promise<() => Promise<void>> {
@@ -582,7 +582,7 @@ export class ReviewNotesStore {
             throw reviewError(
               REVIEW_IO_CODE,
               `Timed out waiting for the review notes lock at ${this.#lockPath}.`,
-              'Close the other Cutroom process using this edit, or delete the lock file if no process is running.',
+              'Close the other Cutwright process using this edit, or delete the lock file if no process is running.',
               { path: this.#lockPath },
             );
           }
@@ -698,7 +698,7 @@ export class ReviewNotesStore {
    * Loads the document without taking the lock.
    *
    * @returns The parsed document, or an empty one when absent.
-   * @throws {CutroomError} CR-E7401 for corrupt data; CR-E7404 for
+   * @throws {CutwrightError} CR-E7401 for corrupt data; CR-E7404 for
    *   read failures other than absence.
    */
   async #loadUnlocked(): Promise<ReviewNotesDocument> {
@@ -736,7 +736,7 @@ export class ReviewNotesStore {
    * Saves the document atomically with a same-folder temp file.
    *
    * @param document - Document to write.
-   * @throws {CutroomError} CR-E7404 when the write or rename fails.
+   * @throws {CutwrightError} CR-E7404 when the write or rename fails.
    */
   async #saveUnlocked(document: ReviewNotesDocument): Promise<void> {
     await this.#atomicWriteJson(this.#notesPath, document);
@@ -747,7 +747,7 @@ export class ReviewNotesStore {
    *
    * @param targetPath - Final file path.
    * @param payload - JSON value to write.
-   * @throws {CutroomError} CR-E7404 when the folder or file cannot be
+   * @throws {CutwrightError} CR-E7404 when the folder or file cannot be
    *   written.
    */
   async #atomicWriteJson(targetPath: string, payload: unknown): Promise<void> {
@@ -793,7 +793,7 @@ export class ReviewNotesStore {
    * before a note, approval or import binds to its frame map.
    *
    * @param draft - Registered draft to verify.
-   * @throws {CutroomError} CR-E7402 when the video changed or cannot be read.
+   * @throws {CutwrightError} CR-E7402 when the video changed or cannot be read.
    */
   async #verifyDraftVideo(draft: ReviewDraftRecord): Promise<void> {
     const videoSha256 = await hashVideoFile(draft.videoPath);
@@ -816,7 +816,7 @@ export class ReviewNotesStore {
    *
    * @param draft - Draft record naming the frame map file.
    * @returns The validated frame map.
-   * @throws {CutroomError} CR-E7401 when the map is missing, escapes
+   * @throws {CutwrightError} CR-E7401 when the map is missing, escapes
    *   the edit folder or contradicts the draft.
    */
   async #loadFrameMapForDraft(draft: ReviewDraftRecord): Promise<ReviewFrameMap> {

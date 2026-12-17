@@ -17,14 +17,14 @@ import {
   hyperframesOfflineEnv,
   parseEnvelope,
   prepareWorkspaceBlocks,
-  runCutroomCli,
+  runCutwrightCli,
   withHeavyProcessGuards,
   withTempDir,
 } from './support.js';
 
 /**
  * Parity row for the off-by-default HyperFrames telemetry, feedback
- * and event channels (constitution C15): Cutroom's doctor checks the
+ * and event channels (constitution C15): Cutwright's doctor checks the
  * pinned CLI with its own environment switches, every HyperFrames CLI
  * child gets those switches, and the P5.00 command-table check is
  * wired in repository CI through the scripts test project.
@@ -33,7 +33,7 @@ import {
 /**
  * Builds fast, healthy probe overrides for every doctor check except
  * `hyperframesTelemetry`, which stays real so `runDoctorChecks` exercises
- * Cutroom's wired probe against the pinned CLI.
+ * Cutwright's wired probe against the pinned CLI.
  *
  * @returns Partial probes merged over the real probe set.
  */
@@ -81,7 +81,7 @@ describe('hyperframes parity: telemetry and command table', () => {
 
     await withHeavyProcessGuards(async () => {
       // The real telemetry probe stays un-overridden: runDoctorChecks
-      // spawns the pinned CLI with Cutroom's own environment switches.
+      // spawns the pinned CLI with Cutwright's own environment switches.
       const report = await runDoctorChecks({
         repoRoot: REPO_ROOT,
         env: process.env,
@@ -114,7 +114,7 @@ describe('hyperframes parity: telemetry and command table', () => {
     });
   });
 
-  it('passes Cutroom telemetry switches to HyperFrames CLI children', async () => {
+  it('passes Cutwright telemetry switches to HyperFrames CLI children', async () => {
     await withTempDir(async (workspaceDir) => {
       prepareWorkspaceBlocks(workspaceDir, []);
       const binDir = join(workspaceDir, 'fake-bin');
@@ -132,7 +132,7 @@ describe('hyperframes parity: telemetry and command table', () => {
         'utf8',
       );
       chmodSync(pnpmPath, 0o755);
-      const outcome = await runCutroomCli(
+      const outcome = await runCutwrightCli(
         ['blocks', 'search', 'lower third', '--json'],
         workspaceDir,
         {

@@ -46,7 +46,7 @@ const EN_DASH = '\u2013';
  * Normalises caption text for display: NFC composition, then
  * Arabic yeh and kaf folded to their Persian forms. Everything
  * else stays exact, ZWNJ and tatweel included, mirroring
- * `normalizePersianText` of `@cutroom/text` (which the app may not
+ * `normalizePersianText` of `@cutwright/text` (which the app may not
  * import: `plan/architecture.md` section 2).
  *
  * @param text - Raw caption text.
@@ -169,7 +169,7 @@ function isPersianSideDigit(char: string): boolean {
 }
 
 /**
- * Checks caption text as it is typed, in the `@cutroom/text` rule
+ * Checks caption text as it is typed, in the `@cutwright/text` rule
  * order: thousands separators in Persian numbers, em and en
  * dashes, highlight phrases missing from the text, and highlights
  * that would split a Latin run. Messages and hints come from the

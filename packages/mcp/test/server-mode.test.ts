@@ -1,9 +1,9 @@
-import { EnvelopeSchema, envelope } from '@cutroom/core';
+import { EnvelopeSchema, envelope } from '@cutwright/core';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { describe, expect, it, vi } from 'vitest';
 
-import { CUTROOM_TOKEN_ENV } from '../src/server-mode/client.js';
+import { CUTWRIGHT_TOKEN_ENV } from '../src/server-mode/client.js';
 import type { CommandEnvelope } from '../src/runner.js';
 import {
   SERVER_MODE_TOOLS,
@@ -337,7 +337,7 @@ describe('server-mode MCP tools', () => {
                 code: 'CR-E9701',
                 severity: 'error',
                 message: 'Sign in again.',
-                hint: 'Set CUTROOM_TOKEN and call the tool again.',
+                hint: 'Set CUTWRIGHT_TOKEN and call the tool again.',
                 data: {},
               },
             ],
@@ -413,7 +413,7 @@ describe('server-mode entry', () => {
     const captured: ServerModeMcpServerOptions[] = [];
     const code = await runServerModeMcpServer(['--server', 'http://127.0.0.1:4310/'], {
       cwd: '/work',
-      env: { [CUTROOM_TOKEN_ENV]: 'env-token' },
+      env: { [CUTWRIGHT_TOKEN_ENV]: 'env-token' },
       startServer: (options) => {
         captured.push(options);
         return Promise.resolve();

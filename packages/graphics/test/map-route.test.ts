@@ -315,7 +315,7 @@ describe('map-route block (P5.15)', () => {
     expect(findings).toEqual([]);
     const compositionText = compositionTextOf(block);
     const engineText = readFileSync(join(block.directory, 'map-route.js'), 'utf8');
-    expect(compositionText).not.toContain('__CUTROOM__.vars');
+    expect(compositionText).not.toContain('__CUTWRIGHT__.vars');
     expect(compositionText).not.toContain('data-variable-values');
     expect(compositionText).toContain('data-composition-variables');
     expect(compositionText).toContain('window.__hyperframes?.getVariables?.()');
@@ -602,7 +602,7 @@ describe('map-route block (P5.15)', () => {
       await withHeavyProcessGuards(async (runGuarded) => {
         const lintResult = await runGuarded(
           'pnpm',
-          ['--filter', '@cutroom/render', 'exec', 'hyperframes', 'lint', '--json', blockDir],
+          ['--filter', '@cutwright/render', 'exec', 'hyperframes', 'lint', '--json', blockDir],
           {
             cwd: REPO_ROOT,
             timeoutMs: 120_000,
@@ -615,7 +615,7 @@ describe('map-route block (P5.15)', () => {
           'pnpm',
           [
             '--filter',
-            '@cutroom/render',
+            '@cutwright/render',
             'exec',
             'hyperframes',
             'check',
@@ -654,7 +654,7 @@ describe('map-route block (P5.15)', () => {
           'pnpm',
           [
             '--filter',
-            '@cutroom/render',
+            '@cutwright/render',
             'exec',
             'hyperframes',
             'render',
@@ -699,7 +699,7 @@ describe('map-route block (P5.15)', () => {
           rendered.push({ time, still });
         }
         const update =
-          process.env.CUTROOM_UPDATE_GOLDEN === '1' || process.argv.includes('--update-golden');
+          process.env.CUTWRIGHT_UPDATE_GOLDEN === '1' || process.argv.includes('--update-golden');
         mkdirSync(GOLDEN_DIR, { recursive: true });
         for (const { time, still } of rendered) {
           const golden = join(GOLDEN_DIR, `synthetic-${String(time)}s.png`);

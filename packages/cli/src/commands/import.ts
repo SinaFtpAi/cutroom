@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
-import { importFormats } from '@cutroom/server';
+import { CutwrightError, finding } from '@cutwright/core';
+import { importFormats } from '@cutwright/server';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { versionServiceForCli } from './export.js';
@@ -18,7 +18,7 @@ export interface ImportArgs {
 }
 
 /**
- * `cutroom import --formats <dir> [--dry-run]`: reads
+ * `cutwright import --formats <dir> [--dry-run]`: reads
  * `formats/<creator>/<kind>/{preset.yaml,playbook.md,rubric.md,
  * golden.yaml,examples/}` and writes creators and format versions
  * (author `import`) into the CLI datastore, through the shared server
@@ -41,8 +41,8 @@ export async function importCommand(
       command,
       findings: [
         finding(USAGE_FINDING_CODE, {
-          message: 'cutroom import needs --formats <dir>.',
-          hint: 'Pass --formats with a workspace folder holding formats/, or the formats folder itself, such as cutroom import --formats demo.',
+          message: 'cutwright import needs --formats <dir>.',
+          hint: 'Pass --formats with a workspace folder holding formats/, or the formats folder itself, such as cutwright import --formats demo.',
           data: { option: '--formats' },
         }),
       ],
@@ -83,7 +83,7 @@ export async function importCommand(
       humanLines,
     };
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { command, findings: [error.finding], humanLines: [] };
     }
     throw error;

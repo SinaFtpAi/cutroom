@@ -1,6 +1,6 @@
 # grade
 
-Colour grading behind the Cutroom bridge (task P4.05): the `grade`
+Colour grading behind the Cutwright bridge (task P4.05): the `grade`
 operation detects the input colour space (Rec.709, HLG, Apple Log),
 bakes the technical base plus preset look into one LUT, encodes the
 graded picture, and flags out-of-range skin luma as `CR-W3401`. The

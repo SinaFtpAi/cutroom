@@ -1,14 +1,14 @@
 import { resolve } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
-import type { Actor } from '@cutroom/schema';
-import { pushEdit } from '@cutroom/server';
+import { CutwrightError } from '@cutwright/core';
+import type { Actor } from '@cutwright/schema';
+import { pushEdit } from '@cutwright/server';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { versionServiceForCli } from './export.js';
 
 /** Environment variable naming the pushing user (`user:<name>` author). */
-export const PUSH_USER_ENV = 'CUTROOM_USER_NAME';
+export const PUSH_USER_ENV = 'CUTWRIGHT_USER_NAME';
 
 /**
  * Arguments of {@link pushCommand}: the pulled edit folder or workspace
@@ -20,7 +20,7 @@ export interface PushArgs {
 }
 
 /**
- * Resolves the version author for a CLI push: `user:<CUTROOM_USER_NAME>`
+ * Resolves the version author for a CLI push: `user:<CUTWRIGHT_USER_NAME>`
  * when the environment names a user, else the generic `user:cli`.
  *
  * @param context - Run context with the environment.
@@ -33,7 +33,7 @@ function pushActor(context: CommandContext): Actor {
 }
 
 /**
- * `cutroom push [dir]`: reads the one pulled edit folder under `dir` and
+ * `cutwright push [dir]`: reads the one pulled edit folder under `dir` and
  * writes its edited `edit.yaml` back as a new version. A base version
  * that is no longer the edit's latest version is refused with
  * `CR-E9631`, so two writers never silently overwrite each other.
@@ -71,7 +71,7 @@ export async function pushCommand(
       ],
     };
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { command, findings: [error.finding] };
     }
     throw error;

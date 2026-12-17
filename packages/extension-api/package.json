@@ -1,5 +1,5 @@
 {
-  "name": "@cutroom/extension-api",
+  "name": "@cutwright/extension-api",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -13,7 +13,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@cutroom/core": "workspace:*",
-    "@cutroom/schema": "workspace:*"
+    "@cutwright/core": "workspace:*",
+    "@cutwright/schema": "workspace:*"
   }
 }

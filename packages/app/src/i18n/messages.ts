@@ -26,9 +26,9 @@ export type AppLanguage = (typeof APP_LANGUAGES)[number];
  * the parity test.
  */
 export const englishMessages = {
-  'app.title': 'Cutroom',
+  'app.title': 'Cutwright',
   'a11y.skipToContent': 'Skip to content',
-  'auth.signInTitle': 'Sign in to Cutroom',
+  'auth.signInTitle': 'Sign in to Cutwright',
   'auth.email': 'Name or email',
   'auth.password': 'Password',
   'auth.submit': 'Sign in',

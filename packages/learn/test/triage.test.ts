@@ -132,7 +132,7 @@ describe('buildTriageBundle', () => {
 });
 
 describe('task draft rendering', () => {
-  it('renders the Cutroom task shape with the failing edit as regression fixture', () => {
+  it('renders the Cutwright task shape with the failing edit as regression fixture', () => {
     const { issue, event, bundle } = singleIssueBundle();
     const bundleIssue = bundle.issues[0];
     if (bundleIssue === undefined) {
@@ -379,9 +379,9 @@ describe('triage output validation', () => {
 
 describe('triage skill', () => {
   it('ships the generic triage skill with steps, task shape and draft-only guard', () => {
-    const skillPath = join(repoRoot, 'skills', 'cutroom-triage', 'SKILL.md');
+    const skillPath = join(repoRoot, 'skills', 'cutwright-triage', 'SKILL.md');
     const text = readFileSync(skillPath, 'utf8');
-    expect(text).toMatch(/^---\nname: cutroom-triage\n/u);
+    expect(text).toMatch(/^---\nname: cutwright-triage\n/u);
     expect(text).toContain('Done when');
     expect(text).toContain('templates/task.md');
     expect(text).toContain('never');

@@ -11,7 +11,7 @@ export const FINDINGS_PART_3: Record<string, FindingRegistryEntry> = {
   'CR-E4702': {
     severity: 'error',
     title: 'Issue store operation failed',
-    hint: 'Check the .cutroom folder in the workspace is writable and has enough free space, then run again.',
+    hint: 'Check the .cutwright folder in the workspace is writable and has enough free space, then run again.',
   },
   'CR-E4703': {
     severity: 'error',
@@ -27,7 +27,7 @@ export const FINDINGS_PART_3: Record<string, FindingRegistryEntry> = {
   'CR-E4705': {
     severity: 'error',
     title: 'Feedback store operation failed',
-    hint: 'Check the .cutroom folder in the workspace is writable and has enough free space, then run again.',
+    hint: 'Check the .cutwright folder in the workspace is writable and has enough free space, then run again.',
   },
   'CR-E4706': {
     severity: 'error',
@@ -49,7 +49,7 @@ export const FINDINGS_PART_3: Record<string, FindingRegistryEntry> = {
   'CR-E8101': {
     severity: 'error',
     title: 'Path is outside the scoped edit',
-    hint: 'Pass a path inside the edit folder given to cutroom mcp --edit, or start the server without --edit.',
+    hint: 'Pass a path inside the edit folder given to cutwright mcp --edit, or start the server without --edit.',
   },
   'CR-E8102': {
     severity: 'error',
@@ -76,22 +76,22 @@ export const FINDINGS_PART_3: Record<string, FindingRegistryEntry> = {
   'CR-W8301': {
     severity: 'warning',
     title: 'Effects are not in the cut-only export',
-    hint: 'Re-apply the effects in your editor after importing, or keep that work in Cutroom.',
+    hint: 'Re-apply the effects in your editor after importing, or keep that work in Cutwright.',
   },
   'CR-W8302': {
     severity: 'warning',
     title: 'Retiming is not in the cut-only export',
-    hint: 'Re-apply the speed change in your editor after importing, or keep that work in Cutroom.',
+    hint: 'Re-apply the speed change in your editor after importing, or keep that work in Cutwright.',
   },
   'CR-W8303': {
     severity: 'warning',
     title: 'Adjustment segments are not in the cut-only export',
-    hint: 'Re-apply the adjustment in your editor after importing, or keep that work in Cutroom.',
+    hint: 'Re-apply the adjustment in your editor after importing, or keep that work in Cutwright.',
   },
   'CR-W8304': {
     severity: 'warning',
     title: 'Generators are not in the cut-only export',
-    hint: 'Import the cut and re-add the graphic in your editor, or export the finished render from Cutroom.',
+    hint: 'Import the cut and re-add the graphic in your editor, or export the finished render from Cutwright.',
   },
   // <<< P7 end.
 
@@ -109,7 +109,7 @@ export const FINDINGS_PART_3: Record<string, FindingRegistryEntry> = {
     hint: 'Re-run the render so it is encoded again at the profile size with the exact planned frame count.',
   },
   // Host GPU queue codes (E923x, registered by P8.14 for
-  // `cutroom gpu submit|status|drain` in media/src/gpu-queue.ts).
+  // `cutwright gpu submit|status|drain` in media/src/gpu-queue.ts).
   'CR-E9230': {
     severity: 'error',
     title: 'GPU queue job is invalid or unsafe',
@@ -118,12 +118,12 @@ export const FINDINGS_PART_3: Record<string, FindingRegistryEntry> = {
   'CR-E9231': {
     severity: 'error',
     title: 'GPU queue file could not be read or written',
-    hint: 'Check the queue file path at .cutroom/gpu-queue.jsonl and its permissions, then run the command again.',
+    hint: 'Check the queue file path at .cutwright/gpu-queue.jsonl and its permissions, then run the command again.',
   },
   'CR-E9232': {
     severity: 'error',
     title: 'GPU queue job failed to run',
-    hint: 'Read the job failure finding in cutroom gpu status, fix the tool or its inputs, then submit the job again.',
+    hint: 'Read the job failure finding in cutwright gpu status, fix the tool or its inputs, then submit the job again.',
   },
   // <<< P8 end.
 
@@ -165,12 +165,12 @@ export const FINDINGS_PART_3: Record<string, FindingRegistryEntry> = {
   'CR-E9507': {
     severity: 'error',
     title: 'User not found',
-    hint: 'Run cutroom user list to see the account names that exist.',
+    hint: 'Run cutwright user list to see the account names that exist.',
   },
   'CR-E9508': {
     severity: 'error',
     title: 'User already exists',
-    hint: 'Pick another name, or change the password with cutroom user password <name>.',
+    hint: 'Pick another name, or change the password with cutwright user password <name>.',
   },
   'CR-E9509': {
     severity: 'error',
@@ -180,7 +180,7 @@ export const FINDINGS_PART_3: Record<string, FindingRegistryEntry> = {
   'CR-E9510': {
     severity: 'error',
     title: 'Accounts file is unreadable or corrupt',
-    hint: 'Fix the accounts file named in the message or remove it, then recreate accounts with cutroom user add.',
+    hint: 'Fix the accounts file named in the message or remove it, then recreate accounts with cutwright user add.',
   },
   'CR-E9511': {
     severity: 'error',
@@ -195,7 +195,7 @@ export const FINDINGS_PART_3: Record<string, FindingRegistryEntry> = {
   'CR-E9513': {
     severity: 'error',
     title: 'Sync server did not accept the data',
-    hint: 'Check the server address and CUTROOM_TOKEN, then run the sync again; unacknowledged events stay unsent.',
+    hint: 'Check the server address and CUTWRIGHT_TOKEN, then run the sync again; unacknowledged events stay unsent.',
   },
   'CR-E9514': {
     severity: 'error',
@@ -215,7 +215,7 @@ export const FINDINGS_PART_3: Record<string, FindingRegistryEntry> = {
   'CR-E9602': {
     severity: 'error',
     title: 'Scheduler configuration is invalid',
-    hint: 'Fix the named scheduler setting (pool slots, pressure thresholds or bench estimate), then restart cutroom serve.',
+    hint: 'Fix the named scheduler setting (pool slots, pressure thresholds or bench estimate), then restart cutwright serve.',
   },
   'CR-E9603': {
     severity: 'error',
@@ -282,7 +282,7 @@ export const FINDINGS_PART_3: Record<string, FindingRegistryEntry> = {
   'CR-E9620': {
     severity: 'error',
     title: 'Station not found',
-    hint: 'Run cutroom station status <edit> --server <url> to list the station ids of the edit, then retry.',
+    hint: 'Run cutwright station status <edit> --server <url> to list the station ids of the edit, then retry.',
   },
   'CR-E9621': {
     severity: 'error',
@@ -343,7 +343,7 @@ export const FINDINGS_PART_3: Record<string, FindingRegistryEntry> = {
   'CR-E9636': {
     severity: 'error',
     title: 'Pulled edit folder not found or ambiguous',
-    hint: 'Pull one edit with cutroom pull <edit-id> <dir>, then push that edit folder or workspace folder.',
+    hint: 'Pull one edit with cutwright pull <edit-id> <dir>, then push that edit folder or workspace folder.',
   },
   'CR-E9637': {
     severity: 'error',
@@ -359,7 +359,7 @@ export const FINDINGS_PART_3: Record<string, FindingRegistryEntry> = {
   'CR-E9640': {
     severity: 'error',
     title: 'Project not found',
-    hint: 'Run cutroom project list --server <url> to see the project ids you belong to, then retry.',
+    hint: 'Run cutwright project list --server <url> to see the project ids you belong to, then retry.',
   },
   'CR-E9641': {
     severity: 'error',
@@ -398,7 +398,7 @@ export const FINDINGS_PART_3: Record<string, FindingRegistryEntry> = {
   'CR-E9350': {
     severity: 'error',
     title: 'Unknown action',
-    hint: 'Run cutroom action with no name to list the registry action names.',
+    hint: 'Run cutwright action with no name to list the registry action names.',
   },
   'CR-E9351': {
     severity: 'error',
@@ -470,7 +470,7 @@ export const FINDINGS_PART_3: Record<string, FindingRegistryEntry> = {
   'CR-E9807': {
     severity: 'error',
     title: 'Issue not found',
-    hint: 'Run cutroom issues audit or cutroom issues list to see the existing issue ids, then pass a matching id.',
+    hint: 'Run cutwright issues audit or cutwright issues list to see the existing issue ids, then pass a matching id.',
   },
   'CR-E9808': {
     severity: 'error',
@@ -485,7 +485,7 @@ export const FINDINGS_PART_3: Record<string, FindingRegistryEntry> = {
   'CR-E9810': {
     severity: 'error',
     title: 'Issue audit request failed',
-    hint: 'Pass --server with the factory server URL, set CUTROOM_TOKEN for a signed-in account with viewer access, and check the server is reachable.',
+    hint: 'Pass --server with the factory server URL, set CUTWRIGHT_TOKEN for a signed-in account with viewer access, and check the server is reachable.',
   },
   // <<< P13 end.
 
@@ -500,7 +500,7 @@ export const FINDINGS_PART_3: Record<string, FindingRegistryEntry> = {
   'CR-E9902': {
     severity: 'error',
     title: 'Extension registration was refused',
-    hint: 'Register only the extension points the extension declared, once per point, at an API version this Cutroom supports.',
+    hint: 'Register only the extension points the extension declared, once per point, at an API version this Cutwright supports.',
   },
   'CR-E9903': {
     severity: 'error',

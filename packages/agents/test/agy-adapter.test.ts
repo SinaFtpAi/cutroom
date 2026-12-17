@@ -86,8 +86,8 @@ describe('agy adapter (P12.02)', () => {
 
   beforeEach(async () => {
     sandboxDir = await makeCaptionSandbox();
-    homeDir = await mkdtemp(join(tmpdir(), 'cutroom-agy-home-'));
-    stateDir = await mkdtemp(join(tmpdir(), 'cutroom-agy-state-'));
+    homeDir = await mkdtemp(join(tmpdir(), 'cutwright-agy-home-'));
+    stateDir = await mkdtemp(join(tmpdir(), 'cutwright-agy-state-'));
   });
 
   afterEach(async () => {
@@ -162,8 +162,8 @@ describe('agy adapter (P12.02)', () => {
     const mcpConfig = JSON.parse(mcpConfigDuringRun ?? '{}') as {
       mcpServers?: Record<string, { command?: string; args?: string[] }>;
     };
-    expect(mcpConfig.mcpServers?.cutroom?.command).toBe('cutroom');
-    expect(mcpConfig.mcpServers?.cutroom?.args).toEqual([
+    expect(mcpConfig.mcpServers?.cutwright?.command).toBe('cutwright');
+    expect(mcpConfig.mcpServers?.cutwright?.args).toEqual([
       'mcp',
       '--edit',
       sandboxDir,

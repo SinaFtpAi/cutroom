@@ -1,7 +1,7 @@
 import { configDefaults, defineConfig } from 'vitest/config';
 
 /**
- * Vitest config for `@cutroom/server`.
+ * Vitest config for `@cutwright/server`.
  *
  * Coverage floors from `plan/testing.md` section 1 are enforced only
  * when `COVERAGE_ENFORCE=1` (from P1; `scripts/ci.sh` reads and passes
@@ -13,16 +13,17 @@ const enforceCoverage = process.env.COVERAGE_ENFORCE === '1';
 
 export default defineConfig({
   // Sample extensions under `extensions/samples/` are separate packages
-  // that import `@cutroom/extension-api` by specifier, like a published
+  // that import `@cutwright/extension-api` by specifier, like a published
   // extension would; alias it here so the contract tests can load them
   // without installing the samples as workspace members (P14.09d).
   resolve: {
     alias: {
-      '@cutroom/extension-api': new URL('../extension-api/src/index.ts', import.meta.url).pathname,
+      '@cutwright/extension-api': new URL('../extension-api/src/index.ts', import.meta.url)
+        .pathname,
     },
   },
   test: {
-    name: '@cutroom/server',
+    name: '@cutwright/server',
     include: ['test/**/*.test.ts'],
     exclude: [...configDefaults.exclude, '**/*.real.test.ts'],
     coverage: {

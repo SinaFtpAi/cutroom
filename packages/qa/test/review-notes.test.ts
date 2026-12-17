@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
@@ -43,7 +43,7 @@ let rootDirectory = '';
 let editDir = '';
 
 beforeEach(() => {
-  rootDirectory = mkdtempSync(join(tmpdir(), 'cutroom-review-notes-'));
+  rootDirectory = mkdtempSync(join(tmpdir(), 'cutwright-review-notes-'));
   editDir = join(rootDirectory, 'edit');
   mkdirSync(editDir, { recursive: true });
 });
@@ -113,16 +113,16 @@ async function register(
 }
 
 /**
- * Runs a closure expected to throw a CutroomError and returns it.
+ * Runs a closure expected to throw a CutwrightError and returns it.
  *
  * @param run - Call expected to throw, or the rejected promise.
- * @returns The thrown CutroomError.
+ * @returns The thrown CutwrightError.
  */
-async function thrownError(run: (() => unknown) | Promise<unknown>): Promise<CutroomError> {
+async function thrownError(run: (() => unknown) | Promise<unknown>): Promise<CutwrightError> {
   try {
     await (typeof run === 'function' ? run() : run);
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error;
     }
     throw error;
@@ -542,12 +542,12 @@ describe('review notes timestamp import (P6.08)', () => {
   });
 
   it('rejects an unsupported timestamp format with CR-E7402', () => {
-    expect(() => parseTimestampToSeconds('not-a-time', 30)).toThrow(CutroomError);
+    expect(() => parseTimestampToSeconds('not-a-time', 30)).toThrow(CutwrightError);
     try {
       parseTimestampToSeconds('not-a-time', 30);
     } catch (error) {
-      expect(error).toBeInstanceOf(CutroomError);
-      expect((error as CutroomError).finding.code).toBe(REVIEW_INPUT_CODE);
+      expect(error).toBeInstanceOf(CutwrightError);
+      expect((error as CutwrightError).finding.code).toBe(REVIEW_INPUT_CODE);
     }
   });
 
@@ -645,13 +645,13 @@ describe('review notes regions, CRUD and timeline resolution (P6.08)', () => {
       width: 1,
       height: 1,
     });
-    expect(() => normalizeRegion(0, 0, 10, 10, 0, 100)).toThrow(CutroomError);
-    expect(() => normalizeRegion(2000, 0, 10, 10, 100, 100)).toThrow(CutroomError);
+    expect(() => normalizeRegion(0, 0, 10, 10, 0, 100)).toThrow(CutwrightError);
+    expect(() => normalizeRegion(2000, 0, 10, 10, 100, 100)).toThrow(CutwrightError);
     const invalid: ReviewRegion = { x: 0.9, y: 0, width: 0.2, height: 0.1 };
-    expect(() => denormalizeRegion(invalid, 100, 100)).toThrow(CutroomError);
+    expect(() => denormalizeRegion(invalid, 100, 100)).toThrow(CutwrightError);
   });
 
-  it('resolves line and shot ids from Studio and Cutroom timelines', () => {
+  it('resolves line and shot ids from Studio and Cutwright timelines', () => {
     const studioTimeline = {
       fps: 30,
       segments: [
@@ -697,7 +697,7 @@ describe('review notes regions, CRUD and timeline resolution (P6.08)', () => {
       shotId: 's1',
     });
 
-    const cutroomTimeline = {
+    const cutwrightTimeline = {
       type: 'Timeline',
       name: 'cut-plan',
       rate: { num: 30, den: 1 },
@@ -731,8 +731,8 @@ describe('review notes regions, CRUD and timeline resolution (P6.08)', () => {
         ],
       },
     };
-    expect(resolveLineAndShot(cutroomTimeline, 3)).toEqual({ lineId: 'L01', shotId: null });
-    expect(resolveLineAndShot(cutroomTimeline, 12)).toEqual({ lineId: 'L02', shotId: null });
+    expect(resolveLineAndShot(cutwrightTimeline, 3)).toEqual({ lineId: 'L01', shotId: null });
+    expect(resolveLineAndShot(cutwrightTimeline, 12)).toEqual({ lineId: 'L02', shotId: null });
     expect(resolveLineAndShot(null, 3)).toEqual({ lineId: null, shotId: null });
   });
 
@@ -876,7 +876,7 @@ describe('review notes regions, CRUD and timeline resolution (P6.08)', () => {
         frameHashes: [],
         fileSha256: frameHash('file'),
       }),
-    ).toThrow(CutroomError);
+    ).toThrow(CutwrightError);
     expect(() =>
       createReviewFrameMap({
         draftId: 'd',
@@ -886,7 +886,7 @@ describe('review notes regions, CRUD and timeline resolution (P6.08)', () => {
         frameHashes: ['not-a-hash'],
         fileSha256: frameHash('file'),
       }),
-    ).toThrow(CutroomError);
+    ).toThrow(CutwrightError);
 
     const store = new ReviewNotesStore(editDir);
     const missingVideo = await thrownError(
@@ -968,22 +968,22 @@ describe('review notes regions, CRUD and timeline resolution (P6.08)', () => {
       frameHashes: [frameHash('f')],
       fileSha256: frameHash('file'),
     };
-    expect(() => createReviewFrameMap({ ...valid, draftId: ' ' })).toThrow(CutroomError);
-    expect(() => createReviewFrameMap({ ...valid, variantId: '' })).toThrow(CutroomError);
-    expect(() => createReviewFrameMap({ ...valid, videoPath: ' ' })).toThrow(CutroomError);
-    expect(() => createReviewFrameMap({ ...valid, fileSha256: 'bad' })).toThrow(CutroomError);
+    expect(() => createReviewFrameMap({ ...valid, draftId: ' ' })).toThrow(CutwrightError);
+    expect(() => createReviewFrameMap({ ...valid, variantId: '' })).toThrow(CutwrightError);
+    expect(() => createReviewFrameMap({ ...valid, videoPath: ' ' })).toThrow(CutwrightError);
+    expect(() => createReviewFrameMap({ ...valid, fileSha256: 'bad' })).toThrow(CutwrightError);
     expect(() => createReviewFrameMap({ ...valid, rate: { num: 0, den: 1 } })).toThrow(
-      CutroomError,
+      CutwrightError,
     );
   });
 
   it('validates region numbers and containers at the UI edge', () => {
-    expect(() => normalizeRegion(Number.NaN, 0, 1, 1, 10, 10)).toThrow(CutroomError);
+    expect(() => normalizeRegion(Number.NaN, 0, 1, 1, 10, 10)).toThrow(CutwrightError);
     const region: ReviewRegion = { x: 0, y: 0, width: 1, height: 1 };
-    expect(() => denormalizeRegion(region, 0, 10)).toThrow(CutroomError);
+    expect(() => denormalizeRegion(region, 0, 10)).toThrow(CutwrightError);
     expect(() =>
       denormalizeRegion({ x: Number.POSITIVE_INFINITY, y: 0, width: 1, height: 1 }, 10, 10),
-    ).toThrow(CutroomError);
+    ).toThrow(CutwrightError);
   });
 
   it('skips malformed timeline nodes and walks gaps and fallback tracks', () => {
@@ -1083,7 +1083,7 @@ describe('review notes regions, CRUD and timeline resolution (P6.08)', () => {
   });
 
   it('rejects bad timestamp and lookup inputs', () => {
-    expect(() => parseTimestampToSeconds('1', 0)).toThrow(CutroomError);
+    expect(() => parseTimestampToSeconds('1', 0)).toThrow(CutwrightError);
     const map: ReviewFrameMap = createReviewFrameMap({
       draftId: 'd',
       variantId: 'A',
@@ -1092,9 +1092,9 @@ describe('review notes regions, CRUD and timeline resolution (P6.08)', () => {
       frameHashes: frameHashes(2),
       fileSha256: frameHash('file'),
     });
-    expect(() => lookupFrameBySeconds({ ...map, frames: [] }, 1)).toThrow(CutroomError);
-    expect(() => lookupFrameBySeconds(map, Number.NaN)).toThrow(CutroomError);
-    expect(() => lookupFrameBySeconds(map, 1, -1)).toThrow(CutroomError);
+    expect(() => lookupFrameBySeconds({ ...map, frames: [] }, 1)).toThrow(CutwrightError);
+    expect(() => lookupFrameBySeconds(map, Number.NaN)).toThrow(CutwrightError);
+    expect(() => lookupFrameBySeconds(map, 1, -1)).toThrow(CutwrightError);
   });
 
   it('rejects invalid segment, source and crop metadata', async () => {

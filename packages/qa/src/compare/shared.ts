@@ -2,8 +2,8 @@
  * Shared comparison types, probe schemas, rational time arithmetic and
  * capped command runner for frame and image comparison.
  */
-import { CutroomError, finding } from '@cutroom/core';
-import { run } from '@cutroom/media';
+import { CutwrightError, finding } from '@cutwright/core';
+import { run } from '@cutwright/media';
 import { z } from 'zod';
 
 export const LOCAL_PROTOCOLS = 'file,pipe';
@@ -268,9 +268,9 @@ export function compareFailure(
   hint: string,
   data: Record<string, unknown>,
   cause?: unknown,
-): CutroomError {
+): CutwrightError {
   const built = finding(code, { message, hint, data });
-  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+  return cause === undefined ? new CutwrightError(built) : new CutwrightError(built, { cause });
 }
 
 /**
@@ -426,7 +426,7 @@ export function subtractFractions(left: ExactFraction, right: ExactFraction): Ex
  * @param args - Arguments without the executable.
  * @param options - Memory cap, signal and input path for messages.
  * @returns Captured stdout and stderr.
- * @throws {CutroomError} CR-E3002 on process failure; CR-E9101 stays
+ * @throws {CutwrightError} CR-E3002 on process failure; CR-E9101 stays
  *   untouched because a memory-cap kill keeps its own finding.
  */
 export async function runCompareCommand(
@@ -441,7 +441,7 @@ export async function runCompareCommand(
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
   } catch (error) {
-    if (error instanceof CutroomError && error.finding.code === 'CR-E9101') {
+    if (error instanceof CutwrightError && error.finding.code === 'CR-E9101') {
       throw error;
     }
     const detail = error instanceof Error ? error.message : String(error);
@@ -457,7 +457,7 @@ export async function runCompareCommand(
 
 /**
  * The default command runner: the capped media runner from
- * `@cutroom/media`, keeping stdout and the bounded stderr tail.
+ * `@cutwright/media`, keeping stdout and the bounded stderr tail.
  *
  * @param command - Executable name.
  * @param args - Arguments without the executable.
@@ -587,6 +587,6 @@ export function parseStreamEnd(
  * @param filePath - Local video file.
  * @param options - Runner, memory cap and signal.
  * @returns The format and stream end time.
- * @throws {CutroomError} CR-E3001 when the file is missing; CR-E3002
+ * @throws {CutwrightError} CR-E3001 when the file is missing; CR-E3002
  *   when ffprobe fails or the document is not a usable video stream.
  */

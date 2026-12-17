@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { stat, writeFile, rename } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 
-import { run as runCappedCommand } from '@cutroom/media';
+import { run as runCappedCommand } from '@cutwright/media';
 
 /**
  * Bench cache keying and slice validation (task P8.02): cache

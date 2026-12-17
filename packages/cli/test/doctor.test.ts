@@ -2,9 +2,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { EnvelopeSchema, benchHostKey } from '@cutroom/core';
-import type { DoctorProbes } from '@cutroom/media';
-import { probeOpenRouterKeyPresent } from '@cutroom/media';
+import { EnvelopeSchema, benchHostKey } from '@cutwright/core';
+import type { DoctorProbes } from '@cutwright/media';
+import { probeOpenRouterKeyPresent } from '@cutwright/media';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { formatDoctorText, runDoctorCommand } from '../src/commands/doctor.js';
@@ -13,7 +13,7 @@ import { EXIT_CODES, runCli } from '../src/index.js';
 import { captureCli, parseEnvelopeJson, resultRecord } from './support.js';
 
 /**
- * Tests for task P2.11 (`cutroom doctor` in `@cutroom/cli`), merged at the
+ * Tests for task P2.11 (`cutwright doctor` in `@cutwright/cli`), merged at the
  * P2 gate with the P1.12 CLI envelope tests.
  *
  * The CLI layer renders the media doctor report, maps error findings to
@@ -120,7 +120,7 @@ describe('runDoctorCommand without --fix', () => {
   it('never prints an OpenRouter key value from env or .env', async () => {
     const secretValue = ['sk', 'cli', 'doctor', 'secret', 'value'].join('-');
     let tempDirectory = '';
-    tempDirectory = mkdtempSync(join(tmpdir(), 'cutroom-cli-doctor-'));
+    tempDirectory = mkdtempSync(join(tmpdir(), 'cutwright-cli-doctor-'));
     try {
       writeFileSync(join(tempDirectory, '.env'), `OPENROUTER_API_KEY=${secretValue}\n`);
       const result = await runDoctorCommand({
@@ -235,7 +235,7 @@ describe('formatDoctorText', () => {
   let tempDirectory = '';
 
   beforeEach(() => {
-    tempDirectory = mkdtempSync(join(tmpdir(), 'cutroom-cli-doctor-text-'));
+    tempDirectory = mkdtempSync(join(tmpdir(), 'cutwright-cli-doctor-text-'));
   });
 
   afterEach(() => {
@@ -255,7 +255,7 @@ describe('formatDoctorText', () => {
   });
 });
 
-describe('cutroom doctor (CLI envelope over the media checks)', () => {
+describe('cutwright doctor (CLI envelope over the media checks)', () => {
   it('envelopes a healthy machine with no findings', async () => {
     const captured = captureCli({ repoRoot: '/fake/repo', doctorProbes: healthyProbes() });
     const exitCode = await runCli(['doctor', '--json'], captured.io);
@@ -439,7 +439,7 @@ describe('doctor engine lines (task P8.01)', () => {
   });
 
   it('reads bench/<host>.json from the checkout when no bench is passed in', async () => {
-    const repoRoot = mkdtempSync(join(tmpdir(), 'cutroom-doctor-bench-'));
+    const repoRoot = mkdtempSync(join(tmpdir(), 'cutwright-doctor-bench-'));
     try {
       mkdirSync(join(repoRoot, 'bench'));
       const host = benchHostKey();
@@ -473,7 +473,7 @@ describe('doctor engine lines (task P8.01)', () => {
   });
 
   it('ignores a bench/<host>.json from another host on disk', async () => {
-    const repoRoot = mkdtempSync(join(tmpdir(), 'cutroom-doctor-bench-other-'));
+    const repoRoot = mkdtempSync(join(tmpdir(), 'cutwright-doctor-bench-other-'));
     try {
       mkdirSync(join(repoRoot, 'bench'));
       writeFileSync(

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import type { NodeKind, PortType } from '../src/index.js';
-import { CutroomError, NodeKindRegistry } from '../src/index.js';
+import { CutwrightError, NodeKindRegistry } from '../src/index.js';
 
 /**
  * Builds one fake node kind for registry tests; execution never happens.
@@ -30,21 +30,21 @@ function fakeNodeKind(
 }
 
 /**
- * Runs a call expected to fail and returns the thrown {@link CutroomError}.
+ * Runs a call expected to fail and returns the thrown {@link CutwrightError}.
  *
  * @param run - The call expected to throw.
  * @returns The caught error, typed for assertions on its finding.
  */
-function catchCutroomError(run: () => unknown): CutroomError {
+function catchCutwrightError(run: () => unknown): CutwrightError {
   let caughtError: unknown = null;
   try {
     run();
   } catch (error) {
     caughtError = error;
   }
-  expect(caughtError).toBeInstanceOf(CutroomError);
-  if (!(caughtError instanceof CutroomError)) {
-    throw new Error('expected a CutroomError');
+  expect(caughtError).toBeInstanceOf(CutwrightError);
+  if (!(caughtError instanceof CutwrightError)) {
+    throw new Error('expected a CutwrightError');
   }
   return caughtError;
 }
@@ -69,7 +69,7 @@ describe('NodeKindRegistry (P1.09)', () => {
 
   it('rejects registering the same kind twice as CR-E4203', () => {
     const registry = new NodeKindRegistry([fakeNodeKind('ingest')]);
-    const error = catchCutroomError(() => registry.register(fakeNodeKind('ingest')));
+    const error = catchCutwrightError(() => registry.register(fakeNodeKind('ingest')));
     expect(error.finding.code).toBe('CR-E4203');
     expect(error.finding.message).toContain('"ingest"');
     expect(error.finding.data).toMatchObject({ kind: 'ingest' });
@@ -77,9 +77,9 @@ describe('NodeKindRegistry (P1.09)', () => {
 
   it('rejects a kind with an empty name or version as CR-E4203', () => {
     const registry = new NodeKindRegistry();
-    const emptyName = catchCutroomError(() => registry.register(fakeNodeKind('')));
+    const emptyName = catchCutwrightError(() => registry.register(fakeNodeKind('')));
     expect(emptyName.finding.code).toBe('CR-E4203');
-    const emptyVersion = catchCutroomError(() =>
+    const emptyVersion = catchCutwrightError(() =>
       registry.register(fakeNodeKind('ingest', { version: '' })),
     );
     expect(emptyVersion.finding.code).toBe('CR-E4203');
@@ -88,7 +88,7 @@ describe('NodeKindRegistry (P1.09)', () => {
 
   it('require() reports an unknown kind as CR-E4401 with a suggestion', () => {
     const registry = new NodeKindRegistry([fakeNodeKind('transcribe')]);
-    const error = catchCutroomError(() => registry.require('transcrib'));
+    const error = catchCutwrightError(() => registry.require('transcrib'));
     expect(error.finding.code).toBe('CR-E4401');
     expect(error.finding.message).toContain('transcrib');
     expect(error.finding.data).toMatchObject({

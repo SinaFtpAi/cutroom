@@ -1,8 +1,8 @@
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { CutroomError, finding, frameToSeconds, toFrame } from '@cutroom/core';
-import type { Asset, NodeContext, NodeKind, Rate } from '@cutroom/core';
-import { JOIN_FADE_SECONDS, probeMedia, run } from '@cutroom/media';
+import { CutwrightError, finding, frameToSeconds, toFrame } from '@cutwright/core';
+import type { Asset, NodeContext, NodeKind, Rate } from '@cutwright/core';
+import { JOIN_FADE_SECONDS, probeMedia, run } from '@cutwright/media';
 import { readMeasuredTimeline, timelineVideoSpans } from './audio-chain.js';
 import { displayedSize, hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
 
@@ -400,7 +400,7 @@ export function createCutReelNode(): NodeKind<CutReelParams, { video: 'video' }>
             await rename(segmentsTempPath, segmentsPath);
           } catch (error) {
             await rm(segmentsTempPath, { force: true }).catch(() => undefined);
-            throw new CutroomError(
+            throw new CutwrightError(
               finding('CR-E4303', {
                 message: `Could not write the generated segments file: ${segmentsPath}.`,
                 hint: 'Check that the segments directory exists, is writable and has enough free space.',
@@ -414,10 +414,10 @@ export function createCutReelNode(): NodeKind<CutReelParams, { video: 'video' }>
       } catch (error) {
         await rm(tempPath, { force: true }).catch(() => undefined);
         await rm(outputPath, { force: true }).catch(() => undefined);
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           throw error;
         }
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not write the cut-reel output file: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',
@@ -432,7 +432,7 @@ export function createCutReelNode(): NodeKind<CutReelParams, { video: 'video' }>
       try {
         hash = await hashFileSha256(outputPath);
       } catch (error) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not read the finished cut-reel output: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',

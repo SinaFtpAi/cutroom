@@ -1,14 +1,14 @@
-import type { AgentAdapterName, AgentRole } from '@cutroom/core';
+import type { AgentAdapterName, AgentRole } from '@cutwright/core';
 
 /**
  * The agent runner contract (`plan/architecture.md` section 14, frozen
  * from P12.01): `AgentAdapter`, its job (request), its result (response)
  * and the usage windows it reports.
  *
- * The interfaces are defined in `@cutroom/core` (`src/extensions/agent.ts`)
+ * The interfaces are defined in `@cutwright/core` (`src/extensions/agent.ts`)
  * because `agent` is also an extension point (section 19) and
- * `@cutroom/extension-api` may import only `schema` and `core`; this
- * module is their home in `@cutroom/agents`, so the runner, the adapters
+ * `@cutwright/extension-api` may import only `schema` and `core`; this
+ * module is their home in `@cutwright/agents`, so the runner, the adapters
  * and the server import them from here. The ladder and budget types below
  * are this package's own; P12.04 implements them in `ladder.ts`,
  * `usage.ts` and `budget.ts`.
@@ -18,7 +18,7 @@ export {
   AGENT_OUTPUT_REJECTED_CODE,
   AGENT_ROLES,
   USAGE_WINDOW_KINDS,
-} from '@cutroom/core';
+} from '@cutwright/core';
 export type {
   AgentAdapter,
   AgentAdapterName,
@@ -30,7 +30,7 @@ export type {
   IssueEventInput,
   UsageWindow,
   UsageWindowKind,
-} from '@cutroom/core';
+} from '@cutwright/core';
 
 /**
  * One step of a provider ladder (`factory.yaml` `agents.ladders.<role>`,

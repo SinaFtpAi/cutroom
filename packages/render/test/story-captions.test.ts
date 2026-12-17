@@ -16,9 +16,9 @@ import { fileURLToPath } from 'node:url';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-// `@cutroom/render` declares no workspace dependencies yet, and this task
+// `@cutwright/render` declares no workspace dependencies yet, and this task
 // may not add one, so the corpus YAML parser and the DOM helpers are
-// reached through `@cutroom/text` by relative path. The package direction
+// reached through `@cutwright/text` by relative path. The package direction
 // rule allows render to depend on text (architecture section 2).
 import { captionLineToHtml, captionLinesToHtml } from '../../text/src/index.js';
 import { parse as parseYaml } from '../../text/node_modules/yaml/dist/index.js';
@@ -26,7 +26,7 @@ import { parse as parseYaml } from '../../text/node_modules/yaml/dist/index.js';
 /**
  * HyperFrames lint contract and golden still tests for the story caption
  * block (task P3.06). The block at `blocks/captions/story/` must pass
- * `hyperframes lint` (pinned 0.10.27 from `@cutroom/render`) with no
+ * `hyperframes lint` (pinned 0.10.27 from `@cutwright/render`) with no
  * errors, and every valid Persian corpus line must render to the golden
  * still in `tests/golden/story-captions/` at PSNR at least 45 dB
  * (`plan/testing.md` section 3, browser path).
@@ -39,7 +39,7 @@ import { parse as parseYaml } from '../../text/node_modules/yaml/dist/index.js';
  * path itself: `captionLinesToHtml` markup handed to the block script
  * through native HyperFrames variables (task P5.14), proving the
  * wrapper stack the generator mounts renders stacked and centred.
- * Regenerate the goldens with `CUTROOM_UPDATE_GOLDEN=1` (or
+ * Regenerate the goldens with `CUTWRIGHT_UPDATE_GOLDEN=1` (or
  * `--update-golden`) on the
  * test command, and say why in the ledger.
  */
@@ -62,7 +62,7 @@ const GOLDEN_DIR = join(REPO_ROOT, 'tests', 'golden', 'story-captions');
  */
 const MULTILINE_GOLDEN_ID = 'multiline-lines-html';
 /**
- * The pinned HyperFrames CLI entry point inside `@cutroom/render`.
+ * The pinned HyperFrames CLI entry point inside `@cutwright/render`.
  */
 const HYPERFRAMES_BIN = join(
   REPO_ROOT,
@@ -297,7 +297,7 @@ function captureGoldenStills(cases: readonly GoldenCase[]): Map<string, string> 
     );
   }
 
-  scratchRoot = mkdtempSync(join(tmpdir(), 'cutroom-story-captions-'));
+  scratchRoot = mkdtempSync(join(tmpdir(), 'cutwright-story-captions-'));
   const projectDir = join(scratchRoot, 'project');
   const projectBlockDir = join(projectDir, 'blocks', 'captions', 'story');
   mkdirSync(projectBlockDir, { recursive: true });
@@ -486,10 +486,10 @@ function expectStillMatchesGolden(caseId: string, rendered: string, update: bool
 /**
  * Whether this run should regenerate goldens instead of comparing them.
  *
- * @returns True when CUTROOM_UPDATE_GOLDEN=1 or --update-golden was passed.
+ * @returns True when CUTWRIGHT_UPDATE_GOLDEN=1 or --update-golden was passed.
  */
 function updateGoldensRequested(): boolean {
-  return process.env.CUTROOM_UPDATE_GOLDEN === '1' || process.argv.includes('--update-golden');
+  return process.env.CUTWRIGHT_UPDATE_GOLDEN === '1' || process.argv.includes('--update-golden');
 }
 
 describe('story caption block', () => {

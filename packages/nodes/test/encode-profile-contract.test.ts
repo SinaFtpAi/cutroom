@@ -2,11 +2,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { compile, resolvePreset } from '@cutroom/core';
+import { compile, resolvePreset } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 import type { ZodType } from 'zod';
 
-// `@cutroom/nodes` carries no direct `@cutroom/schema` dependency, so
+// `@cutwright/nodes` carries no direct `@cutwright/schema` dependency, so
 // this cross-package parse pin reaches the schema package by relative
 // source path, test-only (the encode-final.test.ts precedent).
 import { EditSchema, PresetSchema, loadYamlWithSchema } from '../../schema/src/index.js';

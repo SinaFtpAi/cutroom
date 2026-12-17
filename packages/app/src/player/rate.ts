@@ -4,7 +4,7 @@ import type { EditRate, FrameSelection } from './types.js';
  * Frame and seconds conversions at the edit rate (task P10.04).
  *
  * This mirrors the exact arithmetic of `secondsToFrame` and
- * `frameToSeconds` in `@cutroom/core` (`packages/core/src/time.ts`),
+ * `frameToSeconds` in `@cutwright/core` (`packages/core/src/time.ts`),
  * which the app may not import: the rate is a rational number, a
  * float guard of 1e-9 seconds repairs exact frame times that land a
  * hair below the frame, and invalid input is refused (undefined)

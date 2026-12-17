@@ -5,8 +5,8 @@ import {
   detectMemoryCapKind,
   hyperframesTelemetryEnv,
   isOutOfMemoryOutcome,
-} from '@cutroom/media';
-import type { MemoryCapProbes } from '@cutroom/media';
+} from '@cutwright/media';
+import type { MemoryCapProbes } from '@cutwright/media';
 
 import type { CommandContext } from '../render.js';
 
@@ -74,7 +74,7 @@ export interface HyperframesRunnerOptions {
  * Merges the host environment with the command environment for a
  * HyperFrames child, dropping unset names so no `undefined` reaches
  * the spawn environment. The child inherits PATH and the user's
- * locale; Cutroom secrets are never added here.
+ * locale; Cutwright secrets are never added here.
  *
  * @param context - Run context carrying the command environment.
  * @returns The child environment.

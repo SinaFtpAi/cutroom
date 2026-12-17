@@ -3,8 +3,14 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 
-import type { Asset, Finding, Logger, Locks, NodeContext, NodeKind } from '@cutroom/core';
-import { CutroomError, NodeKindRegistry, buildPlan, cacheKey, executePlan } from '@cutroom/core';
+import type { Asset, Finding, Logger, Locks, NodeContext, NodeKind } from '@cutwright/core';
+import {
+  CutwrightError,
+  NodeKindRegistry,
+  buildPlan,
+  cacheKey,
+  executePlan,
+} from '@cutwright/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -54,7 +60,7 @@ afterEach(() => {
  * @returns The folder path.
  */
 function scratchDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'cutroom-review-pack-'));
+  const dir = mkdtempSync(join(tmpdir(), 'cutwright-review-pack-'));
   scratchDirs.push(dir);
   return dir;
 }
@@ -66,7 +72,7 @@ function scratchDir(): string {
  * @returns The folder path.
  */
 function cwdScratchDir(): string {
-  const dir = mkdtempSync(join(process.cwd(), 'cutroom-review-pack-cwd-'));
+  const dir = mkdtempSync(join(process.cwd(), 'cutwright-review-pack-cwd-'));
   scratchDirs.push(dir);
   return dir;
 }
@@ -142,16 +148,16 @@ function makeContext(
 }
 
 /**
- * Runs a closure expected to throw a CutroomError and returns it.
+ * Runs a closure expected to throw a CutwrightError and returns it.
  *
  * @param run - Call expected to throw, or the rejected promise.
  * @returns The thrown error.
  */
-async function thrownError(run: (() => unknown) | Promise<unknown>): Promise<CutroomError> {
+async function thrownError(run: (() => unknown) | Promise<unknown>): Promise<CutwrightError> {
   try {
     await (typeof run === 'function' ? run() : run);
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error;
     }
     throw error;

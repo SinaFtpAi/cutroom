@@ -1,4 +1,4 @@
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 import type { CommandRunner } from './runner.js';
@@ -117,7 +117,7 @@ function registerTool(server: McpServer, tool: McpToolSpec, options: McpServerOp
           isError: !result.ok,
         };
       } catch (error) {
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           return refusalResult(tool.name, [error.finding]);
         }
         throw error;
@@ -138,7 +138,7 @@ function registerTool(server: McpServer, tool: McpToolSpec, options: McpServerOp
  * @returns The server, ready to connect.
  */
 export function createMcpServer(options: McpServerOptions): McpServer {
-  const server = new McpServer({ name: 'cutroom', version: '0.1.0' });
+  const server = new McpServer({ name: 'cutwright', version: '0.1.0' });
   for (const tool of [...MCP_TOOLS, ...ACTION_MCP_TOOLS]) {
     registerTool(server, tool, options);
   }
@@ -149,7 +149,7 @@ export function createMcpServer(options: McpServerOptions): McpServer {
 /**
  * Starts the server on stdio, the transport the agent sandbox uses
  * (`plan/architecture.md` section 14). It resolves when the client closes
- * the connection, so `cutroom mcp` stays alive for exactly one session.
+ * the connection, so `cutwright mcp` stays alive for exactly one session.
  *
  * @param options - Server options (scope, cwd, runner).
  * @returns A promise that settles when the transport closes.

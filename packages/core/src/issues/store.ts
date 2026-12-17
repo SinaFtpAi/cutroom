@@ -1,11 +1,11 @@
 import { mkdir, open, readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
-import { IssueEventSchema } from '@cutroom/schema';
-import type { IssueEvent } from '@cutroom/schema';
+import { IssueEventSchema } from '@cutwright/schema';
+import type { IssueEvent } from '@cutwright/schema';
 
 import { writeAllToFileHandle } from '../cache.js';
-import { CutroomError, finding, stripUndefinedValues } from '../findings.js';
+import { CutwrightError, finding, stripUndefinedValues } from '../findings.js';
 import { FileLocks } from '../locks.js';
 import type { LockHandle } from '../locks.js';
 import { ISSUES_ARGUMENT_CODE } from './events.js';
@@ -69,9 +69,9 @@ function issuesCorruptError(
   message: string,
   data: Record<string, unknown>,
   cause?: unknown,
-): CutroomError {
+): CutwrightError {
   const options = cause === undefined ? undefined : { cause };
-  return new CutroomError(finding(ISSUES_CORRUPT_CODE, { message, data }), options);
+  return new CutwrightError(finding(ISSUES_CORRUPT_CODE, { message, data }), options);
 }
 
 /**
@@ -81,15 +81,15 @@ function issuesCorruptError(
  * @param cause - The underlying failure.
  * @returns The error to throw.
  */
-function issuesIoError(message: string, cause: unknown): CutroomError {
-  if (cause instanceof CutroomError) {
+function issuesIoError(message: string, cause: unknown): CutwrightError {
+  if (cause instanceof CutwrightError) {
     return cause;
   }
-  return new CutroomError(finding(ISSUES_IO_CODE, { message }), { cause });
+  return new CutwrightError(finding(ISSUES_IO_CODE, { message }), { cause });
 }
 
 /**
- * Append-only issue event store at `<workspace>/.cutroom/issues.jsonl`
+ * Append-only issue event store at `<workspace>/.cutwright/issues.jsonl`
  * (task P7.09 step 3): one JSON event per line, appended under a
  * flock on the persistent `issues.lock` inode through the shared
  * {@link FileLocks} protocol, so concurrent appends from several
@@ -105,7 +105,7 @@ function issuesIoError(message: string, cause: unknown): CutroomError {
  * record is damaged and the user should know.
  */
 export class IssueStore {
-  /** Directory that owns `.cutroom`, usually the workspace folder. */
+  /** Directory that owns `.cutwright`, usually the workspace folder. */
   readonly workspaceDirectory: string;
 
   /** Absolute path of the append-only events file. */
@@ -119,12 +119,12 @@ export class IssueStore {
    * created on disk until the first append.
    *
    * @param workspaceDirectory - Workspace folder; the store lives at
-   *   `<workspaceDirectory>/.cutroom/issues.jsonl`.
+   *   `<workspaceDirectory>/.cutwright/issues.jsonl`.
    */
   constructor(workspaceDirectory: string) {
     this.workspaceDirectory = resolve(workspaceDirectory);
-    this.filePath = join(this.workspaceDirectory, '.cutroom', 'issues.jsonl');
-    this.lockPath = join(this.workspaceDirectory, '.cutroom', 'issues.lock');
+    this.filePath = join(this.workspaceDirectory, '.cutwright', 'issues.jsonl');
+    this.lockPath = join(this.workspaceDirectory, '.cutwright', 'issues.lock');
   }
 
   /**
@@ -135,7 +135,7 @@ export class IssueStore {
    *
    * @param event - Event to append.
    * @param options - Optional abort signal for the lock wait.
-   * @throws {CutroomError} CR-E4703 when the event fails the section
+   * @throws {CutwrightError} CR-E4703 when the event fails the section
    *   16 schema; CR-E4702 when the lock wait is aborted or the append
    *   fails.
    */
@@ -150,7 +150,7 @@ export class IssueStore {
    *
    * @param events - Events to append, in order.
    * @param options - Optional abort signal for the lock wait.
-   * @throws {CutroomError} CR-E4702 when the lock wait is aborted or
+   * @throws {CutwrightError} CR-E4702 when the lock wait is aborted or
    *   the append fails (an invalid event is refused by the schema
    *   validation in {@link IssueStore.append} callers; appendAll
    *   validates every event here too and raises CR-E4703).
@@ -193,7 +193,7 @@ export class IssueStore {
    *
    * @param options - Optional abort signal checked before the read.
    * @returns Every stored event, in file order.
-   * @throws {CutroomError} CR-E4701 naming the line when a line is
+   * @throws {CutwrightError} CR-E4701 naming the line when a line is
    *   not valid JSON or fails the section 16 schema; CR-E4702 when
    *   the operation is aborted or the file cannot be read.
    */
@@ -249,14 +249,14 @@ export class IssueStore {
    *
    * @param event - Candidate event.
    * @returns The validated event with absent optionals stripped.
-   * @throws {CutroomError} CR-E4703 when the event fails the schema.
+   * @throws {CutwrightError} CR-E4703 when the event fails the schema.
    */
   private validateEvent(event: IssueEvent): IssueEvent {
     const parsed = IssueEventSchema.safeParse(event);
     if (!parsed.success) {
       const firstIssue = parsed.error.issues[0];
       const issuePath = firstIssue?.path.join('.') ?? 'event';
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(ISSUES_ARGUMENT_CODE, {
           message: `The issue event is invalid at ${issuePath}: ${firstIssue?.message ?? 'unknown problem'}.`,
           data: { path: issuePath },

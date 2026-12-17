@@ -215,8 +215,8 @@ export type CameraPreset = z.infer<typeof CameraPresetSchema>;
  * Keep in step with `SkinRegionSchema` in
  * `packages/nodes/src/grade.ts`, which spells the same geometry, bounds
  * and inside-frame refine for the node param. The two copies stay
- * separate because `@cutroom/nodes` does not depend on
- * `@cutroom/schema` (review P4.05 finding 8); change the bounds or the
+ * separate because `@cutwright/nodes` does not depend on
+ * `@cutwright/schema` (review P4.05 finding 8); change the bounds or the
  * refine in both places or neither.
  */
 export const GradeSkinRegionPresetSchema = z
@@ -367,8 +367,8 @@ export type GradePreset = z.infer<typeof GradePresetSchema>;
  * Keep in step with `FinishRegionSchema` in
  * `packages/nodes/src/finish.ts`, which spells the same geometry,
  * bounds and inside-frame refine for the node param. The two copies
- * stay separate because `@cutroom/nodes` does not depend on
- * `@cutroom/schema` (review P4.05 finding 8); change the bounds or
+ * stay separate because `@cutwright/nodes` does not depend on
+ * `@cutwright/schema` (review P4.05 finding 8); change the bounds or
  * the refine in both places or neither.
  */
 export const FinishBlurRegionPresetSchema = z

@@ -4,8 +4,8 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { stringifyYamlValue } from '@cutroom/schema';
-import { FileVersionStore, VersionService } from '@cutroom/server';
+import { stringifyYamlValue } from '@cutwright/schema';
+import { FileVersionStore, VersionService } from '@cutwright/server';
 
 import { runCli } from '../src/index.js';
 
@@ -30,7 +30,7 @@ afterEach(() => {
  * @returns Absolute path.
  */
 function tempDir(): string {
-  const directory = mkdtempSync(join(tmpdir(), 'cutroom-cli-export-'));
+  const directory = mkdtempSync(join(tmpdir(), 'cutwright-cli-export-'));
   tempDirs.push(directory);
   return directory;
 }
@@ -85,12 +85,12 @@ async function seedStore(dataFile: string): Promise<void> {
   });
 }
 
-describe('cutroom pull, push and export (P9.13)', () => {
+describe('cutwright pull, push and export (P9.13)', () => {
   it('pulls an edit from the store, pushes a changed spec and refuses a stale push', async () => {
     const root = tempDir();
     const dataFile = join(root, 'datastore.json');
     await seedStore(dataFile);
-    const env = { CUTROOM_DATA_FILE: dataFile };
+    const env = { CUTWRIGHT_DATA_FILE: dataFile };
 
     const pullDir = join(root, 'workspace');
     const pullCapture = captureCli({ cwd: root, env });
@@ -112,7 +112,7 @@ describe('cutroom pull, push and export (P9.13)', () => {
     };
     writeFileSync(join(editFolder, 'edit.yaml'), stringifyYamlValue(editedSpec), 'utf8');
 
-    const pushCapture = captureCli({ cwd: root, env: { ...env, CUTROOM_USER_NAME: 'editor' } });
+    const pushCapture = captureCli({ cwd: root, env: { ...env, CUTWRIGHT_USER_NAME: 'editor' } });
     const pushExit = await runCli(['push', pullDir, '--json'], pushCapture.io);
     expect(pushExit, pushCapture.stdoutText()).toBe(0);
     const pushEnvelope = parseEnvelopeJson(pushCapture.stdoutText());
@@ -163,7 +163,7 @@ describe('cutroom pull, push and export (P9.13)', () => {
     const dataFile = join(root, 'datastore.json');
     await seedStore(dataFile);
     const outDir = join(root, 'exported');
-    const capture = captureCli({ cwd: root, env: { CUTROOM_DATA_FILE: dataFile } });
+    const capture = captureCli({ cwd: root, env: { CUTWRIGHT_DATA_FILE: dataFile } });
     const exit = await runCli(['export', '--dir', outDir, '--json'], capture.io);
     expect(exit, capture.stdoutText()).toBe(0);
     const result = resultRecord(parseEnvelopeJson(capture.stdoutText()));
@@ -185,14 +185,14 @@ describe('cutroom pull, push and export (P9.13)', () => {
       [`version: 1`, 'export:', `  dir: ${configuredDir}`, '  git_mirror: null', ''].join('\n'),
       'utf8',
     );
-    const capture = captureCli({ cwd: root, env: { CUTROOM_DATA_FILE: dataFile } });
+    const capture = captureCli({ cwd: root, env: { CUTWRIGHT_DATA_FILE: dataFile } });
     const exit = await runCli(['export', '--config', configPath, '--json'], capture.io);
     expect(exit, capture.stdoutText()).toBe(0);
     const result = resultRecord(parseEnvelopeJson(capture.stdoutText()));
     expect(result.dir).toBe(configuredDir);
     expect(existsSync(join(configuredDir, 'presets/demo2/story.yaml'))).toBe(true);
 
-    const missingCapture = captureCli({ cwd: root, env: { CUTROOM_DATA_FILE: dataFile } });
+    const missingCapture = captureCli({ cwd: root, env: { CUTWRIGHT_DATA_FILE: dataFile } });
     const missingExit = await runCli(
       ['export', '--config', join(root, 'missing.yaml'), '--json'],
       missingCapture.io,
@@ -205,7 +205,7 @@ describe('cutroom pull, push and export (P9.13)', () => {
     const root = tempDir();
     const dataFile = join(root, 'datastore.json');
     await seedStore(dataFile);
-    const capture = captureCli({ cwd: root, env: { CUTROOM_DATA_FILE: dataFile } });
+    const capture = captureCli({ cwd: root, env: { CUTWRIGHT_DATA_FILE: dataFile } });
     const exit = await runCli(
       ['pull', '0193b0c4-7a2e-7c3d-8f00-000000000099', root, '--json'],
       capture.io,

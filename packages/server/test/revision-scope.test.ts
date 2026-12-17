@@ -1,6 +1,6 @@
-import { CutroomError, frameRange, secondsToFrame } from '@cutroom/core';
-import type { FrameRange } from '@cutroom/core';
-import type { Note } from '@cutroom/schema';
+import { CutwrightError, frameRange, secondsToFrame } from '@cutwright/core';
+import type { FrameRange } from '@cutwright/core';
+import type { Note } from '@cutwright/schema';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -159,8 +159,8 @@ describe('changedOutputRanges', () => {
     } catch (error: unknown) {
       thrown = error;
     }
-    expect(thrown).toBeInstanceOf(CutroomError);
-    if (thrown instanceof CutroomError) {
+    expect(thrown).toBeInstanceOf(CutwrightError);
+    if (thrown instanceof CutwrightError) {
       expect(thrown.finding.code).toBe('CR-E1104');
     }
   });
@@ -363,8 +363,8 @@ describe('assessRevisionScope (P12.06)', () => {
       } catch (error: unknown) {
         thrown = error;
       }
-      expect(thrown).toBeInstanceOf(CutroomError);
-      if (thrown instanceof CutroomError) {
+      expect(thrown).toBeInstanceOf(CutwrightError);
+      if (thrown instanceof CutwrightError) {
         expect(thrown.finding.code).toBe('CR-E1104');
       }
     }

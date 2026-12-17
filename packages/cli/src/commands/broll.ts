@@ -2,9 +2,9 @@ import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 
-import { finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import { runToolBridge } from '@cutroom/nodes';
+import { finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import { runToolBridge } from '@cutwright/nodes';
 import { z } from 'zod';
 
 import type { CommandContext, CommandOutcome, ToolBridgeRunner } from '../render.js';
@@ -19,10 +19,10 @@ import {
 } from '../render.js';
 
 /**
- * `cutroom broll index <folders>` and `cutroom broll search "<query>"`
+ * `cutwright broll index <folders>` and `cutwright broll search "<query>"`
  * (task P7.12, feature F-69), backed by the Python `broll` bridge tool.
  * Index scans the given folders read-only and saves the rights-cleared
- * library to `<workspace>/.cutroom/broll-index.json`; search is
+ * library to `<workspace>/.cutwright/broll-index.json`; search is
  * read-only, returns only rights-cleared candidates with their licence,
  * and lists media excluded for missing rights, so an item without rights
  * can never be added to an edit (feature F-59). Tool outputs cross as
@@ -37,11 +37,11 @@ const FILE_IO_CODE = 'CR-E8004';
 /** Bridge tool directory name of the broll tool. */
 const BROLL_TOOL = 'broll';
 /** Workspace folder holding machine files, relative to the workspace. */
-const CUTROOM_RELATIVE_DIR = '.cutroom';
-/** Saved library file name inside the workspace `.cutroom` folder. */
+const CUTWRIGHT_RELATIVE_DIR = '.cutwright';
+/** Saved library file name inside the workspace `.cutwright` folder. */
 const INDEX_FILE_NAME = 'broll-index.json';
 /** Saved library path as written in results and messages. */
-const INDEX_DISPLAY_PATH = `${CUTROOM_RELATIVE_DIR}/${INDEX_FILE_NAME}`;
+const INDEX_DISPLAY_PATH = `${CUTWRIGHT_RELATIVE_DIR}/${INDEX_FILE_NAME}`;
 
 /** One rights-cleared asset as the index document holds it. */
 const IndexedAssetSchema = z.strictObject({
@@ -135,7 +135,7 @@ function resolveFolder(
       findings: [
         finding(PATH_NOT_FOUND_CODE, {
           message: `B-roll folder was not found: ${folderDir}.`,
-          hint: 'Pass a folder that exists, such as cutroom broll index library.',
+          hint: 'Pass a folder that exists, such as cutwright broll index library.',
           location: { file: folderDir },
           data: { path: folderDir, reason: 'folder-missing' },
         }),
@@ -146,22 +146,22 @@ function resolveFolder(
 }
 
 /**
- * Saves one validated index document into the workspace `.cutroom`
+ * Saves one validated index document into the workspace `.cutwright`
  * folder by temp sibling and rename, so an interrupted write never
  * leaves a half-written index under its final name.
  *
  * @param sourcePath - Staged `index.json` from the tool output folder.
- * @param workspaceDir - Workspace root the `.cutroom` folder sits under.
+ * @param workspaceDir - Workspace root the `.cutwright` folder sits under.
  * @returns The absolute saved index path, or the finding that stops the command.
  */
 async function saveIndex(
   sourcePath: string,
   workspaceDir: string,
 ): Promise<{ indexPath: string } | { findings: Finding[] }> {
-  const cutroomDir = join(workspaceDir, CUTROOM_RELATIVE_DIR);
-  const indexPath = join(cutroomDir, INDEX_FILE_NAME);
+  const cutwrightDir = join(workspaceDir, CUTWRIGHT_RELATIVE_DIR);
+  const indexPath = join(cutwrightDir, INDEX_FILE_NAME);
   try {
-    await mkdir(cutroomDir, { recursive: true });
+    await mkdir(cutwrightDir, { recursive: true });
     await copyFileAtomically(sourcePath, indexPath);
   } catch {
     return {
@@ -179,7 +179,7 @@ async function saveIndex(
 }
 
 /**
- * Runs `cutroom broll index <folders>`: scans the given folders
+ * Runs `cutwright broll index <folders>`: scans the given folders
  * read-only, keeps only media with a rights sidecar, and saves the
  * library with every excluded file and reason in the workspace.
  *
@@ -199,7 +199,7 @@ export async function brollIndexCommand(
         usageFinding(
           command,
           'B-roll index needs at least one folder.',
-          'Pass one or more folders, such as cutroom broll index library assets.',
+          'Pass one or more folders, such as cutwright broll index library assets.',
           { folders: [] },
         ),
       ],
@@ -225,7 +225,7 @@ export async function brollIndexCommand(
     'index',
     { roots },
     {},
-    'cutroom-broll-',
+    'cutwright-broll-',
   );
   if ('findings' in run) {
     return { command, findings: run.findings };
@@ -289,7 +289,7 @@ export async function brollIndexCommand(
 }
 
 /**
- * Runs `cutroom broll search "<query>" [--folder <dir>]... [--top <n>]
+ * Runs `cutwright broll search "<query>" [--folder <dir>]... [--top <n>]
  * [--duration <seconds>]`: ranks rights-cleared media for the query,
  * either over folders given now or over the saved workspace index. The
  * search never writes media and never returns an item without rights.
@@ -316,7 +316,7 @@ export async function brollSearchCommand(
         usageFinding(
           command,
           'B-roll search query is empty.',
-          'Pass words to search for, such as cutroom broll search "typing keyboard".',
+          'Pass words to search for, such as cutwright broll search "typing keyboard".',
           { query: args.query },
         ),
       ],
@@ -379,14 +379,14 @@ export async function brollSearchCommand(
     if ('findings' in workspaceLoad) {
       return { command, findings: workspaceLoad.findings };
     }
-    const indexPath = join(workspaceLoad.workspaceDir, CUTROOM_RELATIVE_DIR, INDEX_FILE_NAME);
+    const indexPath = join(workspaceLoad.workspaceDir, CUTWRIGHT_RELATIVE_DIR, INDEX_FILE_NAME);
     if (!existsSync(indexPath)) {
       return {
         command,
         findings: [
           finding(PATH_NOT_FOUND_CODE, {
             message: `No saved B-roll index at ${indexPath}.`,
-            hint: `Run cutroom broll index <folders> first, then run search again.`,
+            hint: `Run cutwright broll index <folders> first, then run search again.`,
             location: { file: indexPath },
             data: { path: indexPath, reason: 'index-missing' },
           }),
@@ -403,7 +403,7 @@ export async function brollSearchCommand(
     'search',
     params,
     inputs,
-    'cutroom-broll-',
+    'cutwright-broll-',
   );
   if ('findings' in run) {
     return { command, findings: run.findings };

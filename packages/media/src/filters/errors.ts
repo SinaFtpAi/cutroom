@@ -1,4 +1,4 @@
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 
 /**
  * Finding code for every invalid filtergraph argument in this package
@@ -19,8 +19,8 @@ export const INVALID_FILTER_ARGUMENT_CODE = 'CR-E3003' as const;
  * @param hint - The exact fix.
  * @returns The error to throw.
  */
-export function invalidFilterArgumentError(message: string, hint: string): CutroomError {
-  return new CutroomError({
+export function invalidFilterArgumentError(message: string, hint: string): CutwrightError {
+  return new CutwrightError({
     code: INVALID_FILTER_ARGUMENT_CODE,
     severity: 'error',
     message,

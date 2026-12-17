@@ -65,7 +65,7 @@ export interface FindingSink {
  * The one error type user-facing code throws: always carries a finding, so
  * the CLI can render it without a stack trace unless `--debug` is passed.
  */
-export class CutroomError extends Error {
+export class CutwrightError extends Error {
   /**
    * Wraps a finding as a throwable error, keeping any root cause attached.
    *
@@ -78,7 +78,7 @@ export class CutroomError extends Error {
     options?: { cause?: unknown },
   ) {
     super(finding.message, options);
-    this.name = 'CutroomError';
+    this.name = 'CutwrightError';
   }
 }
 
@@ -108,13 +108,13 @@ const UNKNOWN_FINDING_CODE = 'CR-E0002' as const;
  * @param overrides - Per-occurrence severity, message, hint, location,
  *   docs link and data.
  * @returns The finding for this occurrence.
- * @throws {CutroomError} `CR-E0002`, naming the requested code, when the
+ * @throws {CutwrightError} `CR-E0002`, naming the requested code, when the
  *   code is not registered.
  */
 export function finding(code: string, overrides: Partial<Omit<Finding, 'code'>> = {}): Finding {
   const entry = FINDINGS[code];
   if (entry === undefined) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(UNKNOWN_FINDING_CODE, {
         message: `Unknown finding code: ${code}.`,
         data: { requestedCode: code },

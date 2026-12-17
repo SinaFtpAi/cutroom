@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, Finding, Locks, NodeContext } from '@cutroom/core';
-import { CutroomError } from '@cutroom/core';
+import type { Asset, Finding, Locks, NodeContext } from '@cutwright/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { PunchHeadTrackFrame } from '../src/punch.js';
@@ -342,7 +342,7 @@ describe('planReframeWindows input validation', () => {
       run();
       return null;
     } catch (error) {
-      if (error instanceof CutroomError) {
+      if (error instanceof CutwrightError) {
         return error.finding.code;
       }
       throw error;
@@ -405,7 +405,7 @@ const fakeLocks: Locks = {
 };
 
 describe('reframeNode.execute', () => {
-  const root = mkdtempSync(join(tmpdir(), 'cutroom-reframe-node-'));
+  const root = mkdtempSync(join(tmpdir(), 'cutwright-reframe-node-'));
   const videoPath = join(root, 'video.mp4');
 
   beforeAll(() => {
@@ -554,7 +554,7 @@ describe('reframeNode.execute', () => {
     } catch (error) {
       caught = error;
     }
-    expect(caught).toBeInstanceOf(CutroomError);
-    expect((caught as CutroomError).finding.code).toBe('CR-E2001');
+    expect(caught).toBeInstanceOf(CutwrightError);
+    expect((caught as CutwrightError).finding.code).toBe('CR-E2001');
   });
 });

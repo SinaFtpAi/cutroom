@@ -1,5 +1,5 @@
-import { CutroomError, finding, secondsToFrame, toFrame } from '@cutroom/core';
-import type { FrameRange } from '@cutroom/core';
+import { CutwrightError, finding, secondsToFrame, toFrame } from '@cutwright/core';
+import type { FrameRange } from '@cutwright/core';
 
 import { DIRECT_CHANGE_INVALID_CODE } from './codes.js';
 import type { DirectChange } from '../contracts/stations.js';
@@ -21,10 +21,10 @@ export interface AppliedDirectChange {
  * @param message - What is wrong, in plain words.
  * @param hint - The exact fix.
  * @returns Never; always throws.
- * @throws {CutroomError} `CR-E9625`.
+ * @throws {CutwrightError} `CR-E9625`.
  */
 function invalidDirectChange(message: string, hint: string): never {
-  throw new CutroomError(finding(DIRECT_CHANGE_INVALID_CODE, { message, hint }));
+  throw new CutwrightError(finding(DIRECT_CHANGE_INVALID_CODE, { message, hint }));
 }
 
 /**
@@ -91,7 +91,7 @@ function inlineSegments(
  * @param segmentId - The segment id the change names.
  * @param kindLabel - What names it, such as `caption` or `take line`.
  * @returns The named segment record.
- * @throws {CutroomError} `CR-E9625` when segments are not inline or the
+ * @throws {CutwrightError} `CR-E9625` when segments are not inline or the
  *   id is not one of them.
  */
 function requireInlineSegment(
@@ -208,7 +208,7 @@ function timelineRangeForSegment(
  * @param change - The direct change to apply.
  * @param fps - Frame rate of the edit, for frame-to-second math.
  * @returns The new spec and its changed ranges.
- * @throws {CutroomError} `CR-E9625` when the target is missing or the
+ * @throws {CutwrightError} `CR-E9625` when the target is missing or the
  *   nudge would invert its segment.
  */
 export function applyDirectChangeToSpec(

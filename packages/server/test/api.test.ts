@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { EnvelopeSchema } from '@cutroom/core';
+import { EnvelopeSchema } from '@cutwright/core';
 
 import { CSRF_HEADER_NAME, ROUTES, SESSION_COOKIE_NAME, createServerApp } from '../src/index.js';
 import type { RouteDefinition, ServerAppOptions } from '../src/index.js';

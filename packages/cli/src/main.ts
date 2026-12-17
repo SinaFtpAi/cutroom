@@ -1,4 +1,5 @@
 import { Command } from 'commander';
+import { applyDeprecatedEnvAliases } from '@cutwright/core';
 
 import type { CliIO, CommandOutcome } from './render.js';
 import {
@@ -44,18 +45,18 @@ function buildProgram(io: CliIO, state: RunState): Command {
 
   const program = new Command();
   program
-    .name('cutroom')
+    .name('cutwright')
     .description('Edit reels and stories from data files, with no code per reel.')
     .version(readEnvelopeVersion());
   addGlobalOptions(program);
   program.action(async (_options: unknown, command: Command) => {
-    const { finding } = await import('@cutroom/core');
+    const { finding } = await import('@cutwright/core');
     recordOutcome(command, {
-      command: 'cutroom',
+      command: 'cutwright',
       findings: [
         finding('CR-E8001', {
           message: 'No command given.',
-          hint: 'Run cutroom --help to see the commands, then cutroom <command> --help for one command.',
+          hint: 'Run cutwright --help to see the commands, then cutwright <command> --help for one command.',
         }),
       ],
     });
@@ -68,16 +69,17 @@ function buildProgram(io: CliIO, state: RunState): Command {
   return program;
 }
 /**
- * Runs one `cutroom` invocation end to end (parse, dispatch, render)
+ * Runs one `cutwright` invocation end to end (parse, dispatch, render)
  * and returns the frozen exit code instead of exiting, so tests and the
  * binary share exactly one wiring. Help and version go to stdout at
  * code 0; usage errors take code 2; interrupted runs take 130.
  *
- * @param args - Arguments after `cutroom`.
+ * @param args - Arguments after `cutwright`.
  * @param io - Host IO (output sinks, cwd, environment, injections).
  * @returns The process exit code for this invocation.
  */
 export async function runCli(args: readonly string[], io: CliIO): Promise<number> {
+  applyDeprecatedEnvAliases(io.env, io.writeErr);
   const startedAtMs = performance.now();
   const state: RunState = {};
   const program = buildProgram(io, state);

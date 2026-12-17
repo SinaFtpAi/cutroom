@@ -14,7 +14,7 @@ import type {
   AgentAdapter,
   AgentJob,
   AgentResult,
-  CutroomExtension,
+  CutwrightExtension,
   ExtensionApi,
   ExtensionPointInterfaces,
   StorageBackend,
@@ -68,8 +68,8 @@ describe('extension points (architecture section 19)', () => {
       fonts: [],
       defaultLanguage: 'en',
     };
-    const extension: CutroomExtension = {
-      name: '@cutroom/sample-theme',
+    const extension: CutwrightExtension = {
+      name: '@cutwright/sample-theme',
       points: ['theme'],
       register(api) {
         api.register('theme', theme);
@@ -137,7 +137,7 @@ describe('agent runner contract (architecture section 14)', () => {
         stills: [],
         findings: [],
       },
-      mcp: { command: 'cutroom', args: ['mcp', '--edit', '.', '--scope', 'captions'] },
+      mcp: { command: 'cutwright', args: ['mcp', '--edit', '.', '--scope', 'captions'] },
       model: 'provider/model',
       account: 'main',
       maxSeconds: 600,

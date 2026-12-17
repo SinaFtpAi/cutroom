@@ -109,7 +109,7 @@ def test_model_path_accepts_a_verified_override(
     override = tmp_path / "custom.task"
     override.write_bytes(GOOD_BYTES)
     monkeypatch.setattr("headtrack.detect.MODEL_SHA256", _digest(GOOD_BYTES))
-    monkeypatch.setenv("CUTROOM_FACE_LANDMARKER_MODEL", str(override))
+    monkeypatch.setenv("CUTWRIGHT_FACE_LANDMARKER_MODEL", str(override))
 
     assert model_path() == override
 
@@ -121,7 +121,7 @@ def test_model_path_rejects_a_corrupt_override(
     override = tmp_path / "custom.task"
     override.write_bytes(b"not-the-pinned-weights")
     monkeypatch.setattr("headtrack.detect.MODEL_SHA256", _digest(GOOD_BYTES))
-    monkeypatch.setenv("CUTROOM_FACE_LANDMARKER_MODEL", str(override))
+    monkeypatch.setenv("CUTWRIGHT_FACE_LANDMARKER_MODEL", str(override))
 
     with pytest.raises(FaceLandmarkerWeightsError, match="SHA-256 mismatch"):
         model_path()

@@ -77,18 +77,14 @@ def test_resolve_period_multiple_reads_the_strong_parity_group() -> None:
     """Strength on the odd subdivision beats means the true beat starts there."""
     combined_strengths = [0.05, 1.0] * 12
 
-    assert resolve_period_multiple(
-        combined_strengths, base_period_seconds=0.33
-    ) == (2, 1)
+    assert resolve_period_multiple(combined_strengths, base_period_seconds=0.33) == (2, 1)
 
 
 def test_resolve_period_multiple_triples_a_third_level_subdivision() -> None:
     """Strength every third subdivision beat means the true beat is the triple."""
     combined_strengths = [1.0 if step % 3 == 0 else 0.04 for step in range(36)]
 
-    assert resolve_period_multiple(
-        combined_strengths, base_period_seconds=0.22
-    ) == (3, 0)
+    assert resolve_period_multiple(combined_strengths, base_period_seconds=0.22) == (3, 0)
 
 
 def test_resolve_period_multiple_keeps_an_evenly_strong_beat() -> None:
@@ -101,9 +97,7 @@ def test_resolve_period_multiple_keeps_an_evenly_strong_beat() -> None:
     """
     combined_strengths = [0.21, 0.07, 0.95, 0.21, 0.94, 0.21, 0.32, 0.98] * 3
 
-    assert resolve_period_multiple(
-        combined_strengths, base_period_seconds=0.39474
-    ) == (1, 0)
+    assert resolve_period_multiple(combined_strengths, base_period_seconds=0.39474) == (1, 0)
 
 
 def test_fit_needs_at_least_four_peaks() -> None:
@@ -150,9 +144,7 @@ def test_fit_rejects_a_period_above_the_documented_maximum() -> None:
 def test_fit_accepts_periods_on_the_documented_bounds() -> None:
     """Trains exactly on the 0.30 s and 1.20 s bounds still fit."""
     for period in (0.30, 1.20):
-        grid = fit_beat_grid(
-            [0.37 + beat * period for beat in range(24)], beats_per_bar=4
-        )
+        grid = fit_beat_grid([0.37 + beat * period for beat in range(24)], beats_per_bar=4)
         assert grid.period_seconds == pytest.approx(period, abs=0.001)
 
 
@@ -224,9 +216,7 @@ def test_choose_bar_offset_falls_back_to_kick_alone_without_snare() -> None:
 def test_snap_section_moves_start_to_the_next_bar_one() -> None:
     """A section starting mid-bar snaps forward to the next bar one."""
     period = 0.48004
-    grid = fit_beat_grid(
-        [0.37 + beat * period for beat in range(24)], beats_per_bar=4
-    )
+    grid = fit_beat_grid([0.37 + beat * period for beat in range(24)], beats_per_bar=4)
     # Bar ones sit at 0.37 + offset beats; force offset 2 via a snapped call
     # on a grid whose phase already sits on a bar one (offset 0).
     start_seconds, end_seconds = snap_section_to_bars(
@@ -240,9 +230,7 @@ def test_snap_section_moves_start_to_the_next_bar_one() -> None:
 def test_snap_section_rejects_less_than_one_bar() -> None:
     """A section shorter than one bar cannot loop on a bar boundary."""
     period = 0.48004
-    grid = fit_beat_grid(
-        [0.37 + beat * period for beat in range(24)], beats_per_bar=4
-    )
+    grid = fit_beat_grid([0.37 + beat * period for beat in range(24)], beats_per_bar=4)
 
     with pytest.raises(ValueError, match="at least one whole bar"):
         snap_section_to_bars(
@@ -256,9 +244,7 @@ def test_snap_section_rejects_less_than_one_bar() -> None:
 def test_plan_loop_stretches_whole_bars_to_the_target_duration() -> None:
     """The reel-06 stretch rule: whole bars, speed picks up the remainder."""
     period = 0.39474
-    grid = fit_beat_grid(
-        [0.815 + beat * period for beat in range(80)], beats_per_bar=8
-    )
+    grid = fit_beat_grid([0.815 + beat * period for beat in range(80)], beats_per_bar=8)
     # Reel 06 downbeats sit on beats 30 + 8n, so bar one is offset 6 of 8.
     plan = plan_loop(
         grid,
@@ -280,9 +266,7 @@ def test_plan_loop_stretches_whole_bars_to_the_target_duration() -> None:
 def test_plan_loop_without_a_duration_keeps_the_source_tempo() -> None:
     """No target duration means one unstretched pass over the snapped section."""
     period = 0.48004
-    grid = fit_beat_grid(
-        [0.37 + beat * period for beat in range(24)], beats_per_bar=4
-    )
+    grid = fit_beat_grid([0.37 + beat * period for beat in range(24)], beats_per_bar=4)
 
     plan = plan_loop(
         grid,
@@ -307,9 +291,7 @@ def test_plan_loop_rejects_a_crossfade_longer_than_the_stretched_section() -> No
     section about 1.61 s), so planning it would overlap past a seam.
     """
     period = 0.48004
-    grid = fit_beat_grid(
-        [0.37 + beat * period for beat in range(24)], beats_per_bar=4
-    )
+    grid = fit_beat_grid([0.37 + beat * period for beat in range(24)], beats_per_bar=4)
 
     with pytest.raises(ValueError, match="crossfade"):
         plan_loop(
@@ -325,9 +307,7 @@ def test_plan_loop_rejects_a_crossfade_longer_than_the_stretched_section() -> No
 def test_filtergraph_loops_on_the_bar_boundary_with_a_crossfade() -> None:
     """The ffmpeg chain mirrors kit music.py: atempo, split, acrossfade, trim."""
     period = 0.39474
-    grid = fit_beat_grid(
-        [0.815 + beat * period for beat in range(80)], beats_per_bar=8
-    )
+    grid = fit_beat_grid([0.815 + beat * period for beat in range(80)], beats_per_bar=8)
     plan = plan_loop(
         grid,
         bar_offset=6,
@@ -361,9 +341,7 @@ def test_plan_loop_rejects_a_non_finite_or_non_positive_duration() -> None:
     unplannable section raises.
     """
     period = 0.48004
-    grid = fit_beat_grid(
-        [0.37 + beat * period for beat in range(24)], beats_per_bar=4
-    )
+    grid = fit_beat_grid([0.37 + beat * period for beat in range(24)], beats_per_bar=4)
 
     for duration in (math.inf, math.nan, 0.0, -1.0):
         with pytest.raises(ValueError, match="duration"):

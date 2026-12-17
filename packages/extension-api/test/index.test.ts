@@ -1,19 +1,19 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
-import * as core from '@cutroom/core';
-import type { AgentAdapter as CoreAgentAdapter } from '@cutroom/core';
+import * as core from '@cutwright/core';
+import type { AgentAdapter as CoreAgentAdapter } from '@cutwright/core';
 
 import * as extensionApi from '../src/index.js';
-import type { AgentAdapter, CutroomExtension, StorageBackend } from '../src/index.js';
+import type { AgentAdapter, CutwrightExtension, StorageBackend } from '../src/index.js';
 
 /**
- * Contract-freeze tests for `@cutroom/extension-api` (P14.09a): the
+ * Contract-freeze tests for `@cutwright/extension-api` (P14.09a): the
  * published surface is exactly core's extension interfaces, so an
  * extension built against it fits the server.
  */
-describe('@cutroom/extension-api', () => {
+describe('@cutwright/extension-api', () => {
   it('exports its package name', () => {
-    expect(extensionApi.packageName).toBe('@cutroom/extension-api');
+    expect(extensionApi.packageName).toBe('@cutwright/extension-api');
   });
 
   it('publishes the extension points and API version from core', () => {
@@ -56,8 +56,8 @@ describe('@cutroom/extension-api', () => {
       delete: (sha256) => Promise.resolve(objects.delete(sha256)),
     };
     const registered: unknown[] = [];
-    const extension: CutroomExtension = {
-      name: '@cutroom/storage-memory',
+    const extension: CutwrightExtension = {
+      name: '@cutwright/storage-memory',
       points: ['storage'],
       register(api) {
         api.register('storage', storage);

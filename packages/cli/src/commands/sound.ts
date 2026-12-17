@@ -2,9 +2,9 @@ import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readFile, rm } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import { buildCreditsText, hashFileSha256, runOpenverseBridge } from '@cutroom/nodes';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import { buildCreditsText, hashFileSha256, runOpenverseBridge } from '@cutwright/nodes';
 import { z } from 'zod';
 
 import type {
@@ -22,8 +22,8 @@ import {
 } from '../render.js';
 
 /**
- * `cutroom sound search "<query>" [--licence cc0,by]` and
- * `cutroom sound fetch <id>` (task P6.10, feature F-59), backed by the
+ * `cutwright sound search "<query>" [--licence cc0,by]` and
+ * `cutwright sound fetch <id>` (task P6.10, feature F-59), backed by the
  * Python `openverse` bridge tool. Search prints each hit with its
  * licence and credit; fetch lands the recording in the workspace
  * `sound/sfx/` library (the folder the sfx node resolves sounds in)
@@ -161,7 +161,7 @@ function formatHitDuration(hit: SoundHit): string {
 }
 
 /**
- * Runs `cutroom sound search "<query>" [--licence cc0,by]`: asks the
+ * Runs `cutwright sound search "<query>" [--licence cc0,by]`: asks the
  * Openverse tool for openly licensed audio and prints each hit with
  * its licence, author credit and id to fetch.
  *
@@ -181,7 +181,7 @@ export async function soundSearchCommand(
       findings: [
         finding(USAGE_CODE, {
           message: 'Search query is empty.',
-          hint: 'Pass words to search for, such as cutroom sound search whoosh.',
+          hint: 'Pass words to search for, such as cutwright sound search whoosh.',
           data: { query: args.query },
         }),
       ],
@@ -198,7 +198,7 @@ export async function soundSearchCommand(
     'search',
     { query, licences: parsedLicences.licences, limit: SEARCH_LIMIT },
     {},
-    'cutroom-sound-',
+    'cutwright-sound-',
   );
   if ('findings' in run) {
     return { command, findings: run.findings };
@@ -258,7 +258,7 @@ export async function soundSearchCommand(
 }
 
 /**
- * Runs `cutroom sound fetch <id> [--licence cc0,by] [--from <file>]`:
+ * Runs `cutwright sound fetch <id> [--licence cc0,by] [--from <file>]`:
  * downloads one Openverse recording into the workspace `sound/sfx/`
  * library and appends its credit line to the library `credits.txt`
  * (once per file). `--from` takes a saved search result (the hits a
@@ -283,7 +283,7 @@ export async function soundFetchCommand(
       findings: [
         finding(USAGE_CODE, {
           message: 'Fetch id is empty.',
-          hint: 'Pass a recording id from cutroom sound search, such as cutroom sound fetch <id>.',
+          hint: 'Pass a recording id from cutwright sound search, such as cutwright sound fetch <id>.',
           data: { id: args.id },
         }),
       ],
@@ -307,7 +307,7 @@ export async function soundFetchCommand(
         findings: [
           finding(PATH_NOT_FOUND_CODE, {
             message: `Saved search results file was not found: ${fromPath}.`,
-            hint: 'Save a search result first with cutroom sound search, then pass --from <file>.',
+            hint: 'Save a search result first with cutwright sound search, then pass --from <file>.',
             location: { file: fromPath },
             data: { path: fromPath, reason: 'from-file-missing' },
           }),
@@ -323,7 +323,7 @@ export async function soundFetchCommand(
     'fetch',
     { id, licences: parsedLicences.licences },
     inputs,
-    'cutroom-sound-',
+    'cutwright-sound-',
   );
   if ('findings' in run) {
     return { command, findings: run.findings };
@@ -431,7 +431,7 @@ export async function soundFetchCommand(
       if (createdDestination) {
         await rm(destinationPath, { force: true }).catch(() => undefined);
       }
-      if (error instanceof CutroomError) {
+      if (error instanceof CutwrightError) {
         return { command, findings: [error.finding] };
       }
       return {

@@ -1,5 +1,5 @@
 {
-  "name": "@cutroom/sample-importer-files",
+  "name": "@cutwright/sample-importer-files",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -8,6 +8,6 @@
   },
   "description": "Sample importer extension: scans a folder of .format.yaml files behind the section 19 Importer contract.",
   "dependencies": {
-    "@cutroom/extension-api": "workspace:*"
+    "@cutwright/extension-api": "workspace:*"
   }
 }

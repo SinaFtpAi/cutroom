@@ -24,7 +24,7 @@ Torch is pinned to 2.11.0, not the 2.14.1 of the matte tool, because the pytorch
 torchaudio newer than 2.11.0 and torchaudio must match torch exactly. This folder has its own venv, so
 the two pins do not clash.
 
-The first run downloads the weights (about 0.2 GB) into `~/.cache/cutroom/voiceenhance/checkpoints/`.
+The first run downloads the weights (about 0.2 GB) into `~/.cache/cutwright/voiceenhance/checkpoints/`.
 The weights stay out of the repo.
 
 ## Use
@@ -32,7 +32,7 @@ The weights stay out of the repo.
 Always run it under the shared GPU lock:
 
 ```bash
-flock ~/.cache/cutroom/gpu.lock uv run python enhance_voice.py take.wav take-clearvoice.wav
+flock ~/.cache/cutwright/gpu.lock uv run python enhance_voice.py take.wav take-clearvoice.wav
 ```
 
 The script prints the time taken and the peak VRAM that torch allocated.

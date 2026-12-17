@@ -121,7 +121,7 @@ function skillDocument(name: string, description: string, body: string): string 
     '---',
     `name: ${name}`,
     `description: ${description}`,
-    "cutroom-version: '>=0.1.0'",
+    "cutwright-version: '>=0.1.0'",
     '---',
     '',
     `# ${name}`,
@@ -132,35 +132,39 @@ function skillDocument(name: string, description: string, body: string): string 
 }
 
 describe('skill pack graph (P11.20)', () => {
-  it('passes on the committed pack with every skill reachable from cutroom', async () => {
+  it('passes on the committed pack with every skill reachable from cutwright', async () => {
     const graph = await loadGraphModule();
     const result = graph.checkGraph(join(repoRoot, 'skills'));
     expect(result.problems).toEqual([]);
     expect(result.ok).toBe(true);
-    expect(result.skills.map((skill) => skill.name)).toContain('cutroom');
+    expect(result.skills.map((skill) => skill.name)).toContain('cutwright');
     expect(result.skills.length).toBeGreaterThanOrEqual(22);
   });
 
   it('fails on a broken markdown link and a broken backticked skill link', async () => {
     const graph = await loadGraphModule();
-    const root = mkdtempSync(join(tmpdir(), 'cutroom-graph-'));
+    const root = mkdtempSync(join(tmpdir(), 'cutwright-graph-'));
     try {
       writeFixture(
         root,
-        'skills/cutroom/SKILL.md',
-        skillDocument('cutroom', 'Use for Cutroom work.', 'See [missing](references/nope.md).'),
+        'skills/cutwright/SKILL.md',
+        skillDocument('cutwright', 'Use for Cutwright work.', 'See [missing](references/nope.md).'),
       );
       writeFixture(
         root,
-        'skills/cutroom-other/SKILL.md',
-        skillDocument('cutroom-other', 'Use for other work.', 'Read `../cutroom-gone/SKILL.md`.'),
+        'skills/cutwright-other/SKILL.md',
+        skillDocument(
+          'cutwright-other',
+          'Use for other work.',
+          'Read `../cutwright-gone/SKILL.md`.',
+        ),
       );
       const result = graph.checkGraph(join(root, 'skills'));
       expect(result.ok).toBe(false);
       expect(result.problems.some((problem) => problem.includes('broken link'))).toBe(true);
-      expect(result.problems.some((problem) => problem.includes('../cutroom-gone/SKILL.md'))).toBe(
-        true,
-      );
+      expect(
+        result.problems.some((problem) => problem.includes('../cutwright-gone/SKILL.md')),
+      ).toBe(true);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -168,15 +172,19 @@ describe('skill pack graph (P11.20)', () => {
 
   it('accepts a link to a skill the pack plan still lists as planned', async () => {
     const graph = await loadGraphModule();
-    const root = mkdtempSync(join(tmpdir(), 'cutroom-graph-'));
+    const root = mkdtempSync(join(tmpdir(), 'cutwright-graph-'));
     try {
       writeFixture(
         root,
-        'skills/cutroom/SKILL.md',
-        skillDocument('cutroom', 'Use for Cutroom work.', 'Read `../cutroom-blocks/SKILL.md`.'),
+        'skills/cutwright/SKILL.md',
+        skillDocument(
+          'cutwright',
+          'Use for Cutwright work.',
+          'Read `../cutwright-blocks/SKILL.md`.',
+        ),
       );
       const result = graph.checkGraph(join(root, 'skills'), {
-        plannedSkills: ['cutroom-blocks'],
+        plannedSkills: ['cutwright-blocks'],
       });
       expect(result.problems).toEqual([]);
       expect(result.ok).toBe(true);
@@ -185,24 +193,24 @@ describe('skill pack graph (P11.20)', () => {
     }
   });
 
-  it('fails on an orphan skill not reachable from cutroom', async () => {
+  it('fails on an orphan skill not reachable from cutwright', async () => {
     const graph = await loadGraphModule();
-    const root = mkdtempSync(join(tmpdir(), 'cutroom-graph-'));
+    const root = mkdtempSync(join(tmpdir(), 'cutwright-graph-'));
     try {
       writeFixture(
         root,
-        'skills/cutroom/SKILL.md',
-        skillDocument('cutroom', 'Use for Cutroom work.', 'Only this skill.'),
+        'skills/cutwright/SKILL.md',
+        skillDocument('cutwright', 'Use for Cutwright work.', 'Only this skill.'),
       );
       writeFixture(
         root,
-        'skills/cutroom-lonely/SKILL.md',
-        skillDocument('cutroom-lonely', 'Use for a lonely job.', 'No links here.'),
+        'skills/cutwright-lonely/SKILL.md',
+        skillDocument('cutwright-lonely', 'Use for a lonely job.', 'No links here.'),
       );
       const result = graph.checkGraph(join(root, 'skills'));
       expect(result.ok).toBe(false);
       expect(result.problems.some((problem) => problem.includes('orphan skill'))).toBe(true);
-      expect(result.problems.some((problem) => problem.includes('cutroom-lonely'))).toBe(true);
+      expect(result.problems.some((problem) => problem.includes('cutwright-lonely'))).toBe(true);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -210,22 +218,26 @@ describe('skill pack graph (P11.20)', () => {
 
   it('fails when two skills claim the same job or name', async () => {
     const graph = await loadGraphModule();
-    const root = mkdtempSync(join(tmpdir(), 'cutroom-graph-'));
+    const root = mkdtempSync(join(tmpdir(), 'cutwright-graph-'));
     try {
       writeFixture(
         root,
-        'skills/cutroom/SKILL.md',
-        skillDocument('cutroom', 'Use for Cutroom work.', 'See cutroom-one and cutroom-two.'),
+        'skills/cutwright/SKILL.md',
+        skillDocument(
+          'cutwright',
+          'Use for Cutwright work.',
+          'See cutwright-one and cutwright-two.',
+        ),
       );
       writeFixture(
         root,
-        'skills/cutroom-one/SKILL.md',
-        skillDocument('cutroom-one', 'Edit a reel end to end.', 'Related cutroom.'),
+        'skills/cutwright-one/SKILL.md',
+        skillDocument('cutwright-one', 'Edit a reel end to end.', 'Related cutwright.'),
       );
       writeFixture(
         root,
-        'skills/cutroom-two/SKILL.md',
-        skillDocument('cutroom-two', 'Edit a reel end to end.', 'Related cutroom.'),
+        'skills/cutwright-two/SKILL.md',
+        skillDocument('cutwright-two', 'Edit a reel end to end.', 'Related cutwright.'),
       );
       const result = graph.checkGraph(join(root, 'skills'));
       expect(result.ok).toBe(false);
@@ -235,14 +247,16 @@ describe('skill pack graph (P11.20)', () => {
     }
   });
 
-  it('fails when frontmatter lacks a name match or a Cutroom version range', async () => {
+  it('fails when frontmatter lacks a name match or a Cutwright version range', async () => {
     const graph = await loadGraphModule();
-    const root = mkdtempSync(join(tmpdir(), 'cutroom-graph-'));
+    const root = mkdtempSync(join(tmpdir(), 'cutwright-graph-'));
     try {
       writeFixture(
         root,
-        'skills/cutroom/SKILL.md',
-        ['---', 'name: wrong-name', 'description: Use it.', '---', '', '# Cutroom', ''].join('\n'),
+        'skills/cutwright/SKILL.md',
+        ['---', 'name: wrong-name', 'description: Use it.', '---', '', '# Cutwright', ''].join(
+          '\n',
+        ),
       );
       const result = graph.checkGraph(join(root, 'skills'));
       expect(result.ok).toBe(false);
@@ -257,8 +271,8 @@ describe('skill pack graph (P11.20)', () => {
     const graph = await loadGraphModule();
     const index = graph.renderSkillIndex(join(repoRoot, 'skills'));
     expect(index).toContain('Generated by `node scripts/skills/gen-references.mjs`');
-    expect(index).toContain('[cutroom](cutroom/SKILL.md)');
-    expect(index).toContain('[cutroom-debug](cutroom-debug/SKILL.md)');
+    expect(index).toContain('[cutwright](cutwright/SKILL.md)');
+    expect(index).toContain('[cutwright-debug](cutwright-debug/SKILL.md)');
     expect(index).toContain('>=0.1.0');
   });
 });
@@ -297,27 +311,27 @@ describe('generated skill references (P11.20)', () => {
 
   it('writes the required references with real code truth', () => {
     const specKeys = readFileSync(
-      join(repoRoot, 'skills', 'cutroom-spec', 'references', 'generated', 'spec-keys.md'),
+      join(repoRoot, 'skills', 'cutwright-spec', 'references', 'generated', 'spec-keys.md'),
       'utf8',
     );
     expect(specKeys).toContain('`segments[].in`');
     expect(specKeys).toContain('`at.word`');
 
     const presetKeys = readFileSync(
-      join(repoRoot, 'skills', 'cutroom-presets', 'references', 'generated', 'preset-keys.md'),
+      join(repoRoot, 'skills', 'cutwright-presets', 'references', 'generated', 'preset-keys.md'),
       'utf8',
     );
     expect(presetKeys).toContain('`format.fps`');
 
     const findings = readFileSync(
-      join(repoRoot, 'skills', 'cutroom-debug', 'references', 'generated', 'findings.md'),
+      join(repoRoot, 'skills', 'cutwright-debug', 'references', 'generated', 'findings.md'),
       'utf8',
     );
     expect(findings).toContain('`CR-E1101`');
     expect(findings).toContain('Remove the key or replace it with a valid key');
 
     const cli = readFileSync(
-      join(repoRoot, 'skills', 'cutroom', 'references', 'generated', 'cli.md'),
+      join(repoRoot, 'skills', 'cutwright', 'references', 'generated', 'cli.md'),
       'utf8',
     );
     expect(cli).toContain('`blocks search`');
@@ -325,14 +339,14 @@ describe('generated skill references (P11.20)', () => {
     expect(cli).toContain('`skills install`');
 
     const mcpTools = readFileSync(
-      join(repoRoot, 'skills', 'cutroom', 'references', 'generated', 'mcp-tools.md'),
+      join(repoRoot, 'skills', 'cutwright', 'references', 'generated', 'mcp-tools.md'),
       'utf8',
     );
     expect(mcpTools).toContain('`preset_explain`');
     expect(mcpTools).toContain('`action_');
 
     const blocks = readFileSync(
-      join(repoRoot, 'skills', 'cutroom-graphics', 'references', 'generated', 'blocks.md'),
+      join(repoRoot, 'skills', 'cutwright-graphics', 'references', 'generated', 'blocks.md'),
       'utf8',
     );
     expect(blocks).toContain('`series/counter`');
@@ -342,14 +356,14 @@ describe('generated skill references (P11.20)', () => {
       join(
         repoRoot,
         'skills',
-        'cutroom-blocks',
+        'cutwright-blocks',
         'references',
         'generated',
         'hyperframes-features.md',
       ),
       'utf8',
     );
-    expect(hyperframes).toContain('## Through Cutroom');
+    expect(hyperframes).toContain('## Through Cutwright');
     expect(hyperframes).toContain('## In blocks');
     expect(hyperframes).toContain('## Off');
     expect(hyperframes).toContain('`render`');

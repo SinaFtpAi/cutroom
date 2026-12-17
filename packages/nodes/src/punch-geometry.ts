@@ -1,5 +1,12 @@
-import type { Rate, Timeline } from '@cutroom/core';
-import { crop as cropFilter, fps, scale, setsar, setpts, trim as trimFilter } from '@cutroom/media';
+import type { Rate, Timeline } from '@cutwright/core';
+import {
+  crop as cropFilter,
+  fps,
+  scale,
+  setsar,
+  setpts,
+  trim as trimFilter,
+} from '@cutwright/media';
 import { timelineVideoSpans } from './audio-chain.js';
 
 import type {
@@ -28,7 +35,7 @@ import { punchFailure } from './punch-types.js';
  * @param declaredShots - Declared camera shots in source frames.
  * @param expectedRate - Run rate the spans must be read at.
  * @returns Punch shots tiling the measured timeline, centre anchors.
- * @throws {CutroomError} CR-E3003 when the timeline has no clips, a
+ * @throws {CutwrightError} CR-E3003 when the timeline has no clips, a
  *   declared shot names a segment the timeline lacks, or the timeline
  *   rate disagrees with `expectedRate`.
  */
@@ -150,7 +157,7 @@ export function requireShare(value: number, label: string, data: Record<string, 
  *
  * @param options - Source size, zoom and anchor shares.
  * @returns The crop rectangle in source pixels.
- * @throws {CutroomError} CR-E3003 when a size is not a positive whole
+ * @throws {CutwrightError} CR-E3003 when a size is not a positive whole
  *   number, the zoom is below 1, a share is outside 0 to 1, or the zoom
  *   would crop either side below the 2 px minimum.
  */
@@ -306,7 +313,7 @@ export function punchCropRectangle(options: PunchCropRectangleOptions): PunchCro
  * @param shotStartFrame - First frame of the shot, in input frames.
  * @param headTrack - Parsed head track document, when one is wired.
  * @returns The anchor point as shares of the source width and height.
- * @throws {CutroomError} CR-E3003 when the start frame or a share is
+ * @throws {CutwrightError} CR-E3003 when the start frame or a share is
  *   invalid, a `head` anchor has no track, or the track holds no entry
  *   at the shot start frame.
  */

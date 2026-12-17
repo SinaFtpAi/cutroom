@@ -1,5 +1,5 @@
-import { CutroomError, finding } from '@cutroom/core';
-import type { Rate } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Rate } from '@cutwright/core';
 import { z } from 'zod';
 
 /**
@@ -308,6 +308,6 @@ export function sfxFailure(
   message: string,
   hint: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding(code, { message, hint, data }));
+): CutwrightError {
+  return new CutwrightError(finding(code, { message, hint, data }));
 }

@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Video Depth Anything (Small model, Apache-2.0) depth video for 2.5D parallax on the GPU"
 requires-python = ">=3.12"
 dependencies = [
-    "cutroom-py",
+    "cutwright-py",
     "numpy>=1.26",
     "pydantic>=2",
 ]
@@ -47,7 +47,7 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [tool.uv.sources]
-cutroom-py = { workspace = true }
+cutwright-py = { workspace = true }
 torch = { index = "pytorch-cpu" }
 torchvision = { index = "pytorch-cpu" }
 

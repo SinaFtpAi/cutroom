@@ -5,7 +5,7 @@ import { performance } from 'node:perf_hooks';
 import Fastify from 'fastify';
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 
-import { CutroomError, finding, notImplemented } from '@cutroom/core';
+import { CutwrightError, finding, notImplemented } from '@cutwright/core';
 
 import {
   CSRF_FAILED_CODE,
@@ -50,7 +50,7 @@ import type { RouteDefinition } from '../routes/route-table.js';
 import { FileUploadStore, InMemoryUploadStore, UploadService } from '../uploads/index.js';
 import type { UploadStore } from '../uploads/index.js';
 import { InMemorySyncEventStore } from '../sync/index.js';
-import { MetricsService } from '@cutroom/learn';
+import { MetricsService } from '@cutwright/learn';
 import { InMemoryIntakeStore, IntakeService, IntakeUploadStore } from '../intake/index.js';
 import type { IntakeStore } from '../intake/index.js';
 import type { ServerApp, ServerAppOptions } from './types.js';
@@ -182,7 +182,7 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
     options.uploadStagingDir ??
     (options.mediaRoot !== undefined
       ? join(options.mediaRoot, '.staging')
-      : join(tmpdir(), `cutroom-upload-staging-${String(process.pid)}`));
+      : join(tmpdir(), `cutwright-upload-staging-${String(process.pid)}`));
   const baseUploadStore: UploadStore =
     options.mediaRoot === undefined
       ? new InMemoryUploadStore()
@@ -352,7 +352,7 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
     // before a handler runs; each is a client mistake, reported as a finding
     // at the status Fastify chose, never as a server fault.
     const clientStatus = error.statusCode ?? 500;
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       sendEnvelope(reply, 500, 'server', undefined, [error.finding], performance.now());
       return;
     }
@@ -429,7 +429,7 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
     try {
       result = await service.login(body.name, body.password, request.ip);
     } catch (error) {
-      if (error instanceof CutroomError) {
+      if (error instanceof CutwrightError) {
         // Only a refused sign-in is a 401. Any other finding (for
         // example an unreadable accounts file) keeps its own code
         // and message at 500 instead of masquerading as a bad password.
@@ -496,8 +496,8 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
     // Local mode auto-authenticates every request as the fixed single
     // operator; the cookie stays unused so no CSRF gate applies there.
     const cookieSessionToken = localMode ? undefined : cookieValue(request, SESSION_COOKIE_NAME);
-    // A Bearer token is the explicit credential `cutroom sync` sends from
-    // CUTROOM_TOKEN; the cookie stays the ambient browser credential.
+    // A Bearer token is the explicit credential `cutwright sync` sends from
+    // CUTWRIGHT_TOKEN; the cookie stays the ambient browser credential.
     // When both arrive the cookie decides, so a stray header can never
     // drop the CSRF gate the browser session needs.
     const bearerSessionToken = cookieSessionToken === undefined ? bearerToken(request) : undefined;
@@ -586,7 +586,7 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
       try {
         afterSeq = parseLastEventId(request.headers['last-event-id']);
       } catch (error) {
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           return sendEnvelope(reply, 400, route.id, undefined, [error.finding], startedAtMs);
         }
         throw error;
@@ -666,7 +666,7 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
       const sha256 = params.sha256 ?? '';
       try {
         if (!isSha256Hex(sha256)) {
-          throw new CutroomError(
+          throw new CutwrightError(
             finding('CR-E9612', {
               message:
                 'Invalid media request: the address must be a 64 character SHA-256 hex digest.',
@@ -676,7 +676,7 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
         }
         const record = await mediaStore.get(sha256);
         if (record === undefined) {
-          throw new CutroomError(
+          throw new CutwrightError(
             finding('CR-E9610', {
               message: `No media object is stored at ${sha256}.`,
               data: { sha256 },
@@ -694,7 +694,7 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
           if (plan !== undefined) {
             const viewerProjects = await memberships.projectsOf(session.user.id);
             if (!viewerProjects.has(plan.projectId)) {
-              throw new CutroomError(
+              throw new CutwrightError(
                 finding(FORBIDDEN_CODE, {
                   message: `Media ${sha256} belongs to a project this account cannot read.`,
                   data: { sha256, editId: ownerEditId, projectId: plan.projectId },
@@ -726,7 +726,7 @@ export function createServerApp(options: ServerAppOptions = {}): ServerApp {
       } catch (error) {
         // A 416 must carry the real size, like RFC 9110 asks, so the
         // player can repair its range without another round trip.
-        if (error instanceof CutroomError && error.finding.code === 'CR-E9611') {
+        if (error instanceof CutwrightError && error.finding.code === 'CR-E9611') {
           const codeData = error.finding.data;
           const bytes = typeof codeData?.bytes === 'number' ? codeData.bytes : undefined;
           if (bytes !== undefined) {

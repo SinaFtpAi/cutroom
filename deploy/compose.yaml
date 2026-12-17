@@ -1,4 +1,4 @@
-# Cutroom factory stack, bundled-database install (task P14.02).
+# Cutwright factory stack, bundled-database install (task P14.02).
 #
 # Services: the factory server, one worker per pool (architecture.md
 # section 17 pools), the agent runner, and bundled PostgreSQL 17
@@ -16,33 +16,33 @@
 # docs/runbook-server.md). This file names every variable and carries
 # no secret value. Compose interpolates each variable on the host and
 # passes it only where it is named below: the long-running app
-# services receive CUTROOM_DATABASE_URL alone (the app role, data
+# services receive CUTWRIGHT_DATABASE_URL alone (the app role, data
 # access only), the profile-gated one-off `migrate` service receives
-# CUTROOM_MIGRATOR_URL alone, and only the bundled postgres service
+# CUTWRIGHT_MIGRATOR_URL alone, and only the bundled postgres service
 # receives the role passwords. No service loads the whole env file.
 #
 #   docker compose --profile bundled-db up -d
 #   docker compose -f deploy/compose.yaml -f deploy/compose.external.yaml up -d
 
-name: cutroom
+name: cutwright
 
 x-app-service: &app-service
   build:
     context: ..
     dockerfile: deploy/Containerfile
-  # Upgrade and rollback pick the tag by setting CUTROOM_IMAGE on the
+  # Upgrade and rollback pick the tag by setting CUTWRIGHT_IMAGE on the
   # host (docs/runbook-server.md); the default keeps the local build.
-  image: '${CUTROOM_IMAGE:-cutroom:local}'
+  image: '${CUTWRIGHT_IMAGE:-cutwright:local}'
   volumes:
-    - cutroom-media:/srv/cutroom/media
-    - cutroom-cache:/srv/cutroom/cache
-    - cutroom-export:/srv/cutroom/export
-    - cutroom-backups:/srv/cutroom/backups
+    - cutwright-media:/srv/cutwright/media
+    - cutwright-cache:/srv/cutwright/cache
+    - cutwright-export:/srv/cutwright/export
+    - cutwright-backups:/srv/cutwright/backups
     # Instance config holds names, never values; mounted read-only.
     # The single file, never the folder: on a host that also has the
-    # systemd install, /etc/cutroom/env sits beside it and no container
+    # systemd install, /etc/cutwright/env sits beside it and no container
     # may read that file.
-    - /etc/cutroom/factory.yaml:/etc/cutroom/factory.yaml:ro
+    - /etc/cutwright/factory.yaml:/etc/cutwright/factory.yaml:ro
   depends_on:
     postgres:
       condition: service_healthy
@@ -57,21 +57,21 @@ services:
     profiles: ['bundled-db']
     restart: unless-stopped
     environment:
-      POSTGRES_DB: cutroom
+      POSTGRES_DB: cutwright
       # POSTGRES_USER is the bootstrap superuser of the bundled image
       # only. It owns nothing the app may use; the runbook creates the
       # schema-owning migrator and the DML-only app role right after
       # first start (section 11), and app services never receive this
       # superuser or its password.
-      POSTGRES_USER: ${POSTGRES_USER:-cutroom_bootstrap}
+      POSTGRES_USER: ${POSTGRES_USER:-cutwright_bootstrap}
       POSTGRES_PASSWORD: '${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in deploy/.env}'
       # The runbook creates both roles with psql inside this container,
       # reading each password from this environment; an unset name must
       # fail here instead of expanding empty.
-      CUTROOM_APP_DB_PASSWORD: '${CUTROOM_APP_DB_PASSWORD:?CUTROOM_APP_DB_PASSWORD must be set in deploy/.env}'
-      CUTROOM_MIGRATOR_DB_PASSWORD: '${CUTROOM_MIGRATOR_DB_PASSWORD:?CUTROOM_MIGRATOR_DB_PASSWORD must be set in deploy/.env}'
+      CUTWRIGHT_APP_DB_PASSWORD: '${CUTWRIGHT_APP_DB_PASSWORD:?CUTWRIGHT_APP_DB_PASSWORD must be set in deploy/.env}'
+      CUTWRIGHT_MIGRATOR_DB_PASSWORD: '${CUTWRIGHT_MIGRATOR_DB_PASSWORD:?CUTWRIGHT_MIGRATOR_DB_PASSWORD must be set in deploy/.env}'
     volumes:
-      - cutroom-postgres:/var/lib/postgresql/data
+      - cutwright-postgres:/var/lib/postgresql/data
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
       interval: 5s
@@ -83,16 +83,16 @@ services:
   server:
     <<: *app-service
     restart: unless-stopped
-    command: ['cutroom', 'serve', '--config', '/etc/cutroom/factory.yaml']
+    command: ['cutwright', 'serve', '--config', '/etc/cutwright/factory.yaml']
     environment:
-      CUTROOM_DATABASE_URL: '${CUTROOM_DATABASE_URL:?CUTROOM_DATABASE_URL must be set in deploy/.env}'
-      CUTROOM_SERVE_HOST: '0.0.0.0'
-      CUTROOM_SERVE_PORT: '4310'
+      CUTWRIGHT_DATABASE_URL: '${CUTWRIGHT_DATABASE_URL:?CUTWRIGHT_DATABASE_URL must be set in deploy/.env}'
+      CUTWRIGHT_SERVE_HOST: '0.0.0.0'
+      CUTWRIGHT_SERVE_PORT: '4310'
     # Loopback only: the host port is never published on a network
     # interface. A reverse proxy on this host terminates TLS and
     # forwards here (docs/runbook-server.md, Exposing the server).
     ports:
-      - '127.0.0.1:${CUTROOM_SERVE_PORT:-4310}:4310'
+      - '127.0.0.1:${CUTWRIGHT_SERVE_PORT:-4310}:4310'
     healthcheck:
       # GET /api/health reports database, pools, disk, agents, backups.
       test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:4310/api/health']
@@ -106,36 +106,36 @@ services:
   worker-heavy:
     <<: *app-service
     restart: unless-stopped
-    command: ['cutroom', 'worker', '--pool', 'heavy']
+    command: ['cutwright', 'worker', '--pool', 'heavy']
     environment:
-      CUTROOM_DATABASE_URL: '${CUTROOM_DATABASE_URL:?CUTROOM_DATABASE_URL must be set in deploy/.env}'
+      CUTWRIGHT_DATABASE_URL: '${CUTWRIGHT_DATABASE_URL:?CUTWRIGHT_DATABASE_URL must be set in deploy/.env}'
     mem_limit: 4g
     cpus: '2.0'
 
   worker-render:
     <<: *app-service
     restart: unless-stopped
-    command: ['cutroom', 'worker', '--pool', 'render']
+    command: ['cutwright', 'worker', '--pool', 'render']
     environment:
-      CUTROOM_DATABASE_URL: '${CUTROOM_DATABASE_URL:?CUTROOM_DATABASE_URL must be set in deploy/.env}'
+      CUTWRIGHT_DATABASE_URL: '${CUTWRIGHT_DATABASE_URL:?CUTWRIGHT_DATABASE_URL must be set in deploy/.env}'
     mem_limit: 3g
     cpus: '1.0'
 
   worker-light:
     <<: *app-service
     restart: unless-stopped
-    command: ['cutroom', 'worker', '--pool', 'light']
+    command: ['cutwright', 'worker', '--pool', 'light']
     environment:
-      CUTROOM_DATABASE_URL: '${CUTROOM_DATABASE_URL:?CUTROOM_DATABASE_URL must be set in deploy/.env}'
+      CUTWRIGHT_DATABASE_URL: '${CUTWRIGHT_DATABASE_URL:?CUTWRIGHT_DATABASE_URL must be set in deploy/.env}'
     mem_limit: 2g
     cpus: '1.0'
 
   agents:
     <<: *app-service
     restart: unless-stopped
-    command: ['cutroom', 'agents']
+    command: ['cutwright', 'agents']
     environment:
-      CUTROOM_DATABASE_URL: '${CUTROOM_DATABASE_URL:?CUTROOM_DATABASE_URL must be set in deploy/.env}'
+      CUTWRIGHT_DATABASE_URL: '${CUTWRIGHT_DATABASE_URL:?CUTWRIGHT_DATABASE_URL must be set in deploy/.env}'
     # Agent CLIs keep their own credential stores; mount the operators
     # per-account homes here when this instance runs real adapters.
     mem_limit: 1g
@@ -144,19 +144,19 @@ services:
   # One-off, owner-invoked only (C16). The profile keeps it out of every
   # `up` run; the runbook invokes it explicitly for migrations and for
   # `db status`. It mounts config only, never the data volumes, and it
-  # is the single app-side service that receives CUTROOM_MIGRATOR_URL.
+  # is the single app-side service that receives CUTWRIGHT_MIGRATOR_URL.
   migrate:
     <<: *app-service
     profiles: ['migrate']
-    command: ['cutroom', 'db', 'migrate']
+    command: ['cutwright', 'db', 'migrate']
     environment:
-      CUTROOM_MIGRATOR_URL: '${CUTROOM_MIGRATOR_URL:?CUTROOM_MIGRATOR_URL must be set in deploy/.env}'
+      CUTWRIGHT_MIGRATOR_URL: '${CUTWRIGHT_MIGRATOR_URL:?CUTWRIGHT_MIGRATOR_URL must be set in deploy/.env}'
     volumes:
-      - /etc/cutroom/factory.yaml:/etc/cutroom/factory.yaml:ro
+      - /etc/cutwright/factory.yaml:/etc/cutwright/factory.yaml:ro
 
 volumes:
-  cutroom-postgres:
-  cutroom-media:
-  cutroom-cache:
-  cutroom-export:
-  cutroom-backups:
+  cutwright-postgres:
+  cutwright-media:
+  cutwright-cache:
+  cutwright-export:
+  cutwright-backups:

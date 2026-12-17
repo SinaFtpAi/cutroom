@@ -12,7 +12,7 @@ export type OtioObject = Record<string, unknown>;
  * Builds an OTIO `RationalTime.1` for a frame count at the timeline rate.
  * OTIO rates are floats, so an NTSC rate such as 30000/1001 is written as
  * its float value; the exact rational rate travels in the timeline
- * `metadata.cutroom.rate` written by {@link toOtioJson}.
+ * `metadata.cutwright.rate` written by {@link toOtioJson}.
  *
  * @param frames - Frame count (a value, not a position in seconds).
  * @param rateValue - Timeline rate as a float, `num / den`.
@@ -59,8 +59,8 @@ function mediaReference(clip: Clip): OtioObject {
 }
 
 /**
- * Serialises one clip as OTIO `Clip.2`, with the Cutroom clip kind in
- * `metadata.cutroom.kind` (the adjustment-clip marker) and its source
+ * Serialises one clip as OTIO `Clip.2`, with the Cutwright clip kind in
+ * `metadata.cutwright.kind` (the adjustment-clip marker) and its source
  * span as a frame-exact time range.
  *
  * @param clip - Clip to serialise.
@@ -70,7 +70,7 @@ function mediaReference(clip: Clip): OtioObject {
 function clipToOtio(clip: Clip, rateValue: number): OtioObject {
   return {
     OTIO_SCHEMA: 'Clip.2',
-    metadata: { cutroom: { kind: clip.kind } },
+    metadata: { cutwright: { kind: clip.kind } },
     name: clip.name,
     source_range: timeRange(
       clip.sourceRange.start,
@@ -150,7 +150,7 @@ function trackChildToOtio(child: TrackChild, rateValue: number): OtioObject {
 }
 
 /**
- * Serialises one track as OTIO `Track.1`, keeping the Cutroom track kind
+ * Serialises one track as OTIO `Track.1`, keeping the Cutwright track kind
  * (`Video` or `Audio`) as the OTIO track kind.
  *
  * @param track - Track to serialise.
@@ -207,8 +207,8 @@ function stackToOtio(stack: Stack, rateValue: number): OtioObject {
  * Serialises a timeline as an OTIO `Timeline.1` JSON object, using the
  * OTIO schema names and versions OpenTimelineIO writes (`Stack.1`,
  * `Track.1`, `Clip.2`, `Gap.1`, `Transition.1`, `RationalTime.1`,
- * `TimeRange.1`) and carrying Cutroom extras only inside
- * `metadata.cutroom`: the exact rational rate on the timeline and the
+ * `TimeRange.1`) and carrying Cutwright extras only inside
+ * `metadata.cutwright`: the exact rational rate on the timeline and the
  * clip kind on every clip. The result is deterministic for a given
  * timeline (fixed key order, no timestamps), so the same timeline always
  * writes the same bytes. An invalid timeline is refused with its first
@@ -216,7 +216,7 @@ function stackToOtio(stack: Stack, rateValue: number): OtioObject {
  *
  * @param timeline - Timeline to serialise.
  * @returns The OTIO document as a JSON object tree.
- * @throws {CutroomError} The first CR-E41xx validation finding when the
+ * @throws {CutwrightError} The first CR-E41xx validation finding when the
  *   timeline is invalid.
  */
 export function toOtioJson(timeline: Timeline): OtioObject {
@@ -224,7 +224,7 @@ export function toOtioJson(timeline: Timeline): OtioObject {
   const rateValue = timeline.rate.num / timeline.rate.den;
   return {
     OTIO_SCHEMA: 'Timeline.1',
-    metadata: { cutroom: { rate: { num: timeline.rate.num, den: timeline.rate.den } } },
+    metadata: { cutwright: { rate: { num: timeline.rate.num, den: timeline.rate.den } } },
     name: timeline.name,
     global_start_time: null,
     tracks: stackToOtio(timeline.tracks, rateValue),
@@ -238,7 +238,7 @@ export function toOtioJson(timeline: Timeline): OtioObject {
  *
  * @param timeline - Timeline to write.
  * @returns The `.otio` file contents.
- * @throws {CutroomError} The first CR-E41xx validation finding when the
+ * @throws {CutwrightError} The first CR-E41xx validation finding when the
  *   timeline is invalid.
  */
 export function writeOtio(timeline: Timeline): string {

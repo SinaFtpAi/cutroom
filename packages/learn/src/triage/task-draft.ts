@@ -37,7 +37,7 @@ function formatInline(items: readonly string[] | undefined): string {
 }
 
 /**
- * Renders a validated task draft proposal in Cutroom's task shape with
+ * Renders a validated task draft proposal in Cutwright's task shape with
  * the failing edit as its regression fixture. The issue's own id and
  * fingerprint tie the draft back to the issue it came from.
  *

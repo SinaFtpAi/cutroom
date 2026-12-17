@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -45,7 +45,7 @@ const SAMPLE_RATE = 16_000;
  * @returns The folder path.
  */
 function scratchDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'cutroom-sound-qa-test-'));
+  const dir = mkdtempSync(join(tmpdir(), 'cutwright-sound-qa-test-'));
   scratchDirs.push(dir);
   return dir;
 }
@@ -365,9 +365,9 @@ describe('voice quality analysis (P6.12)', () => {
       } catch (error) {
         caught = error;
       }
-      expect(caught, JSON.stringify(thresholds)).toBeInstanceOf(CutroomError);
-      expect((caught as CutroomError).finding.code, JSON.stringify(thresholds)).toBe('CR-E2001');
-      expect((caught as CutroomError).finding.data, JSON.stringify(thresholds)).toMatchObject({
+      expect(caught, JSON.stringify(thresholds)).toBeInstanceOf(CutwrightError);
+      expect((caught as CutwrightError).finding.code, JSON.stringify(thresholds)).toBe('CR-E2001');
+      expect((caught as CutwrightError).finding.data, JSON.stringify(thresholds)).toMatchObject({
         reason: 'invalid-threshold',
       });
     }
@@ -394,9 +394,9 @@ describe('voice quality analysis (P6.12)', () => {
     } catch (error) {
       caught = error;
     }
-    expect(caught).toBeInstanceOf(CutroomError);
-    expect((caught as CutroomError).finding.code).toBe('CR-E2001');
-    expect((caught as CutroomError).finding.data).toMatchObject({
+    expect(caught).toBeInstanceOf(CutwrightError);
+    expect((caught as CutwrightError).finding.code).toBe('CR-E2001');
+    expect((caught as CutwrightError).finding.data).toMatchObject({
       reason: 'sample-rate-mismatch',
     });
   });

@@ -1,9 +1,9 @@
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type { Asset, NodeContext } from '@cutroom/core';
-import { buildTakesDocument, renderTakesYaml } from '@cutroom/takes';
-import type { MatchedLine } from '@cutroom/takes';
+import type { Asset, NodeContext } from '@cutwright/core';
+import { buildTakesDocument, renderTakesYaml } from '@cutwright/takes';
+import type { MatchedLine } from '@cutwright/takes';
 
 import { errorDetail, processFailure, stampJsonAsset } from './internal/bridge-helpers.js';
 import { tempSiblingPath } from './internal/media-helpers.js';
@@ -71,7 +71,7 @@ export interface ResolvedPresentation {
  *
  * @param params - The node params of the run.
  * @returns The resolved presentation fields.
- * @throws {CutroomError} `CR-E3701` listing every missing required field.
+ * @throws {CutwrightError} `CR-E3701` listing every missing required field.
  */
 export function resolvePresentation(params: MatchTakesParams): ResolvedPresentation {
   const { title, key, source, proxy, transcript } = params;

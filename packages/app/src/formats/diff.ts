@@ -3,7 +3,7 @@ import type { FormatVersionChange } from './types.js';
 /**
  * Deterministic diff of plain JSON values for format versions (task
  * P10.14), mirroring the server's `diffSpecs` shape without importing
- * the server package. The app may import only `@cutroom/schema`, so
+ * the server package. The app may import only `@cutwright/schema`, so
  * the walker lives here and produces the same `{path, kind, before,
  * after}` entries sorted by path.
  */

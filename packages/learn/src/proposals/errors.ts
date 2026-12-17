@@ -1,8 +1,8 @@
 /**
- * Local finding and error types for `@cutroom/learn` (P13.05). The learn
+ * Local finding and error types for `@cutwright/learn` (P13.05). The learn
  * package has no workspace dependencies (`structure.yaml` allows none),
- * so it mirrors the `CutroomError` and `Finding` shape from
- * `@cutroom/core` with the same registered finding codes and location
+ * so it mirrors the `CutwrightError` and `Finding` shape from
+ * `@cutwright/core` with the same registered finding codes and location
  * fields. Callers shape the error exactly as the core type expects.
  */
 
@@ -43,7 +43,7 @@ export interface LearningFindingOverrides {
 /**
  * The error type the dependency-free learn package throws: it carries a
  * finding with a registered code so server and CLI callers can render it
- * like a `@cutroom/core` `CutroomError` without importing that package.
+ * like a `@cutwright/core` `CutwrightError` without importing that package.
  */
 export class LearningError extends Error {
   /**

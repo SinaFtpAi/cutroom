@@ -43,7 +43,7 @@ CREATE TABLE agent_usage (
 );
 
 -- Feedback on station outputs (F-67, P13.01); the same shape as a line of
--- <workspace>/.cutroom/feedback.jsonl in standalone mode. The id is the
+-- <workspace>/.cutwright/feedback.jsonl in standalone mode. The id is the
 -- event id, so a sync push of the same event is idempotent (P9.12).
 CREATE TABLE feedback_events (
   id uuid PRIMARY KEY,

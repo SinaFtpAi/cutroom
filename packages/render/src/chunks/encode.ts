@@ -1,6 +1,6 @@
-import { frameToSeconds, toFrame } from '@cutroom/core';
-import type { Rate } from '@cutroom/core';
-import { setparams } from '@cutroom/media';
+import { frameToSeconds, toFrame } from '@cutwright/core';
+import type { Rate } from '@cutwright/core';
+import { setparams } from '@cutwright/media';
 
 import { malformedTimelineError } from './errors.js';
 import type { ChunkRange } from './plan.js';
@@ -58,7 +58,7 @@ const FOUR_K_PIXELS = 3840 * 2160;
  * Validates one encode settings object before any argument is built.
  *
  * @param settings - Settings to validate.
- * @throws {CutroomError} CR-E4102 when a size, CRF or name cannot encode
+ * @throws {CutwrightError} CR-E4102 when a size, CRF or name cannot encode
  *   a chunk.
  */
 function assertEncodeSettings(settings: ChunkEncodeSettings): void {
@@ -100,7 +100,7 @@ function assertEncodeSettings(settings: ChunkEncodeSettings): void {
  *
  * @param options - Input, output, frame range, rate and profile settings.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} CR-E4102 when the range or encoder settings are
+ * @throws {CutwrightError} CR-E4102 when the range or encoder settings are
  *   invalid.
  */
 export function buildChunkEncodeArgs(options: BuildChunkEncodeArgsOptions): string[] {

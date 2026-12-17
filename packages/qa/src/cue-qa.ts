@@ -1,10 +1,10 @@
-import { finding, matchingWords, toFrame } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { finding, matchingWords, toFrame } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 
 /**
  * Cue QA (task P5.03): the frame-exact checks the legacy series cue
  * list QA ran (playbook 2026-11-06 anchor lessons), ported to resolved
- * Cutroom cues. Word-anchored cues must land within one frame of their
+ * Cutwright cues. Word-anchored cues must land within one frame of their
  * spoken word, cues on one
  * layer must not overlap unless the layer allows it, and a cue crop
  * must stay inside the export safe area. Every failure is a finding
@@ -17,7 +17,7 @@ import type { Finding } from '@cutroom/core';
  * ordered frame ranges report the shared core time code `CR-E1001`
  * at the `runCueQa` boundary (see {@link CUE_INVALID_FRAME_CODE})
  * instead of throwing or passing silently. Anchor, duration, and
- * variable codes live in `@cutroom/graphics`.
+ * variable codes live in `@cutwright/graphics`.
  *
  * File-size reason (quality section 1): the three checks stay
  * together because they share the finding builder, the cue shape,

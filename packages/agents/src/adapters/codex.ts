@@ -419,7 +419,7 @@ async function codexAccountNames(
  * with the OS `workspace-write` sandbox (writes stay in the sandbox),
  * approvals off, the `--json` event stream parsed for the final agent
  * message and token usage. The scoped MCP server is configured through
- * `-c mcp_servers.cutroom.*` config overrides. A named account runs
+ * `-c mcp_servers.cutwright.*` config overrides. A named account runs
  * under its `CODEX_HOME` profile folder, and the run fails before
  * spawning when that folder is missing. Usage windows are read from
  * Codex session rollouts grouped by `creator_account_id` the way the
@@ -612,9 +612,9 @@ export function createCodexAdapter(options: CodexAdapterOptions = {}): AgentAdap
           '-c',
           'sandbox_workspace_write.network_access=false',
           '-c',
-          `mcp_servers.cutroom.command=${mcpCommand}`,
+          `mcp_servers.cutwright.command=${mcpCommand}`,
           '-c',
-          `mcp_servers.cutroom.args=${mcpArgs}`,
+          `mcp_servers.cutwright.args=${mcpArgs}`,
           '-m',
           job.model,
           '--json',

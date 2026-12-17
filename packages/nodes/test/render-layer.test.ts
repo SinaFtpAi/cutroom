@@ -12,10 +12,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { CutroomError } from '@cutroom/core';
-import type { HyperframesRunner } from '@cutroom/render';
-import { stringifyYamlValue } from '@cutroom/schema';
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
+import { CutwrightError } from '@cutwright/core';
+import type { HyperframesRunner } from '@cutwright/render';
+import { stringifyYamlValue } from '@cutwright/schema';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { createComposeLayersNode } from '../src/compose-layers.js';
@@ -51,7 +51,7 @@ const scratchDirs: string[] = [];
  * @returns The folder path.
  */
 function scratchDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'cutroom-render-node-'));
+  const dir = mkdtempSync(join(tmpdir(), 'cutwright-render-node-'));
   scratchDirs.push(dir);
   return dir;
 }
@@ -65,7 +65,7 @@ afterEach(() => {
 // The compose fixture copies the built runtime bundle into the
 // layer page, so build it once here (the same build its tests run).
 beforeAll(() => {
-  execFileSync('pnpm', ['--filter', '@cutroom/graphics', 'run', 'build:runtime'], {
+  execFileSync('pnpm', ['--filter', '@cutwright/graphics', 'run', 'build:runtime'], {
     cwd: repoRoot,
     stdio: 'pipe',
     timeout: 120_000,
@@ -465,9 +465,9 @@ describe('render-layer node (P5.09)', () => {
   it('reports a missing composition input and a missing layer param', async () => {
     const node = createRenderLayerNode({ runner: fakeRunner(30).runner });
     const missing = makeContext({ layer: 'back' }, {});
-    await expect(node.execute(missing.ctx)).rejects.toBeInstanceOf(CutroomError);
+    await expect(node.execute(missing.ctx)).rejects.toBeInstanceOf(CutwrightError);
     const layers = await composedLayers();
     const noLayer = makeContext({}, { composition: layers.back });
-    await expect(node.execute(noLayer.ctx)).rejects.toBeInstanceOf(CutroomError);
+    await expect(node.execute(noLayer.ctx)).rejects.toBeInstanceOf(CutwrightError);
   });
 });

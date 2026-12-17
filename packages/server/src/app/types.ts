@@ -18,11 +18,11 @@ import type { UploadService } from '../uploads/index.js';
 import type { VersionService } from '../versions/index.js';
 import type { AuthService } from '../auth/service.js';
 import type { AccountStore } from '../auth/store.js';
-import type { MetricsService } from '@cutroom/learn';
+import type { MetricsService } from '@cutwright/learn';
 
 /**
  * Options for {@link createServerApp}; every field has a safe default,
- * so tests and `cutroom serve --dev` pass only what they pin.
+ * so tests and `cutwright serve --dev` pass only what they pin.
  */
 export interface ServerAppOptions {
   /**
@@ -123,7 +123,7 @@ export interface ServerAppOptions {
 
 /**
  * The built app: a Fastify instance carrying its {@link AuthService},
- * so `cutroom user` plumbing and tests reach the same accounts the
+ * so `cutwright user` plumbing and tests reach the same accounts the
  * routes sign in to.
  */
 export type ServerApp = FastifyInstance & {

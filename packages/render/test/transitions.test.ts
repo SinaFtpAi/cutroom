@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { CutroomError, FINDINGS } from '../../core/src/index.js';
+import { CutwrightError, FINDINGS } from '../../core/src/index.js';
 import { discoverBlocks, lintBlock } from '../../graphics/src/registry.js';
 import { loadTimelineFromCompositionText } from '../../graphics/test/starter-vm-harness.js';
 import { transitionStateAt as packageTransitionStateAt } from '../src/index.js';
@@ -243,7 +243,7 @@ describe('transition catalog and frame state', () => {
   it('clamps progress and rejects non-finite progress', () => {
     expect(transitionStateAt('fade', -1).progress).toBe(0);
     expect(transitionStateAt('fade', 2).progress).toBe(1);
-    expect(() => transitionStateAt('fade', Number.NaN)).toThrow(CutroomError);
+    expect(() => transitionStateAt('fade', Number.NaN)).toThrow(CutwrightError);
   });
 });
 
@@ -288,8 +288,8 @@ describe('transition windows on segment joins', () => {
         runCase();
         expect.unreachable('invalid transition input must throw');
       } catch (error) {
-        expect(error).toBeInstanceOf(CutroomError);
-        expect((error as CutroomError).finding.code).toBe('CR-E6204');
+        expect(error).toBeInstanceOf(CutwrightError);
+        expect((error as CutwrightError).finding.code).toBe('CR-E6204');
       }
     }
   });
@@ -332,13 +332,13 @@ describe('ffmpeg xfade mapping', () => {
     expect(buildXfadeFilter({ kind: 'cut', joinFrame: 90, durationFrames: 0 }, RATE_30)).toBeNull();
     expect(() =>
       buildXfadeFilter({ kind: 'blur', joinFrame: 90, durationFrames: 30 }, RATE_30),
-    ).toThrow(CutroomError);
+    ).toThrow(CutwrightError);
   });
 
   it('rejects an invalid rate', () => {
     expect(() =>
       buildXfadeFilter({ kind: 'fade', joinFrame: 90, durationFrames: 30 }, { num: 0, den: 1 }),
-    ).toThrow(CutroomError);
+    ).toThrow(CutwrightError);
   });
 });
 
@@ -400,11 +400,11 @@ describe('flash lint CR-W6201', () => {
   it('rejects malformed lint input with CR-E6204', () => {
     expect(() =>
       lintTransitionFlashes([{ kind: 'fade', startFrame: -1, durationFrames: 10 }], RATE_30),
-    ).toThrow(CutroomError);
+    ).toThrow(CutwrightError);
     expect(() =>
       lintTransitionFlashes([{ kind: 'fade', startFrame: 0, durationFrames: 2.5 }], RATE_30),
-    ).toThrow(CutroomError);
-    expect(() => lintTransitionFlashes([], { num: 30, den: 0 })).toThrow(CutroomError);
+    ).toThrow(CutwrightError);
+    expect(() => lintTransitionFlashes([], { num: 30, den: 0 })).toThrow(CutwrightError);
   });
 });
 

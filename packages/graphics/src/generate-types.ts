@@ -1,9 +1,9 @@
-import type { Frame, Rate } from '@cutroom/core';
-import type { BlockManifest, CueEffect, Layer } from '@cutroom/schema';
+import type { Frame, Rate } from '@cutwright/core';
+import type { BlockManifest, CueEffect, Layer } from '@cutwright/schema';
 
 import type { CueTimelineMarker, CueTimelineSegment, CueTimelineWord } from './cues.js';
 import type { BlockSoundPlacement, MediaStoreIndex } from './media.js';
-import type { CutroomCameraFrame } from '../runtime/src/index.js';
+import type { CutwrightCameraFrame } from '../runtime/src/index.js';
 
 /** Finding code for a generator input outside its allowed shape. */
 export const INVALID_VALUE_CODE = 'CR-E1104';
@@ -125,7 +125,7 @@ export interface BuildLayerPageOptions {
   /** Named time markers, written to `data.js`. */
   markers?: readonly CueTimelineMarker[];
   /** Per-frame camera states, written to `data.js`. */
-  camera?: readonly CutroomCameraFrame[];
+  camera?: readonly CutwrightCameraFrame[];
   /** Preset colour tokens, written verbatim to `data.js`. */
   palette?: Readonly<Record<string, unknown>>;
   /** Caption groups for caption blocks, written verbatim to `data.js`. */
@@ -169,7 +169,7 @@ export interface LayerDataDocument {
   /** Named markers in frames. */
   markers: { name: string; frame: number }[];
   /** Per-frame camera states. */
-  camera: CutroomCameraFrame[];
+  camera: CutwrightCameraFrame[];
   /** Preset colour tokens, verbatim. */
   palette: Record<string, unknown>;
   /** Caption groups, verbatim (empty when the caller gave none). */

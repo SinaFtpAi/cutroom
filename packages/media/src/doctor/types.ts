@@ -1,14 +1,14 @@
-import type { Finding } from '@cutroom/core';
+import type { Finding } from '@cutwright/core';
 
 import type { MemoryCapKind } from '../spawn.js';
 
 /**
- * Shared types, finding codes and defaults for `cutroom doctor`
+ * Shared types, finding codes and defaults for `cutwright doctor`
  * (task P2.11). Every check produces at most one finding in the
  * `E91xx` machine-and-doctor range; required checks are errors and
  * optional degradations with a CPU or local fallback (constitution
  * C9) are warnings, so a machine without a GPU can still pass. The
- * codes are registered in `@cutroom/core`: `CR-E9110` to `CR-E9118`,
+ * codes are registered in `@cutwright/core`: `CR-E9110` to `CR-E9118`,
  * `CR-W9119` to `CR-W9121`, `CR-E9122`, `CR-E9123`, `CR-W9124`,
  * `CR-E9125`, `CR-W9126` and `CR-E9127`.
  */
@@ -41,7 +41,7 @@ export const SYSTEMD_SCOPE_CODE = 'CR-W9121';
 export const MEMORY_CAP_CODE = 'CR-E9122';
 /** Finding code: free disk space below the doctor minimum. */
 export const DISK_FREE_CODE = 'CR-E9123';
-/** Finding code: the Cutroom cache is over its size limit (warning). */
+/** Finding code: the Cutwright cache is over its size limit (warning). */
 export const CACHE_SIZE_CODE = 'CR-W9124';
 /** Finding code: a lock directory cannot be created or written. */
 export const LOCK_DIR_CODE = 'CR-E9125';
@@ -180,7 +180,7 @@ export interface DoctorProbes {
   ffmpeg: () => Promise<FfmpegProbe>;
   /** Observed HyperFrames version and headless browser state. */
   hyperframes: () => Promise<HyperframesProbe>;
-  /** Observed HyperFrames telemetry setting under Cutroom's environment switches. */
+  /** Observed HyperFrames telemetry setting under Cutwright's environment switches. */
   hyperframesTelemetry: HyperframesTelemetryProbe;
   /** Dotted NVIDIA driver version from `nvidia-smi`, or null. */
   nvidiaDriverVersion: () => Promise<string | null>;
@@ -190,7 +190,7 @@ export interface DoctorProbes {
   memoryCapKind: () => Promise<MemoryCapKind>;
   /** Free bytes on the repo filesystem, or null when undetermined. */
   diskFreeBytes: () => Promise<number | null>;
-  /** Bytes under `~/.cache/cutroom`, or null when undetermined. */
+  /** Bytes under `~/.cache/cutwright`, or null when undetermined. */
   cacheSizeBytes: () => Promise<number | null>;
   /**
    * True when both machine-guard lock directories accept a write. The

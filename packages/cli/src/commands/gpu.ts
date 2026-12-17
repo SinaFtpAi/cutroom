@@ -1,11 +1,11 @@
 import { mkdir, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import { drainGpuQueue, gpuQueuePath, readGpuQueue, submitGpuJob } from '@cutroom/media';
-import type { GpuJobExecution, GpuJobExecutionRequest, GpuJobKind } from '@cutroom/media';
-import { runToolBridge } from '@cutroom/nodes';
+import { CutwrightError } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import { drainGpuQueue, gpuQueuePath, readGpuQueue, submitGpuJob } from '@cutwright/media';
+import type { GpuJobExecution, GpuJobExecutionRequest, GpuJobKind } from '@cutwright/media';
+import { runToolBridge } from '@cutwright/nodes';
 
 import type {
   CommandContext,
@@ -16,10 +16,10 @@ import type {
 import { parseNumberFlag, resolveWorkspaceDir, usageFinding } from '../render.js';
 
 /**
- * `cutroom gpu submit|status|drain` (task P8.14, features F-12/F-13): the
+ * `cutwright gpu submit|status|drain` (task P8.14, features F-12/F-13): the
  * host side of the workspace GPU queue. A sandboxed worker runs `submit`
  * with a typed, allowlisted job kind and named inputs; the request lands
- * in the one workspace queue file after validation in `@cutroom/media`.
+ * in the one workspace queue file after validation in `@cutwright/media`.
  * The host runs `drain`, which executes each pending job under the GPU
  * lock through the bridge tool the kind names, and records the result
  * back in the same file `status` reads. No path here accepts a shell
@@ -35,8 +35,8 @@ const GPU_TOOL_BY_KIND: Record<GpuJobKind, { tool: string; operation: string }> 
   segment: { tool: 'segment', operation: 'track' },
 };
 
-/** Folder under the workspace `.cutroom/` holding per-job bridge scratch. */
-const GPU_WORK_RELATIVE_DIR = join('.cutroom', 'gpu-work');
+/** Folder under the workspace `.cutwright/` holding per-job bridge scratch. */
+const GPU_WORK_RELATIVE_DIR = join('.cutwright', 'gpu-work');
 
 /**
  * The real bridge runner, seen through the CLI's minimal bridge shape: the
@@ -45,7 +45,7 @@ const GPU_WORK_RELATIVE_DIR = join('.cutroom', 'gpu-work');
 const defaultToolRunner: ToolBridgeRunner = (options) => runToolBridge(options);
 
 /**
- * Arguments for `cutroom gpu submit <kind>`: the kind name as given (the
+ * Arguments for `cutwright gpu submit <kind>`: the kind name as given (the
  * queue validation, not this parser, refuses a non-allowlisted kind with
  * `CR-E9230`), repeatable `--input name=path` and `--param name=value`
  * tokens, the output folder, an optional queue file override, and the
@@ -66,13 +66,13 @@ export interface GpuSubmitArgs {
   memoryMb?: string | number | undefined;
 }
 
-/** Arguments for `cutroom gpu status`: an optional queue file override. */
+/** Arguments for `cutwright gpu status`: an optional queue file override. */
 export interface GpuStatusArgs {
   /** Queue file override (`--queue`); the workspace default when unset. */
   queue?: string | undefined;
 }
 
-/** Arguments for `cutroom gpu drain`: an optional queue file override. */
+/** Arguments for `cutwright gpu drain`: an optional queue file override. */
 export interface GpuDrainArgs {
   /** Queue file override (`--queue`); the workspace default when unset. */
   queue?: string | undefined;
@@ -81,7 +81,7 @@ export interface GpuDrainArgs {
 /**
  * Resolves the queue file a gpu command works on: the `--queue` value
  * resolved against the workspace when given, else the workspace default
- * `.cutroom/gpu-queue.jsonl` from `@cutroom/media`.
+ * `.cutwright/gpu-queue.jsonl` from `@cutwright/media`.
  *
  * @param workspaceDir - Workspace folder the command resolved.
  * @param queueArg - The `--queue` value, when given.
@@ -166,10 +166,10 @@ function parseNamedTokens(
 }
 
 /**
- * Runs `cutroom gpu submit <kind> [--input name=path ...] [--param
+ * Runs `cutwright gpu submit <kind> [--input name=path ...] [--param
  * name=value ...] [--output-dir <dir>] [--queue <file>] [--memory-mb <n>]`: validates the typed
  * job through the media queue and appends it, so a valid job is readable
- * by `cutroom gpu status` and a refused job (non-allowlisted kind, unsafe
+ * by `cutwright gpu status` and a refused job (non-allowlisted kind, unsafe
  * params, escaping path) leaves no queue file behind.
  *
  * @param args - Kind, named tokens, output folder, queue and memory cap.
@@ -248,7 +248,7 @@ export async function gpuSubmitCommand(
       humanLines: [`Queued ${request.kind} job ${request.id}`],
     };
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { command, findings: [error.finding] };
     }
     throw error;
@@ -256,7 +256,7 @@ export async function gpuSubmitCommand(
 }
 
 /**
- * Runs `cutroom gpu status [--queue <file>]`: reads the queue file and
+ * Runs `cutwright gpu status [--queue <file>]`: reads the queue file and
  * reports every job with its status (pending, done or failed) and, once
  * drained, its stored result.
  *
@@ -288,7 +288,7 @@ export async function gpuStatusCommand(
       humanLines: jobs.map((job) => `${job.id} ${job.kind} ${job.status}`),
     };
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { command, findings: [error.finding] };
     }
     throw error;
@@ -299,7 +299,7 @@ export async function gpuStatusCommand(
  * Builds the host executor one drained job runs through: the bridge tool
  * the kind names, with the job's validated inputs, typed params, memory
  * cap and workspace output folder. The scratch folder lives under
- * `.cutroom/gpu-work/<jobId>/` and is removed after the call; outputs stay
+ * `.cutwright/gpu-work/<jobId>/` and is removed after the call; outputs stay
  * in the job's output folder.
  *
  * @param workspaceDir - Workspace folder the job paths resolved against.
@@ -339,7 +339,7 @@ function createBridgeExecutor(
 }
 
 /**
- * Runs `cutroom gpu drain [--queue <file>]`: executes every pending job in
+ * Runs `cutwright gpu drain [--queue <file>]`: executes every pending job in
  * the queue under the GPU lock through the bridge tool its kind names, and
  * writes each result back to the queue file. Invalid stored lines are
  * reported, never executed; a failed job is recorded with the tool's
@@ -375,7 +375,7 @@ export async function gpuDrainCommand(
       humanLines: drained.results.map((result) => `${result.jobId} ${result.status}`),
     };
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { command, findings: [error.finding] };
     }
     throw error;

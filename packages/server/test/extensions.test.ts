@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { listBlockPackManifests, loadExtensions, validateTheme } from '@cutroom/core';
-import type { AgentJob, StorageBackend } from '@cutroom/core';
+import { listBlockPackManifests, loadExtensions, validateTheme } from '@cutwright/core';
+import type { AgentJob, StorageBackend } from '@cutwright/core';
 
 import { discoverBlocks, lintBlock } from '../../graphics/src/index.js';
 
@@ -36,7 +36,7 @@ import {
  * loader.
  */
 
-const payload = new TextEncoder().encode('hello cutroom extensions');
+const payload = new TextEncoder().encode('hello cutwright extensions');
 const payloadSha256 = createHash('sha256').update(payload).digest('hex');
 
 /**
@@ -142,7 +142,7 @@ async function expectStorageContract(backend: StorageBackend): Promise<void> {
 
 describe('local disk storage backend (P14.09b)', () => {
   it('passes the storage contract', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'cutroom-local-storage-'));
+    const root = await mkdtemp(join(tmpdir(), 'cutwright-local-storage-'));
     await expectStorageContract(new LocalDiskStorageBackend(root));
   });
 });
@@ -440,9 +440,9 @@ describe('S3-compatible storage backend (P14.09b)', () => {
         accessKeyId: 'ak',
         secretAccessKey: 'sk',
       });
-      expect(extension.name).toBe('@cutroom/storage-s3');
+      expect(extension.name).toBe('@cutwright/storage-s3');
       expect(extension.points).toEqual(['storage']);
-      const registry = await loadExtensions([{ package: '@cutroom/storage-s3' }], {
+      const registry = await loadExtensions([{ package: '@cutwright/storage-s3' }], {
         loadModule: () => Promise.resolve({ extension }),
       });
       expect(registry.get('storage')?.implementation).toBeInstanceOf(S3StorageBackend);
@@ -473,8 +473,8 @@ describe('media store mirroring through a storage backend (P14.09b)', () => {
   });
 
   it('mirrors originals onto local disk storage from the disk media store', async () => {
-    const mediaRoot = await mkdtemp(join(tmpdir(), 'cutroom-media-mirror-'));
-    const storageRoot = await mkdtemp(join(tmpdir(), 'cutroom-storage-mirror-'));
+    const mediaRoot = await mkdtemp(join(tmpdir(), 'cutwright-media-mirror-'));
+    const storageRoot = await mkdtemp(join(tmpdir(), 'cutwright-storage-mirror-'));
     const backend = new LocalDiskStorageBackend(storageRoot);
     const store = new LocalDiskMediaStore(mediaRoot, { mirrors: [storageMirror(backend)] });
     await store.putBytes(payload, 'application/octet-stream');
@@ -482,7 +482,7 @@ describe('media store mirroring through a storage backend (P14.09b)', () => {
   });
 
   it('surfaces a mirror failure and keeps the primary copy retryable', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'cutroom-mirror-fail-'));
+    const root = await mkdtemp(join(tmpdir(), 'cutwright-mirror-fail-'));
     const failing = new LocalDiskStorageBackend(join(root, 'no', 'file', 'root'));
     // A backend whose put always rejects stands in for a dead endpoint;
     // every other method delegates to a real local backend.
@@ -560,7 +560,7 @@ describe('local accounts as an auth provider (P14.09c)', () => {
     const service = new AuthService(new InMemoryAccountStore());
     const extension = createLocalAuthExtension(service);
     expect(extension.points).toEqual(['auth']);
-    expect(extension.name).toBe('@cutroom/auth-local');
+    expect(extension.name).toBe('@cutwright/auth-local');
   });
 });
 
@@ -570,7 +570,7 @@ describe('local accounts as an auth provider (P14.09c)', () => {
  * reads the sample's `package.json` `exports` entry and imports
  * through it: a broken package entry fails these tests instead of
  * being bypassed by a direct source import. Vitest transforms the
- * TypeScript source on import and aliases `@cutroom/extension-api`
+ * TypeScript source on import and aliases `@cutwright/extension-api`
  * (see `vitest.config.ts`), so the sample stays its own package with
  * only that one dependency.
  *
@@ -644,7 +644,7 @@ describe('sample extensions load from separate packages (P14.09d)', () => {
   });
 
   it('sample importer dry run equals the write and a second write is a no-op', async () => {
-    const source = await mkdtemp(join(tmpdir(), 'cutroom-import-'));
+    const source = await mkdtemp(join(tmpdir(), 'cutwright-import-'));
     await writeFile(join(source, 'reel.format.yaml'), 'name: reel\n');
     await writeFile(join(source, 'story.format.yaml'), 'name: story\n');
     await writeFile(join(source, 'notes.txt'), 'ignored\n');
@@ -725,7 +725,7 @@ describe('sample extensions load from separate packages (P14.09d)', () => {
       id: 'job-1',
       role: 'station',
       station: 'rough-cut',
-      sandboxDir: '/tmp/cutroom-agent-fake-sandbox',
+      sandboxDir: '/tmp/cutwright-agent-fake-sandbox',
       bundle: {
         skill: 'skill.md',
         playbook: 'playbook.md',
@@ -735,7 +735,7 @@ describe('sample extensions load from separate packages (P14.09d)', () => {
         stills: [],
         findings: [],
       },
-      mcp: { command: 'cutroom', args: ['mcp', '--scope', 'rough-cut'] },
+      mcp: { command: 'cutwright', args: ['mcp', '--scope', 'rough-cut'] },
       model: 'fake/model',
       account: 'main',
       maxSeconds: 120,

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import type { ProjectPriority, ProjectRole } from '@cutroom/schema';
+import type { ProjectPriority, ProjectRole } from '@cutwright/schema';
 
 import type { ApiClient, ProjectDetail, ProjectSummary } from '../api/client.js';
 import { FindingList, displayFindingsForError } from '../app/findings-view.js';

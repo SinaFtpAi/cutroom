@@ -2,7 +2,7 @@
 
 - **Reviewer:** root (`gemini-4-neon-xhigh`, account `pink`, pane `w1:p5F`)
 - **Date:** 2026-12-10 (UTC `2026-12-09T21:07Z–21:09Z`)
-- **Inputs:** scratch bare repo `/tmp/cutroom-k03-dryrun/remote.git` (cleaned up after verification), lane branch `lane/k03-a` (`3a8c38f` → `cae23e3`), task branch `t/k03-01` (`a7d11d0`), `lead-report.md`, `worker-report.md`, `review-report.md`
+- **Inputs:** scratch bare repo `/tmp/cutwright-k03-dryrun/remote.git` (cleaned up after verification), lane branch `lane/k03-a` (`3a8c38f` → `cae23e3`), task branch `t/k03-01` (`a7d11d0`), `lead-report.md`, `worker-report.md`, `review-report.md`
 - **Verdict:** **approve** (end-to-end 4-agent tree completed in 1m 39s; no fallback to R-01 root-only pane opening needed; one kit defect found in `scripts/worker_access.py:190` with clear workaround/fix)
 
 ## Summary of checks
@@ -41,11 +41,11 @@
 2. **[minor] `panes.py` / `herdr pane read --source recent-unwrapped` vs `--source recent`** — Reading `w1:p5H` with `--source recent-unwrapped` returned empty while `agy` showed the folder-trust prompt, whereas default `--source recent` displayed the full prompt. `wake --watch` still emitted `it asks to trust the working folder` (repeated 4 times as the screen refreshed).
 3. **[minor] `herdr agent wait` reports `idle` early on active OpenCode panes** — `herdr agent wait w1:p5J --timeout 60000` exited after ~11s (exit 2) reporting `agent_status: idle` while `w-k03-01` was still actively running (`esc stop` visible). Leads must wait for the worker's `herdr agent prompt` completion message and check the report file + pane footer instead of relying on `herdr agent wait` alone.
 4. **[minor] Read-only OpenCode (`--access read`, `Plan` mode) triggers `idle without a report` alert** — Expected by `panes.py:777` (`inline_only=True`); leads treat that wakeup as the completion signal to read the reviewer pane (`herdr pane read <pane> --lines 80`) and save the verdict.
-5. **[minor] Agy account names differ from plan text** — `accounts.py list` has `pink` (second account) and `sinafathpourai` (main account), not `cutroom`. Recorded in `plan/decisions.md` as Ruling R-01.
+5. **[minor] Agy account names differ from plan text** — `accounts.py list` has `pink` (second account) and `sinafathpourai` (main account), not `cutwright`. Recorded in `plan/decisions.md` as Ruling R-01.
 
 ## Commands run and verified by root
 
-- `git -C /tmp/cutroom-k03-dryrun/remote.git log --all --graph --oneline --decorate`:
+- `git -C /tmp/cutwright-k03-dryrun/remote.git log --all --graph --oneline --decorate`:
   ```text
   *   cae23e3 (lane/k03-a) merge: k03-01 fix addFrames
   |\
@@ -53,5 +53,5 @@
   |/
   * 3a8c38f (HEAD -> main) chore(k03): seed failing test for dry run
   ```
-- `(cd /tmp/cutroom-k03-dryrun/lane && node --test test/math.test.ts)`: `pass 1, fail 0 (exit 0)`.
+- `(cd /tmp/cutwright-k03-dryrun/lane && node --test test/math.test.ts)`: `pass 1, fail 0 (exit 0)`.
 - `python3 -I scripts/panes.py close k03-lead && python3 -I scripts/panes.py list`: `closed k03-lead`, empty pane list.

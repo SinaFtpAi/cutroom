@@ -1,5 +1,5 @@
 {
-  "name": "@cutroom/sample-agent-fake",
+  "name": "@cutwright/sample-agent-fake",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -8,6 +8,6 @@
   },
   "description": "Sample agent extension: a fake AgentAdapter replaying a scripted result, showing the section 14/19 contract.",
   "dependencies": {
-    "@cutroom/extension-api": "workspace:*"
+    "@cutwright/extension-api": "workspace:*"
   }
 }

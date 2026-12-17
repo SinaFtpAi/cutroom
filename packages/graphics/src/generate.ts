@@ -3,18 +3,18 @@
  * 5 `compose-layers`): for one graphics layer (`back`, `front`,
  * `wall`, `full`) it generates one HyperFrames composition page
  * holding every cue of that layer as a mounted sub-composition, the
- * built Cutroom runtime (`runtime.js`, from
+ * built Cutwright runtime (`runtime.js`, from
  * `packages/graphics/runtime/dist`), the generated `data.js`
  * (timeline, words, camera, captions, palette, markers, resolved
  * cues), and `@font-face` rules plus copies for the fonts under
  * `assets/fonts`. Cue variables reach each block only through
  * HyperFrames native bindings (task P5.14): the mount built by
  * `generator.ts` carries them in `data-variable-values`, and
- * `window.__CUTROOM__` installed by the runtime template script
+ * `window.__CUTWRIGHT__` installed by the runtime template script
  * carries timing data only.
  *
  * Pages are written under a caller-provided stage folder (a run
- * writes `.cutroom/runs/<id>/stage/<layer>/`); this module owns the
+ * writes `.cutwright/runs/<id>/stage/<layer>/`); this module owns the
  * page shape and the staged copies, never the run layout. Block
  * composition sources are resolved inside their block folders and
  * copied beside the page (`blocks/<block name>/...`), so a generated

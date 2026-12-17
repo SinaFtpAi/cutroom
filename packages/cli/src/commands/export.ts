@@ -1,24 +1,24 @@
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
-import { loadYaml } from '@cutroom/schema';
-import { ExportService, FileVersionStore, VersionService } from '@cutroom/server';
+import { CutwrightError, finding } from '@cutwright/core';
+import { loadYaml } from '@cutwright/schema';
+import { ExportService, FileVersionStore, VersionService } from '@cutwright/server';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 
 /** Environment variable naming the CLI datastore file (dev seam). */
-export const DATA_FILE_ENV = 'CUTROOM_DATA_FILE';
+export const DATA_FILE_ENV = 'CUTWRIGHT_DATA_FILE';
 
 /** Environment variable naming the configured git mirror working tree. */
-export const EXPORT_GIT_MIRROR_ENV = 'CUTROOM_EXPORT_GIT_MIRROR';
+export const EXPORT_GIT_MIRROR_ENV = 'CUTWRIGHT_EXPORT_GIT_MIRROR';
 
 /**
  * Resolves the JSON datastore shared by the CLI pull, push and export
- * commands: `CUTROOM_DATA_FILE` when set, else
- * `<workspace>/.cutroom/datastore.json` (gitignored with `.cutroom/`).
+ * commands: `CUTWRIGHT_DATA_FILE` when set, else
+ * `<workspace>/.cutwright/datastore.json` (gitignored with `.cutwright/`).
  * Development seam until the PostgreSQL stores land, matching the
- * accounts file of `cutroom serve --dev`.
+ * accounts file of `cutwright serve --dev`.
  *
  * @param context - Run context (cwd, optional workspace, environment).
  * @returns The absolute datastore file path.
@@ -30,7 +30,7 @@ export function cliDataFile(context: CommandContext): string {
   }
   const root =
     context.workspaceDir === undefined ? context.cwd : resolve(context.cwd, context.workspaceDir);
-  return join(root, '.cutroom', 'datastore.json');
+  return join(root, '.cutwright', 'datastore.json');
 }
 
 /**
@@ -176,11 +176,11 @@ async function exportConfigFrom(
 }
 
 /**
- * `cutroom export [--dir <path>] [--config <file>]`: writes every format
+ * `cutwright export [--dir <path>] [--config <file>]`: writes every format
  * and edit as the plain files of `spec.md` section 1.1, never media, and
  * commits and pushes them to the configured git mirror. The factory
  * config's `export.dir` and `export.git_mirror` supply defaults;
- * `--dir` overrides the destination, and `CUTROOM_EXPORT_GIT_MIRROR`
+ * `--dir` overrides the destination, and `CUTWRIGHT_EXPORT_GIT_MIRROR`
  * remains a development override when no config sets the mirror.
  *
  * @param args - Optional destination folder and factory config path.
@@ -224,7 +224,7 @@ export async function exportCommand(
       ],
     };
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { command, findings: [error.finding] };
     }
     throw error;

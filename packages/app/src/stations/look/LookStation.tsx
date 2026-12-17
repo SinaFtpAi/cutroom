@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Note, NoteInput } from '@cutroom/schema';
+import type { Note, NoteInput } from '@cutwright/schema';
 
 import { formatNumber } from '../../i18n/messages.js';
 import type { AppLanguage } from '../../i18n/messages.js';

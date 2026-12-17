@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
-import { CutroomError, finding, frameToSeconds } from '@cutroom/core';
-import type { NodeContext } from '@cutroom/core';
-import { isFourKInput } from '@cutroom/media';
+import { CutwrightError, finding, frameToSeconds } from '@cutwright/core';
+import type { NodeContext } from '@cutwright/core';
+import { isFourKInput } from '@cutwright/media';
 
 import { DURATION_DECIMALS, displayedSize } from './internal/media-helpers.js';
 
@@ -27,7 +27,7 @@ import { ExportReframeWindowsDocumentSchema, exportFailure } from './export-type
  *
  * @param options - Paths, profile, pass, frame expectation and crop plan.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} CR-E3101 when the frame count is below 1;
+ * @throws {CutwrightError} CR-E3101 when the frame count is below 1;
  *   CR-E1001 from the frame conversion for a malformed rate.
  */
 export function buildExportArgs(options: BuildExportArgsOptions): string[] {
@@ -132,7 +132,7 @@ export function buildExportArgs(options: BuildExportArgsOptions): string[] {
  * @param message - One sentence naming the mismatch.
  * @param hint - One sentence saying how to fix it.
  * @param data - Machine-readable mismatch details.
- * @throws {CutroomError} CR-E3101 when the condition is false.
+ * @throws {CutwrightError} CR-E3101 when the condition is false.
  */
 export function requireDeliveryMatch(
   condition: boolean,
@@ -155,7 +155,7 @@ export function requireDeliveryMatch(
  * readable report (the encode-final guard shape).
  *
  * @param options - Output, profile, expectations and the probed output.
- * @throws {CutroomError} CR-E3101 when any delivery field disagrees.
+ * @throws {CutwrightError} CR-E3101 when any delivery field disagrees.
  */
 export function assertExportOutput(options: AssertExportOutputOptions): void {
   const { outputPath, sourcePath, preset, outputProbe } = options;
@@ -262,7 +262,7 @@ export function needsReframeCrop(preset: ExportPreset): boolean {
  * @param frameCount - Exact source frame count.
  * @param commandFilePath - Where the sendcmd command file will be written.
  * @returns The validated crop plan.
- * @throws {CutroomError} CR-E3003 when the windows entry is missing or
+ * @throws {CutwrightError} CR-E3003 when the windows entry is missing or
  *   disagrees with the source/profile/bounds; CR-E3101 when the frame
  *   count disagrees.
  */
@@ -364,7 +364,7 @@ export function requestedExportNames(params: ExportParams): string[] {
  *
  * @param ctx - Node context carrying the optional windows asset.
  * @returns The parsed reframe windows document.
- * @throws {CutroomError} CR-E2001 when the input is missing;
+ * @throws {CutwrightError} CR-E2001 when the input is missing;
  *   CR-E4303 when its file cannot be read; CR-E3003 when its JSON or
  *   document shape is invalid.
  */
@@ -384,7 +384,7 @@ export async function readReframeWindows(
   try {
     text = await readFile(windowsInput.path, { encoding: 'utf8', signal: ctx.signal });
   } catch (error) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E4303', {
         message: `Could not read the reframe windows input: ${windowsInput.path}.`,
         hint: 'Check that the reframe windows asset exists and is readable, then run the export again.',
@@ -398,7 +398,7 @@ export async function readReframeWindows(
   try {
     parsedJson = JSON.parse(text) as unknown;
   } catch (error) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E3003', {
         message: `Reframe windows input is not valid JSON: ${windowsInput.path}.`,
         hint: 'Regenerate the reframe windows asset with the reframe node, or fix its JSON, then run the export again.',

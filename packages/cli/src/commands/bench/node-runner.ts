@@ -1,14 +1,14 @@
 import { extname } from 'node:path';
 
-import { CutroomError, wordErrorRate, wordsWithinRatio } from '@cutroom/core';
-import type { BenchEngineRunner, BenchRunOutcome, BenchRunRequest } from '@cutroom/core';
+import { CutwrightError, wordErrorRate, wordsWithinRatio } from '@cutwright/core';
+import type { BenchEngineRunner, BenchRunOutcome, BenchRunRequest } from '@cutwright/core';
 import {
   createAlignNode,
   createTranscribeNode,
   createVoiceCleanNode,
   createVoiceEnhanceNode,
-} from '@cutroom/nodes';
-import type { AudioBridgeRunner } from '@cutroom/nodes';
+} from '@cutwright/nodes';
+import type { AudioBridgeRunner } from '@cutwright/nodes';
 
 import { createMeasuredBridgeRunner } from './measured-bridge.js';
 import type { BridgeMeasurement } from './measured-bridge.js';
@@ -256,7 +256,7 @@ export function createNodeBenchRunner(options: NodeBenchRunnerOptions): BenchEng
       return {
         status: 'failed',
         reason:
-          error instanceof CutroomError
+          error instanceof CutwrightError
             ? error.finding.message
             : error instanceof Error
               ? error.message

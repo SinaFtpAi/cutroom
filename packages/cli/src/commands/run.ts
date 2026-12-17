@@ -4,7 +4,7 @@ import { copyFile, mkdir, readFile, rename, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import {
-  CutroomError,
+  CutwrightError,
   FileLocks,
   IssueStore,
   compile,
@@ -18,7 +18,7 @@ import {
   resolveFontsDir,
   selectTargets,
   summarizePlan,
-} from '@cutroom/core';
+} from '@cutwright/core';
 import type {
   CompileOptions,
   ExecutePlanOptions,
@@ -30,7 +30,7 @@ import type {
   ProgressEvent,
   RunOutcome,
   RunState,
-} from '@cutroom/core';
+} from '@cutwright/core';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { installFontsFinding, loadEditWithSegments, locateEditTarget } from './lint.js';
@@ -69,7 +69,7 @@ import type { RunPlanSidecar } from './run-support.js';
 export { RUN_IMPLEMENTED_KIND_NAMES, buildRunRegistry } from './run-registry.js';
 
 /**
- * Runs `cutroom run [path] [--until <node>] [--from <node>] [--force
+ * Runs `cutwright run [path] [--until <node>] [--from <node>] [--force
  * <node>] [--jobs N] [--no-cache]`: loads and compiles the edit,
  * prints the plan summary (nodes to run, cached, estimated time and
  * estimated disk from the source footage size), executes the selected
@@ -171,7 +171,7 @@ export async function runCommand(
       context.signal ?? new AbortController().signal,
     );
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { command, findings: [error.finding] };
     }
     throw error;
@@ -194,7 +194,7 @@ export async function runCommand(
         context.workspaceDir === undefined ? undefined : resolve(context.cwd, context.workspaceDir);
       const workspaceLoad = findWorkspace(editDir, explicitDir, context.env);
       // Configured install fonts folder (task P14.08):
-      // CUTROOM_FONTS_DIR wins over the checkout's assets/fonts.
+      // CUTWRIGHT_FONTS_DIR wins over the checkout's assets/fonts.
       const fontsDir = resolveFontsDir(context.repoRoot, context.env);
       if (resolution.resolved.value.captions?.engine === 'libass') {
         const fontsFinding = installFontsFinding(fontsDir);
@@ -248,7 +248,7 @@ export async function runCommand(
         }
         compiledPlan = compile(edit, resolution.resolved, compileOptions);
       } catch (error) {
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           return { command, findings: [error.finding] };
         }
         throw error;
@@ -273,7 +273,7 @@ export async function runCommand(
                   )
                   .map(([nodeId]) => nodeId);
         } catch (error) {
-          if (error instanceof CutroomError) {
+          if (error instanceof CutwrightError) {
             return { command, findings: [error.finding] };
           }
           throw error;
@@ -306,7 +306,7 @@ export async function runCommand(
           satisfiedNodeIds,
         });
       } catch (error) {
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           return { command, findings: [error.finding] };
         }
         throw error;
@@ -439,7 +439,7 @@ export async function runCommand(
         try {
           previousStateForRun = await loadRunState(editDir, RUN_ID);
         } catch (error) {
-          if (error instanceof CutroomError) {
+          if (error instanceof CutwrightError) {
             return { command, findings: [error.finding] };
           }
           throw error;
@@ -448,7 +448,7 @@ export async function runCommand(
       let sidecar: RunPlanSidecar | undefined;
       try {
         const sidecarText = await readFile(
-          join(editDir, '.cutroom', 'runs', RUN_ID, 'plan.json'),
+          join(editDir, '.cutwright', 'runs', RUN_ID, 'plan.json'),
           'utf8',
         );
         const parsedSidecar: unknown = JSON.parse(sidecarText);
@@ -554,7 +554,7 @@ export async function runCommand(
         }
       }
 
-      const sidecarPath = join(editDir, '.cutroom', 'runs', RUN_ID, 'plan.json');
+      const sidecarPath = join(editDir, '.cutwright', 'runs', RUN_ID, 'plan.json');
       const sidecarFinding = await publishFileAtomic(sidecarPath, {
         text: `${JSON.stringify(
           {
@@ -671,9 +671,9 @@ export async function runCommand(
       const executorOptions: ExecutePlanOptions = {
         registry,
         editDir,
-        workDir: join(editDir, '.cutroom', 'runs', RUN_ID, 'work'),
+        workDir: join(editDir, '.cutwright', 'runs', RUN_ID, 'work'),
         inputAssets,
-        cacheRootDir: join(editDir, '.cutroom', 'cache'),
+        cacheRootDir: join(editDir, '.cutwright', 'cache'),
         jobs,
         memoryBudgetMb,
         rate,
@@ -709,7 +709,7 @@ export async function runCommand(
         outcome = await executor(selectedPlanWithHashes, executorOptions);
       } catch (error) {
         closeProgressLine();
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           return {
             command,
             findings: [...passThroughWarnings, error.finding],
@@ -756,7 +756,7 @@ export async function runCommand(
       const progressLines = progressHumanLines(progressEvents);
 
       if (outcome.exitCode === 3 && outcome.waitingNodeId !== undefined) {
-        const nextCommandText = `cutroom run ${editDir}`;
+        const nextCommandText = `cutwright run ${editDir}`;
         const gateFinding = finding(HUMAN_GATE_INFO_CODE, {
           message: `Waiting for a human at node "${outcome.waitingNodeId}".`,
           hint: `Complete the gate, then run: ${nextCommandText}`,

@@ -28,7 +28,7 @@ interface SkillInstallFixture {
  * @returns The fixture paths.
  */
 function createInstallFixture(): SkillInstallFixture {
-  const root = mkdtempSync(join(tmpdir(), 'cutroom-skills-cli-'));
+  const root = mkdtempSync(join(tmpdir(), 'cutwright-skills-cli-'));
   const home = join(root, 'home');
   const project = join(root, 'project');
   mkdirSync(home, { recursive: true });
@@ -37,7 +37,7 @@ function createInstallFixture(): SkillInstallFixture {
 }
 
 /**
- * Runs one `cutroom skills … --json` command against a scratch home.
+ * Runs one `cutwright skills … --json` command against a scratch home.
  *
  * @param fixture - Scratch fixture.
  * @param args - Arguments after `skills`.
@@ -119,7 +119,7 @@ function listCodexSkills(fixture: SkillInstallFixture): string {
   return result.stdout;
 }
 
-describe('cutroom skills commands (P11.20)', () => {
+describe('cutwright skills commands (P11.20)', () => {
   it('lists every skill in the pack with its version range', async () => {
     const fixture = createInstallFixture();
     try {
@@ -133,11 +133,11 @@ describe('cutroom skills commands (P11.20)', () => {
       }
       expect(skills.length).toBeGreaterThanOrEqual(22);
       const names = skills.map((item) => (item as { name: string }).name);
-      expect(names).toContain('cutroom');
-      expect(names).toContain('cutroom-debug');
-      const cutroom = skills.find((item) => (item as { name: string }).name === 'cutroom') as
+      expect(names).toContain('cutwright');
+      expect(names).toContain('cutwright-debug');
+      const cutwright = skills.find((item) => (item as { name: string }).name === 'cutwright') as
         { versionRange?: string } | undefined;
-      expect(cutroom?.versionRange).toBe('>=0.1.0');
+      expect(cutwright?.versionRange).toBe('>=0.1.0');
     } finally {
       removeTempDir(fixture.root);
     }
@@ -156,19 +156,19 @@ describe('cutroom skills commands (P11.20)', () => {
       expect(first.exitCode).toBe(0);
       expect(first.envelope.findings).toEqual([]);
       for (const [agent, directory] of Object.entries(PROJECT_TARGETS)) {
-        const skillFile = join(fixture.project, directory, 'cutroom', 'SKILL.md');
+        const skillFile = join(fixture.project, directory, 'cutwright', 'SKILL.md');
         expect(existsSync(skillFile), `${agent} installed skill`).toBe(true);
-        expect(readTextFile(skillFile)).toContain('name: cutroom');
+        expect(readTextFile(skillFile)).toContain('name: cutwright');
       }
-      expect(existsSync(join(fixture.project, '.cursor', 'rules', 'cutroom-skills.mdc'))).toBe(
+      expect(existsSync(join(fixture.project, '.cursor', 'rules', 'cutwright-skills.mdc'))).toBe(
         true,
       );
       const agentsFile = join(fixture.project, 'AGENTS.md');
       expect(existsSync(agentsFile)).toBe(true);
       const firstText = readTextFile(agentsFile);
-      expect(firstText).toContain('<!-- BEGIN cutroom skills -->');
-      expect(firstText).toContain('<!-- END cutroom skills -->');
-      expect(firstText).toContain('cutroom');
+      expect(firstText).toContain('<!-- BEGIN cutwright skills -->');
+      expect(firstText).toContain('<!-- END cutwright skills -->');
+      expect(firstText).toContain('cutwright');
 
       const second = await runSkillsJson(fixture, [
         'install',
@@ -201,16 +201,16 @@ describe('cutroom skills commands (P11.20)', () => {
         if (target === undefined) {
           throw new Error(`missing expected target for ${agent}`);
         }
-        const skillFile = join(fixture.home, target, 'cutroom', 'SKILL.md');
+        const skillFile = join(fixture.home, target, 'cutwright', 'SKILL.md');
         expect(existsSync(skillFile), `${agent} user skill`).toBe(true);
-        expect(readTextFile(skillFile)).toContain('name: cutroom');
+        expect(readTextFile(skillFile)).toContain('name: cutwright');
       }
-      expect(existsSync(join(fixture.home, '.cursor', 'rules', 'cutroom-skills.mdc'))).toBe(true);
+      expect(existsSync(join(fixture.home, '.cursor', 'rules', 'cutwright-skills.mdc'))).toBe(true);
       for (const [agent, instructionFile] of Object.entries(USER_INSTRUCTION_FILES)) {
         const instructionPath = join(fixture.home, instructionFile);
         expect(existsSync(instructionPath), `${agent} global instruction file`).toBe(true);
         expect(readTextFile(instructionPath), `${agent} instruction block`).toContain(
-          '<!-- BEGIN cutroom skills -->',
+          '<!-- BEGIN cutwright skills -->',
         );
       }
       expect(existsSync(join(fixture.home, 'AGENTS.md'))).toBe(false);
@@ -259,11 +259,11 @@ describe('cutroom skills commands (P11.20)', () => {
       expect(clean.envelope.findings).toEqual([]);
       expect(resultRecord(clean.envelope).upToDate).toBe(true);
 
-      const skillFile = join(fixture.home, '.claude', 'skills', 'cutroom', 'SKILL.md');
+      const skillFile = join(fixture.home, '.claude', 'skills', 'cutwright', 'SKILL.md');
       const original = readFileSync(skillFile, 'utf8');
       writeFileSync(
         skillFile,
-        original.replace("cutroom-version: '>=0.1.0'", "cutroom-version: '>=9.0.0'"),
+        original.replace("cutwright-version: '>=0.1.0'", "cutwright-version: '>=9.0.0'"),
         'utf8',
       );
       const mismatch = await runSkillsJson(fixture, [
@@ -316,12 +316,12 @@ describe('cutroom skills commands (P11.20)', () => {
 // Codex is the only installed CLI with a headless skill listing command;
 // Claude Code, OpenCode, Cursor and Antigravity list skills only in their
 // interactive surfaces, so the path assertions above cover their targets.
-describe.skipIf(!codexAvailable)('cutroom skills CLI discovery (P11.20)', () => {
+describe.skipIf(!codexAvailable)('cutwright skills CLI discovery (P11.20)', () => {
   it('lists the installed pack through the Codex skill listing under a temp home', async () => {
     const fixture = createInstallFixture();
     try {
       const before = listCodexSkills(fixture);
-      expect(before).not.toMatch(/- cutroom: \(file: /u);
+      expect(before).not.toMatch(/- cutwright: \(file: /u);
 
       const install = await runSkillsJson(fixture, [
         'install',
@@ -334,7 +334,7 @@ describe.skipIf(!codexAvailable)('cutroom skills CLI discovery (P11.20)', () => 
       expect(install.envelope.findings).toEqual([]);
 
       const after = listCodexSkills(fixture);
-      expect(after).toMatch(/- cutroom: \(file: r\d+\/cutroom\/SKILL\.md\)/u);
+      expect(after).toMatch(/- cutwright: \(file: r\d+\/cutwright\/SKILL\.md\)/u);
     } finally {
       removeTempDir(fixture.root);
     }

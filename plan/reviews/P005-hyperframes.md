@@ -1,7 +1,7 @@
 # P0.05 HyperFrames pin decision
 
 Date: 2026-12-10. Question: pin hyperframes `0.10.27` or `0.8.93` in
-`@cutroom/render`? Rule (P0.md): `0.10.27` if it renders on Linux headless
+`@cutwright/render`? Rule (P0.md): `0.10.27` if it renders on Linux headless
 and frames match or differ only by documented upstream changes; else
 `0.8.93`. Decision D-08 prefers `0.10.27` when P0.05 proves it renders our
 compositions.
@@ -10,7 +10,7 @@ compositions.
 
 Reproducible benchmark: `bash scripts/hf-ab/run.sh` (see
 `scripts/hf-ab/README.md`). It copies the reel 02 stage (Studio, read-only)
-to `/tmp/cutroom-hf-ab` excluding media over 5 MB, substitutes a 5 s
+to `/tmp/cutwright-hf-ab` excluding media over 5 MB, substitutes a 5 s
 synthetic 1080x1920 @ 30 fps dark base with a moving box (`-g 30` dense
 keyframes and `-g 150` sparse keyframes), trims the composition to 60
 frames (2 s), drops the 180 MB person alpha track from the copy (excluded
@@ -114,7 +114,7 @@ not retire that lesson.
 ## Decision
 
 Pin **`0.10.27` exact** (no `^`) as the `hyperframes` devDependency of
-`@cutroom/render`:
+`@cutwright/render`:
 
 - `packages/render/package.json`: `"hyperframes": "0.10.27"`.
 - `pnpm install` updated `pnpm-lock.yaml` (integrity
@@ -141,7 +141,7 @@ plus zero check/layout errors is the meaningful match evidence.
 Recorded risks for later tasks:
 
 - A full-length 65 s render was not run (scope was capped frames); only
-  `check` sampled the full real timeline. First full render in Cutroom
+  `check` sampled the full real timeline. First full render in Cutwright
   should watch time, RSS and cache growth on a real base.
 - MP4 byte determinism is not provided by either version (repeat
   renders differ). Constitution C3 needs the render node to pin capture
@@ -156,5 +156,5 @@ Recorded risks for later tasks:
 ## Proposed ruling text for plan/decisions.md (root appends)
 
 ```text
-- R-02 (2026-12-10, root on P0.05 evidence): Pin hyperframes 0.10.27 exact in @cutroom/render (devDependency, Apache-2.0, NOTICE kept) — it renders reel 02 compositions on WSL Linux headless (check 0 errors on the real stage, render exit 0), frames are visually identical to 0.8.93 (PSNR avg 45.1 dB; exact MP4 hashes differ even between repeat renders of one version, PNG capture is repeat-exact), sparse-keyframe seeks work, and the pixel differences trace to documented upstream changes (Chrome 158 vs 152, default quality looks/CRF16 vs standard) — cost if wrong: a later pin bump (0.10.29 already verified same behaviour) or a render-node determinism workaround for MP4 encodes.
+- R-02 (2026-12-10, root on P0.05 evidence): Pin hyperframes 0.10.27 exact in @cutwright/render (devDependency, Apache-2.0, NOTICE kept) — it renders reel 02 compositions on WSL Linux headless (check 0 errors on the real stage, render exit 0), frames are visually identical to 0.8.93 (PSNR avg 45.1 dB; exact MP4 hashes differ even between repeat renders of one version, PNG capture is repeat-exact), sparse-keyframe seeks work, and the pixel differences trace to documented upstream changes (Chrome 158 vs 152, default quality looks/CRF16 vs standard) — cost if wrong: a later pin bump (0.10.29 already verified same behaviour) or a render-node determinism workaround for MP4 encodes.
 ```

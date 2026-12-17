@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Note } from '@cutroom/schema';
+import type { Note } from '@cutwright/schema';
 
 import { FindingList, displayFindingsForError } from '../app/findings-view.js';
 import type { DisplayFinding } from '../api/findings.js';

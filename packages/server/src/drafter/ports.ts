@@ -1,5 +1,5 @@
-import type { AgentAdapterName, Finding, FrameRange, IssueEventInput } from '@cutroom/core';
-import type { Actor, Note, StationEventKind, StationName, StationState } from '@cutroom/schema';
+import type { AgentAdapterName, Finding, FrameRange, IssueEventInput } from '@cutwright/core';
+import type { Actor, Note, StationEventKind, StationName, StationState } from '@cutwright/schema';
 
 import type {
   StationBundleContents,
@@ -16,10 +16,10 @@ import type {
  *
  * Every effect is a caller port, in the same shape P12.01 (job queue)
  * and P12.03 (output check) used: the sandboxed run itself lives in
- * `@cutroom/agents` (sandbox, adapters, output check), the database
+ * `@cutwright/agents` (sandbox, adapters, output check), the database
  * writes live in the server over `packages/db`, and the render and
  * check work lives in the worker pools. The server package does not
- * depend on `@cutroom/agents` yet, so the verdict, run and payload
+ * depend on `@cutwright/agents` yet, so the verdict, run and payload
  * shapes below mirror its contract types on purpose and stay
  * assignable to them; the composition root that wires a real run maps
  * one to the other without changing this loop. Every port takes the
@@ -85,7 +85,7 @@ export interface StationAgentTarget {
   model: string;
   /**
    * Account name; never a credential. Optional, as on
-   * `LadderStep` in `@cutroom/agents`: omitted (or blank) means the
+   * `LadderStep` in `@cutwright/agents`: omitted (or blank) means the
    * CLI's single signed-in account, and the loop queues the job and
    * writes the run with an empty account in that case.
    */
@@ -152,7 +152,7 @@ export interface StationAgentQueuePort {
 
 /**
  * The output-check verdict of one attempt, mirroring
- * `AgentOutputVerdict` in `@cutroom/agents` (P12.03): an accepted
+ * `AgentOutputVerdict` in `@cutwright/agents` (P12.03): an accepted
  * result stores a new edit version, a lint failure stores nothing so
  * its findings can go back to the agent, a rejection changed files
  * outside the station, and an agent failure produced no draft. The
@@ -232,7 +232,7 @@ export interface StationAgentAttemptRequest {
  * What one sandboxed attempt came back with: the run facts the
  * `agent_runs` row records plus the output-check verdict. The
  * sandbox, adapter run and output check are the wiring's job (the
- * `agent` pool runner over `@cutroom/agents`); this loop only decides
+ * `agent` pool runner over `@cutwright/agents`); this loop only decides
  * what happens next.
  */
 export interface StationAgentAttemptOutcome {
@@ -409,7 +409,7 @@ export interface StationRenderPort {
 
 /**
  * One lint/check/QA request for a rendered draft, in the order the
- * loop runs them: lint of the spec, `cutroom check`, then QA (export
+ * loop runs them: lint of the spec, `cutwright check`, then QA (export
  * and cue QA at the final station). Error findings fail the round;
  * warnings ride along to the approver.
  */

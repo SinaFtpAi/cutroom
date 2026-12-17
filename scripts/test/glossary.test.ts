@@ -72,7 +72,7 @@ async function loadGlossaryCheckerModule(): Promise<GlossaryCheckerModule> {
  * @param run - Callback receiving the fixture root.
  */
 function withFixtureRepository(run: (root: string) => void): void {
-  const root = mkdtempSync(join(tmpdir(), 'cutroom-glossary-'));
+  const root = mkdtempSync(join(tmpdir(), 'cutwright-glossary-'));
   try {
     run(root);
   } finally {
@@ -206,7 +206,7 @@ describe('scanGlossaryRepository (fixture repository)', () => {
       mkdirSync(join(root, 'packages/core/src/findings'), { recursive: true });
       writeFileSync(
         join(root, 'packages/core/src/findings/registry.ts'),
-        "export const entries = [{ code: 'CR-X001', hint: 'Run cutroom to fix the clip hint.' }];\n",
+        "export const entries = [{ code: 'CR-X001', hint: 'Run cutwright to fix the clip hint.' }];\n",
       );
       mkdirSync(join(root, 'packages/nodes/src'), { recursive: true });
       writeFileSync(
@@ -230,7 +230,7 @@ describe('scanGlossaryRepository (fixture repository)', () => {
     withFixtureRepository((root) => {
       mkdirSync(join(root, 'py/tools/segment/src/segment'), { recursive: true });
       writeFileSync(
-        join(root, 'py/tools/segment/src/segment/cutroom_node.py'),
+        join(root, 'py/tools/segment/src/segment/cutwright_node.py'),
         [
           '"""A clip in a module docstring is ignored."""',
           '',
@@ -252,8 +252,8 @@ describe('scanGlossaryRepository (fixture repository)', () => {
       expect(
         findings.map((item) => [item.filePath, item.lineNumber, item.banned, item.canonical]),
       ).toEqual([
-        ['py/tools/segment/src/segment/cutroom_node.py', 6, 'clip', 'segment'],
-        ['py/tools/segment/src/segment/cutroom_node.py', 7, 'clip', 'segment'],
+        ['py/tools/segment/src/segment/cutwright_node.py', 6, 'clip', 'segment'],
+        ['py/tools/segment/src/segment/cutwright_node.py', 7, 'clip', 'segment'],
       ]);
     });
   });

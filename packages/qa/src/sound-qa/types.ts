@@ -2,7 +2,7 @@
  * Shared sound QA constants, thresholds, report types and command runner
  * types.
  */
-import type { Finding } from '@cutroom/core';
+import type { Finding } from '@cutwright/core';
 
 import type { MediaCommandRunner, MediaRunnerProfile } from '../media-runner.js';
 

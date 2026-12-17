@@ -1,4 +1,4 @@
-import { CutroomError, type Finding } from '@cutroom/core';
+import { CutwrightError, type Finding } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 
 import type { AgentLadders, LadderStep, UsageWindow } from '../src/index.js';
@@ -38,25 +38,25 @@ function usageWindow(overrides: Partial<UsageWindow> = {}): UsageWindow {
  * the exact code, hint and suggestions instead of only that something
  * failed.
  *
- * @param action - The call expected to throw a CutroomError.
+ * @param action - The call expected to throw a CutwrightError.
  * @returns The thrown finding.
  */
 function findingOf(action: () => unknown): Finding {
   try {
     action();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error.finding;
     }
     throw error;
   }
-  throw new Error('Expected the call to throw a CutroomError.');
+  throw new Error('Expected the call to throw a CutwrightError.');
 }
 
 /**
  * Runs `action` and returns the finding code it threw, for code-only cases.
  *
- * @param action - The call expected to throw a CutroomError.
+ * @param action - The call expected to throw a CutwrightError.
  * @returns The thrown finding code.
  */
 function findingCodeOf(action: () => unknown): string {

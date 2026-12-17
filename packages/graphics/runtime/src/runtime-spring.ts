@@ -27,7 +27,7 @@ export type SpringPresetName = 'smooth' | 'snappy' | 'bouncy' | 'heavy';
 /**
  * One spring's physics: how stiffly it pulls to its target, how
  * strongly it resists velocity, and the mass it moves. Values are
- * Cutroom's own tunings for talking-head graphics (the research
+ * Cutwright's own tunings for talking-head graphics (the research
  * recommends shipping our own numbers, inspired by preset names).
  */
 export interface SpringPreset {
@@ -89,7 +89,7 @@ export interface SpringOptions {
  *
  * @param options - Caller spring options.
  * @returns The physics triple to simulate.
- * @throws {CutroomRuntimeError} When a physics value is invalid or the preset
+ * @throws {CutwrightRuntimeError} When a physics value is invalid or the preset
  *   name names no known preset (possible from plain JavaScript).
  */
 function resolveSpringPhysics(options: SpringOptions): SpringPreset {
@@ -283,7 +283,7 @@ function springSettleSeconds(physics: SpringPreset): number {
  *
  * @param options - Frame, rate, physics, and target range.
  * @returns The spring value at the frame.
- * @throws {CutroomRuntimeError} When fps, physics, frame, or duration values
+ * @throws {CutwrightRuntimeError} When fps, physics, frame, or duration values
  *   are invalid, the preset name is unknown, or exact-duration
  *   physics never settles.
  */

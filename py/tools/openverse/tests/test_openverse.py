@@ -145,7 +145,7 @@ class _StubbedClient(OpenverseClient):
             ApiSettings(
                 base_url="https://api.openverse.org/v1",
                 timeout_seconds=5.0,
-                user_agent="cutroom-test/0.1",
+                user_agent="cutwright-test/0.1",
             )
         )
         self._body = json.dumps(payload).encode("utf-8")
@@ -190,9 +190,7 @@ def test_search_omits_the_commercial_filter_for_by_nc() -> None:
 def test_search_omits_the_commercial_filter_for_a_mixed_list() -> None:
     """Search omits license_type when any wanted code is non-commercial."""
     client = _StubbedClient(_search_payload())
-    hits = client.search(
-        SearchRequest(text="whoosh", licenses=("cc0", "by-nc"), page_size=20)
-    )
+    hits = client.search(SearchRequest(text="whoosh", licenses=("cc0", "by-nc"), page_size=20))
     query = urllib.parse.parse_qs(urllib.parse.urlparse(client.urls[0]).query)
     assert "license_type" not in query
     assert [hit.id for hit in hits] == ["cc0-hit", "by-nc-hit"]
@@ -213,7 +211,7 @@ def _real_client() -> OpenverseClient:
         ApiSettings(
             base_url="https://api.openverse.org/v1",
             timeout_seconds=5.0,
-            user_agent="cutroom-test/0.1",
+            user_agent="cutwright-test/0.1",
         )
     )
 

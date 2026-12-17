@@ -1,1 +1,1 @@
-"""Cutroom clips bridge tool package (task P14.10)."""
+"""Cutwright clips bridge tool package (task P14.10)."""

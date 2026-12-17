@@ -5,7 +5,7 @@ import {
   ProjectPrioritySchema,
   ProjectRoleSchema,
   StationNameSchema,
-} from '@cutroom/schema';
+} from '@cutwright/schema';
 import { z } from 'zod';
 
 /**

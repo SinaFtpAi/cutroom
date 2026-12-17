@@ -25,7 +25,7 @@ import type { Clip, Stack, Timeline, TimelineNode, Track, TrackChild } from './m
  *
  * @param node - The node to measure.
  * @returns Duration in frames.
- * @throws {CutroomError} CR-E4102 when the node kind is unknown at runtime.
+ * @throws {CutwrightError} CR-E4102 when the node kind is unknown at runtime.
  */
 export function duration(node: TimelineNode): number {
   switch (node.type) {
@@ -77,8 +77,8 @@ export function duration(node: TimelineNode): number {
  * @param track - The track holding the child.
  * @param child - The child to place (by identity).
  * @returns The child's end-exclusive range on the track.
- * @throws {CutroomError} CR-E4103 when the child is not in the track.
- * @throws {CutroomError} CR-E4101 when a transition would start before
+ * @throws {CutwrightError} CR-E4103 when the child is not in the track.
+ * @throws {CutwrightError} CR-E4101 when a transition would start before
  *   frame zero because it has no room in its previous neighbour.
  */
 export function rangeOf(track: Track, child: TrackChild): FrameRange;
@@ -90,7 +90,7 @@ export function rangeOf(track: Track, child: TrackChild): FrameRange;
  * @param stack - The stack holding the child.
  * @param child - The child to place (by identity).
  * @returns The child's end-exclusive range on the stack.
- * @throws {CutroomError} CR-E4103 when the child is not in the stack.
+ * @throws {CutwrightError} CR-E4103 when the child is not in the stack.
  */
 export function rangeOf(stack: Stack, child: Stack['children'][number]): FrameRange;
 export function rangeOf(
@@ -166,7 +166,7 @@ export function append(track: Track, child: TrackChild): Track {
  * @param index - Position to insert at, from 0 to the child count.
  * @param child - Child to insert.
  * @returns The new track.
- * @throws {CutroomError} CR-E4103 when the index is not a whole number
+ * @throws {CutwrightError} CR-E4103 when the index is not a whole number
  *   inside the track.
  */
 export function insert(track: Track, index: number, child: TrackChild): Track {
@@ -190,7 +190,7 @@ export function insert(track: Track, index: number, child: TrackChild): Track {
  * @param track - Track to search.
  * @param child - Child object to find.
  * @returns The child index.
- * @throws {CutroomError} CR-E4103 when the child is not in the track.
+ * @throws {CutwrightError} CR-E4103 when the child is not in the track.
  */
 function indexOfChild(track: Track, child: TrackChild): number {
   const index = track.children.indexOf(child);
@@ -254,10 +254,10 @@ function clipWithSourceRange(clip: Clip, startFrames: number, endFrames: number)
  * @param child - Child to trim (by identity).
  * @param durationFrames - New duration in frames, at least 1.
  * @returns The new track.
- * @throws {CutroomError} CR-E4103 when the duration is not a positive
+ * @throws {CutwrightError} CR-E4103 when the duration is not a positive
  *   whole frame count, the child is not in the track, or the child is a
  *   transition or a stack.
- * @throws {CutroomError} CR-E4102 when the child kind is unknown.
+ * @throws {CutwrightError} CR-E4102 when the child kind is unknown.
  */
 export function trim(track: Track, child: TrackChild, durationFrames: number): Track {
   if (!Number.isInteger(durationFrames) || durationFrames < 1) {
@@ -324,10 +324,10 @@ export function trim(track: Track, child: TrackChild, durationFrames: number): T
  * @param offsetFrames - Frames from the child start to the cut, strictly
  *   inside the child.
  * @returns The new track.
- * @throws {CutroomError} CR-E4103 when the offset is not strictly inside
+ * @throws {CutwrightError} CR-E4103 when the offset is not strictly inside
  *   the child, the child is not in the track, or the child is a
  *   transition or a stack.
- * @throws {CutroomError} CR-E4102 when the child kind is unknown.
+ * @throws {CutwrightError} CR-E4102 when the child kind is unknown.
  */
 export function split(track: Track, child: TrackChild, offsetFrames: number): Track {
   const index = indexOfChild(track, child);

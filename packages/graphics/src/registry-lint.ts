@@ -1,14 +1,14 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 
 import {
   compositionDeclaredVariables,
   compositionExternalScripts,
   extractCompositionVariables,
-  findCutroomVarsUses,
+  findCutwrightVarsUses,
   findNondeterministicCompositionUses,
 } from './manifest.js';
 import { validateBlockSounds } from './media.js';
@@ -33,11 +33,11 @@ import {
 } from './registry-types.js';
 
 /**
- * Builds the finding that refuses one read of the removed Cutroom
+ * Builds the finding that refuses one read of the removed Cutwright
  * vars path (task P5.14), naming the HyperFrames-native fix: cue
  * values arrive on the host mount (`data-variable-values`) and the
  * block reads them with `getVariables()`, `data-var-*` bindings, or
- * `var(--id)`, while `window.__CUTROOM__` keeps timing data only.
+ * `var(--id)`, while `window.__CUTWRIGHT__` keeps timing data only.
  *
  * @param block - Block being linted.
  * @param file - File holding the read (composition or referenced script).
@@ -46,8 +46,8 @@ import {
  */
 function removedVarsFinding(block: LoadedBlock, file: string, line: number): Finding {
   return finding(INVALID_VALUE_CODE, {
-    message: `Composition for block '${block.name}' reads window.__CUTROOM__.vars, which was removed in task P5.14 (one way only).`,
-    hint: 'Set the variable on the host mount with data-variable-values and read it natively with window.__hyperframes.getVariables() (or a data-var-* binding or var(--id)); window.__CUTROOM__ carries timing data only (frame, fps, size, words, segments, camera, palette, markers).',
+    message: `Composition for block '${block.name}' reads window.__CUTWRIGHT__.vars, which was removed in task P5.14 (one way only).`,
+    hint: 'Set the variable on the host mount with data-variable-values and read it natively with window.__hyperframes.getVariables() (or a data-var-* binding or var(--id)); window.__CUTWRIGHT__ carries timing data only (frame, fps, size, words, segments, camera, palette, markers).',
     location: { file, line },
     data: { block: block.name },
   });
@@ -102,7 +102,7 @@ export function hyperframesProcessFinding(
  * variables the manifest declares (both directions, unless the
  * composition reads variables dynamically), the composition's own
  * `data-composition-variables` declarations against the manifest ids
- * when it carries declarations, any read of the removed Cutroom vars
+ * when it carries declarations, any read of the removed Cutwright vars
  * path (task P5.14: variables reach a block only through HyperFrames
  * native bindings), any nondeterministic API use (task P5.02: no
  * unseeded randomness, no wall clock), and `hyperframes lint` when a
@@ -212,13 +212,13 @@ export async function lintBlock(
       );
     }
   }
-  // Task P5.14 removed the Cutroom vars path one way only: every
+  // Task P5.14 removed the Cutwright vars path one way only: every
   // executable read of it is refused here, one finding per read, with
   // the native fix named. The extractor above still recognises these
   // reads as variable uses, so an undeclared id or a dynamic read is
   // reported by the checks around this one exactly as before; this
   // refusal is added on top, never instead of them.
-  for (const varsUse of findCutroomVarsUses(compositionText)) {
+  for (const varsUse of findCutwrightVarsUses(compositionText)) {
     findings.push(removedVarsFinding(block, compositionFile, varsUse.line));
   }
   // Composition declarations are the HyperFrames interface of the
@@ -376,7 +376,7 @@ export async function lintBlock(
   // P5.14): a block must not smuggle the old read past the inline scan
   // by moving it into a local script file.
   for (const referencedScript of referencedScripts) {
-    for (const varsUse of findCutroomVarsUses(referencedScript.text)) {
+    for (const varsUse of findCutwrightVarsUses(referencedScript.text)) {
       findings.push(removedVarsFinding(block, referencedScript.file, varsUse.line));
     }
   }
@@ -387,7 +387,7 @@ export async function lintBlock(
     findings.push(
       finding(NONDETERMINISTIC_API_CODE, {
         message: `Composition for block '${block.name}' uses ${nondeterministicUse.api}, which makes rendering nondeterministic or dependent on external state.`,
-        hint: `Replace ${nondeterministicUse.api} in ${nondeterministicUse.file ?? compositionFile} with a value derived from window.__CUTROOM__.frame, or with the seeded runtime stream window.__CUTROOM_RUNTIME__.random(seed)() where a pseudo-random value is needed (random(seed) returns a stream function; call it once to create the stream, or random(frame)() for one frame-pure value).`,
+        hint: `Replace ${nondeterministicUse.api} in ${nondeterministicUse.file ?? compositionFile} with a value derived from window.__CUTWRIGHT__.frame, or with the seeded runtime stream window.__CUTWRIGHT_RUNTIME__.random(seed)() where a pseudo-random value is needed (random(seed) returns a stream function; call it once to create the stream, or random(frame)() for one frame-pure value).`,
         location: {
           file: nondeterministicUse.file ?? compositionFile,
           line: nondeterministicUse.line,
@@ -402,7 +402,7 @@ export async function lintBlock(
     try {
       outcome = await runner(compositionFile);
     } catch (error) {
-      if (error instanceof CutroomError) {
+      if (error instanceof CutwrightError) {
         findings.push(error.finding);
         return findings;
       }
@@ -426,10 +426,10 @@ export async function lintBlock(
                 ? `hyperframes lint timed out for block '${block.name}': ${outcome.detail}`
                 : `hyperframes lint could not run for block '${block.name}': ${outcome.detail}`,
             hint: memoryExceeded
-              ? 'Split the lint into smaller steps or raise the HyperFrames memory cap, then run cutroom blocks lint again.'
+              ? 'Split the lint into smaller steps or raise the HyperFrames memory cap, then run cutwright blocks lint again.'
               : timedOut
-                ? 'Fix the slow composition or tool, then run cutroom blocks lint again.'
-                : 'Run cutroom doctor to fix the local setup, then run cutroom blocks lint again.',
+                ? 'Fix the slow composition or tool, then run cutwright blocks lint again.'
+                : 'Run cutwright doctor to fix the local setup, then run cutwright blocks lint again.',
             location: { file: compositionFile },
             data: { block: block.name },
           },
@@ -442,7 +442,8 @@ export async function lintBlock(
           finding(INVALID_VALUE_CODE, {
             message: `${rulePrefix}${item.message}`,
             hint:
-              item.fixHint ?? `Fix this in ${compositionFile}, then run cutroom blocks lint again.`,
+              item.fixHint ??
+              `Fix this in ${compositionFile}, then run cutwright blocks lint again.`,
             location: {
               file: item.file ?? compositionFile,
               ...(item.line !== undefined ? { line: item.line } : {}),

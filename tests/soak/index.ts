@@ -57,7 +57,7 @@ export async function collectLocalSoakObservation(
   const startIso = options.startIso ?? DRILL_START_ISO;
   const soakRoot = join(homedir(), '.cache');
   await mkdir(soakRoot, { recursive: true });
-  const workDir = await mkdtemp(join(soakRoot, 'cutroom-soak-'));
+  const workDir = await mkdtemp(join(soakRoot, 'cutwright-soak-'));
   const dataDir = join(workDir, 'server');
   const server = new SoakServerProcess({
     dataDir,

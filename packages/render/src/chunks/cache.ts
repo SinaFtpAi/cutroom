@@ -33,7 +33,7 @@ export class ChunkCache {
   /**
    * Opens the chunk cache owned by one workspace cache directory.
    *
-   * @param cacheDirectory - The workspace's `.cutroom/cache` directory.
+   * @param cacheDirectory - The workspace's `.cutwright/cache` directory.
    */
   constructor(cacheDirectory: string) {
     this.chunksDirectory = join(cacheDirectory, 'chunks');
@@ -94,7 +94,7 @@ export class ChunkCache {
    * Ensures the chunk's profile directory exists before an encode.
    *
    * @param profile - Render profile id.
-   * @throws {CutroomError} CR-E4504 when the profile is malformed.
+   * @throws {CutwrightError} CR-E4504 when the profile is malformed.
    */
   async prepare(profile: string): Promise<void> {
     assertProfile(profile);

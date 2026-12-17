@@ -1,5 +1,5 @@
-import { CutroomError, finding } from '@cutroom/core';
-import type { Frame } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Frame } from '@cutwright/core';
 
 /**
  * Front-layer keyframe optimisation (task P5.09 part b): the
@@ -62,8 +62,8 @@ export interface FrontHoldRun {
  * @param data - Machine-readable detail for the finding.
  * @returns The error to throw.
  */
-function invalidArgument(message: string, data: Record<string, unknown>): CutroomError {
-  return new CutroomError(finding(INVALID_ARGUMENT_CODE, { message, data }));
+function invalidArgument(message: string, data: Record<string, unknown>): CutwrightError {
+  return new CutwrightError(finding(INVALID_ARGUMENT_CODE, { message, data }));
 }
 
 /**
@@ -114,7 +114,7 @@ function collectRangeEdges(range: CaptionChangeRange, label: string, changes: Se
  *
  * @param options - Timeline length, words, and cue windows.
  * @returns Sorted unique keyframes, always starting at frame 0.
- * @throws {CutroomError} `CR-E6204` for a non-positive timeline, a
+ * @throws {CutwrightError} `CR-E6204` for a non-positive timeline, a
  *   fractional or negative frame, or a reversed range.
  */
 export function planFrontKeyframes(options: FrontKeyframePlanOptions): Frame[] {
@@ -185,7 +185,7 @@ function validateKeyframes(keyframes: readonly number[], totalFrames: number): v
  * @param keyframes - Sorted unique keyframes from the planner.
  * @param totalFrames - Timeline length in frames.
  * @returns Hold runs covering every frame exactly once.
- * @throws {CutroomError} `CR-E6204` for an invalid plan (see the
+ * @throws {CutwrightError} `CR-E6204` for an invalid plan (see the
  *   validation above).
  */
 export function holdRunsForKeyframes(
@@ -211,7 +211,7 @@ export function holdRunsForKeyframes(
  * @param keyframes - Sorted unique keyframes.
  * @param frame - Timeline frame to resolve.
  * @returns The keyframe frame to display at `frame`.
- * @throws {CutroomError} `CR-E6204` when the plan is empty, the
+ * @throws {CutwrightError} `CR-E6204` when the plan is empty, the
  *   frame is before the first keyframe, or either is invalid.
  */
 export function keyframeForFrame(keyframes: readonly number[], frame: number): Frame {

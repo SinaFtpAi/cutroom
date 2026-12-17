@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -34,21 +34,21 @@ afterAll(() => {
 });
 
 /**
- * Wraps a call expected to throw a CutroomError.
+ * Wraps a call expected to throw a CutwrightError.
  *
  * @param action - Call expected to throw.
- * @returns The thrown CutroomError.
+ * @returns The thrown CutwrightError.
  */
-function expectCutroomError(action: () => unknown): CutroomError {
+function expectCutwrightError(action: () => unknown): CutwrightError {
   try {
     action();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error;
     }
     throw error;
   }
-  throw new Error('expected a CutroomError to be thrown');
+  throw new Error('expected a CutwrightError to be thrown');
 }
 
 describe('planStills', () => {
@@ -91,37 +91,37 @@ describe('planStills', () => {
   });
 
   it('refuses invalid durations, frames and intervals with CR-E1104', () => {
-    const badDuration = expectCutroomError(() =>
+    const badDuration = expectCutwrightError(() =>
       planStills({ rate: { num: 30, den: 1 }, durationFrames: 0 }),
     );
     expect(badDuration.finding.code).toBe('CR-E1104');
 
-    const badCut = expectCutroomError(() =>
+    const badCut = expectCutwrightError(() =>
       planStills({ rate: { num: 30, den: 1 }, durationFrames: 10, cuts: [10] }),
     );
     expect(badCut.finding.code).toBe('CR-E1104');
 
-    const badAnchor = expectCutroomError(() =>
+    const badAnchor = expectCutwrightError(() =>
       planStills({ rate: { num: 30, den: 1 }, durationFrames: 10, anchors: [{ frame: -1 }] }),
     );
     expect(badAnchor.finding.code).toBe('CR-E1104');
 
-    const zeroInterval = expectCutroomError(() =>
+    const zeroInterval = expectCutwrightError(() =>
       planStills({ rate: { num: 30, den: 1 }, durationFrames: 10, everySeconds: 0 }),
     );
     expect(zeroInterval.finding.code).toBe('CR-E1104');
 
-    const tinyInterval = expectCutroomError(() =>
+    const tinyInterval = expectCutwrightError(() =>
       planStills({ rate: { num: 30, den: 1 }, durationFrames: 10, everySeconds: 0.001 }),
     );
     expect(tinyInterval.finding.code).toBe('CR-E1104');
 
-    const negativeTime = expectCutroomError(() =>
+    const negativeTime = expectCutwrightError(() =>
       planStills({ rate: { num: 30, den: 1 }, durationFrames: 10, custom: [{ seconds: -1 }] }),
     );
     expect(negativeTime.finding.code).toBe('CR-E1104');
 
-    const pastEnd = expectCutroomError(() =>
+    const pastEnd = expectCutwrightError(() =>
       planStills({ rate: { num: 30, den: 1 }, durationFrames: 10, custom: [{ seconds: 5 }] }),
     );
     expect(pastEnd.finding.code).toBe('CR-E1104');
@@ -191,11 +191,11 @@ describe('captureStills', () => {
   });
 
   it('refuses out-of-range frames with CR-E1104', async () => {
-    let thrown: CutroomError | undefined;
+    let thrown: CutwrightError | undefined;
     try {
       await captureStills({ inputPath: clip, outputDir: join(scratch, 'bad-frame'), frames: [99] });
     } catch (error) {
-      thrown = error instanceof CutroomError ? error : undefined;
+      thrown = error instanceof CutwrightError ? error : undefined;
     }
     expect(thrown?.finding.code).toBe('CR-E1104');
   });
@@ -203,11 +203,11 @@ describe('captureStills', () => {
   it('wraps runner failures as CR-E3002 and leaves no partial output', async () => {
     const outDir = join(scratch, 'failing-out');
     const runner: StillCommandRunner = () => Promise.reject(new Error('ffmpeg exploded'));
-    let thrown: CutroomError | undefined;
+    let thrown: CutwrightError | undefined;
     try {
       await captureStills({ inputPath: clip, outputDir: outDir, frames: [0], runner });
     } catch (error) {
-      thrown = error instanceof CutroomError ? error : undefined;
+      thrown = error instanceof CutwrightError ? error : undefined;
     }
     expect(thrown?.finding.code).toBe('CR-E3002');
     expect(existsSync(join(outDir, 'still-0.png'))).toBe(false);
@@ -217,9 +217,9 @@ describe('captureStills', () => {
   it('keeps memory-cap kills as CR-E9101', async () => {
     const runner: StillCommandRunner = () =>
       Promise.reject(
-        new CutroomError({ code: 'CR-E9101', severity: 'error', message: 'oom', hint: 'raise' }),
+        new CutwrightError({ code: 'CR-E9101', severity: 'error', message: 'oom', hint: 'raise' }),
       );
-    let thrown: CutroomError | undefined;
+    let thrown: CutwrightError | undefined;
     try {
       await captureStills({
         inputPath: clip,
@@ -228,7 +228,7 @@ describe('captureStills', () => {
         runner,
       });
     } catch (error) {
-      thrown = error instanceof CutroomError ? error : undefined;
+      thrown = error instanceof CutwrightError ? error : undefined;
     }
     expect(thrown?.finding.code).toBe('CR-E9101');
   });
@@ -238,11 +238,11 @@ describe('captureStills', () => {
     // The fake runner succeeds without writing the temp file, so the
     // rename into the final name fails with a filesystem error.
     const runner: StillCommandRunner = () => Promise.resolve();
-    let thrown: CutroomError | undefined;
+    let thrown: CutwrightError | undefined;
     try {
       await captureStills({ inputPath: clip, outputDir: outDir, frames: [0], runner });
     } catch (error) {
-      thrown = error instanceof CutroomError ? error : undefined;
+      thrown = error instanceof CutwrightError ? error : undefined;
     }
     expect(thrown?.finding.code).toBe('CR-E4303');
   });

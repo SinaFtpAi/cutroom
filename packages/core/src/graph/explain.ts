@@ -30,7 +30,7 @@ import { planAdjacency } from './select.js';
  * @param previousParams - Params the previous run used.
  * @param currentParams - Params in the current spec.
  * @returns Sorted changed keys, empty when the params are equal.
- * @throws {CutroomError} CR-E4501 when either params value is not plain
+ * @throws {CutwrightError} CR-E4501 when either params value is not plain
  *   JSON data, propagated from canonical JSON.
  */
 export function changedParamKeys(previousParams: unknown, currentParams: unknown): string[] {
@@ -126,12 +126,12 @@ export function reasonClause(reason: PlanExplanationReason): string {
  * params (by key), changed input hashes (by port), changed tool
  * versions, and will-run ancestors whose outputs are not known yet.
  * This is a pure comparison of snapshots: it reads no store and runs
- * no node, so `cutroom plan --explain` can answer before heavy work.
+ * no node, so `cutwright plan --explain` can answer before heavy work.
  *
  * @param plan - Plan to explain, in any node order.
  * @param options - Registry, previous snapshots and current hashes.
  * @returns One explanation per node, in topological order.
- * @throws {CutroomError} CR-E4202 on a cyclic plan; CR-E4203 on a
+ * @throws {CutwrightError} CR-E4202 on a cyclic plan; CR-E4203 on a
  *   malformed plan; CR-E4204 on a forced node outside the plan;
  *   CR-E4401 on a node whose kind is not registered; CR-E4501 when a
  *   node's params are not plain JSON data; CR-E4504 on an invalid

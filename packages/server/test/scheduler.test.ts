@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import type { ClaimOptions, DatabaseConnection, JobRow } from '@cutroom/db';
+import type { ClaimOptions, DatabaseConnection, JobRow } from '@cutwright/db';
 
 import {
   PressureGate,
@@ -34,8 +34,8 @@ const fakeQueue = vi.hoisted(() => ({
   claims: [] as ClaimOptions[],
 }));
 
-vi.mock('@cutroom/db', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@cutroom/db')>();
+vi.mock('@cutwright/db', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@cutwright/db')>();
   return {
     ...actual,
     reclaimExpiredLeases: () => Promise.resolve({ requeuedJobIds: [], failedJobIds: [] }),
@@ -58,7 +58,7 @@ vi.mock('@cutroom/db', async (importOriginal) => {
  * A database handle that must never be called: the pressure and
  * validation tests stop before any queue query runs. The cast is sound
  * for those paths only; a test that reaches a query needs a real
- * database (see `queue-live.test.ts` in `@cutroom/db`).
+ * database (see `queue-live.test.ts` in `@cutwright/db`).
  *
  * @returns An unreachable database handle.
  */
@@ -160,7 +160,7 @@ describe('Scheduler with pressure', () => {
     // the heavy claim before touching the queue (the dummy database
     // would return a job-less result either way, so pair this with the
     // reason check below to prove the pressure path ran).
-    const pressureRoot = await mkdtemp(join(tmpdir(), 'cutroom-scheduler-pressure-'));
+    const pressureRoot = await mkdtemp(join(tmpdir(), 'cutwright-scheduler-pressure-'));
     try {
       const pressureBody = 'some avg10=95.00 avg60=1 total=1\nfull avg10=0 total=0\n';
       const pressureDirectory = join(pressureRoot, 'pressure');
@@ -207,7 +207,7 @@ describe('Scheduler pool slot cap', () => {
   }
 
   it('refuses a second claim once the pool holds its slots of live leases', async () => {
-    const pressureRoot = await mkdtemp(join(tmpdir(), 'cutroom-scheduler-slots-'));
+    const pressureRoot = await mkdtemp(join(tmpdir(), 'cutwright-scheduler-slots-'));
     try {
       fakeQueue.queued.splice(0, Infinity, 'job-1', 'job-2', 'job-3');
       fakeQueue.leased.splice(0, Infinity);

@@ -1,10 +1,10 @@
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
-import { CUTROOM_TOKEN_ENV } from './client.js';
+import { CUTWRIGHT_TOKEN_ENV } from './client.js';
 import { startServerModeStdioServer } from './server.js';
 import type { ServerModeMcpServerOptions } from './server.js';
 
-/** Arguments `cutroom mcp --server <url>` passes to the server-mode entry. */
+/** Arguments `cutwright mcp --server <url>` passes to the server-mode entry. */
 export interface ServerModeArgs {
   /** Base URL of the factory server, as given on the command line. */
   server?: string;
@@ -36,7 +36,7 @@ function usageFinding(
  *
  * @param argv - Arguments after the entry script.
  * @returns The server base URL, normalized without a trailing slash.
- * @throws CutroomError with `CR-E8001` for an unknown flag, a missing
+ * @throws CutwrightError with `CR-E8001` for an unknown flag, a missing
  *   value, or a value that is not an http(s) URL.
  */
 export function parseServerModeArgs(argv: readonly string[]): ServerModeArgs {
@@ -44,17 +44,17 @@ export function parseServerModeArgs(argv: readonly string[]): ServerModeArgs {
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (token !== '--server') {
-      throw new CutroomError(
+      throw new CutwrightError(
         usageFinding(
           `Unknown server-mode argument '${token ?? ''}'.`,
-          'Pass --server <url> only; --edit and --scope belong to the local cutroom mcp server.',
+          'Pass --server <url> only; --edit and --scope belong to the local cutwright mcp server.',
           { argument: token ?? null },
         ),
       );
     }
     const value = argv[index + 1];
     if (value === undefined || value.startsWith('-')) {
-      throw new CutroomError(
+      throw new CutwrightError(
         usageFinding(
           '--server needs a value.',
           'Pass the factory server base URL, for example --server http://127.0.0.1:4310.',
@@ -66,7 +66,7 @@ export function parseServerModeArgs(argv: readonly string[]): ServerModeArgs {
     try {
       parsedUrl = new URL(value);
     } catch {
-      throw new CutroomError(
+      throw new CutwrightError(
         usageFinding(
           `Invalid --server url '${value}'.`,
           'Pass an http(s) base URL, for example --server http://127.0.0.1:4310.',
@@ -75,7 +75,7 @@ export function parseServerModeArgs(argv: readonly string[]): ServerModeArgs {
       );
     }
     if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
-      throw new CutroomError(
+      throw new CutwrightError(
         usageFinding(
           'The --server url must start with http:// or https://.',
           'Pass an http(s) base URL, for example --server http://127.0.0.1:4310.',
@@ -123,7 +123,7 @@ export async function runServerModeMcpServer(
     ((text: string): void => {
       process.stderr.write(text);
     });
-  const reportRefusal = (error: CutroomError): number => {
+  const reportRefusal = (error: CutwrightError): number => {
     const { code, message, hint } = error.finding;
     writeErr(`${code}: ${message} ${hint}\n`);
     return code === 'CR-E8001' ? 2 : 1;
@@ -132,24 +132,24 @@ export async function runServerModeMcpServer(
   try {
     args = parseServerModeArgs(argv);
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return reportRefusal(error);
     }
     throw error;
   }
   if (args.server === undefined) {
     return reportRefusal(
-      new CutroomError(
+      new CutwrightError(
         usageFinding(
           'The server-mode MCP server needs --server <url>.',
-          'Start it with cutroom mcp --server http://127.0.0.1:4310, or use plain cutroom mcp for the local tools.',
+          'Start it with cutwright mcp --server http://127.0.0.1:4310, or use plain cutwright mcp for the local tools.',
           {},
         ),
       ),
     );
   }
   const env = options.env ?? process.env;
-  const token = options.token ?? env[CUTROOM_TOKEN_ENV];
+  const token = options.token ?? env[CUTWRIGHT_TOKEN_ENV];
   const startServer = options.startServer ?? startServerModeStdioServer;
   try {
     await startServer({
@@ -158,7 +158,7 @@ export async function runServerModeMcpServer(
       ...(options.fetchFn !== undefined ? { fetchFn: options.fetchFn } : {}),
     });
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return reportRefusal(error);
     }
     throw error;

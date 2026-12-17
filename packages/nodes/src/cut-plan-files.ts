@@ -1,6 +1,6 @@
-import { frameToSeconds } from '@cutroom/core';
-import type { Frame, NodeContext, Rate } from '@cutroom/core';
-import { measureRmsDb, measureSilences, probeMedia } from '@cutroom/media';
+import { frameToSeconds } from '@cutwright/core';
+import type { Frame, NodeContext, Rate } from '@cutwright/core';
+import { measureRmsDb, measureSilences, probeMedia } from '@cutwright/media';
 
 import type { CutReport, CutReportSegment } from './cut-plan-core.js';
 import type {
@@ -64,7 +64,7 @@ export function cutPlanParamFilePaths(params: unknown): string[] {
  * @param segments - Parsed segment params.
  * @param videoInputPath - Video input asset path, when wired.
  * @returns Segments with a resolved source path each.
- * @throws {CutroomError} CR-E2001 naming the first unresolved segment.
+ * @throws {CutwrightError} CR-E2001 naming the first unresolved segment.
  */
 export function resolveSegmentPaths(
   segments: readonly CutPlanSegmentParams[],
@@ -96,7 +96,7 @@ export function resolveSegmentPaths(
  * @param sourcePath - File the probe came from, for the error data.
  * @returns The file duration in seconds (the caller checks it is
  *   finite and positive).
- * @throws {CutroomError} CR-E3002 when seconds are unknown and no
+ * @throws {CutwrightError} CR-E3002 when seconds are unknown and no
  *   source frame rate exists to convert the frame count with.
  */
 export function resolveSourceDurationSeconds(
@@ -131,7 +131,7 @@ export function resolveSourceDurationSeconds(
  * @param params - Node params carrying rate and cut settings.
  * @param ctx - Node context for signal and findings.
  * @returns The planner measurement plus its report source row.
- * @throws {CutroomError} CR-E3002 when the file has no audio stream or
+ * @throws {CutwrightError} CR-E3002 when the file has no audio stream or
  *   no usable duration; whatever probing or measuring throws.
  */
 export async function measureSource(

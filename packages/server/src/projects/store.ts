@@ -1,4 +1,4 @@
-import type { ProjectPriority, ProjectRole } from '@cutroom/schema';
+import type { ProjectPriority, ProjectRole } from '@cutwright/schema';
 
 /**
  * One project (`projects`, section 11): it groups edits (a series, a

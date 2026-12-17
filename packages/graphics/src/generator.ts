@@ -1,4 +1,4 @@
-import type { BlockManifest } from '@cutroom/schema';
+import type { BlockManifest } from '@cutwright/schema';
 
 /**
  * Native HyperFrames block mounting (task P5.14): cue variables reach
@@ -7,15 +7,15 @@ import type { BlockManifest } from '@cutroom/schema';
  * the cue values in `data-variable-values`; the mounted composition
  * reads them back bound (`data-var-*`), as CSS custom properties
  * (`var(--id)`), or with `window.__hyperframes.getVariables()`.
- * `window.__CUTROOM__` carries timing data only (see the runtime
+ * `window.__CUTWRIGHT__` carries timing data only (see the runtime
  * package) and never variables.
  *
  * This module is the mount half of the composition generator: task
  * P5.04 builds the layer pages that embed these mounts, and the
  * dev-preview staging in `registry.ts` builds a one-block host page
  * from the same mount shape, so preview and render mount a block
- * identically. No Cutroom runtime is required by a mounted block;
- * Cutroom's motion helpers stay optional extras a block may inline.
+ * identically. No Cutwright runtime is required by a mounted block;
+ * Cutwright's motion helpers stay optional extras a block may inline.
  */
 
 /**
@@ -60,7 +60,7 @@ function escapeAttributeValue(value: string): string {
  * `data-composition-src` points at the composition and whose
  * `data-variable-values` carries the cue values as JSON, which
  * HyperFrames layers over the composition's declared defaults for
- * that one mount. The mounted block needs no Cutroom host at all.
+ * that one mount. The mounted block needs no Cutwright host at all.
  *
  * @param options - Mount source, id, timing, and cue values.
  * @returns The host element markup, with no trailing newline.

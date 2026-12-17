@@ -3,7 +3,7 @@ import { z } from 'zod';
 /**
  * Who made a change on the factory server (`plan/architecture.md` section
  * 11): a person (`user:<id>`), an agent run (`agent:<run id>`), the server
- * itself (re-plans, invalidation, intake) or an import (`cutroom import`).
+ * itself (re-plans, invalidation, intake) or an import (`cutwright import`).
  *
  * The same string fills `edit_versions.author`, `actions.actor` and
  * `station_events.actor`, so one type serves the API, the database rows

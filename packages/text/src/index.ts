@@ -1,9 +1,9 @@
 /**
- * Stable name of the `@cutroom/text` package.
+ * Stable name of the `@cutwright/text` package.
  *
  * Exported so workspace wiring and smoke tests can verify this package loaded.
  */
-export const packageName = '@cutroom/text' as const;
+export const packageName = '@cutwright/text' as const;
 
 export { normalizePersianText, ZWNJ } from './normalize.js';
 export { convertDigits } from './digits.js';

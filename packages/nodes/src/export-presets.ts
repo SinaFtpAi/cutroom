@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import { CutroomError, finding, frameToSeconds, toFrame } from '@cutroom/core';
-import type { Rate } from '@cutroom/core';
+import { CutwrightError, finding, frameToSeconds, toFrame } from '@cutwright/core';
+import type { Rate } from '@cutwright/core';
 import {
   crop,
   format,
@@ -10,8 +10,8 @@ import {
   setpts,
   setsar,
   videoChain,
-} from '@cutroom/media';
-import { loadYamlWithSchema, suggest } from '@cutroom/schema';
+} from '@cutwright/media';
+import { loadYamlWithSchema, suggest } from '@cutwright/schema';
 import { DURATION_DECIMALS } from './internal/media-helpers.js';
 
 import type {
@@ -33,7 +33,7 @@ import {
  *
  * @param filePath - Exports YAML file; defaults to the shipped base file.
  * @returns The parsed exports presets document.
- * @throws {CutroomError} CR-E3003 when the file cannot be read, or the
+ * @throws {CutwrightError} CR-E3003 when the file cannot be read, or the
  *   loader's registered CR-E11xx finding when the YAML or schema fails.
  */
 export async function loadExportPresets(
@@ -43,7 +43,7 @@ export async function loadExportPresets(
   try {
     text = await readFile(filePath, 'utf8');
   } catch (error) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E3003', {
         message: `Could not read the export presets file: ${filePath}.`,
         hint: 'Check that presets/base/exports.yaml exists and is readable, or pass presetsFile with an exports file path.',
@@ -64,7 +64,7 @@ export async function loadExportPresets(
         { path: filePath },
       );
     }
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(first.code, {
         message: first.message,
         hint: first.hint,
@@ -83,7 +83,7 @@ export async function loadExportPresets(
  * @param presets - Parsed exports presets document.
  * @param name - Export profile name.
  * @returns The named delivery profile.
- * @throws {CutroomError} CR-E3003 when the name is not in the file.
+ * @throws {CutwrightError} CR-E3003 when the name is not in the file.
  */
 export function resolveExportPreset(presets: ExportPresetsFile, name: string): ExportPreset {
   // Own-property check keeps names like `constructor` or `toString` from
@@ -110,7 +110,7 @@ export function resolveExportPreset(presets: ExportPresetsFile, name: string): E
  * @param slug - Folder-safe lowercase slug.
  * @param exportName - Export profile name.
  * @returns The final file name.
- * @throws {CutroomError} CR-E3003 when the slug or export name is not
+ * @throws {CutwrightError} CR-E3003 when the slug or export name is not
  *   filename-safe.
  */
 export function exportFileName(slug: string, exportName: string): string {
@@ -161,7 +161,7 @@ export function exportParamFilePaths(params: unknown): string[] {
  * @param frames - Per-frame crop windows in frame order.
  * @param rate - Timeline frame rate.
  * @returns The sendcmd file text, empty when the origin never moves.
- * @throws {CutroomError} CR-E3003 when the frame list is empty.
+ * @throws {CutwrightError} CR-E3003 when the frame list is empty.
  */
 export function exportCropCommands(
   frames: readonly ExportReframeWindowFrame[],

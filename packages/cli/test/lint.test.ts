@@ -1,7 +1,7 @@
 import { mkdirSync, symlinkSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
-import { benchHostKey } from '@cutroom/core';
+import { benchHostKey } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 
 import { runCli } from '../src/index.js';
@@ -58,7 +58,7 @@ function fakeInstallRootWithFailedBench(host: string, benchFileName: string): st
   return fakeRoot;
 }
 
-describe('cutroom lint: valid workspaces', () => {
+describe('cutwright lint: valid workspaces', () => {
   it('passes examples/reel-min with a valid envelope', async () => {
     const { exitCode, envelope } = await lintJson(['examples/reel-min'], repoRoot);
     expect(exitCode).toBe(0);
@@ -68,7 +68,7 @@ describe('cutroom lint: valid workspaces', () => {
     const filesChecked = asArray(resultRecord(envelope).filesChecked, 'filesChecked').map((entry) =>
       basename(String(entry)),
     );
-    expect(filesChecked).toContain('cutroom.workspace.yaml');
+    expect(filesChecked).toContain('cutwright.workspace.yaml');
     expect(filesChecked).toContain('reel.yaml');
     expect(filesChecked).toContain('edit.yaml');
     expect(filesChecked).toContain('script.yaml');
@@ -193,10 +193,10 @@ describe('cutroom lint: valid workspaces', () => {
     }
   });
 
-  it('reads the install fonts from CUTROOM_FONTS_DIR when the override is set', async () => {
+  it('reads the install fonts from CUTWRIGHT_FONTS_DIR when the override is set', async () => {
     // Part c of task P14.08: fonts are configuration. The fake install
     // root holds an empty assets/fonts folder, so lint would refuse
-    // the libass story; pointing CUTROOM_FONTS_DIR at the real
+    // the libass story; pointing CUTWRIGHT_FONTS_DIR at the real
     // checkout fonts must let the same lint pass.
     const fixtureDir = makeTempDir();
     const fakeRoot = makeTempDir();
@@ -243,7 +243,7 @@ describe('cutroom lint: valid workspaces', () => {
       const captured = captureCli({
         cwd: fixtureDir,
         repoRoot: fakeRoot,
-        env: { CUTROOM_FONTS_DIR: join(repoRoot, 'assets', 'fonts') },
+        env: { CUTWRIGHT_FONTS_DIR: join(repoRoot, 'assets', 'fonts') },
       });
       const exitCode = await runCli(['lint', fixtureDir, '--json'], captured.io);
       const envelope = parseEnvelopeJson(captured.stdoutText());
@@ -299,7 +299,7 @@ describe('cutroom lint: valid workspaces', () => {
   });
 });
 
-describe('cutroom lint: every finding at once', () => {
+describe('cutwright lint: every finding at once', () => {
   it('reports all schema problems of a broken edit, sorted by line', async () => {
     const fixtureDir = makeTempDir();
     try {
@@ -504,7 +504,7 @@ describe('cutroom lint: every finding at once', () => {
     // realpathed while a not-yet-created `blocks` folder cannot be, so
     // comparing the two raw prefixes falsely reports an escape.
     const realDir = makeTempDir();
-    const linkDir = join(realDir, '..', `cutroom-cli-link-${basename(realDir)}`);
+    const linkDir = join(realDir, '..', `cutwright-cli-link-${basename(realDir)}`);
     try {
       writeWorkspaceFixture(realDir);
       symlinkSync(realDir, linkDir, 'dir');
@@ -525,7 +525,7 @@ describe('cutroom lint: every finding at once', () => {
     const outsideFile = join(
       fixtureDir,
       '..',
-      `cutroom-outside-script-${basename(fixtureDir)}.yaml`,
+      `cutwright-outside-script-${basename(fixtureDir)}.yaml`,
     );
     try {
       writeWorkspaceFixture(fixtureDir, { scriptYaml: '' });
@@ -663,7 +663,7 @@ describe('cutroom lint: every finding at once', () => {
   });
 });
 
-describe('cutroom lint: script files validate against the script schema', () => {
+describe('cutwright lint: script files validate against the script schema', () => {
   it('passes an object script with ids, split parts and a numeric id', async () => {
     const fixtureDir = makeTempDir();
     try {
@@ -741,7 +741,7 @@ function writeTwoMinuteFixture(directory: string): void {
   });
 }
 
-describe('cutroom lint: performance budget', () => {
+describe('cutwright lint: performance budget', () => {
   it('lints a 2-minute spec with a median under 1000 ms', async () => {
     const fixtureDir = makeTempDir();
     try {
@@ -771,14 +771,17 @@ describe('cutroom lint: performance budget', () => {
   }, 60_000);
 });
 
-describe('cutroom lint: file roles', () => {
+describe('cutwright lint: file roles', () => {
   it('lints single script, workspace and preset files by role', async () => {
     const fixtureDir = makeTempDir();
     try {
       writeWorkspaceFixture(fixtureDir);
       const scriptRun = await lintJson([join(fixtureDir, 'script.yaml')], fixtureDir);
       expect(scriptRun.exitCode).toBe(0);
-      const workspaceRun = await lintJson([join(fixtureDir, 'cutroom.workspace.yaml')], fixtureDir);
+      const workspaceRun = await lintJson(
+        [join(fixtureDir, 'cutwright.workspace.yaml')],
+        fixtureDir,
+      );
       expect(workspaceRun.exitCode).toBe(0);
       const presetRun = await lintJson(
         [join(repoRoot, 'examples/reel-min/presets/demo/reel.yaml')],
@@ -934,7 +937,7 @@ describe('cutroom lint: file roles', () => {
   });
 });
 
-describe('cutroom lint: preset engine choices (task P8.01)', () => {
+describe('cutwright lint: preset engine choices (task P8.01)', () => {
   it('reports an unknown nodes engine with a did-you-mean hint from the fixture preset', async () => {
     const fixtureDir = makeTempDir();
     try {

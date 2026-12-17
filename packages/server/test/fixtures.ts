@@ -1,4 +1,4 @@
-import type { JobRow, QueueJobView } from '@cutroom/db';
+import type { JobRow, QueueJobView } from '@cutwright/db';
 
 /**
  * Shared job fixtures for the scheduler tests (P9.04): one builder for

@@ -4,7 +4,7 @@ import type { Finding } from '../findings.js';
  * The `importer` extension point (`plan/architecture.md` section 19):
  * scan a source, plan the rows it would write, then write them through the
  * action registry as versions. Built in: files in the export layout
- * (`cutroom import --formats`). Contract test: a dry run equals the write;
+ * (`cutwright import --formats`). Contract test: a dry run equals the write;
  * a second write is a no-op (idempotent).
  */
 

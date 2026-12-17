@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Clip, FrameRange, Rate, Timeline } from '../src/index.js';
 import {
-  CutroomError,
+  CutwrightError,
   collectDroppedFeatures,
   createClip,
   createGap,
@@ -47,19 +47,19 @@ function mediaClip(name: string, start: number, end: number, sourcePath?: string
  * Runs a writer expected to refuse and returns the registered finding
  * code it threw, failing the test on success or a foreign error.
  *
- * @param run - Call expected to throw a `CutroomError`.
+ * @param run - Call expected to throw a `CutwrightError`.
  * @returns The thrown finding code.
  */
 function findingCodeOf(run: () => unknown): string {
   try {
     run();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error.finding.code;
     }
     throw error;
   }
-  throw new Error('expected a CutroomError');
+  throw new Error('expected a CutwrightError');
 }
 
 describe('CMX 3600 EDL writer (P7.05)', () => {
@@ -213,8 +213,8 @@ describe('CMX 3600 EDL writer (P7.05)', () => {
     } catch (error) {
       caught = error;
     }
-    expect(caught).toBeInstanceOf(CutroomError);
-    if (caught instanceof CutroomError) {
+    expect(caught).toBeInstanceOf(CutwrightError);
+    if (caught instanceof CutwrightError) {
       expect(caught.finding.code).toBe('CR-E4102');
     }
   });

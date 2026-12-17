@@ -1,0 +1,10 @@
+[Unit]
+Description=Apply the Cutwright night slice size at 23:00 (factory.yaml slice.night.from)
+
+[Timer]
+OnCalendar=*-*-* 23:00:00
+Persistent=true
+Unit=cutwright-night.service
+
+[Install]
+WantedBy=timers.target

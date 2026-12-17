@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 
 import { z } from 'zod';
 
-import { CutroomError, FindingSchema, finding, parsedFindingToFinding } from './findings.js';
+import { CutwrightError, FindingSchema, finding, parsedFindingToFinding } from './findings.js';
 import type { Finding } from './findings.js';
 
 /**
@@ -47,7 +47,7 @@ export interface NodeRunRecord {
 
 /**
  * The persisted run state: one record per node id, written to
- * `<editDir>/.cutroom/runs/<run-id>/state.json` (architecture section 8).
+ * `<editDir>/.cutwright/runs/<run-id>/state.json` (architecture section 8).
  */
 export interface RunState {
   /** Node records keyed by node id. */
@@ -123,9 +123,9 @@ function isMissingFile(error: unknown): boolean {
  * @param cause - Underlying parse failure, when there is one.
  * @returns The error to throw.
  */
-function runStateCorruptError(message: string, cause?: unknown): CutroomError {
+function runStateCorruptError(message: string, cause?: unknown): CutwrightError {
   const options = cause === undefined ? undefined : { cause };
-  return new CutroomError(finding(RUNSTATE_CORRUPT_CODE, { message }), options);
+  return new CutwrightError(finding(RUNSTATE_CORRUPT_CODE, { message }), options);
 }
 
 /**
@@ -135,9 +135,9 @@ function runStateCorruptError(message: string, cause?: unknown): CutroomError {
  * @param cause - Underlying failure.
  * @returns The error to throw.
  */
-function runStateIoError(message: string, cause?: unknown): CutroomError {
+function runStateIoError(message: string, cause?: unknown): CutwrightError {
   const options = cause === undefined ? undefined : { cause };
-  return new CutroomError(finding(RUNSTATE_IO_CODE, { message }), options);
+  return new CutwrightError(finding(RUNSTATE_IO_CODE, { message }), options);
 }
 
 /**
@@ -178,7 +178,7 @@ function cloneNodeRunRecord(parsedRecord: z.infer<typeof NodeRunRecordSchema>): 
  * @returns The absolute state file path.
  */
 function runStateFilePath(editDir: string, runId: string): string {
-  return join(resolve(editDir), '.cutroom', 'runs', runId, 'state.json');
+  return join(resolve(editDir), '.cutwright', 'runs', runId, 'state.json');
 }
 
 /**
@@ -190,7 +190,7 @@ function runStateFilePath(editDir: string, runId: string): string {
  * @param editDir - Edit folder owning the run.
  * @param runId - Run id naming the run directory.
  * @returns The loaded state, or null when no state file exists.
- * @throws {CutroomError} CR-E4302 when the file exists but cannot be
+ * @throws {CutwrightError} CR-E4302 when the file exists but cannot be
  *   understood; CR-E4303 when it cannot be read.
  */
 export async function loadRunState(editDir: string, runId: string): Promise<RunState | null> {
@@ -235,7 +235,7 @@ export async function loadRunState(editDir: string, runId: string): Promise<RunS
  * @param editDir - Edit folder owning the run.
  * @param runId - Run id naming the run directory.
  * @param state - State to persist whole.
- * @throws {CutroomError} CR-E4303 when the directory cannot be created or
+ * @throws {CutwrightError} CR-E4303 when the directory cannot be created or
  *   the file cannot be written or renamed.
  */
 export async function saveRunState(editDir: string, runId: string, state: RunState): Promise<void> {

@@ -1,4 +1,4 @@
-import type { Edit } from '@cutroom/schema';
+import type { Edit } from '@cutwright/schema';
 
 import type { Rate } from '../time.js';
 
@@ -184,7 +184,7 @@ export function compiledTimelineFrames(compiledSegments: readonly CompiledSegmen
  * `sound.bed.section` key path so lint and run point at the edit line.
  *
  * @param edit - Edit spec being compiled.
- * @throws {CutroomError} `CR-E4601` at `sound.bed.section` when the
+ * @throws {CutwrightError} `CR-E4601` at `sound.bed.section` when the
  *   section is zero-length or reversed.
  */
 export function validateBedSection(edit: Edit): void {

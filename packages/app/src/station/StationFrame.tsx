@@ -56,7 +56,7 @@ import type {
   StationHoldView,
   StationSummary,
 } from './types.js';
-import type { Note } from '@cutroom/schema';
+import type { Note } from '@cutwright/schema';
 
 /**
  * The shared frame of every station page (task P10.03, design spec

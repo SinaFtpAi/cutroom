@@ -22,7 +22,7 @@ import {
 let pressureRoot: string;
 
 beforeEach(async () => {
-  pressureRoot = await mkdtemp(join(tmpdir(), 'cutroom-pressure-'));
+  pressureRoot = await mkdtemp(join(tmpdir(), 'cutwright-pressure-'));
 });
 
 afterEach(async () => {

@@ -1,5 +1,5 @@
-import type { FrameRange } from '@cutroom/core';
-import type { Actor, Note, StationEventKind, StationName, StationState } from '@cutroom/schema';
+import type { FrameRange } from '@cutwright/core';
+import type { Actor, Note, StationEventKind, StationName, StationState } from '@cutwright/schema';
 
 /**
  * The station contract (P9.09, `plan/factory.md` sections 3 to 3.2 and
@@ -8,7 +8,7 @@ import type { Actor, Note, StationEventKind, StationName, StationState } from '@
  * build against it while P9.09 implements it; changing a shape needs a
  * root ruling in `plan/decisions.md`.
  *
- * The station, state and note vocabulary lives in `@cutroom/schema`,
+ * The station, state and note vocabulary lives in `@cutwright/schema`,
  * because `app` may import only `schema` and `agents` sits below `server`
  * in the package direction; it is re-exported here so server code has one
  * import.
@@ -24,7 +24,7 @@ export {
   StationEventKindSchema,
   StationNameSchema,
   StationStateSchema,
-} from '@cutroom/schema';
+} from '@cutwright/schema';
 export type {
   Actor,
   Note,
@@ -34,7 +34,7 @@ export type {
   StationEventKind,
   StationName,
   StationState,
-} from '@cutroom/schema';
+} from '@cutwright/schema';
 
 /**
  * The state machine of `plan/factory.md` section 3.2, as data:
@@ -53,7 +53,7 @@ export type {
  * `drafting`; `revising` is that agent work, so it leaves for `rendering`
  * exactly as `drafting` does, and `redo` is the way back to `drafting`.
  *
- * The events (`STATION_EVENT_KINDS` in `@cutroom/schema`):
+ * The events (`STATION_EVENT_KINDS` in `@cutwright/schema`):
  * - `start-draft`: a drafter (the manual drafter until P12, then the
  *   station agent) takes the queued station.
  * - `drafted`: the draft spec is written; its render starts.

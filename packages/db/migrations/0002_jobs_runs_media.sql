@@ -8,7 +8,7 @@ CREATE TABLE jobs (
   kind text NOT NULL,
   edit_id uuid REFERENCES edits (id),
   project_id uuid REFERENCES projects (id),
-  -- The project priority as a rank (PROJECT_PRIORITY_RANK in @cutroom/db:
+  -- The project priority as a rank (PROJECT_PRIORITY_RANK in @cutwright/db:
   -- urgent 3, high 2, normal 1, low 0), so the claim query's
   -- ORDER BY priority DESC sorts by urgency, not by spelling.
   priority smallint NOT NULL DEFAULT 1 CHECK (priority BETWEEN 0 AND 3),
@@ -52,7 +52,7 @@ CREATE TABLE run_nodes (
   run_id uuid NOT NULL REFERENCES runs (id) ON DELETE CASCADE,
   node_id text NOT NULL,
   kind text NOT NULL,
-  -- The node statuses of section 8 (NodeStatus in @cutroom/core).
+  -- The node statuses of section 8 (NodeStatus in @cutwright/core).
   status text NOT NULL
     CHECK (status IN ('pending', 'running', 'done', 'failed', 'waiting-human', 'skipped')),
   cache_hit boolean NOT NULL DEFAULT false,

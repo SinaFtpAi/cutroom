@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "BiRefNet person matting on the GPU (MIT) for the demo_codes takes: an alpha video out"
 requires-python = ">=3.12"
 dependencies = [
-    "cutroom-py",
+    "cutwright-py",
     "numpy>=1.26",
     "pydantic>=2",
 ]
@@ -49,7 +49,7 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [tool.uv.sources]
-cutroom-py = { workspace = true }
+cutwright-py = { workspace = true }
 torch = { index = "pytorch-cpu" }
 torchvision = { index = "pytorch-cpu" }
 

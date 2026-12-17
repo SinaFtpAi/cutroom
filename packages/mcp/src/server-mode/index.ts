@@ -1,11 +1,11 @@
 /**
  * The server-mode MCP surface (task P10.12, feature F-119): the stdio
- * server `cutroom mcp --server <url>` starts, whose read and note tools
+ * server `cutwright mcp --server <url>` starts, whose read and note tools
  * talk to a factory server over HTTP and never approve, redo or
  * directly change a station.
  */
 export {
-  CUTROOM_TOKEN_ENV,
+  CUTWRIGHT_TOKEN_ENV,
   assertServerModeRequestAllowed,
   createServerModeClient,
 } from './client.js';

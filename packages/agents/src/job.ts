@@ -1,5 +1,5 @@
-import { CutroomError, finding } from '@cutroom/core';
-import type { StationName } from '@cutroom/schema';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { StationName } from '@cutwright/schema';
 
 import type {
   AgentAdapter,
@@ -24,7 +24,7 @@ import { validateAgentResult } from './result.js';
  * {@link AgentJobQueue.renew} every {@link AGENT_LEASE_RENEW_MS}, and a
  * lost lease (a cancelled job, or one handed to another worker) aborts
  * the run at once instead of letting it run on to `maxSeconds`.
- * `cutroom agents` (P12) is a thin loop over {@link runAgentJobs}; tests drive the same loop over an in-memory
+ * `cutwright agents` (P12) is a thin loop over {@link runAgentJobs}; tests drive the same loop over an in-memory
  * queue, which is the test server the P12.01 done-when names until the
  * P9 server exists.
  */
@@ -102,7 +102,7 @@ const AGENT_LEASE_MAX_RENEW_ERRORS = 3;
 /**
  * Everything needed to build one {@link AgentJob}: the frozen contract
  * fields, with the MCP server optional because {@link buildAgentJob}
- * derives the standard `cutroom mcp --edit <sandbox> --scope <station>`
+ * derives the standard `cutwright mcp --edit <sandbox> --scope <station>`
  * command when the caller does not name one.
  */
 export interface AgentJobInput {
@@ -116,7 +116,7 @@ export interface AgentJobInput {
   sandboxDir: string;
   /** Everything the agent reads in its sandbox. */
   bundle: AgentJobBundle;
-  /** MCP server command; defaults to `cutroom mcp` scoped to the station. */
+  /** MCP server command; defaults to `cutwright mcp` scoped to the station. */
   mcp?: AgentMcpServer;
   /** Model id from the ladder step. */
   model: string;
@@ -128,22 +128,22 @@ export interface AgentJobInput {
 
 /**
  * Builds one frozen-contract agent job, filling the standard MCP server
- * command (`cutroom mcp --edit <sandboxDir> --scope <station>`, the
+ * command (`cutwright mcp --edit <sandboxDir> --scope <station>`, the
  * scope flag omitted when the job has no station). A caller-supplied
  * MCP command is kept unchanged.
  *
  * @param input - Job parts the caller settled (queue row and sandbox).
  * @returns The job an adapter's `run` receives.
- * @throws {CutroomError} `CR-E1104` when a required field is empty or the
+ * @throws {CutwrightError} `CR-E1104` when a required field is empty or the
  *   time limit is not a positive number of seconds.
  */
 export function buildAgentJob(input: AgentJobInput): AgentJob {
-  const invalid = (message: string): CutroomError => {
+  const invalid = (message: string): CutwrightError => {
     const jobFinding = finding('CR-E1104', {
       message,
       hint: 'Fix the agent job input named in the finding.',
     });
-    return new CutroomError(jobFinding);
+    return new CutwrightError(jobFinding);
   };
   if (input.id.trim() === '') {
     throw invalid('Agent job id is empty.');
@@ -161,7 +161,7 @@ export function buildAgentJob(input: AgentJobInput): AgentJob {
     throw invalid('Agent job maxSeconds must be a positive number of seconds.');
   }
   const mcp: AgentMcpServer = input.mcp ?? {
-    command: 'cutroom',
+    command: 'cutwright',
     args: [
       'mcp',
       '--edit',
@@ -211,7 +211,7 @@ export interface RunAgentJobsOptions {
 }
 
 /**
- * Counts from one runner pass, so `cutroom agents` and tests can report
+ * Counts from one runner pass, so `cutwright agents` and tests can report
  * exactly what the loop did.
  */
 export interface AgentRunSummary {
@@ -244,14 +244,14 @@ export interface AgentJobRunOutcome {
 
 /**
  * Describes a thrown adapter error in one sentence for the queue: a
- * {@link CutroomError} contributes its finding code and message, any
+ * {@link CutwrightError} contributes its finding code and message, any
  * other error its message, so the stored reason is actionable either way.
  *
  * @param error - Error the adapter threw.
  * @returns One-sentence failure reason.
  */
 function failureReasonOf(error: unknown): string {
-  if (error instanceof CutroomError) {
+  if (error instanceof CutwrightError) {
     return `${error.finding.code}: ${error.finding.message}`;
   }
   if (error instanceof Error) {
@@ -514,7 +514,7 @@ export async function claimAndRunOneAgentJob(
 /**
  * Drains the agent pool through {@link claimAndRunOneAgentJob} until the
  * queue has nothing claimable, `maxJobs` jobs ran, or the caller signal
- * aborts. This loop is what `cutroom agents` runs (with slots from
+ * aborts. This loop is what `cutwright agents` runs (with slots from
  * `factory.yaml` added by the CLI in P12.02 onward).
  *
  * @param options - Owner, queue, adapter, signal and job cap.

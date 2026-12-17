@@ -10,7 +10,7 @@ import {
   renewLease as dbRenewLease,
   setJobEtaSeconds,
   sortQueueJobs,
-} from '@cutroom/db';
+} from '@cutwright/db';
 import type {
   DatabaseConnection,
   FailJobResult,
@@ -18,7 +18,7 @@ import type {
   JobRow,
   QueueJobView,
   ReclaimResult,
-} from '@cutroom/db';
+} from '@cutwright/db';
 
 import { isOverDailyLimit } from '../projects/limits.js';
 import { computeQueueEtas } from './eta.js';
@@ -30,7 +30,7 @@ import type { SchedulerDailyLimits } from './daily-limits.js';
  * The scheduler (P9.04, `plan/architecture.md` section 13): the one
  * place that decides what runs next. It reclaims expired leases,
  * refreshes host pressure, and delegates the atomic claim to
- * `@cutroom/db`; workers (P9.05) only ever ask it for work, renewals
+ * `@cutwright/db`; workers (P9.05) only ever ask it for work, renewals
  * and outcomes. Fairness, pressure and ETA rules live in `order.ts`
  * (db), `pressure.ts`, `slots.ts` and `eta.ts` beside this glue.
  */
@@ -38,7 +38,7 @@ import type { SchedulerDailyLimits } from './daily-limits.js';
 /**
  * An event the scheduler emits for the event stream (P9.08) to fan
  * out. Cancellation also travels on the database channel (`cancelJob`
- * in `@cutroom/db` notifies); this return value is the typed shape the
+ * in `@cutwright/db` notifies); this return value is the typed shape the
  * stream publishes to clients.
  */
 export interface SchedulerEvent {
@@ -309,7 +309,7 @@ export class Scheduler {
   /**
    * Cancels a queued or leased job. The worker holding its lease learns
    * through its next failed renewal; clients learn through the
-   * returned event (and the database notification from `@cutroom/db`).
+   * returned event (and the database notification from `@cutwright/db`).
    *
    * @param jobId - The job to cancel.
    * @returns Whether it was cancelled now, and the stream event if so.

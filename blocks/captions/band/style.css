@@ -5,7 +5,7 @@
  * and at most two lines. Hook groups render at 84 px instead of 66 px.
  * On a paper-sheet frame the caption switches to dark ink with no shadow
  * and the darker paper highlight swatches. Every Latin run arrives as one
- * isolated left-to-right element from @cutroom/text and never breaks.
+ * isolated left-to-right element from @cutwright/text and never breaks.
  * Latin runs render in Geist 700 at 0.94 em, as in the Studio stage.
  */
 

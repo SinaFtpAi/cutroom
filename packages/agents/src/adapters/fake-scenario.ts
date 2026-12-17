@@ -1,9 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import { loadYaml } from '@cutroom/schema';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import { loadYaml } from '@cutwright/schema';
 
 import type { IssueEventInput } from '../adapter.js';
 
@@ -91,7 +91,7 @@ const REPORT_EVENT_KEYS = new Set(['kind', 'text', 'code', 'nodeKind', 'frame', 
  * Builds the typed error a malformed scenario fixture throws. The codes
  * are the schema loader's (`CR-E1101` unknown key, `CR-E1102` wrong type,
  * `CR-E1103` missing value, `CR-E1104` invalid value), so a fixture
- * author sees the same codes `cutroom lint` uses for user files.
+ * author sees the same codes `cutwright lint` uses for user files.
  *
  * @param code - Registered finding code.
  * @param message - One sentence on what is wrong with the fixture.
@@ -104,8 +104,10 @@ export function scenarioError(
   message: string,
   hint: string,
   file: string,
-): CutroomError {
-  return new CutroomError(finding(code, { message, hint, location: { file, line: 1, column: 1 } }));
+): CutwrightError {
+  return new CutwrightError(
+    finding(code, { message, hint, location: { file, line: 1, column: 1 } }),
+  );
 }
 
 /**
@@ -130,7 +132,7 @@ function asPlainRecord(value: unknown): Record<string, unknown> | undefined {
  * @param file - Fixture file label for errors.
  * @param where - Sentence subject naming the record, for messages.
  * @returns The string value.
- * @throws {CutroomError} `CR-E1103` when absent, `CR-E1102` when not a string.
+ * @throws {CutwrightError} `CR-E1103` when absent, `CR-E1102` when not a string.
  */
 function requiredStringField(
   record: Record<string, unknown>,
@@ -167,7 +169,7 @@ function requiredStringField(
  * @param allowedKeys - Keys the record may use.
  * @param where - Sentence subject naming the record, for messages.
  * @param file - Fixture file label for errors.
- * @throws {CutroomError} `CR-E1101` on the first unknown key.
+ * @throws {CutwrightError} `CR-E1101` on the first unknown key.
  */
 function rejectUnknownKeys(
   record: Record<string, unknown>,
@@ -197,7 +199,7 @@ function rejectUnknownKeys(
  * @param where - Sentence subject naming the record, for messages.
  * @param file - Fixture file label for errors.
  * @returns The value unchanged.
- * @throws {CutroomError} `CR-E1104` when the value is blank.
+ * @throws {CutwrightError} `CR-E1104` when the value is blank.
  */
 function requireNonBlankField(value: string, key: string, where: string, file: string): string {
   if (value.trim() === '') {
@@ -218,7 +220,7 @@ function requireNonBlankField(value: string, key: string, where: string, file: s
  * @param index - Event position in the fixture list, for messages.
  * @param file - Fixture file label for errors.
  * @returns The validated report event input.
- * @throws {CutroomError} When the event is not a `{kind, text}` record.
+ * @throws {CutwrightError} When the event is not a `{kind, text}` record.
  */
 function parseReportEvent(value: unknown, index: number, file: string): IssueEventInput {
   const record = asPlainRecord(value);
@@ -300,7 +302,7 @@ function parseReportEvent(value: unknown, index: number, file: string): IssueEve
  * @param index - Change position in the fixture list, for messages.
  * @param file - Fixture file label for errors.
  * @returns The validated change.
- * @throws {CutroomError} When the change shape is not one operation.
+ * @throws {CutwrightError} When the change shape is not one operation.
  */
 function parseScenarioChange(value: unknown, index: number, file: string): FakeScenarioChange {
   const record = asPlainRecord(value);
@@ -381,7 +383,7 @@ function parseScenarioChange(value: unknown, index: number, file: string): FakeS
  * @param text - Scenario fixture YAML source.
  * @param file - Fixture file label recorded in finding locations.
  * @returns The validated scenario.
- * @throws {CutroomError} With the first problem found in the fixture.
+ * @throws {CutwrightError} With the first problem found in the fixture.
  */
 export function parseFakeScenario(text: string, file: string): FakeScenario {
   const loaded = loadYaml(text, { file, env: {}, envAllowedKeyPaths: [] });
@@ -395,7 +397,7 @@ export function parseFakeScenario(text: string, file: string): FakeScenario {
       location: syntaxFinding.location,
       ...(syntaxFinding.data === undefined ? {} : { data: syntaxFinding.data }),
     };
-    throw new CutroomError(loadFinding);
+    throw new CutwrightError(loadFinding);
   }
   const record = asPlainRecord(loaded.data);
   if (record === undefined) {
@@ -545,7 +547,7 @@ export function parseFakeScenario(text: string, file: string): FakeScenario {
  *
  * @param scenarioPath - Fixture file path.
  * @returns The validated scenario.
- * @throws {CutroomError} `CR-E8004` when the file cannot be read, or the
+ * @throws {CutwrightError} `CR-E8004` when the file cannot be read, or the
  *   first parse problem as in {@link parseFakeScenario}.
  */
 export async function loadFakeScenario(scenarioPath: string): Promise<FakeScenario> {
@@ -554,7 +556,7 @@ export async function loadFakeScenario(scenarioPath: string): Promise<FakeScenar
     text = await readFile(scenarioPath, 'utf8');
   } catch (error) {
     const reason = error instanceof Error ? error.message : 'unknown read error';
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E8004', {
         message: `The scenario fixture '${basename(scenarioPath)}' cannot be read.`,
         hint: 'Check the scenario fixture path and that the file exists.',

@@ -1,7 +1,7 @@
-import { CutroomError, finding } from '@cutroom/core';
-import type { FrameRange } from '@cutroom/core';
-import { NoteInputSchema } from '@cutroom/schema';
-import type { Actor, Note, NoteInput, StationName } from '@cutroom/schema';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { FrameRange } from '@cutwright/core';
+import { NoteInputSchema } from '@cutwright/schema';
+import type { Actor, Note, NoteInput, StationName } from '@cutwright/schema';
 
 import {
   MAX_AUTO_FIX_ROUNDS,
@@ -85,7 +85,7 @@ export class StationService extends StationServiceHolds {
    * @param actor - The drafter actor; `server` for the manual drafter.
    * @param options - Pause at checking for check-round exercises.
    * @returns The station after drafting.
-   * @throws {CutroomError} `CR-E9621` when the station is not queued.
+   * @throws {CutwrightError} `CR-E9621` when the station is not queued.
    */
   async #runManualDraftLocked(
     stationId: string,
@@ -127,7 +127,7 @@ export class StationService extends StationServiceHolds {
    * @param stationId - Station to pass.
    * @param actor - Who ran the checks.
    * @returns The station awaiting approval.
-   * @throws {CutroomError} `CR-E9621` when the station is not checking.
+   * @throws {CutwrightError} `CR-E9621` when the station is not checking.
    */
   async #recordChecksPassedLocked(
     stationId: string,
@@ -157,7 +157,7 @@ export class StationService extends StationServiceHolds {
    * @param stationId - Station whose checks failed.
    * @param actor - Who ran the checks.
    * @returns The station after the failure.
-   * @throws {CutroomError} `CR-E9621` when the station is not checking.
+   * @throws {CutwrightError} `CR-E9621` when the station is not checking.
    */
   async #recordChecksFailedLocked(
     stationId: string,
@@ -204,7 +204,7 @@ export class StationService extends StationServiceHolds {
    * @param actor - The revising actor.
    * @param options - Pause at checking for check-round exercises.
    * @returns The station after revision.
-   * @throws {CutroomError} `CR-E9621` outside changes-requested/revising.
+   * @throws {CutwrightError} `CR-E9621` outside changes-requested/revising.
    */
   async #reviseStationLocked(
     stationId: string,
@@ -302,7 +302,7 @@ export class StationService extends StationServiceHolds {
    * @param userId - Approving account id.
    * @param reason - Optional one-line approval note.
    * @returns The approved station record.
-   * @throws {CutroomError} `CR-E9621` outside awaiting-approval.
+   * @throws {CutwrightError} `CR-E9621` outside awaiting-approval.
    */
   async #approveStationLocked(
     stationId: string,
@@ -369,7 +369,7 @@ export class StationService extends StationServiceHolds {
    * @param userId - Requesting account id.
    * @param reason - Optional one-line summary.
    * @returns The station in changes-requested.
-   * @throws {CutroomError} `CR-E9621` outside awaiting-approval.
+   * @throws {CutwrightError} `CR-E9621` outside awaiting-approval.
    */
   async #requestChangesStationLocked(
     stationId: string,
@@ -411,7 +411,7 @@ export class StationService extends StationServiceHolds {
    * @param userId - Account asking for the redo.
    * @param reason - Why the draft is thrown away (required).
    * @returns The redrafted station awaiting approval.
-   * @throws {CutroomError} `CR-E9625` without a reason, `CR-E9621`
+   * @throws {CutwrightError} `CR-E9625` without a reason, `CR-E9621`
    *   outside awaiting-approval/changes-requested.
    */
   async #redoStationLocked(
@@ -423,7 +423,7 @@ export class StationService extends StationServiceHolds {
     const station = await this.requireStation(stationId);
     const text = reason.trim();
     if (text === '') {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(DIRECT_CHANGE_INVALID_CODE, {
           message: 'Redo needs a one-line reason.',
           hint: 'Pass the reason for throwing the draft away, such as --reason "wrong opening".',
@@ -474,7 +474,7 @@ export class StationService extends StationServiceHolds {
    * @param userId - Author account id.
    * @param input - The note as written, scope fields included.
    * @returns The stored note.
-   * @throws {CutroomError} `CR-E9625` when the scope fields are invalid.
+   * @throws {CutwrightError} `CR-E9625` when the scope fields are invalid.
    */
   async #addNoteLocked(stationId: string, userId: string, input: NoteInput): Promise<Note> {
     const station = await this.requireStation(stationId);
@@ -483,7 +483,7 @@ export class StationService extends StationServiceHolds {
       const details = parsed.error.issues
         .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
         .join('; ');
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(DIRECT_CHANGE_INVALID_CODE, {
           message: `Invalid note: ${details}`,
           hint: 'Give a range note startFrame and endFrame, a frame note startFrame, and a caption or take note its ref.',
@@ -539,7 +539,7 @@ export class StationService extends StationServiceHolds {
    *
    * @param stationId - Station to list notes for.
    * @returns The stored notes.
-   * @throws {CutroomError} `CR-E9620` for an unknown station.
+   * @throws {CutwrightError} `CR-E9620` for an unknown station.
    */
   async listNotes(stationId: string): Promise<Note[]> {
     await this.requireStation(stationId);
@@ -558,7 +558,7 @@ export class StationService extends StationServiceHolds {
    * @param reason - One line naming the change.
    * @param changedRanges - Ranges the change touched, for the events.
    * @returns The names of the reopened stations, in line order.
-   * @throws {CutroomError} `CR-E9621` when an approved station lost its
+   * @throws {CutwrightError} `CR-E9621` when an approved station lost its
    *   only reopening transition (cannot happen with the frozen table).
    */
   async invalidateApprovedStations(
@@ -722,7 +722,7 @@ export class StationService extends StationServiceHolds {
    * @param change - The direct change itself.
    * @param options - Confirm flag for a conflicting earlier change.
    * @returns The station, new version id and changed ranges.
-   * @throws {CutroomError} `CR-E9623` on an unconfirmed conflict,
+   * @throws {CutwrightError} `CR-E9623` on an unconfirmed conflict,
    *   `CR-E9625` for a missing target, `CR-E9621` outside awaiting.
    */
   async #applyDirectChangeLocked(
@@ -738,7 +738,7 @@ export class StationService extends StationServiceHolds {
       .filter((record) => record.target === target)
       .at(-1);
     if (prior !== undefined && prior.authorId !== userId && options.confirm !== true) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(DIRECT_CHANGE_CONFLICT_CODE, {
           message: `${userId} cannot quietly overwrite ${prior.authorId}'s change to ${target}.`,
           hint: 'Read the earlier change named in the finding data, then send yours again with confirm true to keep it.',

@@ -1,8 +1,8 @@
 import { mkdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CutroomError, finding } from '@cutroom/core';
-import type { Asset, NodeContext, NodeKind, Rate } from '@cutroom/core';
-import { parseLoudnormMeasurement, probeMedia, run } from '@cutroom/media';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Asset, NodeContext, NodeKind, Rate } from '@cutwright/core';
+import { parseLoudnormMeasurement, probeMedia, run } from '@cutwright/media';
 import { hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
 
 import {
@@ -159,10 +159,10 @@ export function createAudioChainNode(): NodeKind<AudioChainParams, { video: 'vid
       } catch (error) {
         await rm(tempPath, { force: true }).catch(() => undefined);
         await rm(outputPath, { force: true }).catch(() => undefined);
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           throw error;
         }
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not write the audio-chain output file: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',
@@ -178,7 +178,7 @@ export function createAudioChainNode(): NodeKind<AudioChainParams, { video: 'vid
       try {
         ({ sha256, bytes } = await hashFileSha256(outputPath));
       } catch (error) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not read the finished audio-chain output: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',

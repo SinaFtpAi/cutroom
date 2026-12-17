@@ -1,9 +1,9 @@
 import { ISSUE_INVALID_VERDICT_CODE, ISSUE_NOT_FOUND_CODE } from './vocabularies.js';
 
 /**
- * Local finding and error shapes for `@cutroom/learn` (P13.03). The
+ * Local finding and error shapes for `@cutwright/learn` (P13.03). The
  * learn package has no workspace dependencies, so it mirrors the
- * `CutroomError` and `Finding` shapes from `@cutroom/core` with the
+ * `CutwrightError` and `Finding` shapes from `@cutwright/core` with the
  * same registered finding codes and location fields.
  */
 
@@ -75,7 +75,7 @@ export interface IssueFindingOverrides {
 /**
  * The error type the dependency-free learn package throws: it carries a
  * finding with a registered code so server and CLI callers can render it
- * like a `@cutroom/core` `CutroomError` without importing that package.
+ * like a `@cutwright/core` `CutwrightError` without importing that package.
  */
 export class IssueError extends Error {
   /**
@@ -163,7 +163,7 @@ export function issueNotFound(id: string, kind: 'issue' | 'primary issue'): Issu
   return issueError(
     ISSUE_NOT_FOUND_CODE,
     `No ${kind} has id '${id}'.`,
-    'Run cutroom issues audit or cutroom issues list to see the existing issue ids.',
+    'Run cutwright issues audit or cutwright issues list to see the existing issue ids.',
     { id },
   );
 }

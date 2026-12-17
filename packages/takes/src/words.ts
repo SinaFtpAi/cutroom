@@ -74,7 +74,7 @@ function prepareWord(word: TimedWord): PreparedWord {
  *
  * @param words - Aligned words from the transcript boundary.
  * @returns The prepared words in spoken order.
- * @throws {CutroomError} `CR-E3701` for a word with impossible times.
+ * @throws {CutwrightError} `CR-E3701` for a word with impossible times.
  */
 export function prepareWords(words: readonly TimedWord[]): PreparedWord[] {
   const cleaned: TimedWord[] = [];

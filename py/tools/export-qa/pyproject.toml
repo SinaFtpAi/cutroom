@@ -1,10 +1,10 @@
 [project]
-name = "cutroom-export-qa"
+name = "cutwright-export-qa"
 version = "0.1.0"
 description = "Export QA bridge tool: checks a rendered final against the delivery profile."
 requires-python = ">=3.12"
 dependencies = [
-    "cutroom-py",
+    "cutwright-py",
 ]
 
 [build-system]
@@ -15,7 +15,7 @@ build-backend = "hatchling.build"
 packages = ["src/export_qa"]
 
 [tool.uv.sources]
-cutroom-py = { workspace = true }
+cutwright-py = { workspace = true }
 
 # ---------------------------------------------------------------- ruff
 [tool.ruff]
@@ -56,9 +56,9 @@ docstring-code-format = true
 [tool.mypy]
 python_version = "3.12"
 strict = true
-# Pointing mypy at the workspace cutroom_py source (relative to this
+# Pointing mypy at the workspace cutwright_py source (relative to this
 # file) lets the strict run analyze its bridge imports directly.
-mypy_path = ["src", "../../cutroom_py/src"]
+mypy_path = ["src", "../../cutwright_py/src"]
 plugins = ["pydantic.mypy"]
 
 # ---------------------------------------------------------------- pytest

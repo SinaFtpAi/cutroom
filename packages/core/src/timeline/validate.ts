@@ -1,4 +1,4 @@
-import { CutroomError } from '../findings.js';
+import { CutwrightError } from '../findings.js';
 import type { Finding } from '../findings.js';
 import { TIMELINE_INVALID_CODE, TIMELINE_TRANSITION_FIT_CODE, timelineFinding } from './model.js';
 import type { Clip, Gap, Stack, Timeline, Track, TrackChild, Transition } from './model.js';
@@ -492,15 +492,15 @@ export function validateTimeline(timeline: Timeline): Finding[] {
 
 /**
  * Throws the first finding of {@link validateTimeline} as a
- * `CutroomError`, for callers that need one valid timeline or nothing
+ * `CutwrightError`, for callers that need one valid timeline or nothing
  * (the OTIO writer uses it so an invalid timeline is never written).
  *
  * @param timeline - Timeline to assert valid.
- * @throws {CutroomError} The first CR-E41xx finding when invalid.
+ * @throws {CutwrightError} The first CR-E41xx finding when invalid.
  */
 export function assertValidTimeline(timeline: Timeline): void {
   const firstFinding = validateTimeline(timeline)[0];
   if (firstFinding !== undefined) {
-    throw new CutroomError(firstFinding);
+    throw new CutwrightError(firstFinding);
   }
 }

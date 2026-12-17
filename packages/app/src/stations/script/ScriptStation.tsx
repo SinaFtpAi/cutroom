@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { ScriptLine } from '@cutroom/schema';
+import type { ScriptLine } from '@cutwright/schema';
 
 import { ApiError } from '../../api/client.js';
 import { CLIENT_FAILURE_CODE, displayFindings } from '../../api/findings.js';

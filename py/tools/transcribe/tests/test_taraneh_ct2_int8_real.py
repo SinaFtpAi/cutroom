@@ -8,10 +8,10 @@ within 1 point of the float output, at least 2x speed on both
 timings). An int8-only excerpt proves neither number, because the
 forced aligner is common to both paths and dominates end-to-end time.
 
-The test is skipped unless ``CUTROOM_RUN_REAL_TRANSCRIBE=1`` is set,
+The test is skipped unless ``CUTWRIGHT_RUN_REAL_TRANSCRIBE=1`` is set,
 so the normal suite never needs weights, a GPU, or the studio
 fixtures. Until this test passes on a quiet machine, the bridge does
-not route CPU runs to the int8 engine (see ``cutroom_node``).
+not route CPU runs to the int8 engine (see ``cutwright_node``).
 """
 
 from __future__ import annotations
@@ -30,14 +30,14 @@ if TYPE_CHECKING:
 
     from transcribe.config import Settings
 
-REAL_ENV = "CUTROOM_RUN_REAL_TRANSCRIBE"
+REAL_ENV = "CUTWRIGHT_RUN_REAL_TRANSCRIBE"
 CHECKPOINT = "areffarhadi/Taraneh-WLarge"
 CLIP_SECONDS = 30
-FIXTURES_ROOT = Path(os.environ.get("CUTROOM_FIXTURES", "/home/sina/projects/studio"))
+FIXTURES_ROOT = Path(os.environ.get("CUTWRIGHT_FIXTURES", "/home/sina/projects/studio"))
 REEL15_SOURCE = FIXTURES_ROOT / "creators/sina/reels/15-twenty-times-faster/footage/R15.MOV"
 REEL15_REFERENCE = FIXTURES_ROOT / "creators/sina/reels/15-twenty-times-faster/transcripts/R15.json"
 STORY_DIR = FIXTURES_ROOT / "creators/siavash/stories/01-first-story"
-CLIP_CACHE = Path.home() / ".cache" / "cutroom" / "real" / "transcribe"
+CLIP_CACHE = Path.home() / ".cache" / "cutwright" / "real" / "transcribe"
 
 
 def _word_error_rate(reference: Sequence[str], candidate: Sequence[str]) -> float:
@@ -252,7 +252,7 @@ def _assert_acceptance(case: str, clip: Path, tmp_path: Path, reference: list[st
 
 @pytest.mark.skipif(
     os.environ.get(REAL_ENV) != "1" or not REEL15_SOURCE.is_file(),
-    reason="set CUTROOM_RUN_REAL_TRANSCRIBE=1 with the reel 15 fixture present",
+    reason="set CUTWRIGHT_RUN_REAL_TRANSCRIBE=1 with the reel 15 fixture present",
 )
 def test_int8_acceptance_on_reel15_real(tmp_path: Path) -> None:
     """Reel 15: int8 WER within 1 point of float and at least 2x faster, both timings."""
@@ -263,7 +263,7 @@ def test_int8_acceptance_on_reel15_real(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(
     os.environ.get(REAL_ENV) != "1" or _story_source() is None,
-    reason="set CUTROOM_RUN_REAL_TRANSCRIBE=1 with the story fixture footage present",
+    reason="set CUTWRIGHT_RUN_REAL_TRANSCRIBE=1 with the story fixture footage present",
 )
 def test_int8_acceptance_on_story_real(tmp_path: Path) -> None:
     """Story fixture: int8 WER within 1 point of float and at least 2x faster, both timings."""

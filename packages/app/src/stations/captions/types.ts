@@ -2,11 +2,11 @@ import type { StationFrameRange } from '../../station/types.js';
 
 /**
  * App-side shapes for the captions station (task P10.07, F-114). The
- * app may import only `@cutroom/schema` among Cutroom packages
+ * app may import only `@cutwright/schema` among Cutwright packages
  * (`plan/architecture.md` section 2), so the caption chunk fields
- * the server contract carries (the `CaptionGroup` of `@cutroom/text`
+ * the server contract carries (the `CaptionGroup` of `@cutwright/text`
  * plus its frame span from `caption-times.ts`, and the frozen
- * `DirectChange` of `@cutroom/server`) are mirrored here as plain
+ * `DirectChange` of `@cutwright/server`) are mirrored here as plain
  * numbers and strings, parsed at the boundary in `./api.js`.
  *
  * The frozen direct-change union names only `caption-text`; the
@@ -100,7 +100,7 @@ export interface CaptionJobEntry {
 
 /**
  * The preset highlight swatch names a highlight may carry
- * (`CaptionHighlightsSchema` of `@cutroom/schema`).
+ * (`CaptionHighlightsSchema` of `@cutwright/schema`).
  */
 export const DEFAULT_CAPTION_HIGHLIGHT_TONES = ['bad', 'safe', 'blue', 'brand'] as const;
 

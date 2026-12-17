@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 import pytest
-from depth.cutroom_node import (
+from depth.cutwright_node import (
     BEAT_MAX_RES,
     LONG_BEAT_CODE,
     SETUP_MISSING_CODE,
@@ -17,7 +17,7 @@ from depth.cutroom_node import (
 )
 from pydantic import ValidationError
 
-from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest
+from cutwright_py.protocol import PROTOCOL_VERSION, BridgeRequest
 
 
 def _request(tmp_path: Path, params: DepthRequest) -> BridgeRequest:
@@ -52,16 +52,16 @@ def _fake_setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (vda_dir / "run.py").write_text("# fake upstream run.py\n", encoding="utf-8")
     checkpoint = tmp_path / "video_depth_anything_vits.pth"
     checkpoint.write_bytes(b"fake-checkpoint")
-    monkeypatch.setattr("depth.cutroom_node.VDA_DIR", vda_dir)
-    monkeypatch.setattr("depth.cutroom_node.CHECKPOINT_PATH", checkpoint)
+    monkeypatch.setattr("depth.cutwright_node.VDA_DIR", vda_dir)
+    monkeypatch.setattr("depth.cutwright_node.CHECKPOINT_PATH", checkpoint)
     monkeypatch.setattr(
-        "depth.cutroom_node.EXPECTED_CHECKPOINT_SHA256",
+        "depth.cutwright_node.EXPECTED_CHECKPOINT_SHA256",
         hashlib.sha256(b"fake-checkpoint").hexdigest(),
     )
     # Pin the bench away: handler estimates must read as planning rates
     # on every machine, whatever bench/<host>.json exists here.
-    monkeypatch.setattr("depth.cutroom_node.find_bench_dir", lambda: None)
-    monkeypatch.delenv("CUTROOM_BENCH_DIR", raising=False)
+    monkeypatch.setattr("depth.cutwright_node.find_bench_dir", lambda: None)
+    monkeypatch.delenv("CUTWRIGHT_BENCH_DIR", raising=False)
     monkeypatch.chdir(tmp_path)
 
 
@@ -97,9 +97,7 @@ def _fake_run_depth(
     return DepthRunReport(depth_path=depth_out, source_path=source_out, frames=90)
 
 
-def _fake_trim(
-    source: Path, out: Path, *, start_frame: int, frame_count: int, fps: float
-) -> Path:
+def _fake_trim(source: Path, out: Path, *, start_frame: int, frame_count: int, fps: float) -> Path:
     """Fake the ffmpeg trim: write a placeholder clip and record the range.
 
     Args:
@@ -184,9 +182,7 @@ def test_dav2_preprocess_and_normalise_are_pure() -> None:
     full_size = np.zeros((518, 518, 3), dtype=np.uint8)
     depth = predict_depth(full_size, Path("unused.onnx"), session_factory=lambda _p: FakeSession())
     assert depth.shape == (518, 518)
-    np.testing.assert_array_equal(
-        depth.ravel(), np.linspace(0.0, 1.0, 518 * 518, dtype=np.float32)
-    )
+    np.testing.assert_array_equal(depth.ravel(), np.linspace(0.0, 1.0, 518 * 518, dtype=np.float32))
 
 
 def test_predict_depth_accepts_legacy_4d_and_rejects_other_ranks() -> None:
@@ -313,7 +309,7 @@ def test_beat_cost_estimate_reads_the_bench_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A canonical CPU bench entry prices per input frame for this host."""
-    monkeypatch.setattr("depth.cutroom_node._bench_host_key", lambda: "test-host")
+    monkeypatch.setattr("depth.cutwright_node._bench_host_key", lambda: "test-host")
     bench_dir = tmp_path / "bench"
     _write_bench(
         bench_dir,
@@ -365,7 +361,7 @@ def test_beat_cost_estimate_rejects_unusable_bench_entries(
         monkeypatch: Pytest fixture pinning this host's bench key.
         entry: Bench entry fields under test.
     """
-    monkeypatch.setattr("depth.cutroom_node._bench_host_key", lambda: "test-host")
+    monkeypatch.setattr("depth.cutwright_node._bench_host_key", lambda: "test-host")
     bench_dir = tmp_path / "bench"
     _write_bench(
         bench_dir,
@@ -385,7 +381,7 @@ def test_beat_cost_estimate_ignores_another_hosts_report(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A report measured on another host never prices this host's beats."""
-    monkeypatch.setattr("depth.cutroom_node._bench_host_key", lambda: "test-host")
+    monkeypatch.setattr("depth.cutwright_node._bench_host_key", lambda: "test-host")
     bench_dir = tmp_path / "bench"
     _write_bench(
         bench_dir,
@@ -421,7 +417,7 @@ def test_beat_cost_estimate_accepts_the_bench_array_aliases(
         monkeypatch: Pytest fixture pinning this host's bench key.
         entries_key: Array key naming the entries in the report.
     """
-    monkeypatch.setattr("depth.cutroom_node._bench_host_key", lambda: "test-host")
+    monkeypatch.setattr("depth.cutwright_node._bench_host_key", lambda: "test-host")
     bench_dir = tmp_path / "bench"
     _write_bench(
         bench_dir,
@@ -456,8 +452,8 @@ def test_long_beat_warns_with_the_cost_estimate(
         monkeypatch: Pytest fixture for patching the runner and trimmer.
     """
     _fake_setup(tmp_path, monkeypatch)
-    monkeypatch.setattr("depth.cutroom_node._run_depth", _fake_run_depth)
-    monkeypatch.setattr("depth.cutroom_node._trim_clip", _fake_trim)
+    monkeypatch.setattr("depth.cutwright_node._run_depth", _fake_run_depth)
+    monkeypatch.setattr("depth.cutwright_node._trim_clip", _fake_trim)
     params = DepthRequest(
         device="cpu", fps=30.0, cue_ranges=[CueRange(start_frame=0, end_frame=180)]
     )
@@ -485,8 +481,8 @@ def test_short_beat_does_not_warn_and_runs_at_max_res_720(
         monkeypatch: Pytest fixture for patching the runner and trimmer.
     """
     _fake_setup(tmp_path, monkeypatch)
-    monkeypatch.setattr("depth.cutroom_node._run_depth", _fake_run_depth)
-    monkeypatch.setattr("depth.cutroom_node._trim_clip", _fake_trim)
+    monkeypatch.setattr("depth.cutwright_node._run_depth", _fake_run_depth)
+    monkeypatch.setattr("depth.cutwright_node._trim_clip", _fake_trim)
     params = DepthRequest(
         device="cpu",
         fps=30.0,
@@ -511,7 +507,7 @@ def test_dav2_stills_engine_writes_one_depth_png_per_range(
     """
     onnx_path = tmp_path / "depth_anything_v2_small.onnx"
     onnx_path.write_bytes(b"fake-onnx")
-    monkeypatch.setattr("depth.cutroom_node.DAV2_ONNX_PATH", onnx_path)
+    monkeypatch.setattr("depth.cutwright_node.DAV2_ONNX_PATH", onnx_path)
     seen_frames: list[int] = []
 
     def fake_still(source: Path, frame: int, fps: float, out: Path) -> Path:
@@ -545,8 +541,8 @@ def test_dav2_stills_engine_writes_one_depth_png_per_range(
         out.write_bytes(b"depth-png")
         return out
 
-    monkeypatch.setattr("depth.cutroom_node._extract_still", fake_still)
-    monkeypatch.setattr("depth.cutroom_node._run_dav2_still", fake_predict)
+    monkeypatch.setattr("depth.cutwright_node._extract_still", fake_still)
+    monkeypatch.setattr("depth.cutwright_node._run_dav2_still", fake_predict)
     params = DepthRequest(
         engine="dav2-small-onnx",
         device="cpu",
@@ -573,11 +569,9 @@ def test_dav2_stills_engine_reports_missing_onnx(
         tmp_path: Pytest temp directory for the request.
         monkeypatch: Pytest fixture for pointing at a missing ONNX file.
     """
-    monkeypatch.setattr(
-        "depth.cutroom_node.DAV2_ONNX_PATH", tmp_path / "missing.onnx"
-    )
-    monkeypatch.setattr("depth.cutroom_node.find_bench_dir", lambda: None)
-    monkeypatch.delenv("CUTROOM_BENCH_DIR", raising=False)
+    monkeypatch.setattr("depth.cutwright_node.DAV2_ONNX_PATH", tmp_path / "missing.onnx")
+    monkeypatch.setattr("depth.cutwright_node.find_bench_dir", lambda: None)
+    monkeypatch.delenv("CUTWRIGHT_BENCH_DIR", raising=False)
     monkeypatch.chdir(tmp_path)
     params = DepthRequest(engine="dav2-small-onnx", device="cpu")
 
@@ -637,8 +631,8 @@ def test_depth_handler_failure_on_second_range_leaves_out_dir_empty(
             checkpoint_path=checkpoint_path,
         )
 
-    monkeypatch.setattr("depth.cutroom_node._run_depth", flaky_run)
-    monkeypatch.setattr("depth.cutroom_node._trim_clip", _fake_trim)
+    monkeypatch.setattr("depth.cutwright_node._run_depth", flaky_run)
+    monkeypatch.setattr("depth.cutwright_node._trim_clip", _fake_trim)
     params = DepthRequest(
         device="cpu",
         fps=30.0,
@@ -666,7 +660,7 @@ def test_dav2_stills_failure_on_second_range_leaves_out_dir_empty(
     _fake_setup(tmp_path, monkeypatch)
     onnx_path = tmp_path / "depth_anything_v2_small.onnx"
     onnx_path.write_bytes(b"fake-onnx")
-    monkeypatch.setattr("depth.cutroom_node.DAV2_ONNX_PATH", onnx_path)
+    monkeypatch.setattr("depth.cutwright_node.DAV2_ONNX_PATH", onnx_path)
     calls = {"count": 0}
 
     def fake_still(source: Path, frame: int, fps: float, out: Path) -> Path:
@@ -702,8 +696,8 @@ def test_dav2_stills_failure_on_second_range_leaves_out_dir_empty(
         out.write_bytes(b"depth-png")
         return out
 
-    monkeypatch.setattr("depth.cutroom_node._extract_still", fake_still)
-    monkeypatch.setattr("depth.cutroom_node._run_dav2_still", flaky_predict)
+    monkeypatch.setattr("depth.cutwright_node._extract_still", fake_still)
+    monkeypatch.setattr("depth.cutwright_node._run_dav2_still", flaky_predict)
     params = DepthRequest(
         engine="dav2-small-onnx",
         device="cpu",

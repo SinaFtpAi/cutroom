@@ -4,11 +4,11 @@ import { VoiceChainParamsSchema, exportQaParamFilePaths, packageName } from '../
 import type { SoundQaChecker, VoiceChainParams } from '../src/index.js';
 
 /**
- * Skeleton test for the `@cutroom/nodes` package.
+ * Skeleton test for the `@cutwright/nodes` package.
  */
-describe('@cutroom/nodes', () => {
+describe('@cutwright/nodes', () => {
   it('exports its package name', () => {
-    expect(packageName).toBe('@cutroom/nodes');
+    expect(packageName).toBe('@cutwright/nodes');
   });
 
   it('re-exports the export-qa voice chain schema, types and param file lookup (P6.12)', () => {

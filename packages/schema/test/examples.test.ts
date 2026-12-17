@@ -112,7 +112,7 @@ const exampleCases: ExampleCase[] = [
     files: [
       'reel-min/blocks/registry/pop/block.yaml',
       'reel-min/blocks/registry/pop/compositions/components/pop.html',
-      'reel-min/cutroom.workspace.yaml',
+      'reel-min/cutwright.workspace.yaml',
       'reel-min/edit.yaml',
       'reel-min/presets/demo/reel.yaml',
       'reel-min/script.yaml',
@@ -127,7 +127,7 @@ const exampleCases: ExampleCase[] = [
     extendsValue: 'base/story',
     exportName: 'story',
     files: [
-      'story-min/cutroom.workspace.yaml',
+      'story-min/cutwright.workspace.yaml',
       'story-min/edit.yaml',
       'story-min/presets/demo/story.yaml',
       'story-min/script.yaml',
@@ -145,7 +145,7 @@ const exampleCases: ExampleCase[] = [
  *   which has no schema in `plan/architecture.md` section 3.
  */
 function expectedSchemaComment(fileName: string): string | undefined {
-  if (fileName === 'cutroom.workspace.yaml') {
+  if (fileName === 'cutwright.workspace.yaml') {
     return '# yaml-language-server: $schema=../../schemas/workspace.schema.json';
   }
   if (fileName === 'edit.yaml') {
@@ -167,9 +167,9 @@ describe('minimal examples', () => {
       it('validates its workspace, preset and edit files', () => {
         const workspace = expectData(
           loadYamlWithSchema(
-            readExampleFile(`${exampleCase.directory}/cutroom.workspace.yaml`),
+            readExampleFile(`${exampleCase.directory}/cutwright.workspace.yaml`),
             WorkspaceSchema,
-            { file: `${exampleCase.directory}/cutroom.workspace.yaml`, env: {} },
+            { file: `${exampleCase.directory}/cutwright.workspace.yaml`, env: {} },
           ),
           'workspace',
         );
@@ -227,7 +227,7 @@ describe('minimal examples', () => {
 
       it('carries a resolvable yaml-language-server schema comment on schema-backed files', () => {
         const schemaBacked: Record<string, string> = {
-          'cutroom.workspace.yaml': 'workspace.schema.json',
+          'cutwright.workspace.yaml': 'workspace.schema.json',
           'edit.yaml': 'edit.schema.json',
         };
         for (const file of exampleCase.files) {

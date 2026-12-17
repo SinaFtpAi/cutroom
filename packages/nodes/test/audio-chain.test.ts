@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
 import {
   AUDIO_CHAIN_MAX_LUFS,
   AUDIO_CHAIN_MAX_LIMITER,
@@ -11,7 +11,7 @@ import {
   AUDIO_CHAIN_MIN_LUFS,
   AUDIO_CHAIN_MIN_LIMITER,
   AUDIO_CHAIN_MIN_TRUE_PEAK_DB,
-  CutroomError,
+  CutwrightError,
   createClip,
   createStack,
   createTimeline,
@@ -19,9 +19,9 @@ import {
   createTransition,
   frameRange,
   toFrame,
-} from '@cutroom/core';
-import type { MediaProbe } from '@cutroom/media';
-import * as mediaPackage from '@cutroom/media';
+} from '@cutwright/core';
+import type { MediaProbe } from '@cutwright/media';
+import * as mediaPackage from '@cutwright/media';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -113,16 +113,16 @@ function fileAsset(path: string, type: Asset['type']): Asset {
 }
 
 /**
- * Runs a closure expected to throw a `CutroomError` and returns it.
+ * Runs a closure expected to throw a `CutwrightError` and returns it.
  *
  * @param run - Call expected to throw.
  * @returns The thrown error.
  */
-function thrownError(run: () => unknown): CutroomError {
+function thrownError(run: () => unknown): CutwrightError {
   try {
     run();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error;
     }
     throw error;
@@ -199,7 +199,7 @@ function makeContext(
   params: AudioChainParams,
   inputs: Record<string, Asset>,
 ): { ctx: NodeContext<AudioChainParams>; findings: Finding[]; tmpDir: string } {
-  const root = mkdtempSync(join(tmpdir(), 'cutroom-audio-chain-ctx-'));
+  const root = mkdtempSync(join(tmpdir(), 'cutwright-audio-chain-ctx-'));
   const tmpDir = join(root, 'tmp');
   const outDir = join(root, 'out');
   mkdirSync(tmpDir, { recursive: true });
@@ -365,7 +365,7 @@ function burstOnsetSample(samples: Float32Array): number {
 }
 
 beforeAll(() => {
-  scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-audio-chain-'));
+  scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-audio-chain-'));
   toneVideo = join(scratchDir, 'tone.mp4');
   silentVideo = join(scratchDir, 'silent.mp4');
   quietVideo = join(scratchDir, 'quiet.mp4');
@@ -521,7 +521,7 @@ describe('audio-chain params and node contract', () => {
   });
 
   it('pins the master bounds shared with the compiler mirror', () => {
-    // The schema bounds are the exported `@cutroom/core` constants
+    // The schema bounds are the exported `@cutwright/core` constants
     // the compiler validates preset masters against (task P3.08
     // review round 2, finding 9): parsing at the bounds must succeed
     // and just outside them must fail, pinning the single source.

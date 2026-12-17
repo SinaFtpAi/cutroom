@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
-import { stringifyYamlValue } from '@cutroom/schema';
-import type { StationName } from '@cutroom/schema';
+import { stringifyYamlValue } from '@cutwright/schema';
+import type { StationName } from '@cutwright/schema';
 
 import { DEMO_EXISTS_CODE, DEMO_INVALID_CODE, DEMO_IO_CODE, demoError } from './codes.js';
 import { demoKindFolder, loadDemoSource, readDemoText } from './source.js';
@@ -32,7 +32,7 @@ export interface MaterializeDemoOptions {
   demoDir: string;
   /** Absolute destination folder for the new workspace. */
   targetDir: string;
-  /** Workspace name written into `cutroom.workspace.yaml`. */
+  /** Workspace name written into `cutwright.workspace.yaml`. */
   workspaceName: string;
   /**
    * Whether to generate the synthetic footage clips. Defaults to true;
@@ -61,7 +61,7 @@ export interface MaterializedDemoEdit {
 export interface MaterializedDemoWorkspace {
   /** Absolute workspace folder. */
   directory: string;
-  /** Absolute path of the created `cutroom.workspace.yaml`. */
+  /** Absolute path of the created `cutwright.workspace.yaml`. */
   workspaceFile: string;
   /** Workspace name written to the file. */
   name: string;
@@ -81,7 +81,7 @@ export interface MaterializedDemoWorkspace {
  *
  * @param path - Absolute destination file.
  * @param text - UTF-8 content.
- * @throws {CutroomError} `CR-E8004` when the file cannot be written.
+ * @throws {CutwrightError} `CR-E8004` when the file cannot be written.
  */
 function writeTextAtomic(path: string, text: string): void {
   const tempPath = `${path}.${String(process.pid)}.tmp`;
@@ -94,7 +94,7 @@ function writeTextAtomic(path: string, text: string): void {
     throw demoError(
       DEMO_IO_CODE,
       `The demo file ${path} could not be written.`,
-      'Check the target folder and its permissions, then run cutroom init --demo again.',
+      'Check the target folder and its permissions, then run cutwright init --demo again.',
       path,
       error,
     );
@@ -106,7 +106,7 @@ function writeTextAtomic(path: string, text: string): void {
  * refusal to the registered demo IO finding.
  *
  * @param path - Absolute directory path.
- * @throws {CutroomError} `CR-E8004` when the directory cannot be created.
+ * @throws {CutwrightError} `CR-E8004` when the directory cannot be created.
  */
 function ensureDemoDirectory(path: string): void {
   try {
@@ -115,7 +115,7 @@ function ensureDemoDirectory(path: string): void {
     throw demoError(
       DEMO_IO_CODE,
       `The demo folder ${path} could not be created.`,
-      'Check the target folder and its permissions, then run cutroom init --demo again.',
+      'Check the target folder and its permissions, then run cutwright init --demo again.',
       path,
       error,
     );
@@ -130,7 +130,7 @@ function ensureDemoDirectory(path: string): void {
  *
  * @param outputPath - Absolute clip path inside the edit's `footage/` folder.
  * @param kind - Format kind, which chooses the vertical or 16:9 size.
- * @throws {CutroomError} `CR-E8004` when ffmpeg is missing or fails, and
+ * @throws {CutwrightError} `CR-E8004` when ffmpeg is missing or fails, and
  *   `CR-E1104` when the clip exceeds the demo size limit.
  */
 function generateDemoClip(outputPath: string, kind: DemoFormatKind): void {
@@ -176,7 +176,7 @@ function generateDemoClip(outputPath: string, kind: DemoFormatKind): void {
     throw demoError(
       DEMO_IO_CODE,
       'ffmpeg could not generate the synthetic demo footage.',
-      'Run bash setup.sh to install ffmpeg, then run cutroom init --demo again.',
+      'Run bash setup.sh to install ffmpeg, then run cutwright init --demo again.',
       outputPath,
       completed.error ?? completed.stderr,
     );
@@ -198,7 +198,7 @@ function generateDemoClip(outputPath: string, kind: DemoFormatKind): void {
     throw demoError(
       DEMO_IO_CODE,
       `The demo footage ${outputPath} could not be written.`,
-      'Check the target folder and its permissions, then run cutroom init --demo again.',
+      'Check the target folder and its permissions, then run cutwright init --demo again.',
       outputPath,
       error,
     );
@@ -214,11 +214,11 @@ function generateDemoClip(outputPath: string, kind: DemoFormatKind): void {
  * @param source - Loaded demo source.
  * @param targetDir - Absolute destination workspace folder.
  * @param workspaceName - Workspace name written to the workspace file.
- * @throws {CutroomError} `CR-E8004` when a file or folder cannot be read or written.
+ * @throws {CutwrightError} `CR-E8004` when a file or folder cannot be read or written.
  */
 function writeDemoTextFiles(source: DemoSource, targetDir: string, workspaceName: string): void {
   writeTextAtomic(
-    join(targetDir, 'cutroom.workspace.yaml'),
+    join(targetDir, 'cutwright.workspace.yaml'),
     stringifyYamlValue({
       version: 1,
       name: workspaceName,
@@ -257,7 +257,7 @@ function writeDemoTextFiles(source: DemoSource, targetDir: string, workspaceName
   if (existsSync(sourcesPath)) {
     writeTextAtomic(join(targetDir, 'SOURCES.md'), readDemoText(sourcesPath));
   }
-  writeTextAtomic(join(targetDir, '.cutroom', 'demo-projects.yaml'), source.projectsText);
+  writeTextAtomic(join(targetDir, '.cutwright', 'demo-projects.yaml'), source.projectsText);
 }
 
 /**
@@ -267,14 +267,14 @@ function writeDemoTextFiles(source: DemoSource, targetDir: string, workspaceName
  *
  * @param targetDir - Final workspace folder.
  * @returns Absolute staging folder path beside `targetDir`.
- * @throws {CutroomError} `CR-E8004` when the folder cannot be created.
+ * @throws {CutwrightError} `CR-E8004` when the folder cannot be created.
  */
 function createStagingDirectory(targetDir: string): string {
   const parentDir = dirname(targetDir);
   ensureDemoDirectory(parentDir);
   // UUID suffix keeps parallel materializations apart, and plain mkdir
   // keeps the normal umask permissions that mkdtemp's 0700 would drop.
-  const stagingDir = join(parentDir, `.cutroom-demo-${String(process.pid)}-${randomUUID()}`);
+  const stagingDir = join(parentDir, `.cutwright-demo-${String(process.pid)}-${randomUUID()}`);
   ensureDemoDirectory(stagingDir);
   return stagingDir;
 }
@@ -302,7 +302,7 @@ function removeStagingDirectory(stagingDir: string): void {
  * @param targetDir - Final workspace folder.
  * @param generateFootage - Whether to generate synthetic clips.
  * @returns Every materialized edit with final absolute paths.
- * @throws {CutroomError} `CR-E1104` for a missing source edit and
+ * @throws {CutwrightError} `CR-E1104` for a missing source edit and
  *   `CR-E8004` when ffmpeg fails.
  */
 function materializeDemoEdits(
@@ -355,7 +355,7 @@ function materializeDemoEdits(
  * Materializes the neutral demo workspace into a folder: workspace
  * file with the two demo creators, the six format presets and
  * playbooks, the demo edits with their scripts, synthetic footage and
- * the three-project seed metadata under `.cutroom/`.
+ * the three-project seed metadata under `.cutwright/`.
  *
  * The whole tree is staged in a sibling temp folder and renamed into
  * place only after every text file and clip succeeds, so a failed
@@ -363,7 +363,7 @@ function materializeDemoEdits(
  *
  * @param options - Demo source, target folder and footage switch.
  * @returns Summary of the created workspace.
- * @throws {CutroomError} `CR-E8003` when a workspace already exists,
+ * @throws {CutwrightError} `CR-E8003` when a workspace already exists,
  *   `CR-E8004` for IO/ffmpeg failures or a target folder that already
  *   holds other files, and `CR-E1104` for an invalid demo source or
  *   oversized clip.
@@ -372,12 +372,12 @@ export function materializeDemoWorkspace(
   options: MaterializeDemoOptions,
 ): MaterializedDemoWorkspace {
   const targetDir = resolve(options.targetDir);
-  const workspaceFile = join(targetDir, 'cutroom.workspace.yaml');
+  const workspaceFile = join(targetDir, 'cutwright.workspace.yaml');
   if (existsSync(workspaceFile)) {
     throw demoError(
       DEMO_EXISTS_CODE,
       `A workspace already exists at ${workspaceFile}.`,
-      'Choose another folder, or run cutroom lint in the folder that already has a workspace.',
+      'Choose another folder, or run cutwright lint in the folder that already has a workspace.',
       workspaceFile,
     );
   }
@@ -397,7 +397,7 @@ export function materializeDemoWorkspace(
       throw demoError(
         DEMO_IO_CODE,
         `The demo workspace could not be moved into ${targetDir}.`,
-        'Choose a new or empty folder, or check its permissions, then run cutroom init --demo again.',
+        'Choose a new or empty folder, or check its permissions, then run cutwright init --demo again.',
         workspaceFile,
         error,
       );

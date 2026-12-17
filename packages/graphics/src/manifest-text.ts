@@ -1,5 +1,5 @@
-/** Every `__CUTROOM__.vars` source expression, for the dynamic scan. */
-export const CUTROOM_VARS_SOURCE_PATTERN = /__CUTROOM__\s*(?:\?\.\s*|\.\s*)vars\b/g;
+/** Every `__CUTWRIGHT__.vars` source expression, for the dynamic scan. */
+export const CUTWRIGHT_VARS_SOURCE_PATTERN = /__CUTWRIGHT__\s*(?:\?\.\s*|\.\s*)vars\b/g;
 
 /** Keywords after which a `/` opens a regex literal instead of division. */
 export const REGEX_PREFIX_KEYWORDS: ReadonlySet<string> = new Set([

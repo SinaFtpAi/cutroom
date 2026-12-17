@@ -1,9 +1,9 @@
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { BenchReportSchema, type BenchReportEntry, type BenchRun } from '@cutroom/schema';
+import { BenchReportSchema, type BenchReportEntry, type BenchRun } from '@cutwright/schema';
 
-import { CutroomError, finding } from '../findings.js';
+import { CutwrightError, finding } from '../findings.js';
 import { metricIsLowerBetter } from './quality.js';
 
 /**
@@ -26,7 +26,7 @@ export const BENCH_DATA_CODE = 'CR-E9220' as const;
 export const BENCH_IO_CODE = 'CR-E9221' as const;
 
 /**
- * One bench report as `cutroom bench` writes it: the host it was
+ * One bench report as `cutwright bench` writes it: the host it was
  * measured on, the aggregated entries resolution reads, and the
  * per-fixture runs behind them.
  */
@@ -43,7 +43,7 @@ export interface BenchRunReport {
 
 /**
  * Tests whether a value is a valid bench report under the schema in
- * `@cutroom/schema`: the boundary check every report passes before
+ * `@cutwright/schema`: the boundary check every report passes before
  * it is written or trusted.
  *
  * @param value - Parsed JSON value or in-memory report to validate.
@@ -249,7 +249,7 @@ function formatMeasured(value: number | undefined, digitsAfterPoint: number): st
  */
 export function renderBenchMarkdown(report: BenchRunReport): string {
   const lines: string[] = [
-    `# cutroom bench: ${report.host}`,
+    `# cutwright bench: ${report.host}`,
     '',
     `Generated: ${report.generatedAt ?? 'unknown'}`,
     '',
@@ -294,7 +294,7 @@ async function writeFileAtomically(finalPath: string, text: string): Promise<voi
  * @param benchDir - Folder holding host reports (`bench/` in a repo).
  * @param report - Report to validate and write.
  * @returns The path written.
- * @throws {CutroomError} CR-E9220 when the report fails its schema,
+ * @throws {CutwrightError} CR-E9220 when the report fails its schema,
  *   CR-E9221 when the write fails.
  */
 export async function writeBenchReportFile(
@@ -302,14 +302,14 @@ export async function writeBenchReportFile(
   report: BenchRunReport,
 ): Promise<string> {
   if (!validateBenchReport(report)) {
-    throw new CutroomError(finding(BENCH_DATA_CODE));
+    throw new CutwrightError(finding(BENCH_DATA_CODE));
   }
   const finalPath = join(benchDir, benchReportFileName(report.host));
   try {
     await mkdir(benchDir, { recursive: true });
     await writeFileAtomically(finalPath, `${JSON.stringify(report, null, 2)}\n`);
   } catch (error) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(BENCH_IO_CODE, {
         message: `Could not write the bench report to ${finalPath}.`,
         data: { path: finalPath },
@@ -328,7 +328,7 @@ export async function writeBenchReportFile(
  * @param benchDir - Folder holding host reports.
  * @param report - Report whose Markdown table is written.
  * @returns The path written.
- * @throws {CutroomError} CR-E9221 when the write fails.
+ * @throws {CutwrightError} CR-E9221 when the write fails.
  */
 export async function writeBenchMarkdownFile(
   benchDir: string,
@@ -340,7 +340,7 @@ export async function writeBenchMarkdownFile(
     await mkdir(benchDir, { recursive: true });
     await writeFileAtomically(finalPath, `${renderBenchMarkdown(report)}\n`);
   } catch (error) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(BENCH_IO_CODE, {
         message: `Could not write the bench Markdown table to ${finalPath}.`,
         data: { path: finalPath },

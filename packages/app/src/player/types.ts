@@ -1,9 +1,9 @@
 /**
  * App-side shapes for the player and timeline (task P10.04). The app
- * may import only `@cutroom/schema` among Cutroom packages
+ * may import only `@cutwright/schema` among Cutwright packages
  * (`plan/architecture.md` section 2), so the rational edit rate and
  * the frame selection the server contract carries (branded `Rate`
- * and `FrameRange` in `@cutroom/core`) are mirrored here as plain
+ * and `FrameRange` in `@cutwright/core`) are mirrored here as plain
  * numbers and parsed at the boundary in `./rate.js`. Internal time
  * is always integer frames at the edit rate (constitution C3);
  * seconds exist only at the edges: the video element clock, the

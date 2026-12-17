@@ -215,16 +215,16 @@ importers:
 
   packages/agents:
     dependencies:
-      '@cutroom/core':
+      '@cutwright/core':
         specifier: workspace:*
         version: link:../core
-      '@cutroom/schema':
+      '@cutwright/schema':
         specifier: workspace:*
         version: link:../schema
 
   packages/app:
     dependencies:
-      '@cutroom/schema':
+      '@cutwright/schema':
         specifier: workspace:*
         version: link:../schema
       react:
@@ -252,7 +252,7 @@ importers:
 
   packages/bridge:
     dependencies:
-      '@cutroom/core':
+      '@cutwright/core':
         specifier: workspace:*
         version: link:../core
       zod:
@@ -261,37 +261,37 @@ importers:
 
   packages/cli:
     dependencies:
-      '@cutroom/bridge':
+      '@cutwright/bridge':
         specifier: workspace:*
         version: link:../bridge
-      '@cutroom/core':
+      '@cutwright/core':
         specifier: workspace:*
         version: link:../core
-      '@cutroom/db':
+      '@cutwright/db':
         specifier: workspace:*
         version: link:../db
-      '@cutroom/graphics':
+      '@cutwright/graphics':
         specifier: workspace:*
         version: link:../graphics
-      '@cutroom/media':
+      '@cutwright/media':
         specifier: workspace:*
         version: link:../media
-      '@cutroom/nodes':
+      '@cutwright/nodes':
         specifier: workspace:*
         version: link:../nodes
-      '@cutroom/qa':
+      '@cutwright/qa':
         specifier: workspace:*
         version: link:../qa
-      '@cutroom/schema':
+      '@cutwright/schema':
         specifier: workspace:*
         version: link:../schema
-      '@cutroom/server':
+      '@cutwright/server':
         specifier: workspace:*
         version: link:../server
-      '@cutroom/takes':
+      '@cutwright/takes':
         specifier: workspace:*
         version: link:../takes
-      '@cutroom/text':
+      '@cutwright/text':
         specifier: workspace:*
         version: link:../text
       commander:
@@ -313,7 +313,7 @@ importers:
 
   packages/core:
     dependencies:
-      '@cutroom/schema':
+      '@cutwright/schema':
         specifier: workspace:*
         version: link:../schema
       zod:
@@ -326,7 +326,7 @@ importers:
 
   packages/db:
     dependencies:
-      '@cutroom/schema':
+      '@cutwright/schema':
         specifier: workspace:*
         version: link:../schema
       kysely:
@@ -336,7 +336,7 @@ importers:
         specifier: ^8.23.1
         version: 8.23.1
     devDependencies:
-      '@cutroom/core':
+      '@cutwright/core':
         specifier: workspace:*
         version: link:../core
       '@types/pg':
@@ -345,41 +345,41 @@ importers:
 
   packages/extension-api:
     dependencies:
-      '@cutroom/core':
+      '@cutwright/core':
         specifier: workspace:*
         version: link:../core
-      '@cutroom/schema':
+      '@cutwright/schema':
         specifier: workspace:*
         version: link:../schema
 
   packages/graphics:
     dependencies:
-      '@cutroom/core':
+      '@cutwright/core':
         specifier: workspace:*
         version: link:../core
-      '@cutroom/schema':
+      '@cutwright/schema':
         specifier: workspace:*
         version: link:../schema
     devDependencies:
-      '@cutroom/media':
+      '@cutwright/media':
         specifier: workspace:*
         version: link:../media
 
   packages/learn:
     dependencies:
-      '@cutroom/core':
+      '@cutwright/core':
         specifier: workspace:*
         version: link:../core
 
   packages/mcp:
     dependencies:
-      '@cutroom/core':
+      '@cutwright/core':
         specifier: workspace:*
         version: link:../core
-      '@cutroom/schema':
+      '@cutwright/schema':
         specifier: workspace:*
         version: link:../schema
-      '@cutroom/server':
+      '@cutwright/server':
         specifier: workspace:*
         version: link:../server
       '@modelcontextprotocol/sdk':
@@ -391,7 +391,7 @@ importers:
 
   packages/media:
     dependencies:
-      '@cutroom/core':
+      '@cutwright/core':
         specifier: workspace:*
         version: link:../core
       zod:
@@ -400,31 +400,31 @@ importers:
 
   packages/nodes:
     dependencies:
-      '@cutroom/bridge':
+      '@cutwright/bridge':
         specifier: workspace:*
         version: link:../bridge
-      '@cutroom/core':
+      '@cutwright/core':
         specifier: workspace:*
         version: link:../core
-      '@cutroom/graphics':
+      '@cutwright/graphics':
         specifier: workspace:*
         version: link:../graphics
-      '@cutroom/media':
+      '@cutwright/media':
         specifier: workspace:*
         version: link:../media
-      '@cutroom/qa':
+      '@cutwright/qa':
         specifier: workspace:*
         version: link:../qa
-      '@cutroom/render':
+      '@cutwright/render':
         specifier: workspace:*
         version: link:../render
-      '@cutroom/schema':
+      '@cutwright/schema':
         specifier: workspace:*
         version: link:../schema
-      '@cutroom/takes':
+      '@cutwright/takes':
         specifier: workspace:*
         version: link:../takes
-      '@cutroom/text':
+      '@cutwright/text':
         specifier: workspace:*
         version: link:../text
       zod:
@@ -433,13 +433,13 @@ importers:
 
   packages/qa:
     dependencies:
-      '@cutroom/core':
+      '@cutwright/core':
         specifier: workspace:*
         version: link:../core
-      '@cutroom/media':
+      '@cutwright/media':
         specifier: workspace:*
         version: link:../media
-      '@cutroom/text':
+      '@cutwright/text':
         specifier: workspace:*
         version: link:../text
       zod:
@@ -448,13 +448,13 @@ importers:
 
   packages/render:
     dependencies:
-      '@cutroom/core':
+      '@cutwright/core':
         specifier: workspace:*
         version: link:../core
-      '@cutroom/media':
+      '@cutwright/media':
         specifier: workspace:*
         version: link:../media
-      '@cutroom/schema':
+      '@cutwright/schema':
         specifier: workspace:*
         version: link:../schema
       hyperframes:
@@ -475,16 +475,16 @@ importers:
 
   packages/server:
     dependencies:
-      '@cutroom/core':
+      '@cutwright/core':
         specifier: workspace:*
         version: link:../core
-      '@cutroom/db':
+      '@cutwright/db':
         specifier: workspace:*
         version: link:../db
-      '@cutroom/learn':
+      '@cutwright/learn':
         specifier: workspace:*
         version: link:../learn
-      '@cutroom/schema':
+      '@cutwright/schema':
         specifier: workspace:*
         version: link:../schema
       '@node-rs/argon2':
@@ -509,13 +509,13 @@ importers:
 
   packages/takes:
     dependencies:
-      '@cutroom/core':
+      '@cutwright/core':
         specifier: workspace:*
         version: link:../core
-      '@cutroom/media':
+      '@cutwright/media':
         specifier: workspace:*
         version: link:../media
-      '@cutroom/schema':
+      '@cutwright/schema':
         specifier: workspace:*
         version: link:../schema
       yaml:
@@ -531,10 +531,10 @@ importers:
 
   packages/text:
     dependencies:
-      '@cutroom/core':
+      '@cutwright/core':
         specifier: workspace:*
         version: link:../core
-      '@cutroom/schema':
+      '@cutwright/schema':
         specifier: workspace:*
         version: link:../schema
     devDependencies:

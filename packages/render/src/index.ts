@@ -1,9 +1,9 @@
 /**
- * Stable name of the `@cutroom/render` package.
+ * Stable name of the `@cutwright/render` package.
  *
  * Exported so workspace wiring and smoke tests can verify this package loaded.
  */
-export const packageName = '@cutroom/render' as const;
+export const packageName = '@cutwright/render' as const;
 
 export * from './chunks/index.js';
 export {

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
-import { AGENT_ROLES, USAGE_WINDOW_KINDS } from '@cutroom/core';
+import { AGENT_ROLES, USAGE_WINDOW_KINDS } from '@cutwright/core';
 import {
   NOTE_SCOPES,
   NOTE_TOPICS,
@@ -14,7 +14,7 @@ import {
   STATION_EVENT_KINDS,
   STATION_NAMES,
   STATION_STATES,
-} from '@cutroom/schema';
+} from '@cutwright/schema';
 
 import { PROJECT_PRIORITY_RANK, TABLE_COLUMNS, readMigrations } from '../src/index.js';
 import type { Database, TableName } from '../src/index.js';
@@ -298,7 +298,7 @@ describe('readMigrations', () => {
    * @returns What `readMigrations` returned.
    */
   function readFolder(fileNames: string[]): ReturnType<typeof readMigrations> {
-    const directory = mkdtempSync(join(tmpdir(), 'cutroom-db-migrations-'));
+    const directory = mkdtempSync(join(tmpdir(), 'cutwright-db-migrations-'));
     try {
       for (const fileName of fileNames) {
         writeFileSync(join(directory, fileName), 'CREATE TABLE t (id uuid PRIMARY KEY);\n');

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  CutroomRuntimeError,
+  CutwrightRuntimeError,
   EASINGS,
   SPRING_PRESETS,
   all,
@@ -22,22 +22,22 @@ import {
 import type { SpringPresetName } from '../runtime/src/index.js';
 
 /**
- * Runs one call expected to throw a {@link CutroomRuntimeError} and
+ * Runs one call expected to throw a {@link CutwrightRuntimeError} and
  * returns the caught error, so tests can pin its finding code.
  *
  * @param call - Call that must throw.
  * @returns The caught coded runtime error.
  */
-function captureRuntimeError(call: () => unknown): CutroomRuntimeError {
+function captureRuntimeError(call: () => unknown): CutwrightRuntimeError {
   try {
     call();
   } catch (error) {
-    if (error instanceof CutroomRuntimeError) {
+    if (error instanceof CutwrightRuntimeError) {
       return error;
     }
     throw error;
   }
-  throw new Error('expected the call to throw a CutroomRuntimeError');
+  throw new Error('expected the call to throw a CutwrightRuntimeError');
 }
 
 /**

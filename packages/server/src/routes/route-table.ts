@@ -8,7 +8,7 @@ import {
   ProjectRoleSchema,
   StationNameSchema,
   StationStateSchema,
-} from '@cutroom/schema';
+} from '@cutwright/schema';
 
 import { MetricsResultSchema } from '../metrics/index.js';
 import type { RouteMinimumRole } from '../roles/roles.js';
@@ -281,7 +281,7 @@ const FormatCreateBodySchema = z.strictObject({
 
 /**
  * Format-version create body: the new preset plus why it changed.
- * The preset is the shared `PresetSchema` from `@cutroom/schema`,
+ * The preset is the shared `PresetSchema` from `@cutwright/schema`,
  * so a format version accepts exactly what a preset file accepts.
  */
 const FormatVersionCreateBodySchema = z.strictObject({

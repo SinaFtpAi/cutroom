@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
  * C17): `scripts/check-generic.mjs` must fail on a banned word or private
  * path outside the excluded places, must never print the banned term it
  * matched, and must report SKIP (never PASS) when no banned list is named
- * by `CUTROOM_BANNED_FILE`.
+ * by `CUTWRIGHT_BANNED_FILE`.
  *
  * Every fake banned term below is invented and assembled at runtime from
  * fragments, so this test file itself never carries a contiguous banned
@@ -226,8 +226,8 @@ function runGit(repositoryDirectory: string, args: readonly string[]): string {
  * @returns The repository and banned-list file paths.
  */
 function makeScratchArea(): { repositoryDirectory: string; bannedListPath: string } {
-  const repositoryDirectory = mkdtempSync(join(tmpdir(), 'cutroom-generic-repo-'));
-  const listDirectory = mkdtempSync(join(tmpdir(), 'cutroom-generic-list-'));
+  const repositoryDirectory = mkdtempSync(join(tmpdir(), 'cutwright-generic-repo-'));
+  const listDirectory = mkdtempSync(join(tmpdir(), 'cutwright-generic-list-'));
   runGit(repositoryDirectory, ['init', '-q']);
   runGit(repositoryDirectory, ['config', 'user.email', 'generic-test@example.invalid']);
   runGit(repositoryDirectory, ['config', 'user.name', 'Generic Test']);
@@ -252,10 +252,10 @@ function stageFile(repositoryDirectory: string, relativePath: string, content: s
 }
 
 /**
- * Runs the checker CLI with a chosen `CUTROOM_BANNED_FILE` value.
+ * Runs the checker CLI with a chosen `CUTWRIGHT_BANNED_FILE` value.
  *
  * @param repositoryDirectory - Scratch repository folder.
- * @param bannedListPath - Value for `CUTROOM_BANNED_FILE`, or undefined to unset it.
+ * @param bannedListPath - Value for `CUTWRIGHT_BANNED_FILE`, or undefined to unset it.
  * @returns The checker exit code and combined output.
  */
 function runCheckerWithBannedList(
@@ -268,14 +268,14 @@ function runCheckerWithBannedList(
     timeout: 60_000,
     env:
       bannedListPath === undefined
-        ? { ...process.env, CUTROOM_BANNED_FILE: '', CI: '' }
-        : { ...process.env, CUTROOM_BANNED_FILE: bannedListPath, CI: '' },
+        ? { ...process.env, CUTWRIGHT_BANNED_FILE: '', CI: '' }
+        : { ...process.env, CUTWRIGHT_BANNED_FILE: bannedListPath, CI: '' },
   });
   return { status: run.status ?? -1, output: `${run.stdout}\n${run.stderr}` };
 }
 
 describe('node scripts/check-generic.mjs (scratch repositories)', () => {
-  it('reports SKIP and never PASS when CUTROOM_BANNED_FILE is not set', () => {
+  it('reports SKIP and never PASS when CUTWRIGHT_BANNED_FILE is not set', () => {
     const { repositoryDirectory } = makeScratchArea();
     try {
       stageFile(repositoryDirectory, 'example.txt', `by ${fakeTerm}\n`);

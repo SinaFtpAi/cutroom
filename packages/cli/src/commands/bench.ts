@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 
 import {
   BENCH_IO_CODE,
-  CutroomError,
+  CutwrightError,
   FileLocks,
   benchHostKey,
   benchReportFileName,
@@ -12,7 +12,7 @@ import {
   finding,
   renderBenchMarkdown,
   runBench,
-} from '@cutroom/core';
+} from '@cutwright/core';
 import type {
   BenchEngineRunner,
   BenchRunReport,
@@ -20,8 +20,8 @@ import type {
   Finding,
   Locks,
   ResolvedBenchFixture,
-} from '@cutroom/core';
-import type { AudioBridgeRunner } from '@cutroom/nodes';
+} from '@cutwright/core';
+import type { AudioBridgeRunner } from '@cutwright/nodes';
 
 import { EXIT_CODES } from '../commands.js';
 import type { ExitCode } from '../commands.js';
@@ -41,7 +41,7 @@ export { createNodeBenchRunner } from './bench/node-runner.js';
 export type { NodeBenchRunnerOptions } from './bench/node-runner.js';
 
 /**
- * The `cutroom bench` command (task P8.02, architecture section 7):
+ * The `cutwright bench` command (task P8.02, architecture section 7):
  * runs every selected registry engine on the fixed fixtures of
  * `bench/fixtures.yaml` through the real node kinds, one at a time
  * under the machine locks, and writes `bench/<host>.json` plus its
@@ -96,7 +96,7 @@ export interface BenchCommandOptions {
 }
 
 /**
- * The full result of one `cutroom bench` invocation.
+ * The full result of one `cutwright bench` invocation.
  */
 export interface BenchCommandResult {
   /** The measured report (merged with the host file when written). */
@@ -129,7 +129,7 @@ function formatBenchText(result: {
   markdownPath: string;
   wroteReports: boolean;
 }): string {
-  const lines = ['cutroom bench', renderBenchMarkdown(result.report)];
+  const lines = ['cutwright bench', renderBenchMarkdown(result.report)];
   if (result.wroteReports) {
     lines.push(`Wrote ${result.reportPath}`);
     lines.push(`Wrote ${result.markdownPath}`);
@@ -138,7 +138,7 @@ function formatBenchText(result: {
 }
 
 /**
- * Runs `cutroom bench`: validates `bench/fixtures.yaml`,
+ * Runs `cutwright bench`: validates `bench/fixtures.yaml`,
  * materializes its fixtures, runs the selected engines through
  * {@link runBench} under the machine locks, then merges the result
  * into `bench/<host>.json` and its Markdown table atomically.
@@ -203,7 +203,7 @@ export async function runBenchCommand(
       env,
       ...(options.bridgeRunner === undefined ? {} : { bridgeRunner: options.bridgeRunner }),
     });
-  const scratchDir = await mkdtemp(join(tmpdir(), 'cutroom-bench-'));
+  const scratchDir = await mkdtemp(join(tmpdir(), 'cutwright-bench-'));
   let benchResult;
   try {
     benchResult = await runBench({
@@ -238,7 +238,7 @@ export async function runBenchCommand(
     } catch (error) {
       findings = [
         ...findings,
-        error instanceof CutroomError
+        error instanceof CutwrightError
           ? error.finding
           : finding(BENCH_IO_CODE, {
               message: 'Could not write the bench report.',

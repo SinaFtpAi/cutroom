@@ -29,9 +29,7 @@ def load_words(tmp_path: Path, document: dict[str, object]) -> TranscriptWords:
         The words read back from the file.
     """
     transcript_path = tmp_path / "transcript.json"
-    transcript_path.write_text(
-        json.dumps(document, ensure_ascii=False), encoding="utf-8"
-    )
+    transcript_path.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
     return TranscriptWords.from_file(transcript_path)
 
 

@@ -3,13 +3,13 @@
  * search, and dev-preview flows (tasks P5.01 and P5.14): built-in
  * blocks ship in the checkout `blocks/` folder, workspace blocks live
  * in the folder the workspace file names, and registry blocks added
- * with `cutroom blocks add` sit under `blocks/registry/<name>/` with a
+ * with `cutwright blocks add` sit under `blocks/registry/<name>/` with a
  * generated manifest the agent completes. HyperFrames itself is never
  * spawned here; lint, add, check, catalog, and dev take injected
  * runners so the CLI owns processes (and tests stay offline) while
  * this package owns block semantics. Since task P5.14, cue variables
  * reach blocks only through HyperFrames native bindings, so lint
- * refuses the removed `window.__CUTROOM__.vars` path and add accepts
+ * refuses the removed `window.__CUTWRIGHT__.vars` path and add accepts
  * registry components (`compositions/components/<name>.html`) as well
  * as blocks.
  *

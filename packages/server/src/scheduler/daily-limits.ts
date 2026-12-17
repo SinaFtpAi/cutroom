@@ -1,5 +1,5 @@
-import { readDailyLimitSnapshot } from '@cutroom/db';
-import type { DailyLimitSnapshot, DatabaseConnection } from '@cutroom/db';
+import { readDailyLimitSnapshot } from '@cutwright/db';
+import type { DailyLimitSnapshot, DatabaseConnection } from '@cutwright/db';
 
 /**
  * The daily-limit port the scheduler reads today's usage from and

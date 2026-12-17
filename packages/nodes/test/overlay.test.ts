@@ -4,9 +4,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { CutroomError, toFrame } from '@cutroom/core';
-import type { MediaProbe } from '@cutroom/media';
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
+import { CutwrightError, toFrame } from '@cutwright/core';
+import type { MediaProbe } from '@cutwright/media';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -262,14 +262,14 @@ function fileAsset(path: string, type: Asset['type']): Asset {
 /**
  * Runs a builder expected to throw and returns the thrown error.
  *
- * @param run - Call expected to throw a `CutroomError`.
+ * @param run - Call expected to throw a `CutwrightError`.
  * @returns The thrown error.
  */
-function thrownError(run: () => unknown): CutroomError {
+function thrownError(run: () => unknown): CutwrightError {
   try {
     run();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error;
     }
     throw error;
@@ -280,7 +280,7 @@ function thrownError(run: () => unknown): CutroomError {
 /**
  * Runs a call expected to throw and returns its finding code.
  *
- * @param run - Call expected to throw a `CutroomError`.
+ * @param run - Call expected to throw a `CutwrightError`.
  * @returns The finding code on the thrown error.
  */
 function thrownFindingCode(run: () => unknown): string {
@@ -345,7 +345,7 @@ function makeContext(
   params: OverlayParams,
   inputs: Record<string, Asset>,
 ): { ctx: NodeContext<OverlayParams>; findings: Finding[]; tmpDir: string; outDir: string } {
-  const root = mkdtempSync(join(tmpdir(), 'cutroom-overlay-ctx-'));
+  const root = mkdtempSync(join(tmpdir(), 'cutwright-overlay-ctx-'));
   const tmpDir = join(root, 'tmp');
   const outDir = join(root, 'out');
   mkdirSync(tmpDir, { recursive: true });
@@ -412,7 +412,7 @@ function builderOptions(overrides: Partial<BuildOverlayArgsOptions> = {}): Build
 }
 
 beforeAll(() => {
-  scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-overlay-'));
+  scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-overlay-'));
   backgroundVideo = join(scratchDir, 'background.mp4');
   generateMedia(
     [
@@ -1226,8 +1226,8 @@ describe('overlay node kind (P3.07)', () => {
     // The timeline runs at 30 fps (makeContext) and the fixture at 25 fps:
     // retiming it silently would desync the copied audio from the picture.
     const thrown = await overlayNode.execute(ctx).catch((error: unknown) => error);
-    expect(thrown).toBeInstanceOf(CutroomError);
-    if (thrown instanceof CutroomError) {
+    expect(thrown).toBeInstanceOf(CutwrightError);
+    if (thrown instanceof CutwrightError) {
       expect(thrown.finding.code).toBe('CR-E3002');
       expect(thrown.finding.data).toMatchObject({ reason: 'frame-rate-mismatch' });
     }

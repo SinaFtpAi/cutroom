@@ -1,7 +1,7 @@
 import { statSync } from 'node:fs';
 import { basename } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 
 import { generatorFinding } from './generate-data.js';
 import { listFolderFiles } from './generate-files.js';
@@ -92,24 +92,24 @@ function fontFamilyAndWeightOf(fileName: string): { family: string; weight: numb
  *
  * @param fontsDir - Absolute folder holding font files.
  * @returns The fonts, sorted by file name.
- * @throws {CutroomError} `CR-E8002` when the folder is missing or not a folder.
+ * @throws {CutwrightError} `CR-E8002` when the folder is missing or not a folder.
  */
 export function discoverLayerFonts(fontsDir: string): LayerFont[] {
   let stats: ReturnType<typeof statSync>;
   try {
     stats = statSync(fontsDir);
   } catch {
-    throw new CutroomError(
+    throw new CutwrightError(
       generatorFinding(
         PATH_NOT_FOUND_CODE,
         `Fonts folder ${fontsDir} was not found.`,
-        'Point the generator at the workspace assets/fonts folder (cutroom doctor names the pinned font location), or omit the fonts folder.',
+        'Point the generator at the workspace assets/fonts folder (cutwright doctor names the pinned font location), or omit the fonts folder.',
         { path: fontsDir },
       ),
     );
   }
   if (!stats.isDirectory()) {
-    throw new CutroomError(
+    throw new CutwrightError(
       generatorFinding(
         PATH_NOT_FOUND_CODE,
         `Fonts path ${fontsDir} is not a folder.`,
@@ -126,7 +126,7 @@ export function discoverLayerFonts(fontsDir: string): LayerFont[] {
     entries = listFolderFiles(fontsDir, { recursive: false }).map((filePath) => basename(filePath));
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new CutroomError(
+    throw new CutwrightError(
       generatorFinding(
         FILE_IO_CODE,
         `Fonts folder ${fontsDir} could not be read: ${detail}`,
@@ -155,5 +155,5 @@ export function discoverLayerFonts(fontsDir: string): LayerFont[] {
  * @param cueIndex - Cue position for messages.
  * @param source - Block source from discovery.
  * @returns The composition segments, source path, file, id, and text.
- * @throws {CutroomError} `CR-E1104` for an unusable block name or an escaping composition; `CR-E8002` when the composition file is missing.
+ * @throws {CutwrightError} `CR-E1104` for an unusable block name or an escaping composition; `CR-E8002` when the composition file is missing.
  */

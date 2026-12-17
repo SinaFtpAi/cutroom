@@ -1,5 +1,5 @@
 /**
- * The Cutroom timeline model (task P1.07): an OpenTimelineIO-shaped tree
+ * The Cutwright timeline model (task P1.07): an OpenTimelineIO-shaped tree
  * of timelines, stacks, tracks, clips, gaps and transitions in integer
  * frames, with structural operations, validation, and the `.otio` JSON
  * writer. Barrel file: implementation lives in `model.ts`, `ops.ts`,

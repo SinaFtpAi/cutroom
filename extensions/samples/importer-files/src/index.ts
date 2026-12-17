@@ -2,14 +2,14 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { CutroomError, EXTENSION_CONFIG_INVALID_CODE, finding } from '@cutroom/extension-api';
+import { CutwrightError, EXTENSION_CONFIG_INVALID_CODE, finding } from '@cutwright/extension-api';
 import type {
-  CutroomExtension,
+  CutwrightExtension,
   ImportActionWriter,
   ImportPlanRow,
   ImportResult,
   Importer,
-} from '@cutroom/extension-api';
+} from '@cutwright/extension-api';
 
 /**
  * Sample `importer` extension (P14.09d): scans one folder of
@@ -38,7 +38,7 @@ export function createFileImporter(): Importer {
       try {
         entries = await readdir(source);
       } catch (error) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding(EXTENSION_CONFIG_INVALID_CODE, {
             message: `Importer source ${source} cannot be read.`,
             hint: 'Point the import at a folder that holds .format.yaml files.',
@@ -101,8 +101,8 @@ export function createFileImporter(): Importer {
 /**
  * The extension module shape the loader imports.
  */
-export const extension: CutroomExtension = {
-  name: '@cutroom/sample-importer-files',
+export const extension: CutwrightExtension = {
+  name: '@cutwright/sample-importer-files',
   points: ['importer'],
   register(api) {
     api.register('importer', createFileImporter());

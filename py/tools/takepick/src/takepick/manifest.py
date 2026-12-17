@@ -16,9 +16,7 @@ from typing import Final
 from takepick.config import ENCODING, Line, Take, TakepickError, TakesConfig
 
 # The JSON types of the manifest. The type statement allows the recursion.
-type JsonValue = (
-    str | int | float | bool | list[JsonValue] | dict[str, JsonValue] | None
-)
+type JsonValue = str | int | float | bool | list[JsonValue] | dict[str, JsonValue] | None
 type JsonObject = dict[str, JsonValue]
 
 SECONDS_DECIMALS: Final[int] = 3
@@ -176,13 +174,7 @@ class TranscriptWords:
         # Flagged zero-length unplaced aligner words carry no usable
         # time: _word keeps them only so this filter can drop them
         # before timed scoring ever sees them.
-        return cls(
-            tuple(
-                word
-                for word in words
-                if word.text and word.end > word.start
-            )
-        )
+        return cls(tuple(word for word in words if word.text and word.end > word.start))
 
     def within(self, start: float, end: float) -> tuple[TimedWord, ...]:
         """Return the words whose midpoint lies in a time range.
@@ -194,11 +186,7 @@ class TranscriptWords:
         Returns:
             The words in spoken order.
         """
-        return tuple(
-            word
-            for word in self._words
-            if start <= (word.start + word.end) / 2 <= end
-        )
+        return tuple(word for word in self._words if start <= (word.start + word.end) / 2 <= end)
 
     def excerpt(self, start: float, end: float) -> str:
         """Return the words whose midpoint lies in a time range.
@@ -228,13 +216,9 @@ class TranscriptWords:
         try:
             raw: object = json.loads(path.read_text(encoding=ENCODING))
         except OSError as error:
-            raise TakepickError(
-                f"cannot read transcript {path}: {error.strerror}"
-            ) from error
+            raise TakepickError(f"cannot read transcript {path}: {error.strerror}") from error
         except json.JSONDecodeError as error:
-            raise TakepickError(
-                f"transcript {path} is not valid JSON: {error}"
-            ) from error
+            raise TakepickError(f"transcript {path} is not valid JSON: {error}") from error
         if not isinstance(raw, dict):
             raise TakepickError(f"transcript {path} must hold a JSON object")
         return raw
@@ -282,9 +266,7 @@ class TranscriptWords:
         if not (math.isfinite(start) and math.isfinite(end)) or start < 0 or end < 0:
             raise TakepickError(f"transcript {path}: a word time is impossible")
         if end <= start and not flagged_unplaced:
-            raise TakepickError(
-                f"transcript {path}: a word end must be after its start"
-            )
+            raise TakepickError(f"transcript {path}: a word end must be after its start")
         return TimedWord(text=text.strip(), start=start, end=end)
 
     @staticmethod
@@ -548,9 +530,7 @@ class Manifest:
 class ManifestBuilder:
     """Turns a validated config, its transcript and the proxy duration into a Manifest."""
 
-    def build(
-        self, config: TakesConfig, words: TranscriptWords, duration: float
-    ) -> Manifest:
+    def build(self, config: TakesConfig, words: TranscriptWords, duration: float) -> Manifest:
         """Build the manifest.
 
         Args:
@@ -682,12 +662,8 @@ class ManifestBuilder:
         """
         if not takes:
             return None
-        start = Seconds.rounded(
-            max(0.0, min(take.start for take in takes) - config.region_pad)
-        )
-        end = Seconds.rounded(
-            min(total, max(take.end for take in takes) + config.region_pad)
-        )
+        start = Seconds.rounded(max(0.0, min(take.start for take in takes) - config.region_pad))
+        end = Seconds.rounded(min(total, max(take.end for take in takes) + config.region_pad))
         return ManifestRegion(
             start=start,
             end=end,

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Note, NoteInput } from '@cutroom/schema';
+import type { Note, NoteInput } from '@cutwright/schema';
 
 import { ApiError } from '../../api/client.js';
 import { CLIENT_FAILURE_CODE, displayFindings } from '../../api/findings.js';

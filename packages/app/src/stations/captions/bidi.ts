@@ -2,9 +2,9 @@ import type { CaptionHighlightView } from './types.js';
 
 /**
  * Bidirectional display runs for the caption list (task P10.07,
- * constitution C8). The app may import only `@cutroom/schema`
+ * constitution C8). The app may import only `@cutwright/schema`
  * (`plan/architecture.md` section 2), so it cannot reuse
- * `bidiRuns` from `@cutroom/text`; this module mirrors that
+ * `bidiRuns` from `@cutwright/text`; this module mirrors that
  * package's run rules for the list: every maximal Latin sequence
  * (Latin words, spaces, Latin digits and punctuation between Latin
  * words) is one LTR run the React list isolates in a `bdi`, a Latin

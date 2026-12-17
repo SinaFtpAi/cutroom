@@ -1,4 +1,4 @@
-import type { NoteInput } from '@cutroom/schema';
+import type { NoteInput } from '@cutwright/schema';
 import { describe, expect, it } from 'vitest';
 
 import {

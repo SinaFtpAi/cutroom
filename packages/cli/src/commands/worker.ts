@@ -2,21 +2,21 @@ import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 
 import {
-  CutroomError,
+  CutwrightError,
   EXECUTOR_ARGUMENT_CODE,
   canonicalJson,
   executePlan,
   finding,
   loadRunState,
-} from '@cutroom/core';
-import type { Finding, NodeStatus, Plan, RunOutcome, RunState } from '@cutroom/core';
+} from '@cutwright/core';
+import type { Finding, NodeStatus, Plan, RunOutcome, RunState } from '@cutwright/core';
 import {
   EventHub,
   Scheduler,
   Worker,
   createDatabase,
   createDatabaseDailyLimits,
-} from '@cutroom/server';
+} from '@cutwright/server';
 import type {
   JobPool,
   JobStreamEvent,
@@ -27,17 +27,17 @@ import type {
   WorkerJobStreamEvent,
   WorkerNodeOutcome,
   WorkerProgressEvent,
-} from '@cutroom/server';
+} from '@cutwright/server';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { locateEditTarget } from './lint.js';
 import { runCommand } from './run.js';
 
 /**
- * The `worker` command (P9.05): `cutroom worker --pool <name>
+ * The `worker` command (P9.05): `cutwright worker --pool <name>
  * [--slots N]` claims jobs from one server pool and runs each
  * through the existing executor path (`runCommand` over
- * `executePlan`, the same code `cutroom run` uses) with the node's
+ * `executePlan`, the same code `cutwright run` uses) with the node's
  * declared memory cap honoured per job. Progress reaches stderr as
  * the frozen section 12 JSON events (throttled by the worker to one
  * per job every 0.5 s) and publishes to the event hub under the
@@ -46,7 +46,7 @@ import { runCommand } from './run.js';
  */
 
 /** Environment variable naming the server database URL (value never printed). */
-const DATABASE_URL_ENV = 'CUTROOM_DATABASE_URL';
+const DATABASE_URL_ENV = 'CUTWRIGHT_DATABASE_URL';
 
 /** Finding code for a missing or invalid worker configuration (CR-E9603). */
 const WORKER_CONFIG_CODE = 'CR-E9603';
@@ -403,7 +403,7 @@ export function createWorkerRunExecutor(context: CommandContext): WorkerJobExecu
           }
         }
         if (requiredMb > memoryCap) {
-          throw new CutroomError(
+          throw new CutwrightError(
             finding(EXECUTOR_ARGUMENT_CODE, {
               message: `Node "${requiredNodeId}" declares ${String(requiredMb)} MB but the worker memory cap is ${String(memoryCap)} MB.`,
               hint: 'Raise the job memoryBudgetMb payload value, or free memory by using fewer worker slots.',
@@ -471,7 +471,7 @@ export function createWorkerRunExecutor(context: CommandContext): WorkerJobExecu
 }
 
 /**
- * Runs `cutroom worker --pool <name> [--slots N]`: validates the
+ * Runs `cutwright worker --pool <name> [--slots N]`: validates the
  * pool, slots and database configuration (the URL is read by env
  * name only, never printed), then claims jobs until the command
  * signal (SIGTERM or SIGINT from `main`) fires, at which point the
@@ -519,7 +519,7 @@ export async function workerCommand(
       findings: [
         finding(WORKER_CONFIG_CODE, {
           message: `Worker database URL is not set: set ${DATABASE_URL_ENV} to the PostgreSQL URL in the server environment.`,
-          hint: 'Set the environment variable named CUTROOM_DATABASE_URL (its value stays in the server env file), then run the worker again.',
+          hint: 'Set the environment variable named CUTWRIGHT_DATABASE_URL (its value stays in the server env file), then run the worker again.',
           data: { env: DATABASE_URL_ENV },
         }),
       ],
@@ -600,7 +600,7 @@ export async function workerCommand(
       ...(context.signal?.aborted === true ? { exitCode: 130 } : {}),
     };
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { command, findings: [error.finding] };
     }
     throw error;

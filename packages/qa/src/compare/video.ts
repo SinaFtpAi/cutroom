@@ -43,7 +43,7 @@ import type {
  * @param filePath - Local video file.
  * @param options - Runner, memory cap and signal.
  * @returns The format and stream end time.
- * @throws {CutroomError} CR-E3001 when the file is missing; CR-E3002
+ * @throws {CutwrightError} CR-E3001 when the file is missing; CR-E3002
  *   when ffprobe fails or the document is not a usable video stream.
  */
 export async function probeVideoComparison(
@@ -418,7 +418,7 @@ async function readFrameHashes(
  *
  * @param options - Paths, frame range, optional crop, runner and cap.
  * @returns Per-frame comparison rows and the overall verdict.
- * @throws {CutroomError} CR-E3001 for a missing file; CR-E3002 for an
+ * @throws {CutwrightError} CR-E3001 for a missing file; CR-E3002 for an
  *   invalid range, differing format, bad crop, short decode or failed
  *   comparison command.
  */

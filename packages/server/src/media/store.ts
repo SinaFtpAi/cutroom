@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 import { RANGE_NOT_SATISFIABLE_CODE } from './range.js';
 
@@ -145,8 +145,8 @@ export function mediaPathFor(sha256: string): string {
  * @param sha256 - The hash that was asked for.
  * @returns The error to throw at the store boundary.
  */
-function mediaNotFound(sha256: string): CutroomError {
-  return new CutroomError(
+function mediaNotFound(sha256: string): CutwrightError {
+  return new CutwrightError(
     finding(MEDIA_NOT_FOUND_CODE, {
       message: `No media object is stored at ${sha256}.`,
       data: { sha256 },
@@ -163,8 +163,8 @@ function mediaNotFound(sha256: string): CutroomError {
  * @param cause - The underlying error.
  * @returns The error to throw at the store boundary.
  */
-function storageFailed(place: string, cause: unknown): CutroomError {
-  return new CutroomError(
+function storageFailed(place: string, cause: unknown): CutwrightError {
+  return new CutwrightError(
     finding(MEDIA_STORAGE_FAILED_CODE, {
       message: `Storing media failed: ${place}.`,
       hint: `Check the media disk at ${place} for space and permission errors, then retry.`,
@@ -180,7 +180,7 @@ function storageFailed(place: string, cause: unknown): CutroomError {
  * @param bytes - The object size in bytes.
  * @param start - First byte asked for.
  * @param endExclusive - One past the last byte asked for.
- * @throws {CutroomError} `CR-E9611` when the range falls outside the object.
+ * @throws {CutwrightError} `CR-E9611` when the range falls outside the object.
  */
 function assertRangeInside(
   sha256: string,
@@ -189,7 +189,7 @@ function assertRangeInside(
   endExclusive: number,
 ): void {
   if (start < 0 || endExclusive < start || endExclusive > bytes) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(RANGE_NOT_SATISFIABLE_CODE, {
         message: `Range ${String(start)}-${String(endExclusive)} is outside the ${String(bytes)} byte object.`,
         data: { sha256, bytes, start, endExclusive },
@@ -277,7 +277,7 @@ export class MutationQueue {
  * @param mirrors - The configured mirror backends.
  * @param record - The record just stored.
  * @param readBytes - Reads the object bytes from the primary store.
- * @throws {CutroomError} `CR-E9618` naming every failed backend.
+ * @throws {CutwrightError} `CR-E9618` naming every failed backend.
  */
 async function mirrorObject(
   mirrors: readonly MediaMirror[],
@@ -403,7 +403,7 @@ export class InMemoryMediaStore implements MediaStore {
    *
    * @param sha256 - The object hash.
    * @returns Its bytes.
-   * @throws {CutroomError} `CR-E9610` when the object is not stored.
+   * @throws {CutwrightError} `CR-E9610` when the object is not stored.
    */
   #bytesOf(sha256: string): Buffer {
     const bytes = this.#bytesByHash.get(sha256);
@@ -422,7 +422,7 @@ export class InMemoryMediaStore implements MediaStore {
   ): Promise<MediaObjectRecord> {
     const hashed = options.precomputedHash ?? (await hashStagedFile(stagedPath));
     if (hashed.bytes !== expectedBytes) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding(UPLOAD_SIZE_MISMATCH_CODE, {
           message: `The staged file holds ${String(hashed.bytes)} bytes, not the declared ${String(expectedBytes)}.`,
           data: { expectedBytes, actualBytes: hashed.bytes },
@@ -714,7 +714,7 @@ export class LocalDiskMediaStore implements MediaStore {
    * crash mid-write leaves the previous index intact, and callers
    * hold the mutation queue, so the file always matches the map.
    *
-   * @throws {CutroomError} `CR-E9618` when the index cannot be written.
+   * @throws {CutwrightError} `CR-E9618` when the index cannot be written.
    */
   async #persistIndex(): Promise<void> {
     const records = [...this.#records.values()].map((record) => ({
@@ -817,7 +817,7 @@ export class LocalDiskMediaStore implements MediaStore {
       }
       if (hashed.bytes !== expectedBytes) {
         await unlink(stagedPath).catch(() => undefined);
-        throw new CutroomError(
+        throw new CutwrightError(
           finding(UPLOAD_SIZE_MISMATCH_CODE, {
             message: `The staged file holds ${String(hashed.bytes)} bytes, not the declared ${String(expectedBytes)}.`,
             data: { expectedBytes, actualBytes: hashed.bytes, sha256: hashed.sha256 },

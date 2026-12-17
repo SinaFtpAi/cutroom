@@ -2,8 +2,8 @@ import { rm } from 'node:fs/promises';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { CutroomError, EXECUTOR_INTERRUPTED_CODE, finding } from '@cutroom/core';
-import type { JobRow } from '@cutroom/db';
+import { CutwrightError, EXECUTOR_INTERRUPTED_CODE, finding } from '@cutwright/core';
+import type { JobRow } from '@cutwright/db';
 
 import { Worker } from '../src/index.js';
 import type {
@@ -1109,8 +1109,8 @@ describe('Worker failures', () => {
     } catch (error) {
       caught = error;
     }
-    expect(caught).toBeInstanceOf(CutroomError);
-    if (caught instanceof CutroomError) {
+    expect(caught).toBeInstanceOf(CutwrightError);
+    if (caught instanceof CutwrightError) {
       expect(caught.finding.code).toBe('CR-E9603');
     }
   });

@@ -3,17 +3,17 @@ import { copyFile, cp, mkdir, open, readFile, rename, rm, writeFile } from 'node
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CutroomError, finding } from '@cutroom/core';
-import type { Asset, NodeContext, NodeKind } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Asset, NodeContext, NodeKind } from '@cutwright/core';
 import {
   lintManifestSemantics,
   loadBlockManifest,
   parseBlockName,
   validateCueVariables,
-} from '@cutroom/graphics';
-import { run } from '@cutroom/media';
-import { captureStills } from '@cutroom/qa';
-import type { BlockManifest } from '@cutroom/schema';
+} from '@cutwright/graphics';
+import { run } from '@cutwright/media';
+import { captureStills } from '@cutwright/qa';
+import type { BlockManifest } from '@cutwright/schema';
 import { z } from 'zod';
 
 import { processFailure } from './internal/bridge-helpers.js';
@@ -51,7 +51,7 @@ const COVER_NODE_VERSION = '1' as const;
 /** Default built-in blocks folder at the repository root. */
 export const DEFAULT_COVER_BLOCKS_DIR = fileURLToPath(new URL('../../../blocks', import.meta.url));
 
-/** Pinned HyperFrames CLI entry inside `@cutroom/render`. */
+/** Pinned HyperFrames CLI entry inside `@cutwright/render`. */
 const HYPERFRAMES_BIN = fileURLToPath(
   new URL('../../render/node_modules/hyperframes/bin/hyperframes.mjs', import.meta.url),
 );
@@ -152,9 +152,9 @@ function coverFailure(
   hint: string,
   data: Record<string, unknown>,
   cause?: unknown,
-): CutroomError {
+): CutwrightError {
   const built = finding(code, { message, hint, data });
-  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+  return cause === undefined ? new CutwrightError(built) : new CutwrightError(built, { cause });
 }
 
 /** Environment overrides applied to every HyperFrames cover snapshot (C15). */
@@ -170,7 +170,7 @@ export const COVER_SNAPSHOT_ENV = {
  * (C15) so a host value cannot re-enable either.
  *
  * @param hostEnv - Parent environment; defaults to `process.env`.
- * @returns A child environment with the Cutroom overrides applied last.
+ * @returns A child environment with the Cutwright overrides applied last.
  */
 export function buildCoverSnapshotEnv(
   hostEnv: Readonly<Record<string, string | undefined>> = process.env,
@@ -228,7 +228,7 @@ const defaultCoverSnapshotRunner: CoverSnapshotRunner = async (request) => {
 
 /**
  * Resolves one cover block under the blocks root: its name must be
- * `covers/<name>`, its manifest must load and pass the Cutroom semantic
+ * `covers/<name>`, its manifest must load and pass the Cutwright semantic
  * rules, and its composition file must exist inside the block folder.
  * Runs past 50 lines because name, schema, semantic and containment
  * checks form one ordered refusal flow with precise hints.
@@ -236,7 +236,7 @@ const defaultCoverSnapshotRunner: CoverSnapshotRunner = async (request) => {
  * @param blocksDir - Blocks root folder.
  * @param blockName - Cover block name, such as covers/title.
  * @returns The resolved block paths and manifest.
- * @throws {CutroomError} CR-E1104 when the name, manifest or composition
+ * @throws {CutwrightError} CR-E1104 when the name, manifest or composition
  *   is invalid; CR-E8002 when the block or composition file is missing.
  */
 export function resolveCoverBlock(blocksDir: string, blockName: string): ResolvedCoverBlock {
@@ -269,12 +269,12 @@ export function resolveCoverBlock(blocksDir: string, blockName: string): Resolve
           'Fix the block manifest, then run the cover node again.',
           { block: blockName, manifestFile },
         )
-      : new CutroomError(first);
+      : new CutwrightError(first);
   }
   const semanticFindings = lintManifestSemantics(loaded.manifest, manifestFile, parsed.name);
   const firstSemantic = semanticFindings[0];
   if (firstSemantic !== undefined) {
-    throw new CutroomError(firstSemantic);
+    throw new CutwrightError(firstSemantic);
   }
   const compositionFile = resolve(directory, loaded.manifest.composition);
   const inside = relative(directory, compositionFile);
@@ -313,7 +313,7 @@ export function resolveCoverBlock(blocksDir: string, blockName: string): Resolve
  * @param manifest - Cover block manifest.
  * @param overrides - Variable values from node params.
  * @returns The final variable map, with `background` set to `background.png`.
- * @throws {CutroomError} CR-E1104 when a variable is unknown, has the
+ * @throws {CutwrightError} CR-E1104 when a variable is unknown, has the
  *   wrong type, misses a required value, or is not representable as text.
  */
 export function resolveCoverVars(
@@ -372,7 +372,7 @@ export function resolveCoverVars(
 
 /**
  * Patches the copied block composition to carry the resolved variables
- * as `window.__CUTROOM__.vars` before the block script runs, escaping `<`
+ * as `window.__CUTWRIGHT__.vars` before the block script runs, escaping `<`
  * so text can never close the script element.
  *
  * @param html - Block composition HTML text.
@@ -384,7 +384,7 @@ export function injectCoverVars(
   vars: Readonly<Record<string, string | number | boolean>>,
 ): string {
   const payload = JSON.stringify(vars).replaceAll('<', '\\u003c');
-  const script = `<script>window.__CUTROOM__ = { vars: ${payload} };</script>\n`;
+  const script = `<script>window.__CUTWRIGHT__ = { vars: ${payload} };</script>\n`;
   const headMatch = /<head\b[^>]*>/i.exec(html);
   if (headMatch !== null) {
     const insertAt = headMatch.index + headMatch[0].length;
@@ -397,7 +397,7 @@ export function injectCoverVars(
  * Verifies the rendered cover still starts with the PNG signature.
  *
  * @param filePath - Rendered PNG path.
- * @throws {CutroomError} CR-E4303 when the file is unreadable or not a PNG.
+ * @throws {CutwrightError} CR-E4303 when the file is unreadable or not a PNG.
  */
 async function verifyCoverPng(filePath: string): Promise<void> {
   let header: Buffer;
@@ -501,7 +501,7 @@ export function createCoverNode(
         );
         await mkdir(outputDir, { recursive: true });
       } catch (error) {
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           throw error;
         }
         const detail = error instanceof Error ? error.message : String(error);
@@ -521,7 +521,7 @@ export function createCoverNode(
           memoryMb: COVER_MEMORY_MB,
         });
       } catch (error) {
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           throw error;
         }
         const detail = error instanceof Error ? error.message : String(error);

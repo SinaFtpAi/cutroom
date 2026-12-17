@@ -1,5 +1,5 @@
-import type { Finding } from '@cutroom/core';
-import type { Note } from '@cutroom/schema';
+import type { Finding } from '@cutwright/core';
+import type { Note } from '@cutwright/schema';
 
 import type { AgentJobBundle } from '../adapter.js';
 
@@ -17,7 +17,7 @@ export const SANDBOX_TEXT_EXTENSIONS = ['.json', '.md', '.txt', '.yaml', '.yml']
  * Default temp folder prefix (and the dispose guard): every sandbox
  * folder name starts with it.
  */
-export const DEFAULT_SANDBOX_PREFIX = 'cutroom-sandbox-';
+export const DEFAULT_SANDBOX_PREFIX = 'cutwright-sandbox-';
 
 /**
  * Largest one source or output text file a sandbox copy or scan will
@@ -78,7 +78,7 @@ export const REFERENCED_AUTHORED_BASENAMES: Readonly<Record<string, readonly str
 };
 
 /**
- * Directories never copied or scanned: VCS and Cutroom state plus
+ * Directories never copied or scanned: VCS and Cutwright state plus
  * installed dependencies are not edit text, and the bundle folder is
  * the sandbox's own output area (the output check ignores it).
  */

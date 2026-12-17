@@ -1,4 +1,4 @@
-import type { Edit, Preset } from '@cutroom/schema';
+import type { Edit, Preset } from '@cutwright/schema';
 
 import { buildPlan, topologicalOrder } from '../graph.js';
 import type { ExternalAsset, Plan } from '../graph.js';
@@ -45,7 +45,7 @@ import { declaredShape, wireChain } from './wiring.js';
  *   `resolvePreset`.
  * @param options - Edit folder and optional workspace.
  * @returns The compiled plan in execution order.
- * @throws {CutroomError} `CR-E4601` with a key path into `edit.yaml` for
+ * @throws {CutwrightError} `CR-E4601` with a key path into `edit.yaml` for
  *   every spec or preset problem compile can see; the planned-kind
  *   refusal `CR-E4401` is raised later by the executor, not here.
  */

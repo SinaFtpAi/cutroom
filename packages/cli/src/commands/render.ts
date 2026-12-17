@@ -2,10 +2,10 @@ import { copyFile, mkdir, rename, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-import { CutroomError, FileLocks, finding, frameToSeconds, toFrame } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import { probeMedia, run } from '@cutroom/media';
-import { secondsText } from '@cutroom/nodes';
+import { CutwrightError, FileLocks, finding, frameToSeconds, toFrame } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import { probeMedia, run } from '@cutwright/media';
+import { secondsText } from '@cutwright/nodes';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { decodeThreadsArgs, resolveFinalGeneration } from '../render.js';
@@ -63,7 +63,7 @@ function fileIoFinding(step: string, path: string, detail: string): Finding {
 }
 
 /**
- * Runs `cutroom render [path] [--layer back|front|wall|full] [--frames
+ * Runs `cutwright render [path] [--layer back|front|wall|full] [--frames
  * a-b]`: renders an exact frame range of the final video into
  * `renders/`, the full final when neither switch is given, and
  * refuses named layer renders until the HyperFrames layer pipeline
@@ -156,7 +156,7 @@ export async function renderCommand(
       findings: [
         finding(PATH_NOT_FOUND_CODE, {
           message: `No rendered final found at ${finalPath}.`,
-          hint: `Run cutroom run ${editDir} first so a rendered final exists.`,
+          hint: `Run cutwright run ${editDir} first so a rendered final exists.`,
           location: { file: finalPath },
           data: { path: finalPath },
         }),
@@ -243,7 +243,7 @@ export async function renderCommand(
         ...probe.findings,
         finding(INVALID_MEDIA_CODE, {
           message: `The final video frame rate could not be read: ${finalPath}.`,
-          hint: 'Check the final is a complete media file, or re-render it with cutroom run, then run again.',
+          hint: 'Check the final is a complete media file, or re-render it with cutwright run, then run again.',
           location: { file: finalPath },
           data: { path: finalPath, reason: 'unknown-frame-rate' },
         }),
@@ -324,7 +324,7 @@ export async function renderCommand(
       context.signal ?? new AbortController().signal,
     );
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { command, findings: [error.finding] };
     }
     throw error;
@@ -337,7 +337,7 @@ export async function renderCommand(
     await rename(tempPath, outputPath);
   } catch (error) {
     await rm(tempPath, { force: true }).catch(() => undefined);
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { command, findings: [error.finding] };
     }
     const detail = error instanceof Error ? error.message : String(error);

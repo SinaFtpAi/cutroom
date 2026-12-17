@@ -1,5 +1,5 @@
 /**
- * The `cutroom bench` feature (task P8.02): quality scoring, the
+ * The `cutwright bench` feature (task P8.02): quality scoring, the
  * sequential measured orchestrator, and the report shape engine
  * resolution reads. The CLI command in `packages/cli` wires real
  * engine runners into {@link runBench}.

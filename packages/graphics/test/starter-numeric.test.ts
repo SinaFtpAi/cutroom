@@ -209,10 +209,10 @@ describe('starter numeric labels and fallbacks (P5.11)', () => {
   });
 
   it('reads numeric targets from native HyperFrames variables only', () => {
-    // Task P5.14 removed the Cutroom vars path one way only: the five
+    // Task P5.14 removed the Cutwright vars path one way only: the five
     // numeric starters read their targets from getVariables() (the
     // host mount's data-variable-values layered over the declared
-    // defaults), and the vm harness installs no Cutroom vars object,
+    // defaults), and the vm harness installs no Cutwright vars object,
     // so any block still reading the old path would settle on its
     // declared default here instead of the mount value. Two mounts
     // with different native values must settle on their own numbers

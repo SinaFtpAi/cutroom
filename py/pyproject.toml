@@ -1,10 +1,10 @@
 [project]
-name = "cutroom-workspace"
+name = "cutwright-workspace"
 version = "0.1.0"
-description = "Cutroom Python workspace root."
+description = "Cutwright Python workspace root."
 requires-python = ">=3.12"
 dependencies = [
-    "cutroom-py",
+    "cutwright-py",
 ]
 
 [dependency-groups]
@@ -20,10 +20,10 @@ dev = [
 package = false
 
 [tool.uv.workspace]
-members = ["cutroom_py", "tools/*"]
+members = ["cutwright_py", "tools/*"]
 
 [tool.uv.sources]
-cutroom-py = { workspace = true }
+cutwright-py = { workspace = true }
 
 [tool.pytest.ini_options]
 addopts = "--strict-markers"

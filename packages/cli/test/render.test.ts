@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { probeMedia } from '@cutroom/media';
+import { probeMedia } from '@cutwright/media';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { runCli } from '../src/index.js';
@@ -30,7 +30,7 @@ let workspaceDir = '';
 let editDir = '';
 
 beforeAll(() => {
-  workspaceDir = makeTempDir('cutroom-render-');
+  workspaceDir = makeTempDir('cutwright-render-');
   writeWorkspaceFixture(workspaceDir);
   editDir = workspaceDir;
   writeTextFile(join(editDir, 'renders/.keep'), '');
@@ -76,7 +76,7 @@ afterAll(() => {
 /**
  * Runs the CLI in the fixture workspace, capturing stdout.
  *
- * @param args - Arguments after `cutroom`.
+ * @param args - Arguments after `cutwright`.
  * @returns The exit code and everything written to stdout.
  */
 async function runRender(args: readonly string[]): Promise<{ exitCode: number; stdout: string }> {
@@ -93,7 +93,7 @@ async function runRender(args: readonly string[]): Promise<{ exitCode: number; s
   return { exitCode, stdout };
 }
 
-describe('cutroom render (P3.09)', () => {
+describe('cutwright render (P3.09)', () => {
   it('caps decodes of 4K finals with -threads 2 and leaves smaller finals uncapped (finding 9)', () => {
     expect(decodeThreadsArgs(3840, 2160)).toEqual(['-threads', '2']);
     expect(decodeThreadsArgs(4096, 2160)).toEqual(['-threads', '2']);
@@ -153,7 +153,7 @@ describe('cutroom render (P3.09)', () => {
   });
 
   it('refuses a final with no readable frame rate instead of guessing 30 fps (finding 12)', async () => {
-    const bareDir = makeTempDir('cutroom-render-corrupt-');
+    const bareDir = makeTempDir('cutwright-render-corrupt-');
     try {
       writeWorkspaceFixture(bareDir);
       mkdirSync(join(bareDir, 'renders'), { recursive: true });
@@ -198,7 +198,7 @@ describe('cutroom render (P3.09)', () => {
   });
 
   it('refuses when no rendered final exists yet', async () => {
-    const bareDir = makeTempDir('cutroom-render-bare-');
+    const bareDir = makeTempDir('cutwright-render-bare-');
     try {
       writeWorkspaceFixture(bareDir);
       let stdout = '';
@@ -265,7 +265,7 @@ describe('cutroom render (P3.09)', () => {
   });
 
   it('renders a frame range from a silent final (no-audio branch)', async () => {
-    const bareDir = makeTempDir('cutroom-render-silent-');
+    const bareDir = makeTempDir('cutwright-render-silent-');
     try {
       writeWorkspaceFixture(bareDir);
       mkdirSync(join(bareDir, 'renders'), { recursive: true });
@@ -313,7 +313,7 @@ describe('cutroom render (P3.09)', () => {
   }, 180_000);
 
   it('reports a read-only renders folder as CR-E8004 and leaves no temp file', async () => {
-    const bareDir = makeTempDir('cutroom-render-readonly-');
+    const bareDir = makeTempDir('cutwright-render-readonly-');
     const rendersDir = join(bareDir, 'renders');
     try {
       writeWorkspaceFixture(bareDir);
@@ -341,7 +341,7 @@ describe('cutroom render (P3.09)', () => {
   });
 
   it('renders from the published generation pointer when no legacy final exists (finding 5)', async () => {
-    const bareDir = makeTempDir('cutroom-render-generation-');
+    const bareDir = makeTempDir('cutwright-render-generation-');
     try {
       writeWorkspaceFixture(bareDir);
       const generationDir = join(bareDir, 'renders/generations/gen-9');
@@ -376,8 +376,8 @@ describe('cutroom render (P3.09)', () => {
 
   it('runs overlapping frame-range renders from two edit directories under the heavy lock (finding 9)', async () => {
     const bareDirs = [
-      makeTempDir('cutroom-render-overlap-a-'),
-      makeTempDir('cutroom-render-overlap-b-'),
+      makeTempDir('cutwright-render-overlap-a-'),
+      makeTempDir('cutwright-render-overlap-b-'),
     ];
     try {
       for (const bareDir of bareDirs) {

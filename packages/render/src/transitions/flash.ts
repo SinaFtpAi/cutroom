@@ -1,5 +1,5 @@
-import { finding } from '@cutroom/core';
-import type { Finding, Frame, Rate } from '@cutroom/core';
+import { finding } from '@cutwright/core';
+import type { Finding, Frame, Rate } from '@cutwright/core';
 
 import {
   MAX_FLASH_PER_SECOND,
@@ -18,7 +18,7 @@ import type { TransitionKind } from './model.js';
  * one-second window. Hard cuts are exempt from both rules: a cut
  * carries no blend, and ordinary speech editing cuts far more
  * often than three times a second. The lint returns warnings
- * instead of throwing, so `cutroom lint` can report every flash
+ * instead of throwing, so `cutwright lint` can report every flash
  * at once beside the other findings.
  */
 
@@ -40,7 +40,7 @@ export interface FlashLintTransition {
  * @returns One `CR-W6201` warning per short transition and per
  *   one-second window that opens with too many starts, sorted by
  *   frame.
- * @throws {CutroomError} `CR-E6204` for a malformed frame, duration
+ * @throws {CutwrightError} `CR-E6204` for a malformed frame, duration
  *   or rate (validity errors throw; flash risk only warns).
  */
 export function lintTransitionFlashes(

@@ -14,9 +14,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { Asset, NodeContext } from '@cutroom/core';
-import { materializeLayerProject } from '@cutroom/graphics';
-import { createSystemHyperframesRunner, planFrontKeyframes, renderLayer } from '@cutroom/render';
+import type { Asset, NodeContext } from '@cutwright/core';
+import { materializeLayerProject } from '@cutwright/graphics';
+import { createSystemHyperframesRunner, planFrontKeyframes, renderLayer } from '@cutwright/render';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -43,8 +43,8 @@ import type { ComposeLayersParams } from '../src/compose-layers.js';
 
 /** Repository root, resolved from this test file (`packages/nodes/test/`). */
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-/** Fixtures root: `$CUTROOM_FIXTURES`, defaulting to the studio checkout. */
-const fixturesRoot = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+/** Fixtures root: `$CUTWRIGHT_FIXTURES`, defaulting to the studio checkout. */
+const fixturesRoot = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 /** Reel 15 folder under the fixtures root. */
 const reel15Dir = join(fixturesRoot, 'creators/sina/reels/15-twenty-times-faster');
 /** Reel 15 stored timeline (segment frame spans). */
@@ -89,7 +89,7 @@ const scratchDirs: string[] = [];
  * @returns The folder path.
  */
 function scratchDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'cutroom-render-real-'));
+  const dir = mkdtempSync(join(tmpdir(), 'cutwright-render-real-'));
   scratchDirs.push(dir);
   return dir;
 }
@@ -103,7 +103,7 @@ afterEach(() => {
 // The compose fixture copies the built runtime bundle into the
 // layer page, so build it once here (the same build its tests run).
 beforeAll(() => {
-  execFileSync('pnpm', ['--filter', '@cutroom/graphics', 'run', 'build:runtime'], {
+  execFileSync('pnpm', ['--filter', '@cutwright/graphics', 'run', 'build:runtime'], {
     cwd: repoRoot,
     stdio: 'pipe',
     timeout: 120_000,

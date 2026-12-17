@@ -1,6 +1,6 @@
 import { stat, statfs } from 'node:fs/promises';
 
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 /** Finding code for an upload or job refused to protect the disk reserve. */
 export const DISK_RESERVE_CODE = 'CR-E9613';
@@ -70,13 +70,13 @@ export interface DiskAdmissionInput {
  * because the reserve is the floor the machine must never go under.
  *
  * @param input - Free space, reserve, incoming and queued bytes.
- * @throws {CutroomError} `CR-E9613` when the budget would be crossed,
+ * @throws {CutwrightError} `CR-E9613` when the budget would be crossed,
  *   with every number in `data` so the refusal explains itself.
  */
 export function assertDiskAdmission(input: DiskAdmissionInput): void {
   const available = input.freeBytes - input.reserveBytes - input.queuedOutputBytes;
   if (input.incomingBytes > available) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(DISK_RESERVE_CODE, {
         message:
           `Refusing ${String(input.incomingBytes)} bytes: only ${String(Math.max(0, available))} bytes ` +

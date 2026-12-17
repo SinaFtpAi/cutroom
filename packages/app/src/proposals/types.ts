@@ -1,7 +1,7 @@
 /**
  * App-side proposal shapes (task P13.09; `plan/architecture.md` section
  * 11 `proposals` and `proposal_evals`, `plan/factory.md` section 6).
- * The app may import only `@cutroom/schema` among Cutroom packages, so
+ * The app may import only `@cutwright/schema` among Cutwright packages, so
  * the rows the server sends are mirrored here and parsed at the
  * boundary in `./api.js`. The narrow P9 row carries id, kind, title,
  * state and format; evidence, change, decision fields and evaluation

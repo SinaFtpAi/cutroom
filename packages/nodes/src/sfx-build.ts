@@ -1,8 +1,8 @@
 import { mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
-import { CutroomError, finding, frameToSeconds, toFrame } from '@cutroom/core';
-import { aformat, amix, aresample, asetpts, atrim, probeMedia, run } from '@cutroom/media';
-import type { MediaProbe } from '@cutroom/media';
+import { CutwrightError, finding, frameToSeconds, toFrame } from '@cutwright/core';
+import { aformat, amix, aresample, asetpts, atrim, probeMedia, run } from '@cutwright/media';
+import type { MediaProbe } from '@cutwright/media';
 import { DURATION_DECIMALS } from './internal/media-helpers.js';
 
 import type {
@@ -68,7 +68,7 @@ export function sfxPlacementForPeak(
  * @param filePath - Library sample file to measure.
  * @param options - Scratch folder and cancellation signal.
  * @returns The peak time, amplitude, rate and sample count.
- * @throws {CutroomError} CR-E3003 when the sample has no audio stream,
+ * @throws {CutwrightError} CR-E3003 when the sample has no audio stream,
  *   decodes past the size cap, is empty, or is silent; CR-E4303 when
  *   the decoded scratch file cannot be read.
  */
@@ -123,7 +123,7 @@ export async function measureSfxPeak(
     try {
       buffer = await readFile(rawPath);
     } catch (error) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding('CR-E4303', {
           message: `Could not read the decoded sfx sample: ${filePath}.`,
           hint: 'Check that the scratch folder exists, is writable and has enough free space.',
@@ -168,13 +168,13 @@ export async function measureSfxPeak(
 
 /**
  * Formats one placement gain for the ffmpeg `volume` filter. This
- * package writes the text locally because `@cutroom/media` has no
+ * package writes the text locally because `@cutwright/media` has no
  * volume builder yet; the value is validated here so filter text can
  * never carry raw user input.
  *
  * @param gainDb - Gain in decibels.
  * @returns Filter text such as `-18`.
- * @throws {CutroomError} CR-E3003 when the gain is not finite or is
+ * @throws {CutwrightError} CR-E3003 when the gain is not finite or is
  *   outside the sane -96 to +96 dB band.
  */
 export function formatGainDb(gainDb: number): string {
@@ -194,7 +194,7 @@ export function formatGainDb(gainDb: number): string {
  *
  * @param placement - Placement to check.
  * @param index - Placement position, for error messages.
- * @throws {CutroomError} CR-E3003 for a non-finite or negative delay or
+ * @throws {CutwrightError} CR-E3003 for a non-finite or negative delay or
  *   trim, or an out-of-range gain (via {@link formatGainDb}).
  */
 export function requireValidPlacement(placement: SfxPlacement, index: number): void {
@@ -232,7 +232,7 @@ export function requireValidPlacement(placement: SfxPlacement, index: number): v
  *
  * @param options - Inputs, output, placements and probed stream shape.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} CR-E3101 for a zero frame count; CR-E3003 for
+ * @throws {CutwrightError} CR-E3101 for a zero frame count; CR-E3003 for
  *   an invalid placement, sample rate or channel count.
  */
 export function buildSfxArgs(options: BuildSfxArgsOptions): string[] {
@@ -360,7 +360,7 @@ export interface AssertSfxOutputOptions {
  * disagree, so tests drive this guard directly.
  *
  * @param options - Output, source, expectation and the probed output.
- * @throws {CutroomError} CR-E3101 when frames or audio disagree.
+ * @throws {CutwrightError} CR-E3101 when frames or audio disagree.
  */
 export function assertSfxOutput(options: AssertSfxOutputOptions): void {
   if (options.outputProbe.video !== null) {
@@ -410,7 +410,7 @@ export function assertSfxOutput(options: AssertSfxOutputOptions): void {
  * @param params - Parsed sfx params carrying the library and credits path.
  * @param filePath - Resolved library sound file.
  * @returns The credits file text covering the sound.
- * @throws {CutroomError} CR-E3003 when no credits file covers the
+ * @throws {CutwrightError} CR-E3003 when no credits file covers the
  *   sound; CR-E4303 when the named credits file cannot be read.
  */
 export async function readCreditsForSound(params: SfxParams, filePath: string): Promise<string> {
@@ -422,7 +422,7 @@ export async function readCreditsForSound(params: SfxParams, filePath: string): 
     try {
       return await readFile(creditsPath, 'utf8');
     } catch (error) {
-      throw new CutroomError(
+      throw new CutwrightError(
         finding('CR-E4303', {
           message: `Could not read the sfx credits file: ${creditsPath}.`,
           hint: 'Check that the credits file exists and is readable, then run again.',

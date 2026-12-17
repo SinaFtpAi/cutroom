@@ -146,7 +146,7 @@ function buildPromptText(
         );
   const qaLines = qaFindings.length === 0 ? ['(none)'] : qaFindings.map(formatQaFinding);
   return [
-    'You are the Cutroom judge. Score this station draft against the playbook rubric,',
+    'You are the Cutwright judge. Score this station draft against the playbook rubric,',
     'using the stills, the station notes and the QA reports.',
     'Never approve a station and never edit any file.',
     '',

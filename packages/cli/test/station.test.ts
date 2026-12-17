@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createServerApp } from '@cutroom/server';
-import type { ServerApp } from '@cutroom/server';
+import { createServerApp } from '@cutwright/server';
+import type { ServerApp } from '@cutwright/server';
 
 import { runCli } from '../src/index.js';
 
@@ -78,14 +78,14 @@ async function seededServer(): Promise<{ baseUrl: string }> {
 function cliAgainst(baseUrl: string) {
   return captureCli({
     env: {
-      CUTROOM_SERVER_URL: baseUrl,
-      CUTROOM_USER_NAME: 'approver',
-      CUTROOM_USER_PASSWORD: PASSWORD,
+      CUTWRIGHT_SERVER_URL: baseUrl,
+      CUTWRIGHT_USER_NAME: 'approver',
+      CUTWRIGHT_USER_PASSWORD: PASSWORD,
     },
   });
 }
 
-describe('cutroom station (P9.09)', () => {
+describe('cutwright station (P9.09)', () => {
   it('takes the story fixture through every station with CLI approvals', async () => {
     const { baseUrl } = await seededServer();
 
@@ -135,7 +135,7 @@ describe('cutroom station (P9.09)', () => {
   }, 60_000);
 
   it('refuses without a server URL, naming the flag and env var', async () => {
-    const capture = captureCli({ env: { CUTROOM_USER_NAME: 'approver' } });
+    const capture = captureCli({ env: { CUTWRIGHT_USER_NAME: 'approver' } });
     const exit = await runCli(['station', 'status', EDIT_ID, '--json'], capture.io);
     expect(exit).toBe(1);
     const envelope = parseEnvelopeJson(capture.stdoutText());

@@ -3,7 +3,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createAgyAdapter } from '../src/adapters/agy.js';
@@ -30,16 +30,16 @@ describe('default CLI runner (P12.02)', () => {
   });
 
   it('never leaks server secrets from the process env into the child env', async () => {
-    vi.stubEnv('DATABASE_URL', 'postgres://cutroom-test-db');
+    vi.stubEnv('DATABASE_URL', 'postgres://cutwright-test-db');
     vi.stubEnv('OPENROUTER_API_KEY', 'test-openrouter-value');
     vi.stubEnv('ANTHROPIC_API_KEY', 'test-anthropic-value');
     vi.stubEnv('LC_ALL', 'C.UTF-8');
-    vi.stubEnv('XDG_CONFIG_HOME', '/tmp/cutroom-xdg-config');
+    vi.stubEnv('XDG_CONFIG_HOME', '/tmp/cutwright-xdg-config');
     const outcome = await defaultCliRunner({
       binary: process.execPath,
       args: ['-e', 'process.stdout.write(JSON.stringify(process.env))'],
       cwd: process.cwd(),
-      env: { CLAUDE_CONFIG_DIR: '/tmp/cutroom-profile', USER: undefined },
+      env: { CLAUDE_CONFIG_DIR: '/tmp/cutwright-profile', USER: undefined },
       signal: new AbortController().signal,
       timeoutMs: 15_000,
     });
@@ -52,8 +52,8 @@ describe('default CLI runner (P12.02)', () => {
     // and an `undefined` entry unsets an inherited name.
     expect(childEnv.PATH).toBe(process.env.PATH);
     expect(childEnv.LC_ALL).toBe('C.UTF-8');
-    expect(childEnv.XDG_CONFIG_HOME).toBe('/tmp/cutroom-xdg-config');
-    expect(childEnv.CLAUDE_CONFIG_DIR).toBe('/tmp/cutroom-profile');
+    expect(childEnv.XDG_CONFIG_HOME).toBe('/tmp/cutwright-xdg-config');
+    expect(childEnv.CLAUDE_CONFIG_DIR).toBe('/tmp/cutwright-profile');
     expect(childEnv.USER).toBeUndefined();
   });
 
@@ -66,7 +66,7 @@ describe('default CLI runner (P12.02)', () => {
         LC_CTYPE: 'en_US.UTF-8',
         XDG_STATE_HOME: '/home/operator/.local/state',
         NODE_EXTRA_CA_CERTS: '/etc/ca.pem',
-        DATABASE_URL: 'postgres://cutroom-test-db',
+        DATABASE_URL: 'postgres://cutwright-test-db',
         OPENROUTER_API_KEY: 'test-openrouter-value',
         ANTHROPIC_API_KEY: 'test-anthropic-value',
         TERM: undefined,
@@ -84,7 +84,7 @@ describe('default CLI runner (P12.02)', () => {
     expect(isSafeInheritedEnvName('TMPDIR')).toBe(true);
     expect(isSafeInheritedEnvName('XDG_RUNTIME_DIR')).toBe(true);
     expect(isSafeInheritedEnvName('DATABASE_URL')).toBe(false);
-    expect(isSafeInheritedEnvName('CUTROOM_DATABASE_URL')).toBe(false);
+    expect(isSafeInheritedEnvName('CUTWRIGHT_DATABASE_URL')).toBe(false);
     expect(isSafeInheritedEnvName('PATHEXT_SECRET')).toBe(false);
   });
 
@@ -104,7 +104,7 @@ describe('default CLI runner (P12.02)', () => {
 
   it('reports a missing executable as a spawn error instead of throwing', async () => {
     const outcome = await defaultCliRunner({
-      binary: 'cutroom-no-such-binary-p1202',
+      binary: 'cutwright-no-such-binary-p1202',
       args: [],
       cwd: process.cwd(),
       env: {},
@@ -138,7 +138,7 @@ describe('default CLI runner (P12.02)', () => {
     // 250 ms, SIGTERMs the group, then SIGKILLs it after the 2 s grace
     // — before the marker write. Killing only the leader would let
     // the grandchild survive and write its marker.
-    const dir = await mkdtemp(join(tmpdir(), 'cutroom-grandchild-'));
+    const dir = await mkdtemp(join(tmpdir(), 'cutwright-grandchild-'));
     const marker = join(dir, 'grandchild-survived.txt');
     try {
       await writeFile(
@@ -215,8 +215,8 @@ describe('CLI failure summaries (P12.02)', () => {
       } catch (error) {
         caught = error;
       }
-      expect(caught).toBeInstanceOf(CutroomError);
-      expect((caught as CutroomError).finding.code).toBe('CR-E1104');
+      expect(caught).toBeInstanceOf(CutwrightError);
+      expect((caught as CutwrightError).finding.code).toBe('CR-E1104');
     }
   });
 

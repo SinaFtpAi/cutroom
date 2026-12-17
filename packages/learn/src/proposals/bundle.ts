@@ -116,7 +116,7 @@ function buildPromptText(
     rejectedProposals,
   };
   return [
-    'You are the Cutroom learning agent (factory.md section 6).',
+    'You are the Cutwright learning agent (factory.md section 6).',
     "Read this format's open feedback events, its playbook, its preset and its rejected proposals.",
     'Group repeated feedback and write one proposal per distinct repeated idea.',
     'Return only one JSON object with the key "proposals":',

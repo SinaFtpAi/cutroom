@@ -1,6 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
-import type { Actor, Preset } from '@cutroom/schema';
+import type { Actor, Preset } from '@cutwright/schema';
 import type { RouteDefinition } from '../routes/route-table.js';
 import type { FormatRecord, VersionService } from '../versions/index.js';
 import { sendEnvelope } from './http.js';

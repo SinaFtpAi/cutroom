@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Note, NoteInput } from '@cutroom/schema';
+import type { Note, NoteInput } from '@cutwright/schema';
 
 import { ApiError, CLIENT_FAILURE_CODE } from '../src/api/client.js';
 import type { ApiFinding } from '../src/api/findings.js';

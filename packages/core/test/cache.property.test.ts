@@ -22,7 +22,7 @@ let storeRootDirectory = '';
 let store: ContentStore;
 
 beforeAll(async () => {
-  storeRootDirectory = await mkdtemp(join(tmpdir(), 'cutroom-cache-property-'));
+  storeRootDirectory = await mkdtemp(join(tmpdir(), 'cutwright-cache-property-'));
   store = new ContentStore(storeRootDirectory);
 });
 

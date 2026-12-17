@@ -1,6 +1,6 @@
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type { Asset, NodeContext, NodeKind, Rate } from '@cutroom/core';
+import type { Asset, NodeContext, NodeKind, Rate } from '@cutwright/core';
 import { MatteHeadDocumentSchema } from './head-track.js';
 import { processFailure, stampJsonAsset } from './internal/bridge-helpers.js';
 import { tempSiblingPath } from './internal/media-helpers.js';

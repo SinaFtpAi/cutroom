@@ -1,7 +1,7 @@
 # P5.00 HyperFrames 0.10.27 to 0.10.42 pin review
 
 Date: 2026-12-14. Question (D-47): move the exact pin in
-`@cutroom/render` from 0.10.27 to the latest stable. The task text
+`@cutwright/render` from 0.10.27 to the latest stable. The task text
 named 0.10.40 (latest stable on 2026-12-13 when the task was written);
 0.10.41 (2026-12-13 12:47 UTC) and 0.10.42 (2026-12-13 20:20 UTC)
 landed after that, so the pin moves to 0.10.42, the `latest`
@@ -30,7 +30,7 @@ where the Chrome builds differed.
 | 0.10.42 candidate | -g 150 | (see -g 30) | 0 | 60 | 11.2 | 0.187 | 18.7 | 482228 | 775800 B |
 
 The 0.10.42 sparse-base time doubled this run; the machine was shared
-with parallel Cutroom workers, so read it as load-sensitive, not a
+with parallel Cutwright workers, so read it as load-sensitive, not a
 regression signal. Dense-base time and frames are identical.
 
 Frame comparison (60 frames):
@@ -49,7 +49,7 @@ Seek behaviour works on the sparse base in both versions.
 
 ## Doctor, goldens, telemetry
 
-- `cutroom doctor` with 0.10.42 installed: exit 0, `HyperFrames:
+- `cutwright doctor` with 0.10.42 installed: exit 0, `HyperFrames:
   0.10.42` ok, browser probe ok (chrome-headless-shell 158).
 - Golden stills on the new pin, through the pooled checker
   (`check.sh --all-changed`, PASS): `story-captions.test.ts` renders
@@ -63,22 +63,22 @@ Seek behaviour works on the sparse base in both versions.
   enabled (2898 tracked commands). With `HYPERFRAMES_NO_TELEMETRY=1`,
   `hyperframes telemetry status --json` reports `enabled: false`,
   source `HYPERFRAMES_NO_TELEMETRY`, on 0.10.42, both via npx and via
-  the pinned workspace install. Cutroom code does not set that env
+  the pinned workspace install. Cutwright code does not set that env
   var yet (no call site does); wiring it into every HyperFrames call
   and checking it in `doctor` is parity work for P5.12, recorded as an
   open question in the worker report. This task changed no machine
   config.
 
-## Release notes 0.10.28 to 0.10.42, and what Cutroom does about each
+## Release notes 0.10.28 to 0.10.42, and what Cutwright does about each
 
 Read in full from the upstream GitHub releases. Only one breaking
 change; everything else is fixes, performance, or new warnings.
 
 - 0.10.28: fixes only (producer probe logging, sealed-preview clip
-  lookup, blurred grow/turn sizing). No Cutroom action.
+  lookup, blurred grow/turn sizing). No Cutwright action.
 - 0.10.29: a render whose Chrome has no WebGL now runs on one worker
   instead of refusing to start; Auto tolerates silent clips. No
-  Cutroom action (Auto is off in Cutroom, C15).
+  Cutwright action (Auto is off in Cutwright, C15).
 - 0.10.30: lint warns when Arabic, Persian or Urdu text is split into
   one element per letter; HDR renders apply clip-path and mask-image
   on HDR video and keep it through shader transitions; a MOV needs a
@@ -86,16 +86,16 @@ change; everything else is fixes, performance, or new warnings.
   row, HDR clip-path/masks on the HDR row. Also: lint warns on
   `setTimeout`/`setInterval` in compositions.
 - 0.10.31 (breaking): `@hyperframes/parsers/timeline-lanes-html`
-  moved to `@hyperframes/core/timeline-lanes-html`. Cutroom imports
+  moved to `@hyperframes/core/timeline-lanes-html`. Cutwright imports
   neither subpath today. Also: snapshot, lint and keyframes accept a
   single HTML file (parity snapshot row already lists it).
 - 0.10.32: fixes only (cloud-sandbox sign-in, Auto edit check, preview
-  policy meta). No Cutroom action.
+  policy meta). No Cutwright action.
 - 0.10.33: lint warns when an RTL inline-block or flex word row lacks
   dir or direction. Parity `lint` row updated. Adaptation: seven
   starter blocks carried RTL flex rows without a direction (bar-chart,
   comment-bubble, compare-card, poll-card, progress-bar, steps-row,
-  subscribe-cta), and `cutroom blocks lint` over the shipped set went
+  subscribe-cta), and `cutwright blocks lint` over the shipped set went
   from clean to 7 `rtl_word_row_missing_dir` findings. Each row
   container now sets `direction: rtl`, so labels, badges and values
   read right to left as the Persian defaults intend; the seven
@@ -114,18 +114,18 @@ change; everything else is fixes, performance, or new warnings.
   frame. Parity snapshot row already lists it.
 - 0.10.36: `check` names each composition index.html does not mount.
   Parity `check` row already lists it.
-- 0.10.37: motion-blur and audio-FX fixes. No Cutroom action.
+- 0.10.37: motion-blur and audio-FX fixes. No Cutwright action.
 - 0.10.38: `hyperframes/api` exports the render's own worker sizing.
   Parity row already lists it (P5.09 home).
 - 0.10.39: video-layer passthrough renders use BeginFrame parallel
-  streaming. No Cutroom action.
+  streaming. No Cutwright action.
 - 0.10.40: faster standard x264 preset and direct yuv420 video-layer
   compositing; Linux doctor reports whisper.cpp build readiness.
-  No Cutroom action beyond the pin.
+  No Cutwright action beyond the pin.
 - 0.10.41: render and doctor fail when Linux has no fonts instead of
   rendering blank text; long-running render processes no longer leak
   memory between renders; composition-script startup failures get
-  their own error class. Cutroom renders only with local fonts, so
+  their own error class. Cutwright renders only with local fonts, so
   the font failure is a clearer error, not a break. Fewer false
   alarms in lint and craft checks.
 - 0.10.42: `doctor --json` reports local render readiness; multi-worker

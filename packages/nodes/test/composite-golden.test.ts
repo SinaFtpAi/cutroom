@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutroom/core';
+import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutwright/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { CompositeParamsSchema, compositeNode } from '../src/composite.js';
@@ -24,7 +24,7 @@ import type { CompositeParams } from '../src/composite.js';
  * matching matte), a three-channel PNG back band and an RGBA front
  * band. The back band must show around the head, never through it, and
  * the front band over it; two frames are pinned as small PNG goldens
- * compared at PSNR >= 45 dB (`CUTROOM_UPDATE_GOLDEN=1` regenerates).
+ * compared at PSNR >= 45 dB (`CUTWRIGHT_UPDATE_GOLDEN=1` regenerates).
  */
 
 const GOLDEN_DIR = join(
@@ -134,7 +134,7 @@ function psnr(first: Uint8Array, second: Uint8Array): number {
 }
 
 beforeAll(() => {
-  directory = mkdtempSync(join(tmpdir(), 'cutroom-composite-golden-'));
+  directory = mkdtempSync(join(tmpdir(), 'cutwright-composite-golden-'));
   fixtureDirectory = join(directory, 'fixtures');
   spawnSync('bash', [join(FIXTURES, 'make.sh'), fixtureDirectory], {
     stdio: 'pipe',
@@ -199,7 +199,7 @@ describe('P6.01 golden composites on the synthetic head fixture', () => {
         },
       ),
     );
-    const update = process.env.CUTROOM_UPDATE_GOLDEN === '1';
+    const update = process.env.CUTWRIGHT_UPDATE_GOLDEN === '1';
     for (const frame of [10, 40]) {
       const still = join(directory, `still-${String(frame)}.png`);
       ffmpeg([

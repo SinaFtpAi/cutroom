@@ -1,7 +1,7 @@
 /**
  * Playbook and rubric rule editing for proposal approval (P13.08). The
  * heading contract is identical to the station bundle extractor
- * `playbookSectionFor` in `@cutroom/server`: the same heading regex, an
+ * `playbookSectionFor` in `@cutwright/server`: the same heading regex, an
  * exact trimmed station title (case-sensitive), the same section
  * boundaries where deeper subheadings stay inside, and the same fallback
  * of the whole document when no exact station heading exists.

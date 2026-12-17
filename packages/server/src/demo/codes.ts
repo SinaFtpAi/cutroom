@@ -1,10 +1,10 @@
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 /**
  * Finding codes the demo seed raises. It reuses the registered CLI
  * file and invalid-value codes instead of adding new vocabulary, so
- * `cutroom init --demo` and the server seed report the same fixes a
- * user already sees from `cutroom lint`.
+ * `cutwright init --demo` and the server seed report the same fixes a
+ * user already sees from `cutwright lint`.
  */
 
 /** Filesystem read/write failure while loading or materializing the demo. */
@@ -40,7 +40,7 @@ export function demoError(
   hint: string,
   file: string,
   cause?: unknown,
-): CutroomError {
+): CutwrightError {
   const built = finding(code, { message, hint, location: { file }, data: { path: file } });
-  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+  return cause === undefined ? new CutwrightError(built) : new CutwrightError(built, { cause });
 }

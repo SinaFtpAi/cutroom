@@ -1,4 +1,4 @@
-import { finding } from '@cutroom/core';
+import { finding } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 
 import { refusalResult } from '../src/transport.js';

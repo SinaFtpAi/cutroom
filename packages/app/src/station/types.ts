@@ -1,17 +1,17 @@
-import type { StationName, StationState } from '@cutroom/schema';
+import type { StationName, StationState } from '@cutwright/schema';
 
 /**
  * App-side shapes for the station frame (task P10.03). The app may
- * import only `@cutroom/schema` among Cutroom packages
+ * import only `@cutwright/schema` among Cutwright packages
  * (`plan/architecture.md` section 2), so the frame ranges and rows the
- * server contract carries (`@cutroom/core` `FrameRange`, the database
+ * server contract carries (`@cutwright/core` `FrameRange`, the database
  * `JsonFrameRange`) are mirrored here as plain numbers and parsed at
  * the boundary in `./api.js` and `./stream.js`.
  */
 
 /**
  * One end-exclusive span of frames, as the server contract sends it
- * (`FrameRange` in `@cutroom/core`, `changed_ranges` jsonb in the
+ * (`FrameRange` in `@cutwright/core`, `changed_ranges` jsonb in the
  * database). Fields are plain numbers because the branded `Frame`
  * type lives in a package the app may not import.
  */
@@ -23,7 +23,7 @@ export interface StationFrameRange {
 /**
  * One station of an edit, as `GET /api/edits/:id/stations` returns it
  * (the `stations` table of `plan/architecture.md` section 11, with the
- * name and state vocabulary of `@cutroom/schema`). `rounds` is the
+ * name and state vocabulary of `@cutwright/schema`). `rounds` is the
  * station's round count shown in the frame head; it defaults to 0
  * when a reply omits it.
  */

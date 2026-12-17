@@ -1,9 +1,9 @@
 /**
- * Stable name of the `@cutroom/bridge` package.
+ * Stable name of the `@cutwright/bridge` package.
  *
  * Exported so workspace wiring and smoke tests can verify this package loaded.
  */
-export const packageName = '@cutroom/bridge' as const;
+export const packageName = '@cutwright/bridge' as const;
 
 export {
   BRIDGE_PROTOCOL_VERSION,

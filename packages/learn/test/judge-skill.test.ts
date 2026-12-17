@@ -44,7 +44,7 @@ function oneLine(text: string): string {
 
 describe('judge skill (P11.19)', () => {
   it('keeps the Persian caption criterion in line with C8 and preset digits', () => {
-    const rubric = repoText('skills/cutroom-judge/rubric.md');
+    const rubric = repoText('skills/cutwright-judge/rubric.md');
     const rubricLine = oneLine(rubric);
     expect(rubricLine).toContain("uses the preset's digit style");
     expect(rubricLine).toContain('no thousands separator inside a Persian number');
@@ -60,8 +60,8 @@ describe('judge skill (P11.19)', () => {
   });
 
   it('limits evidence to stills and QA findings and anchors file-level findings', () => {
-    const rubric = repoText('skills/cutroom-judge/rubric.md');
-    const skill = repoText('skills/cutroom-judge/SKILL.md');
+    const rubric = repoText('skills/cutwright-judge/rubric.md');
+    const skill = repoText('skills/cutwright-judge/SKILL.md');
     expect(rubric).toContain('no transcript or audio');
     expect(rubric).toContain('spoken-word match is not');
     expect(rubric).toContain('file-level error finding');
@@ -81,8 +81,8 @@ describe('judge skill (P11.19)', () => {
   });
 
   it('uses one scoring scale that accepts the clean fixture without a severity field', () => {
-    const rubric = repoText('skills/cutroom-judge/rubric.md');
-    const skill = repoText('skills/cutroom-judge/SKILL.md');
+    const rubric = repoText('skills/cutwright-judge/rubric.md');
+    const skill = repoText('skills/cutwright-judge/SKILL.md');
     expect(rubric).toContain('scores 9 or 10');
     expect(skill).toContain('scores 9 or 10');
     expect(rubric).not.toContain('no problem scores 10');
@@ -123,7 +123,7 @@ describe('judge skill (P11.19)', () => {
   });
 
   it('keeps the reply example score within the scale for a draft with problems', () => {
-    const skill = oneLine(repoText('skills/cutroom-judge/SKILL.md'));
+    const skill = oneLine(repoText('skills/cutwright-judge/SKILL.md'));
     const match = /Return one JSON object[^`]*`(\{[^`]+\})`/u.exec(skill);
     expect(match).not.toBeNull();
     const example = JSON.parse(match?.[1] ?? '{}') as { score: number; problems: unknown[] };

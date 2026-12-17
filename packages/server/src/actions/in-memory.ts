@@ -1,4 +1,4 @@
-import type { NoteInput, ProjectPriority, ProjectRole } from '@cutroom/schema';
+import type { NoteInput, ProjectPriority, ProjectRole } from '@cutwright/schema';
 import type { DirectChange } from '../contracts/index.js';
 
 import { ACTION_EXECUTION_CODE } from './codes.js';

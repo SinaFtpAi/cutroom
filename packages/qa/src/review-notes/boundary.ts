@@ -3,8 +3,8 @@
  * frame map documents. Every malformed stored field becomes a
  * `CR-E7401` corrupt-data finding instead of an unsafe cast.
  */
-import { CutroomError, finding } from '@cutroom/core';
-import type { Rate } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Rate } from '@cutwright/core';
 
 import { NOTE_STATUSES, REVIEW_CORRUPT_CODE, SHA256_PATTERN, STALE_REASONS } from './types.js';
 import type {
@@ -30,7 +30,7 @@ import type {
  * @param hint - One sentence naming the fix.
  * @param data - Machine-readable context, when any.
  * @param cause - Underlying error, when wrapping one.
- * @returns The CutroomError to throw.
+ * @returns The CutwrightError to throw.
  */
 export function reviewError(
   code: ReviewFindingCode,
@@ -38,13 +38,13 @@ export function reviewError(
   hint: string,
   data?: Record<string, unknown>,
   cause?: unknown,
-): CutroomError {
+): CutwrightError {
   const built = finding(code, {
     message,
     hint,
     ...(data === undefined ? {} : { data }),
   });
-  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+  return cause === undefined ? new CutwrightError(built) : new CutwrightError(built, { cause });
 }
 
 /**
@@ -101,7 +101,7 @@ export function roundDecimal(value: number, digits: number): number {
  * @param detail - What is wrong with the value.
  * @returns The `CR-E7401` error.
  */
-export function corruptError(source: string, detail: string): CutroomError {
+export function corruptError(source: string, detail: string): CutwrightError {
   return reviewError(
     REVIEW_CORRUPT_CODE,
     `Review notes or frame map data is invalid in ${source}: ${detail}`,

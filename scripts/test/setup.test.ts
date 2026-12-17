@@ -165,7 +165,7 @@ function runCheckOnly(homeDir: string, pathEnv?: string): RunResult {
  * @param run - Callback receiving the temp HOME path.
  */
 function withTempHome(run: (homeDir: string) => void): void {
-  const homeDir = mkdtempSync(join(tmpdir(), 'cutroom-setup-home-'));
+  const homeDir = mkdtempSync(join(tmpdir(), 'cutwright-setup-home-'));
   try {
     run(homeDir);
   } finally {

@@ -6,9 +6,9 @@ import type { AppLanguage, MessageKey } from '../i18n/messages.js';
 /**
  * Findings as they cross the network boundary into the app, and what
  * of them the user sees (task P10.01). The app may import only
- * `@cutroom/schema` among Cutroom packages (`plan/architecture.md`
+ * `@cutwright/schema` among Cutwright packages (`plan/architecture.md`
  * section 2), so the wire shape of a finding is mirrored here with the
- * same fields and code pattern as `FindingSchema` in `@cutroom/core`;
+ * same fields and code pattern as `FindingSchema` in `@cutwright/core`;
  * the server still owns the registry.
  */
 

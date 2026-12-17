@@ -1,4 +1,4 @@
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 
 import { buildChunkEncodeArgs, seamFramesForChunks } from '../../src/chunks/encode.js';
@@ -125,7 +125,7 @@ describe('buildChunkEncodeArgs', () => {
         frameRate: { num: 30, den: 1 },
         settings,
       }),
-    ).toThrow(CutroomError);
+    ).toThrow(CutwrightError);
     expect(() =>
       buildChunkEncodeArgs({
         inputPath: 'in',
@@ -134,7 +134,7 @@ describe('buildChunkEncodeArgs', () => {
         frameRate: { num: 30, den: 1 },
         settings,
       }),
-    ).toThrow(CutroomError);
+    ).toThrow(CutwrightError);
     expect(() =>
       buildChunkEncodeArgs({
         inputPath: 'in',
@@ -143,7 +143,7 @@ describe('buildChunkEncodeArgs', () => {
         frameRate: { num: 30, den: 1 },
         settings: { ...settings, crf: 99 },
       }),
-    ).toThrow(CutroomError);
+    ).toThrow(CutwrightError);
   });
 });
 

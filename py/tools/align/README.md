@@ -7,7 +7,7 @@ for it in the audio.
 
 In Studio it reached the model only through the alignment API of
 [whisperx](https://github.com/m-bain/whisperX) (`whisperx.load_align_model` and `whisperx.align`);
-whisperx's transcription was never used. In Cutroom the same model loads directly through
+whisperx's transcription was never used. In Cutwright the same model loads directly through
 transformers (`AutoModelForCTC`) and each window is placed with the CTC trellis/backtrack of the
 torchaudio forced-alignment tutorial, the algorithm whisperx's aligner uses. whisperx 3.8.6 pins
 torch~=2.8.0, torchvision~=0.23.0, numpy>=2.1 and `huggingface-hub<1.0.0`, which cannot resolve
@@ -58,17 +58,17 @@ Every value lives in [`config/align.yaml`](config/align.yaml).
 Needs `ffmpeg` on PATH and [uv](https://docs.astral.sh/uv/). The default device is the CPU
 (float32, per segment window); a GPU is used only when `device: cuda` is set in
 `config/align.yaml` or asked for through the bridge, and then a working NVIDIA driver
-(`nvidia-smi` must work) is needed too. In the Cutroom workspace the tool syncs with every
+(`nvidia-smi` must work) is needed too. In the Cutwright workspace the tool syncs with every
 other Python tool (torch >= 2.11.0 from the CUDA 12.6 index, numpy >= 1.26):
 
 ```bash
-UV_CACHE_DIR=$HOME/.cache/cutroom/uv-cache uv --project py sync --all-packages
+UV_CACHE_DIR=$HOME/.cache/cutwright/uv-cache uv --project py sync --all-packages
 ```
 
 Once the model is cached, run with `HF_HUB_OFFLINE=1`. On the slow VPN, `from_pretrained` waited
 on the Hugging Face hub for minutes before loading the cached weights, and the offline run took 10 s.
 
-The first `run` downloads the Persian model into `~/.cache/cutroom/align` (the `cache_dir` in
+The first `run` downloads the Persian model into `~/.cache/cutwright/align` (the `cache_dir` in
 `config/align.yaml`). No nltk sentence data is fetched: the backend places one segment per model
 call, so it never splits text into sentences.
 
@@ -117,9 +117,9 @@ bench lands; the export itself needs no code change in this tool.
 ## Development
 
 ```bash
-UV_CACHE_DIR=$HOME/.cache/cutroom/uv-cache uv --project py run ruff check py/tools/align
-UV_CACHE_DIR=$HOME/.cache/cutroom/uv-cache uv --project py run mypy --config-file py/mypy.ini py/tools/align
-UV_CACHE_DIR=$HOME/.cache/cutroom/uv-cache uv --project py run pytest py/tools/align
+UV_CACHE_DIR=$HOME/.cache/cutwright/uv-cache uv --project py run ruff check py/tools/align
+UV_CACHE_DIR=$HOME/.cache/cutwright/uv-cache uv --project py run mypy --config-file py/mypy.ini py/tools/align
+UV_CACHE_DIR=$HOME/.cache/cutwright/uv-cache uv --project py run pytest py/tools/align
 ```
 
 The tests replace the model with a fake (`tests/fakes.py`). They need no GPU and no network.

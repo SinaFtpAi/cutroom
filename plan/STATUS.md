@@ -1,13 +1,13 @@
-# Cutroom status
+# Cutwright status
 
 Owner: root. Updated after every merge, phase event and pause. Shape: `templates/status.md`.
 
-- **Updated:** 2026-12-18 00:01 (+03:30) — **P15.06 DONE** (`train/55`): added local mode (`cutroom serve --local`, file-backed stores, auto-auth, `engine-isolation.test.ts`, docs); next: **P15.06b** (mechanical rename Cutroom -> Cutwright, `D-57`) -> **P15.07** (`w1:pCB` review loop)
-- **Phase:** P15 endgame (`P15.01`..`P15.06` complete; next: `P15.06b` Cutwright rename)
-- **How to resume:** `ember/cr_task.py` on `OpenCode Go 2` (`opencode-go/deepseek-v4.1-flash#high`, cap <= 6 concurrent workers); root on `agy pink` (`gemini-4-neon-medium`); Codex/Opus on hold until Sina asks; `w1:pCB` notified after P15.01-P15.06.
+- **Updated:** 2026-12-18 01:15 (+03:30) — **P15.06b DONE** (`train/56`): mechanical rename to Cutwright (`@cutwright/*`, `cutwright` CLI, `CUTWRIGHT_*` with deprecated alias shims, `cutwright_py`, `cutwright-*` skills, docs/plan/schemas/systemd, `D-57`); next: **P15.07** (`w1:pCB` review loop)
+- **Phase:** P15 endgame (`P15.01`..`P15.06b` complete; next: `P15.07` `w1:pCB` independent review loop)
+- **How to resume:** `ember/cr_task.py` on `OpenCode Go 2` (`opencode-go/deepseek-v4.1-flash#high`, cap <= 3 concurrent workers); root on `agy pink` (`gemini-4-neon-medium`); Codex/Opus on hold until Sina asks; notify `w1:pCB` now for `P15.07`.
 
 ## Setup
-- Repo remote: `https://github.com/SinaFtpAi/cutroom.git` (`origin/integration` and `origin/main` synced at `train/51`; tags: `phase-0`..`phase-4`, `phase-6`, `phase-9`, `phase-13`)
+- Repo remote: configured `origin` remote (repo rename deferred until v1.0.0 per `D-57`; tags: `phase-0`..`phase-4`, `phase-6`, `phase-9`, `phase-13`)
 - Fixtures root: `/home/sina/projects/studio` (75/75 `fixtures.manifest.yaml` entries verified)
 - GPU: RTX 4070 Ti SUPER (16 GiB)
 - HyperFrames pin: `0.10.42` (`D-47`, `updateAvailable: false`)
@@ -20,20 +20,20 @@ Owner: root. Updated after every merge, phase event and pause. Shape: `templates
 | P5 | 16/16 | 0 | Includes R-24 `P5.15` (OSM map block); 2 `@real` reel-15 PSNR regressions pending P15.01 |
 | P6 | 12/12 | 0 | Includes R-24 `P6.12` (voice chain lock); R-25 resolved in `c1ac3b1` |
 | P7 | 13/14 | 1 | `P7.13` (R-24) landed in `train/44`; `P7.11` (structure guard) approved, queued for P15.02 |
-| P8 | 14/14 | 0 | Includes R-24 `P8.14` (`cutroom gpu`); solo re-check of `encode-final.real.test.ts` pending P15.01 |
+| P8 | 14/14 | 0 | Includes R-24 `P8.14` (`cutwright gpu`); solo re-check of `encode-final.real.test.ts` pending P15.01 |
 | P9 | 13/13 | 0 | All tasks merged |
 | P10 | 14/15 | 1 | Human tail `P10.13` |
 | P11 | 20/21 | 1 | `P11.20` and `P11.21` landed; only human tail `P11.12` remains |
 | P12 | 8/9 | 1 | Human tail `P12.07` |
 | P13 | 10/10 | 0 | All tasks merged |
 | P14 | 7/11 | 4 | `P14.04` (`R-26`), `P14.08` (`R-27`), and `P14.11` landed; only human tail `P14.03/05/06/07` remains |
-| P15 | 6/11 | 5 | `P15.01`..`P15.06` done; next: `P15.06b` (Cutwright rename, `D-57`) -> `P15.07` (`w1:pCB` review loop) -> `P15.08` (Reel 16) -> `P15.09` (UI review) -> `P15.10` (GitHub page) |
+| P15 | 7/11 | 4 | `P15.01`..`P15.06b` done; next: `P15.07` (`w1:pCB` review loop) -> `P15.08` (Reel 16) -> `P15.09` (UI review) -> `P15.10` (GitHub page) |
 
 ## Active workers (0 / 6 cap)
 - None (all P0-P14 agent tasks complete; executing `P15.01`..`P15.09` in order).
 
 ## Next
-1. Land `P11.21`, `P14.04`, `P14.11`, and resolve `P14.08` (Cutroom findings 2-7 + handover split).
+1. Land `P11.21`, `P14.04`, `P14.11`, and resolve `P14.08` (Cutwright findings 2-7 + handover split).
 2. Execute `plan/tasks/P15.md` strictly in order: `P15.01` (phase gates + `main` fast-forward) -> `P15.02` (`P7.11` + <1k-line file splits) -> `P15.03` (config key audit + test) -> `P15.04` (core genericity) -> `P15.05` (Python `type: ignore` reduction) -> `P15.06` (local mode) -> `P15.07` (`w1:pCB` review loop) -> `P15.08` (Reel 16 real-world proof) -> `P15.09` (UI review fixes).
 
 ## Waiting on Sina

@@ -1,7 +1,7 @@
-import { CutroomError, finding, matchingWords, secondsToFrame, toFrame } from '@cutroom/core';
-import type { Finding, Frame, Rate } from '@cutroom/core';
-import { suggest } from '@cutroom/schema';
-import type { BlockManifest, BlockVariable, Cue, CueAt, CueEffect, Layer } from '@cutroom/schema';
+import { CutwrightError, finding, matchingWords, secondsToFrame, toFrame } from '@cutwright/core';
+import type { Finding, Frame, Rate } from '@cutwright/core';
+import { suggest } from '@cutwright/schema';
+import type { BlockManifest, BlockVariable, Cue, CueAt, CueEffect, Layer } from '@cutwright/schema';
 
 import { valueKindName } from './manifest.js';
 import { isMediaStoreHash } from './media.js';
@@ -21,7 +21,7 @@ import { isMediaStoreHash } from './media.js';
  * for cue variables (the code the task names), `CR-E6105` and
  * `CR-E6106` for anchors and durations, and `CR-E6110` and
  * `CR-E6111` for unknown blocks and disallowed layers. Cue QA codes
- * (`CR-E6107` to `CR-E6109`) live in `@cutroom/qa`.
+ * (`CR-E6107` to `CR-E6109`) live in `@cutwright/qa`.
  *
  * File-size reason (quality section 1): anchor resolution, variable
  * validation, and duration rules stay together because all three
@@ -221,8 +221,8 @@ function anchorError(
   hint: string,
   keyPath: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(cueFinding(CUE_ANCHOR_CODE, message, hint, { keyPath }, data));
+): CutwrightError {
+  return new CutwrightError(cueFinding(CUE_ANCHOR_CODE, message, hint, { keyPath }, data));
 }
 
 /**
@@ -232,7 +232,7 @@ function anchorError(
  * @param segmentId - Segment id the anchor names.
  * @param keyPath - Key path of the anchor segment key.
  * @returns The segment.
- * @throws {CutroomError} `CR-E6105` when no segment carries the id.
+ * @throws {CutwrightError} `CR-E6105` when no segment carries the id.
  */
 function segmentById(
   context: CueResolutionContext,
@@ -271,7 +271,7 @@ function segmentById(
  * @param context - Frame-space timeline and rate to resolve against.
  * @param cueIndex - Cue position in the edit list, for key paths.
  * @returns The resolved anchor with its segment and word facts.
- * @throws {CutroomError} `CR-E6105` at the offending anchor key path
+ * @throws {CutwrightError} `CR-E6105` at the offending anchor key path
  *   when the segment, word occurrence, or marker does not exist, or
  *   the frame or seconds value is malformed.
  */
@@ -326,7 +326,7 @@ export function resolveCueAnchor(
     try {
       frame = secondsToFrame(at.seconds, context.rate, 'nearest');
     } catch (error) {
-      if (error instanceof CutroomError) {
+      if (error instanceof CutwrightError) {
         throw anchorError(
           `Cue anchor seconds ${String(at.seconds)} cannot become a frame: ${error.finding.message}`,
           'Use a non-negative time in seconds the timeline rate can convert.',
@@ -625,7 +625,7 @@ export function validateCueEffects(
           CUE_UNKNOWN_BLOCK_CODE,
           `Cue effect '${effect.component}' on cue ${String(cueIndex)} is not an installed registry component.`,
           suggestion === undefined
-            ? 'Install the component with cutroom blocks add, then name it in the effect component key.'
+            ? 'Install the component with cutwright blocks add, then name it in the effect component key.'
             : `Did you mean '${suggestion}'? Rename '${effect.component}' to '${suggestion}' in ${keyPathPrefix}.component.`,
           { keyPath: `${keyPathPrefix}.component` },
           {
@@ -642,7 +642,7 @@ export function validateCueEffects(
         cueFinding(
           'CR-E1104',
           `Cue effect '${effect.component}' on cue ${String(cueIndex)} names block '${manifest.name}', which is not a registry component.`,
-          'Use a component installed by cutroom blocks add (its composition lives under compositions/components/), or place the block as its own cue.',
+          'Use a component installed by cutwright blocks add (its composition lives under compositions/components/), or place the block as its own cue.',
           { keyPath: `${keyPathPrefix}.component` },
           { component: effect.component, block: manifest.name, cueIndex },
         ),
@@ -732,7 +732,7 @@ function cueTiming(
       endFrame = toFrame(anchor.frame + durationFrames);
     }
   } catch (error) {
-    if (!(error instanceof CutroomError)) {
+    if (!(error instanceof CutwrightError)) {
       throw error;
     }
     findings.push(
@@ -807,7 +807,7 @@ export function resolveCues(
         cueFinding(
           CUE_UNKNOWN_BLOCK_CODE,
           `Cue ${String(cueIndex)} names unknown block '${cue.block}'.`,
-          `Run cutroom blocks list and use a block name it prints in cues[${String(cueIndex)}].block.`,
+          `Run cutwright blocks list and use a block name it prints in cues[${String(cueIndex)}].block.`,
           { keyPath: `cues[${String(cueIndex)}].block` },
           { block: cue.block, cueIndex },
         ),
@@ -818,7 +818,7 @@ export function resolveCues(
       try {
         resolveCueAnchor(cue.at, context, cueIndex);
       } catch (error) {
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           findings.push(error.finding);
         } else {
           throw error;
@@ -847,7 +847,7 @@ export function resolveCues(
     try {
       anchor = resolveCueAnchor(cue.at, context, cueIndex);
     } catch (error) {
-      if (error instanceof CutroomError) {
+      if (error instanceof CutwrightError) {
         cueFindings.push(error.finding);
       } else {
         throw error;

@@ -1,7 +1,7 @@
-# Cutroom server runbook
+# Cutwright server runbook
 
 How to install, upgrade, roll back, restore and keep secrets rotated on
-one Linux host running the Cutroom factory server. This page is the
+one Linux host running the Cutwright factory server. This page is the
 systemd runbook of P9.10 with the container install of P14.02 inserted
 beside it (`deploy/Containerfile`, `deploy/compose.yaml`,
 `deploy/compose.external.yaml`): the container sections extend the
@@ -13,8 +13,8 @@ running anything.
 > **Pending P9.10:** the systemd sections of this page, the systemd
 > units, `deploy/install.sh`, `deploy/backup.sh` and
 > `deploy/factory.example.yaml`, and the server commands the stack
-> calls (`cutroom serve`, `cutroom worker`, `cutroom agents`,
-> `cutroom db migrate|status`, `cutroom doctor --instance`)
+> calls (`cutwright serve`, `cutwright worker`, `cutwright agents`,
+> `cutwright db migrate|status`, `cutwright doctor --instance`)
 > do not exist on this branch yet. Treat those sections as the target
 > procedure, not as runnable steps: do not merge-run the staging
 > checklist or call either install green until the base carries the
@@ -22,17 +22,17 @@ running anything.
 
 ## Local mode and server mode
 
-Cutroom runs in two modes from the same engine:
+Cutwright runs in two modes from the same engine:
 
-- **Local mode** (`cutroom serve --local`, and the default for a fresh install with no
+- **Local mode** (`cutwright serve --local`, and the default for a fresh install with no
   `factory.yaml` or PostgreSQL URL configured) serves one operator with no login and no
-  PostgreSQL. State is stored as files under `<workspace>/.cutroom/local/` (accounts,
+  PostgreSQL. State is stored as files under `<workspace>/.cutwright/local/` (accounts,
   projects, stations, versions, events, notifications and media). It serves the same web
   app and stations, and the CLI keeps the local GPU path and machine locks
-  (`~/.cache/cutroom/heavy.lock`, `~/.cache/cutroom/gpu.lock`). Run it from the workspace
+  (`~/.cache/cutwright/heavy.lock`, `~/.cache/cutwright/gpu.lock`). Run it from the workspace
   folder, or pass `--workspace <dir>`.
-- **Server mode** (`cutroom serve --config /etc/cutroom/factory.yaml`,
-  `cutroom serve --server`, or a deployment with `factory.yaml`/PostgreSQL configured)
+- **Server mode** (`cutwright serve --config /etc/cutwright/factory.yaml`,
+  `cutwright serve --server`, or a deployment with `factory.yaml`/PostgreSQL configured)
   is the 24/7 multi-operator factory described on this page: PostgreSQL, scheduler pools,
   multiple accounts and roles, and sign-in. The rest of this runbook covers server mode only.
 
@@ -41,7 +41,7 @@ Two rules govern every procedure below:
 1. The server is a live system (C16). Deploying a version, running a
    database migration, changing units or restoring a backup happens
    only when the instance owner asks. Never improvise any of them.
-2. Secrets live in an operator env file (`/etc/cutroom/env` mode 0600
+2. Secrets live in an operator env file (`/etc/cutwright/env` mode 0600
    for systemd, `deploy/.env` mode 0600 for compose) and are named in
    `factory.yaml`, never valued. Logs, tickets and chat never carry a
    secret value; refer to each secret by its env var name.
@@ -52,21 +52,21 @@ The systemd install and the container install share one layout. The
 compose file mounts named volumes at the same paths the systemd units
 use.
 
-| Host path (systemd)          | Container path        | Holds                                     |
-| ---------------------------- | --------------------- | ----------------------------------------- |
-| `/srv/cutroom/app/<release>` | image layer           | one folder per installed release          |
-| `/srv/cutroom/app/current`   | image layer           | live release (systemd: symlink)           |
-| `/srv/cutroom/media`         | volume media          | content-addressed media store             |
-| `/srv/cutroom/cache`         | volume cache          | node cache shared by every edit           |
-| `/srv/cutroom/export`        | volume export         | nightly plain-file export                 |
-| `/srv/cutroom/backups`       | volume backups        | database dumps and `media-backup.log`     |
-| `/etc/cutroom/factory.yaml`  | bind mount, read-only | instance configuration (no secret values) |
-| `/etc/cutroom/env`           | `deploy/.env`         | secret values by env var name, mode 0600  |
+| Host path (systemd)            | Container path        | Holds                                     |
+| ------------------------------ | --------------------- | ----------------------------------------- |
+| `/srv/cutwright/app/<release>` | image layer           | one folder per installed release          |
+| `/srv/cutwright/app/current`   | image layer           | live release (systemd: symlink)           |
+| `/srv/cutwright/media`         | volume media          | content-addressed media store             |
+| `/srv/cutwright/cache`         | volume cache          | node cache shared by every edit           |
+| `/srv/cutwright/export`        | volume export         | nightly plain-file export                 |
+| `/srv/cutwright/backups`       | volume backups        | database dumps and `media-backup.log`     |
+| `/etc/cutwright/factory.yaml`  | bind mount, read-only | instance configuration (no secret values) |
+| `/etc/cutwright/env`           | `deploy/.env`         | secret values by env var name, mode 0600  |
 
-Every systemd service runs inside `cutroom.slice`, whose CPU and
+Every systemd service runs inside `cutwright.slice`, whose CPU and
 memory size come from `slice.day` in `factory.yaml`. An optional
-`slice.night` window gets its own size: `cutroom-night.timer` applies
-it at `slice.night.from` and `cutroom-day.timer` restores the day size
+`slice.night` window gets its own size: `cutwright-night.timer` applies
+it at `slice.night.from` and `cutwright-day.timer` restores the day size
 at `slice.night.to`. With `night: null` the day size holds all day.
 
 In compose the same slice is six per-service caps that sum to it:
@@ -90,9 +90,9 @@ machine (C16) for rehearsals. Network access is needed at build time
 only: the image build pulls the pinned Node and uv images, installs
 packages from the frozen lockfile, fetches fonts verified by SHA-256
 and builds the Vite app. Nothing phones home at run time. The stack
-expects the server commands of the P9 series (`cutroom serve`,
-`cutroom worker`, `cutroom agents`, `cutroom db migrate|status`,
-`cutroom doctor --instance`) and the P9.10 artefacts
+expects the server commands of the P9 series (`cutwright serve`,
+`cutwright worker`, `cutwright agents`, `cutwright db migrate|status`,
+`cutwright doctor --instance`) and the P9.10 artefacts
 (`deploy/install.sh`, `deploy/backup.sh`,
 `deploy/factory.example.yaml`, the systemd units); none of those
 exist on this branch yet (see the Pending P9.10 note at the top).
@@ -101,35 +101,35 @@ staging run below needs a base that carries them.
 
 ## Before first start (both installs)
 
-1. Create `/etc/cutroom` on the host and put this instance's
+1. Create `/etc/cutwright` on the host and put this instance's
    `factory.yaml` there (copy `deploy/factory.example.yaml`, or write
    one from section 17). It holds env var names only. Compose mounts
    the file read-only at the same path, never the folder: on a host
-   that also has the systemd install, `/etc/cutroom/env` sits beside
+   that also has the systemd install, `/etc/cutwright/env` sits beside
    it and no container may read that file.
 2. Create the env file by hand, mode 0600, with exactly these names
    (values only on the host, never in git or tickets). Systemd reads
-   `/etc/cutroom/env`; compose reads `deploy/.env` beside the compose
+   `/etc/cutwright/env`; compose reads `deploy/.env` beside the compose
    file:
 
-   | Variable                       | Meaning                                            |
-   | ------------------------------ | -------------------------------------------------- |
-   | `POSTGRES_PASSWORD`            | bundled bootstrap superuser password (bundled way) |
-   | `CUTROOM_APP_DB_PASSWORD`      | bundled database app-role password (bundled way)   |
-   | `CUTROOM_MIGRATOR_DB_PASSWORD` | bundled migrator-role password (bundled way)       |
-   | `CUTROOM_DATABASE_URL`         | app role connection string (both ways)             |
-   | `CUTROOM_MIGRATOR_URL`         | migrator role connection string (migrations only)  |
+   | Variable                         | Meaning                                            |
+   | -------------------------------- | -------------------------------------------------- |
+   | `POSTGRES_PASSWORD`              | bundled bootstrap superuser password (bundled way) |
+   | `CUTWRIGHT_APP_DB_PASSWORD`      | bundled database app-role password (bundled way)   |
+   | `CUTWRIGHT_MIGRATOR_DB_PASSWORD` | bundled migrator-role password (bundled way)       |
+   | `CUTWRIGHT_DATABASE_URL`         | app role connection string (both ways)             |
+   | `CUTWRIGHT_MIGRATOR_URL`         | migrator role connection string (migrations only)  |
 
-   For bundled installs build `CUTROOM_DATABASE_URL` on the host from
-   the app role name, `CUTROOM_APP_DB_PASSWORD`, the service name
-   `postgres`, port 5432 and database `cutroom`, following the normal
-   PostgreSQL connection-string format. Build `CUTROOM_MIGRATOR_URL`
-   the same way from the migrator role name, `CUTROOM_MIGRATOR_DB_PASSWORD`,
-   the service name `postgres`, port 5432 and database `cutroom`. Do
+   For bundled installs build `CUTWRIGHT_DATABASE_URL` on the host from
+   the app role name, `CUTWRIGHT_APP_DB_PASSWORD`, the service name
+   `postgres`, port 5432 and database `cutwright`, following the normal
+   PostgreSQL connection-string format. Build `CUTWRIGHT_MIGRATOR_URL`
+   the same way from the migrator role name, `CUTWRIGHT_MIGRATOR_DB_PASSWORD`,
+   the service name `postgres`, port 5432 and database `cutwright`. Do
    not paste either composed string into any document. Compose passes
    each value only to the service that names it (see
-   `deploy/compose.yaml`): app services receive `CUTROOM_DATABASE_URL`
-   alone, the one-off `migrate` service receives `CUTROOM_MIGRATOR_URL`
+   `deploy/compose.yaml`): app services receive `CUTWRIGHT_DATABASE_URL`
+   alone, the one-off `migrate` service receives `CUTWRIGHT_MIGRATOR_URL`
    alone, and only the bundled postgres service receives the passwords.
 
 3. Validate the stack file before building anything:
@@ -141,45 +141,45 @@ staging run below needs a base that carries them.
 ## Install with systemd and an external database
 
 The database already exists somewhere else (a managed instance or
-another host). Cutroom then needs only the app role and, for the
+another host). Cutwright then needs only the app role and, for the
 owner-requested migration, the migrator role.
 
 1. Ask the database owner for two roles and one database:
-   - the app role (`CUTROOM_DATABASE_URL`): data access only, no DDL;
-   - the migrator role (`CUTROOM_MIGRATOR_URL`): DDL, used only by
-     `cutroom db migrate`, and not a superuser (no `SUPERUSER`,
+   - the app role (`CUTWRIGHT_DATABASE_URL`): data access only, no DDL;
+   - the migrator role (`CUTWRIGHT_MIGRATOR_URL`): DDL, used only by
+     `cutwright db migrate`, and not a superuser (no `SUPERUSER`,
      `CREATEDB` or `CREATEROLE`);
    - a database both roles may connect to.
-2. Put the app connection string in `/etc/cutroom/env` and the
-   migrator connection string in `/etc/cutroom/migrator.env` (root
+2. Put the app connection string in `/etc/cutwright/env` and the
+   migrator connection string in `/etc/cutwright/migrator.env` (root
    only), by hand and by env var name, keeping mode 0600 on both
-   files. The migrator value never goes into `/etc/cutroom/env`: every
+   files. The migrator value never goes into `/etc/cutwright/env`: every
    service loads that file, and no service may receive the DDL
    credential.
-3. Copy `deploy/factory.example.yaml` to `/etc/cutroom/factory.yaml`
+3. Copy `deploy/factory.example.yaml` to `/etc/cutwright/factory.yaml`
    and edit it for this instance: slice sizes, pools, media and backup
    paths, and `database.listen` (`direct` when this host may hold its
    own connection for the event stream, `pooled` when only a
    transaction pooler is reachable).
-4. Take a Cutroom checkout as the release source and review the plan:
+4. Take a Cutwright checkout as the release source and review the plan:
 
    ```sh
    sudo bash deploy/install.sh --dry-run
    ```
 
-5. Run the install. It creates the `cutroom` user and the layout,
+5. Run the install. It creates the `cutwright` user and the layout,
    installs the release and points `current` at it, renders
-   `cutroom.slice` from `slice.day` plus the night and day timers from
+   `cutwright.slice` from `slice.day` plus the night and day timers from
    `slice.night`, installs every unit, enables the timers and
    services, and reloads systemd. It does not run a migration.
 6. Start the slice, services and backup timer, then check health (below):
 
    ```sh
-   sudo systemctl start cutroom.slice cutroom-serve.service
-   sudo systemctl start cutroom-worker@heavy.service \
-     cutroom-worker@render.service cutroom-worker@light.service
-   sudo systemctl start cutroom-backup.timer
-   systemctl is-active cutroom-backup.timer
+   sudo systemctl start cutwright.slice cutwright-serve.service
+   sudo systemctl start cutwright-worker@heavy.service \
+     cutwright-worker@render.service cutwright-worker@light.service
+   sudo systemctl start cutwright-backup.timer
+   systemctl is-active cutwright-backup.timer
    ```
 
 7. Run the database migration only when the instance owner asks:
@@ -189,9 +189,9 @@ owner-requested migration, the migrator role.
    ```
 
    The `--migrate` run re-points `current` at the same release and
-   then runs `cutroom db migrate` with `CUTROOM_MIGRATOR_URL` sourced
-   from the root-only `/etc/cutroom/migrator.env`. Confirm with
-   `cutroom db status`.
+   then runs `cutwright db migrate` with `CUTWRIGHT_MIGRATOR_URL` sourced
+   from the root-only `/etc/cutwright/migrator.env`. Confirm with
+   `cutwright db status`.
 
 ## Install with systemd and a bundled database
 
@@ -205,7 +205,7 @@ evaluation install.
    roles from the external-database steps above. The app role gets
    data access only; the migrator role owns the schema.
 3. Continue with step 2 of the systemd external-database install:
-   secrets in `/etc/cutroom/env`, `factory.yaml`, dry run, install,
+   secrets in `/etc/cutwright/env`, `factory.yaml`, dry run, install,
    start, health.
 4. Set `backup.mode: pg_dump` (the default) so the nightly timer dumps
    the bundled database. An external database usually stays on
@@ -226,11 +226,11 @@ up before schema and grants exist on a fresh database.
    separate program (never linked), fetches the pinned fonts with
    SHA-256 checks, syncs the Python tool envs with uv, builds the
    Vite app into `packages/app/dist`, and runs as the non-root
-   `cutroom` user. The runtime image also carries
+   `cutwright` user. The runtime image also carries
    `postgresql-client` for the backup path below.
 
    ```sh
-   docker build -f deploy/Containerfile -t cutroom:local .
+   docker build -f deploy/Containerfile -t cutwright:local .
    ```
 
 2. Start only the bundled database:
@@ -252,24 +252,24 @@ up before schema and grants exist on a fresh database.
 
    ```sh
    docker compose -f deploy/compose.yaml --profile bundled-db exec -T postgres \
-     sh -c 'psql -v ON_ERROR_STOP=1 -v pwapp="$CUTROOM_APP_DB_PASSWORD" -v pwmig="$CUTROOM_MIGRATOR_DB_PASSWORD" \
+     sh -c 'psql -v ON_ERROR_STOP=1 -v pwapp="$CUTWRIGHT_APP_DB_PASSWORD" -v pwmig="$CUTWRIGHT_MIGRATOR_DB_PASSWORD" \
        -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f -' <<'SQL'
-   CREATE ROLE cutroom_app LOGIN PASSWORD :'pwapp' NOSUPERUSER NOCREATEDB NOCREATEROLE;
-   CREATE ROLE cutroom_migrator LOGIN PASSWORD :'pwmig' NOSUPERUSER NOCREATEDB NOCREATEROLE;
-   ALTER DATABASE cutroom OWNER TO cutroom_migrator;
-   ALTER SCHEMA public OWNER TO cutroom_migrator;
-   GRANT CONNECT ON DATABASE cutroom TO cutroom_app;
+   CREATE ROLE cutwright_app LOGIN PASSWORD :'pwapp' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+   CREATE ROLE cutwright_migrator LOGIN PASSWORD :'pwmig' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+   ALTER DATABASE cutwright OWNER TO cutwright_migrator;
+   ALTER SCHEMA public OWNER TO cutwright_migrator;
+   GRANT CONNECT ON DATABASE cutwright TO cutwright_app;
    SQL
    ```
 
 4. Run the database migration only when the instance owner asks,
-   before any app service starts. This uses `CUTROOM_MIGRATOR_URL`
+   before any app service starts. This uses `CUTWRIGHT_MIGRATOR_URL`
    in the profile-gated one-off `migrate` service, the only app-side
    container that receives it:
 
    ```sh
-   docker compose -f deploy/compose.yaml --profile bundled-db --profile migrate run --rm migrate cutroom db migrate
-   docker compose -f deploy/compose.yaml --profile bundled-db --profile migrate run --rm migrate cutroom db status
+   docker compose -f deploy/compose.yaml --profile bundled-db --profile migrate run --rm migrate cutwright db migrate
+   docker compose -f deploy/compose.yaml --profile bundled-db --profile migrate run --rm migrate cutwright db status
    ```
 
 5. Grant DML on schema, tables and sequences to the app role:
@@ -277,11 +277,11 @@ up before schema and grants exist on a fresh database.
    ```sh
    docker compose -f deploy/compose.yaml --profile bundled-db exec postgres sh -c \
      'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
-       -c "GRANT USAGE ON SCHEMA public TO cutroom_app;" \
-       -c "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO cutroom_app;" \
-       -c "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO cutroom_app;" \
-       -c "ALTER DEFAULT PRIVILEGES FOR ROLE cutroom_migrator IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO cutroom_app;" \
-       -c "ALTER DEFAULT PRIVILEGES FOR ROLE cutroom_migrator IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO cutroom_app;"'
+       -c "GRANT USAGE ON SCHEMA public TO cutwright_app;" \
+       -c "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO cutwright_app;" \
+       -c "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO cutwright_app;" \
+       -c "ALTER DEFAULT PRIVILEGES FOR ROLE cutwright_migrator IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO cutwright_app;" \
+       -c "ALTER DEFAULT PRIVILEGES FOR ROLE cutwright_migrator IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO cutwright_app;"'
    ```
 
    The default-privileges lines cover tables and sequences that later
@@ -302,13 +302,13 @@ up before schema and grants exist on a fresh database.
 ## Install with containers and an external database
 
 The database already exists somewhere else (a managed instance or
-another host). Cutroom then needs only the app role and, for the
+another host). Cutwright then needs only the app role and, for the
 owner-requested migration, the migrator role.
 
 1. Ask the database owner for two roles and one database: the app
-   role named by `CUTROOM_DATABASE_URL` (data access only, no DDL)
-   and the migrator role named by `CUTROOM_MIGRATOR_URL` (DDL, used
-   only by `cutroom db migrate`), on PostgreSQL 15 or newer.
+   role named by `CUTWRIGHT_DATABASE_URL` (data access only, no DDL)
+   and the migrator role named by `CUTWRIGHT_MIGRATOR_URL` (DDL, used
+   only by `cutwright db migrate`), on PostgreSQL 15 or newer.
 2. Put both connection strings in `deploy/.env` by name (above) and
    keep mode 0600 on the file. In `factory.yaml` set
    `database.listen` to `pooled` when only a transaction pooler is
@@ -318,24 +318,24 @@ owner-requested migration, the migrator role.
 4. Run the migration only when the instance owner asks, before any
    app service starts, in the profile-gated one-off `migrate`
    service. The external override fails fast when
-   `CUTROOM_DATABASE_URL` has no value:
+   `CUTWRIGHT_DATABASE_URL` has no value:
 
    ```sh
-   docker compose -f deploy/compose.yaml -f deploy/compose.external.yaml --profile migrate run --rm migrate cutroom db migrate
-   docker compose -f deploy/compose.yaml -f deploy/compose.external.yaml --profile migrate run --rm migrate cutroom db status
+   docker compose -f deploy/compose.yaml -f deploy/compose.external.yaml --profile migrate run --rm migrate cutwright db migrate
+   docker compose -f deploy/compose.yaml -f deploy/compose.external.yaml --profile migrate run --rm migrate cutwright db status
    ```
 
 5. Have the database administrator grant the same DML (run by the
    administrator on the external instance):
 
    ```sql
-   GRANT USAGE ON SCHEMA public TO cutroom_app;
-   GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO cutroom_app;
-   GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO cutroom_app;
-   ALTER DEFAULT PRIVILEGES FOR ROLE cutroom_migrator IN SCHEMA public
-     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO cutroom_app;
-   ALTER DEFAULT PRIVILEGES FOR ROLE cutroom_migrator IN SCHEMA public
-     GRANT USAGE, SELECT ON SEQUENCES TO cutroom_app;
+   GRANT USAGE ON SCHEMA public TO cutwright_app;
+   GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO cutwright_app;
+   GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO cutwright_app;
+   ALTER DEFAULT PRIVILEGES FOR ROLE cutwright_migrator IN SCHEMA public
+     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO cutwright_app;
+   ALTER DEFAULT PRIVILEGES FOR ROLE cutwright_migrator IN SCHEMA public
+     GRANT USAGE, SELECT ON SEQUENCES TO cutwright_app;
    ```
 
    Use this instance's own migrator role name in the `FOR ROLE`
@@ -361,20 +361,20 @@ their own section without degrading the server, because manual
 stations keep working with no adapter available.
 
 ```sh
-curl -fsS "127.0.0.1:${CUTROOM_SERVE_PORT:-4310}/api/health"
-docker compose -f deploy/compose.yaml exec server cutroom doctor --instance
+curl -fsS "127.0.0.1:${CUTWRIGHT_SERVE_PORT:-4310}/api/health"
+docker compose -f deploy/compose.yaml exec server cutwright doctor --instance
 ```
 
 A `degraded` answer names its own fix: database `down` means check
-`CUTROOM_DATABASE_URL` and the database; disk `low` means free disk or
+`CUTWRIGHT_DATABASE_URL` and the database; disk `low` means free disk or
 lower `disk_reserve_gb`; backup `missing` or `stale` means check
-`systemctl status cutroom-backup.timer` and its journal on systemd, or
+`systemctl status cutwright-backup.timer` and its journal on systemd, or
 run the container backup command below once on containers.
 
-`cutroom doctor --instance` must be all green before the instance
+`cutwright doctor --instance` must be all green before the instance
 takes work: database reachable with the app role, pools inside the
 slice, ffmpeg and the Python tool envs present, fonts verified, disk
-above the reserve. The app services carry only `CUTROOM_DATABASE_URL`,
+above the reserve. The app services carry only `CUTWRIGHT_DATABASE_URL`,
 so the doctor run in the server container cannot check the migrator
 role; that reachability is proven by the one-off `migrate` service
 `db status` run in the install steps. The compose healthcheck polls
@@ -388,7 +388,7 @@ docker compose -f deploy/compose.yaml --profile bundled-db ps
 ## Exposing the server
 
 The compose file publishes the server port on the host loopback only
-(`127.0.0.1:${CUTROOM_SERVE_PORT:-4310}:4310`). Never publish it on a
+(`127.0.0.1:${CUTWRIGHT_SERVE_PORT:-4310}:4310`). Never publish it on a
 network interface: Docker port publishing bypasses the host firewall,
 and the server speaks plain HTTP. Put a reverse proxy on this host
 in front of it instead. The proxy terminates TLS, and forwards to
@@ -396,8 +396,8 @@ the loopback port:
 
 ```text
 # Caddy example: this host holds the certificate for the public name.
-cutroom.example.com {
-  reverse_proxy 127.0.0.1:{$CUTROOM_SERVE_PORT:4310}
+cutwright.example.com {
+  reverse_proxy 127.0.0.1:{$CUTWRIGHT_SERVE_PORT:4310}
 }
 ```
 
@@ -431,31 +431,31 @@ Never edit the live release folder in place:
 1. Take a backup first and confirm a fresh dump exists (`ls` the
    backup directory; the health route shows the same time).
 2. Move any legacy account state out of the release folder into
-   `/srv/cutroom/state` (skip when `/srv/cutroom/state/accounts.json`
+   `/srv/cutwright/state` (skip when `/srv/cutwright/state/accounts.json`
    already exists):
 
    ```sh
-   sudo install -o cutroom -g cutroom -m 0600 \
-     /srv/cutroom/app/current/.cutroom/accounts.json \
-     /srv/cutroom/state/accounts.json
+   sudo install -o cutwright -g cutwright -m 0600 \
+     /srv/cutwright/app/current/.cutwright/accounts.json \
+     /srv/cutwright/state/accounts.json
    ```
 
-   The installer also moves any legacy `CUTROOM_MIGRATOR_URL` out of
-   `/etc/cutroom/env` into `/etc/cutroom/migrator.env` without
+   The installer also moves any legacy `CUTWRIGHT_MIGRATOR_URL` out of
+   `/etc/cutwright/env` into `/etc/cutwright/migrator.env` without
    printing its value.
 
 3. Review and run the install dry run from the new checkout, then the
    real install. A new release folder appears under
-   `/srv/cutroom/app/` and `current` moves to it; the old folder stays
+   `/srv/cutwright/app/` and `current` moves to it; the old folder stays
    for rollback.
 4. Run the migration only when the owner asks:
    `sudo bash deploy/install.sh --migrate`.
 5. Restart the services and verify health:
 
    ```sh
-   sudo systemctl restart cutroom-serve.service \
-     'cutroom-worker@*.service' cutroom-agents.service
-   curl -fsS "127.0.0.1:${CUTROOM_SERVE_PORT:-4310}/api/health"
+   sudo systemctl restart cutwright-serve.service \
+     'cutwright-worker@*.service' cutwright-agents.service
+   curl -fsS "127.0.0.1:${CUTWRIGHT_SERVE_PORT:-4310}/api/health"
    ```
 
 6. Watch the first jobs complete, then delete old release folders by
@@ -464,13 +464,13 @@ Never edit the live release folder in place:
 
 ### Upgrade with containers
 
-The image tag is selected by `CUTROOM_IMAGE`; compose defaults it to
-`cutroom:local`. Keep the volumes; only the tag changes.
+The image tag is selected by `CUTWRIGHT_IMAGE`; compose defaults it to
+`cutwright:local`. Keep the volumes; only the tag changes.
 
 1. Build the new image tag from the repo root:
 
    ```sh
-   docker build -f deploy/Containerfile -t cutroom:<new-version> .
+   docker build -f deploy/Containerfile -t cutwright:<new-version> .
    ```
 
 2. Stop the app services (volumes and the database stay):
@@ -482,7 +482,7 @@ The image tag is selected by `CUTROOM_IMAGE`; compose defaults it to
 3. Run the migration only when the owner asks, with the new image:
 
    ```sh
-   CUTROOM_IMAGE=cutroom:<new-version> docker compose -f deploy/compose.yaml --profile bundled-db --profile migrate run --rm migrate cutroom db migrate
+   CUTWRIGHT_IMAGE=cutwright:<new-version> docker compose -f deploy/compose.yaml --profile bundled-db --profile migrate run --rm migrate cutwright db migrate
    ```
 
    For an external database add `-f deploy/compose.external.yaml`
@@ -493,8 +493,8 @@ The image tag is selected by `CUTROOM_IMAGE`; compose defaults it to
 4. Start the app services on the new tag and check health:
 
    ```sh
-   CUTROOM_IMAGE=cutroom:<new-version> docker compose -f deploy/compose.yaml --profile bundled-db up -d --no-deps server worker-heavy worker-render worker-light agents
-   curl -fsS "127.0.0.1:${CUTROOM_SERVE_PORT:-4310}/api/health"
+   CUTWRIGHT_IMAGE=cutwright:<new-version> docker compose -f deploy/compose.yaml --profile bundled-db up -d --no-deps server worker-heavy worker-render worker-light agents
+   curl -fsS "127.0.0.1:${CUTWRIGHT_SERVE_PORT:-4310}/api/health"
    ```
 
 ## Rollback
@@ -509,14 +509,14 @@ Code rollback is repointing one symlink. It never undoes a migration.
 2. Swap `current` atomically and restart:
 
    ```sh
-   sudo ln -s /srv/cutroom/app/<previous-release> \
-     /srv/cutroom/app/current.tmp
-   sudo mv -Tf /srv/cutroom/app/current.tmp /srv/cutroom/app/current
-   sudo systemctl restart cutroom-serve.service \
-     'cutroom-worker@*.service' cutroom-agents.service
+   sudo ln -s /srv/cutwright/app/<previous-release> \
+     /srv/cutwright/app/current.tmp
+   sudo mv -Tf /srv/cutwright/app/current.tmp /srv/cutwright/app/current
+   sudo systemctl restart cutwright-serve.service \
+     'cutwright-worker@*.service' cutwright-agents.service
    ```
 
-3. Verify health and re-check `cutroom db status`. If the new version
+3. Verify health and re-check `cutwright db status`. If the new version
    migrated the database in a way the old code cannot read, stop and
    restore from backup instead (next section); that decision belongs
    to the instance owner.
@@ -529,8 +529,8 @@ same compose file:
 
 ```sh
 docker compose -f deploy/compose.yaml --profile bundled-db stop server worker-heavy worker-render worker-light agents
-CUTROOM_IMAGE=cutroom:<previous-version> docker compose -f deploy/compose.yaml --profile bundled-db up -d --no-deps server worker-heavy worker-render worker-light agents
-curl -fsS "127.0.0.1:${CUTROOM_SERVE_PORT:-4310}/api/health"
+CUTWRIGHT_IMAGE=cutwright:<previous-version> docker compose -f deploy/compose.yaml --profile bundled-db up -d --no-deps server worker-heavy worker-render worker-light agents
+curl -fsS "127.0.0.1:${CUTWRIGHT_SERVE_PORT:-4310}/api/health"
 ```
 
 For an external database use both `-f` files and no
@@ -542,7 +542,7 @@ editing data by hand.
 
 ### Backups with systemd
 
-`cutroom-backup.timer` (03:30) runs `deploy/backup.sh`, which either
+`cutwright-backup.timer` (03:30) runs `deploy/backup.sh`, which either
 runs `pg_dump` into `backup.dir` (mode `pg_dump`) or records that the
 instance's own backups cover the database (mode `external`). The dump,
 the media inventory snapshot and the accounts-only copy are staged
@@ -550,7 +550,7 @@ first and published together, then `backup-<stamp>.json` (also copied
 to `backup-complete.json`) records the dump hash, the matching media
 stamp and the accounts copy. Only then is the inventory appended to
 `media-backup.log` and are regular dump files past
-`backup.retention_days` pruned. `cutroom-export.timer` (04:00) writes
+`backup.retention_days` pruned. `cutwright-export.timer` (04:00) writes
 the plain-file export of every format and edit into `export.dir`;
 media is never exported. The health route's backup section reads the
 completion record (`backup-complete.json`), so a missed night shows up
@@ -574,10 +574,10 @@ to `media-backup.log` and prunes dumps past 14 days (the example
 ```sh
 docker compose -f deploy/compose.yaml --profile bundled-db run --rm server sh -c '
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
-  pg_dump --dbname="$CUTROOM_DATABASE_URL" --format=custom --file="/srv/cutroom/backups/.db-$stamp.dump.tmp" \
-    && mv "/srv/cutroom/backups/.db-$stamp.dump.tmp" "/srv/cutroom/backups/db-$stamp.dump" \
-    && { printf "# %s media_root=/srv/cutroom/media\n" "$stamp"; (cd /srv/cutroom/media && find . -type f -printf "%P %s\n" | LC_ALL=C sort); } >> /srv/cutroom/backups/media-backup.log \
-    && find /srv/cutroom/backups -maxdepth 1 -name "db-*.dump" -mtime +14 -delete'
+  pg_dump --dbname="$CUTWRIGHT_DATABASE_URL" --format=custom --file="/srv/cutwright/backups/.db-$stamp.dump.tmp" \
+    && mv "/srv/cutwright/backups/.db-$stamp.dump.tmp" "/srv/cutwright/backups/db-$stamp.dump" \
+    && { printf "# %s media_root=/srv/cutwright/media\n" "$stamp"; (cd /srv/cutwright/media && find . -type f -printf "%P %s\n" | LC_ALL=C sort); } >> /srv/cutwright/backups/media-backup.log \
+    && find /srv/cutwright/backups -maxdepth 1 -name "db-*.dump" -mtime +14 -delete'
 ```
 
 With `backup.mode: external` the database owner's own backups cover
@@ -587,7 +587,7 @@ command below runs nightly:
 ```sh
 docker compose -f deploy/compose.yaml --profile bundled-db run --rm server sh -c '
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
-  { printf "# %s media_root=/srv/cutroom/media\n" "$stamp"; (cd /srv/cutroom/media && find . -type f -printf "%P %s\n" | LC_ALL=C sort); } >> /srv/cutroom/backups/media-backup.log'
+  { printf "# %s media_root=/srv/cutwright/media\n" "$stamp"; (cd /srv/cutwright/media && find . -type f -printf "%P %s\n" | LC_ALL=C sort); } >> /srv/cutwright/backups/media-backup.log'
 ```
 
 For an external database run either one-off with both `-f` files
@@ -601,27 +601,27 @@ it, by the same one-off pattern.
 ## Restore
 
 Only when the instance owner asks (C16). Test restores on a staging
-host or container first; a restore has passed when `cutroom db status`
+host or container first; a restore has passed when `cutwright db status`
 on the restored database shows every migration applied.
 
 ### Restore with systemd
 
-1. Stop the writers: `cutroom-serve.service`, every
-   `cutroom-worker@*.service` and `cutroom-agents.service`.
+1. Stop the writers: `cutwright-serve.service`, every
+   `cutwright-worker@*.service` and `cutwright-agents.service`.
 2. Restore the dump into a verified non-live `restore-target`
-   database (never the live database named by `CUTROOM_DATABASE_URL`
-   in `/etc/cutroom/env`) using the completion record
+   database (never the live database named by `CUTWRIGHT_DATABASE_URL`
+   in `/etc/cutwright/env`) using the completion record
    `backup-complete.json` and the migrator credential from
-   `/etc/cutroom/migrator.env` split into libpq `PG*` environment
+   `/etc/cutwright/migrator.env` split into libpq `PG*` environment
    variables so no credential value reaches process arguments.
    Print no connection value while doing this.
 3. Restore the media store from its own backup and the accounts-only
    copy from the matching backup stamp, then prove nothing is missing:
    the newest block of `media-backup.log` lists every object with its
    size, and the restored folder must match it file for file.
-4. Point `CUTROOM_DATABASE_URL` in `/etc/cutroom/env` at the verified
+4. Point `CUTWRIGHT_DATABASE_URL` in `/etc/cutwright/env` at the verified
    restore target (or rename the restored database in place), verify
-   `cutroom db status` shows every migration applied, then start the
+   `cutwright db status` shows every migration applied, then start the
    slice and services and check `GET /api/health`.
 5. Re-run one small edit end to end before reopening the factory.
 
@@ -636,7 +636,7 @@ container-side and no host path is involved.
 1. List the dumps in the backups volume:
 
    ```sh
-   docker compose -f deploy/compose.yaml --profile bundled-db run --rm server ls -l /srv/cutroom/backups
+   docker compose -f deploy/compose.yaml --profile bundled-db run --rm server ls -l /srv/cutwright/backups
    ```
 
 2. Stop the writers:
@@ -647,19 +647,19 @@ container-side and no host path is involved.
 
 3. Name this restore once, in the operator shell, and refuse to
    touch the live database. The name carries a fresh stamp, so it
-   never equals the database `CUTROOM_DATABASE_URL` names; the guard
+   never equals the database `CUTWRIGHT_DATABASE_URL` names; the guard
    in the server container (the one place that URL is present)
    stops the restore if that ever changes:
 
    ```sh
    RESTORE_STAMP=$(date -u +%Y%m%dT%H%M%SZ)
-   RESTORE_DB="cutroom_restore_$RESTORE_STAMP"
+   RESTORE_DB="cutwright_restore_$RESTORE_STAMP"
    export RESTORE_STAMP RESTORE_DB
    docker compose -f deploy/compose.yaml --profile bundled-db run --rm -e RESTORE_DB server sh -c '
      test -n "$RESTORE_DB" || { echo "RESTORE_DB is empty" >&2; exit 1; }
-     case "$CUTROOM_DATABASE_URL" in
+     case "$CUTWRIGHT_DATABASE_URL" in
        *"/$RESTORE_DB"|*"/$RESTORE_DB?"*)
-         echo "refusing to drop the live database named by CUTROOM_DATABASE_URL" >&2; exit 1 ;;
+         echo "refusing to drop the live database named by CUTWRIGHT_DATABASE_URL" >&2; exit 1 ;;
      esac'
    ```
 
@@ -672,7 +672,7 @@ container-side and no host path is involved.
    docker compose -f deploy/compose.yaml --profile bundled-db exec -T -e RESTORE_DB postgres \
      sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres -v restore_db="$RESTORE_DB" -f -' <<'SQL'
    DROP DATABASE IF EXISTS :"restore_db" WITH (FORCE);
-   CREATE DATABASE :"restore_db" OWNER cutroom_migrator;
+   CREATE DATABASE :"restore_db" OWNER cutwright_migrator;
    SQL
    ```
 
@@ -682,35 +682,35 @@ container-side and no host path is involved.
 5. Stream the dump into the new database:
 
    ```sh
-   docker compose -f deploy/compose.yaml --profile bundled-db run --rm -T server cat /srv/cutroom/backups/db-<stamp>.dump | docker compose -f deploy/compose.yaml --profile bundled-db exec -T -e RESTORE_DB postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$RESTORE_DB"'
+   docker compose -f deploy/compose.yaml --profile bundled-db run --rm -T server cat /srv/cutwright/backups/db-<stamp>.dump | docker compose -f deploy/compose.yaml --profile bundled-db exec -T -e RESTORE_DB postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$RESTORE_DB"'
    ```
 
    For an external database the database owner creates the empty
    database under a unique stamped name, applies the same
-   refuse-the-live-database guard against `CUTROOM_DATABASE_URL`,
+   refuse-the-live-database guard against `CUTWRIGHT_DATABASE_URL`,
    and restores with that instance's own tooling; the dump still
    comes out of the backups volume.
 
 6. Point the env file at the restored database: replace only the
-   database name segment of `CUTROOM_DATABASE_URL` and
-   `CUTROOM_MIGRATOR_URL` in `deploy/.env` with the `RESTORE_DB`
+   database name segment of `CUTWRIGHT_DATABASE_URL` and
+   `CUTWRIGHT_MIGRATOR_URL` in `deploy/.env` with the `RESTORE_DB`
    value from step 3. Keep the old database until the restored one
    has soaked; repointing back is the container rollback for data.
 7. Prove the restore, then check health before reopening. `db status`
    needs the migrator URL, so it runs in the `migrate` service:
 
    ```sh
-   docker compose -f deploy/compose.yaml --profile bundled-db --profile migrate run --rm migrate cutroom db status
+   docker compose -f deploy/compose.yaml --profile bundled-db --profile migrate run --rm migrate cutwright db status
    ```
 
-   `cutroom db status` must show every migration applied. Restore
+   `cutwright db status` must show every migration applied. Restore
    the media store from its own backup and prove it against the
    newest block of `media-backup.log` in the backups volume, file for
    file. Then start the app services and check health:
 
    ```sh
    docker compose -f deploy/compose.yaml --profile bundled-db up -d server worker-heavy worker-render worker-light agents
-   curl -fsS "127.0.0.1:${CUTROOM_SERVE_PORT:-4310}/api/health"
+   curl -fsS "127.0.0.1:${CUTWRIGHT_SERVE_PORT:-4310}/api/health"
    ```
 
 8. Re-run one small edit end to end before reopening the factory.
@@ -718,8 +718,8 @@ container-side and no host path is involved.
 ## Rotating secrets
 
 Secrets rotate by env var name, never by editing code or config
-values. The names on a factory server are `CUTROOM_DATABASE_URL` and
-`CUTROOM_MIGRATOR_URL` (`/etc/cutroom/env` on systemd, `deploy/.env`
+values. The names on a factory server are `CUTWRIGHT_DATABASE_URL` and
+`CUTWRIGHT_MIGRATOR_URL` (`/etc/cutwright/env` on systemd, `deploy/.env`
 on containers); agent account credentials stay in each CLI's own
 store on the host.
 
@@ -728,24 +728,24 @@ store on the host.
 2. Replace the value in the env file, keeping mode 0600. Never paste
    the value into a ticket, log or chat.
 3. Restart only what reads it: `systemctl restart
-cutroom-serve.service 'cutroom-worker@*.service'` on systemd for
+cutwright-serve.service 'cutwright-worker@*.service'` on systemd for
    the app URL; on containers restart the app services with the
    bundled profile when the bundled database runs:
    `docker compose -f deploy/compose.yaml --profile bundled-db up -d --no-deps server worker-heavy worker-render worker-light agents`.
    The migrator URL is read only by an owner-requested
-   `cutroom db migrate` run, so it needs no restart.
+   `cutwright db migrate` run, so it needs no restart.
 4. Container specifics:
    - `POSTGRES_PASSWORD` is the bundled bootstrap superuser password:
      change that role's password in PostgreSQL, update the env file,
      and restart the `postgres` service. No app service reads it, so
      nothing else restarts for this rotation alone.
-   - `CUTROOM_APP_DB_PASSWORD` and the app role: change the role
-     password, update the env file, rebuild `CUTROOM_DATABASE_URL` on
+   - `CUTWRIGHT_APP_DB_PASSWORD` and the app role: change the role
+     password, update the env file, rebuild `CUTWRIGHT_DATABASE_URL` on
      the host from the new value, then restart the app services as in
      step 3.
-   - `CUTROOM_MIGRATOR_DB_PASSWORD` and the migrator role: change the
+   - `CUTWRIGHT_MIGRATOR_DB_PASSWORD` and the migrator role: change the
      role password, update the env file, and rebuild
-     `CUTROOM_MIGRATOR_URL` on the host from the new value. It is read
+     `CUTWRIGHT_MIGRATOR_URL` on the host from the new value. It is read
      only by the one-off `migrate` service, so no service restart is
      needed until the next owner-requested migration.
    - Agent account credentials never enter the env file. Each agent
@@ -757,12 +757,12 @@ cutroom-serve.service 'cutroom-worker@*.service'` on systemd for
 ## Day and night slice sizes
 
 Check the live size with
-`systemctl show cutroom.slice -p CPUQuotaPerSecUSec -p MemoryMax`.
+`systemctl show cutwright.slice -p CPUQuotaPerSecUSec -p MemoryMax`.
 Change sizes in `factory.yaml` (`slice.day`, `slice.night`) and re-run
 the install so the slice, `slice.env` and the two timers are rendered
 again; the timers then apply the new sizes without a restart of the
 services inside the slice. To switch by hand, run
-`deploy/systemd/cutroom-night.sh night` or `... day` as root. On
+`deploy/systemd/cutwright-night.sh night` or `... day` as root. On
 containers there is no timer: change all six caps together (see
 Layout) in an override file applied by time, or accept the day size
 all day.
@@ -773,7 +773,7 @@ Before calling an install good on a real instance, prove it on a
 staging VM or container: `systemd-analyze verify` the installed
 units, run the install dry run and the real install, start the slice,
 serve and one worker per pool, hit `GET /api/health`, then restore the
-nightly dump into a scratch database and confirm `cutroom db status`
+nightly dump into a scratch database and confirm `cutwright db status`
 passes. Bundled and external database installs both end at the same
 health answer; only the backup mode differs.
 
@@ -782,7 +782,7 @@ this run (never a production machine):
 
 1. Install both ways, bundled and external database, from this
    runbook alone. Both installs reach a green `/api/health` and an
-   all-green `cutroom doctor --instance`. Run the container backup
+   all-green `cutwright doctor --instance`. Run the container backup
    command once after install so the backup section can be `ok`.
 2. Run the full bench inside the slice and commit the staging host's
    `bench/<host>.json`. Recompute the pool slots with the formula
@@ -795,7 +795,7 @@ this run (never a production machine):
 
 ## Bench: engine choices and pool slots
 
-`cutroom bench` measures every registry engine on the fixed fixtures
+`cutwright bench` measures every registry engine on the fixed fixtures
 and writes `bench/<host>.json`; `device: auto` and the no-preset
 fallback read only the report whose host equals this machine
 (`benchHostKey()` in `packages/core/src/engines.ts`). The baseline
@@ -860,7 +860,7 @@ default below is a registry default with no passing verdict:
 
 Container ruling: the image ffmpeg comes from the Debian base and
 may sit below the recorded minimum in `scripts/versions.json`.
-`cutroom doctor --instance` reports the exact gap on the staging
+`cutwright doctor --instance` reports the exact gap on the staging
 host; until the base and the floor agree, render-heavy pools keep
 the systemd host install as their fallback and the container runs
 server, light and agent pools.

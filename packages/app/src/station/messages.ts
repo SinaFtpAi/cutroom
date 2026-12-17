@@ -1,4 +1,4 @@
-import type { NoteScope, NoteTopic, StationName, StationState } from '@cutroom/schema';
+import type { NoteScope, NoteTopic, StationName, StationState } from '@cutwright/schema';
 
 import { findMissingKeys } from '../i18n/messages.js';
 import type { AppLanguage } from '../i18n/messages.js';

@@ -17,7 +17,7 @@ import {
 /**
  * Parity row: the animation runtimes HyperFrames drives (GSAP, CSS
  * @keyframes, Anime.js, Lottie, Three.js, canvas, WebGL shaders, SVG
- * paths). Each fixture block is staged by Cutroom with default
+ * paths). Each fixture block is staged by Cutwright with default
  * variables, rendered by the pinned HyperFrames CLI and checked by a
  * measured pixel value so dropping a runtime from the pipeline fails.
  */

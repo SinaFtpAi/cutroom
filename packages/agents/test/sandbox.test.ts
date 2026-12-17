@@ -3,9 +3,9 @@ import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import type { Note } from '@cutroom/schema';
+import { CutwrightError } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import type { Note } from '@cutwright/schema';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { buildAgentJob, createFakeAdapter } from '../src/index.js';
@@ -89,8 +89,8 @@ describe('agent sandbox (P12.03)', () => {
 
   beforeEach(async () => {
     sandboxes = [];
-    sourceDir = await mkdtemp(join(tmpdir(), 'cutroom-sandbox-source-'));
-    outsideDir = await mkdtemp(join(tmpdir(), 'cutroom-sandbox-outside-'));
+    sourceDir = await mkdtemp(join(tmpdir(), 'cutwright-sandbox-source-'));
+    outsideDir = await mkdtemp(join(tmpdir(), 'cutwright-sandbox-outside-'));
     await writeFile(join(outsideDir, 'secret.yaml'), 'secret: true\n', 'utf8');
     await writeFile(
       join(sourceDir, 'edit.yaml'),
@@ -108,8 +108,8 @@ describe('agent sandbox (P12.03)', () => {
     // Binary media and hidden state are not edit text files: the sandbox
     // must leave both behind.
     await writeFile(join(sourceDir, 'footage.mp4'), Buffer.from([0, 1, 2, 3]));
-    await mkdir(join(sourceDir, '.cutroom'), { recursive: true });
-    await writeFile(join(sourceDir, '.cutroom', 'state.yaml'), 'state: 1\n', 'utf8');
+    await mkdir(join(sourceDir, '.cutwright'), { recursive: true });
+    await writeFile(join(sourceDir, '.cutwright', 'state.yaml'), 'state: 1\n', 'utf8');
     // A symlink out of the edit must never be followed into the sandbox.
     await symlink(join(outsideDir, 'secret.yaml'), join(sourceDir, 'escape.yaml'));
   });
@@ -146,7 +146,7 @@ describe('agent sandbox (P12.03)', () => {
     expect(existsSync(join(sandbox.dir, 'refs', 'guide.md'))).toBe(false);
     expect(existsSync(join(sandbox.dir, 'footage.mp4'))).toBe(false);
     expect(existsSync(join(sandbox.dir, 'LICENSE'))).toBe(false);
-    expect(existsSync(join(sandbox.dir, '.cutroom', 'state.yaml'))).toBe(false);
+    expect(existsSync(join(sandbox.dir, '.cutwright', 'state.yaml'))).toBe(false);
     expect(existsSync(join(sandbox.dir, 'escape.yaml'))).toBe(false);
     expect(sandbox.bundle).toEqual({
       skill: '.bundle/skill.md',
@@ -203,7 +203,7 @@ describe('agent sandbox (P12.03)', () => {
       maxSeconds: 60,
     });
     expect(job.mcp).toEqual({
-      command: 'cutroom',
+      command: 'cutwright',
       args: ['mcp', '--edit', sandbox.dir, '--scope', 'captions'],
     });
     expect(sandbox.dir).not.toBe(sourceDir);
@@ -241,7 +241,7 @@ describe('agent sandbox (P12.03)', () => {
   });
 
   it('refuses a source folder with no edit.yaml', async () => {
-    const emptyDir = await mkdtemp(join(tmpdir(), 'cutroom-sandbox-empty-'));
+    const emptyDir = await mkdtemp(join(tmpdir(), 'cutwright-sandbox-empty-'));
     sandboxes.push({ dir: emptyDir } as AgentSandbox);
     await expect(
       createSandbox({ sourceEditDir: emptyDir, contents: bundleContents() }),
@@ -254,7 +254,7 @@ describe('agent sandbox (P12.03)', () => {
         sourceEditDir: sourceDir,
         contents: bundleContents({ examples: [{ name: '../escape.md', text: 'x\n' }] }),
       }),
-    ).rejects.toBeInstanceOf(CutroomError);
+    ).rejects.toBeInstanceOf(CutwrightError);
   });
 
   it('refuses a source that is a file or does not exist', async () => {
@@ -315,7 +315,7 @@ describe('agent sandbox (P12.03)', () => {
   });
 
   it('refuses prefix-colliding bundle names early and leaves no temp sandbox behind', async () => {
-    const customTempRoot = await mkdtemp(join(tmpdir(), 'cutroom-sandbox-temp-root-'));
+    const customTempRoot = await mkdtemp(join(tmpdir(), 'cutwright-sandbox-temp-root-'));
     try {
       await expect(
         createSandbox({
@@ -330,7 +330,9 @@ describe('agent sandbox (P12.03)', () => {
         }),
       ).rejects.toMatchObject({ finding: { code: 'CR-E1104' } });
       const remainingEntries = await readdir(customTempRoot);
-      expect(remainingEntries.filter((entry) => entry.startsWith('cutroom-sandbox-'))).toEqual([]);
+      expect(remainingEntries.filter((entry) => entry.startsWith('cutwright-sandbox-'))).toEqual(
+        [],
+      );
     } finally {
       await rm(customTempRoot, { recursive: true, force: true });
     }
@@ -341,12 +343,12 @@ describe('agent sandbox (P12.03)', () => {
     const sandboxDir = sandbox.dir;
     // A forged record with an empty prefix, or a matching basename
     // over a different folder identity, must never delete anything.
-    await expect(disposeSandbox({ ...sandbox, prefix: '' })).rejects.toBeInstanceOf(CutroomError);
+    await expect(disposeSandbox({ ...sandbox, prefix: '' })).rejects.toBeInstanceOf(CutwrightError);
     expect(existsSync(sandboxDir)).toBe(true);
-    const plainDir = await mkdtemp(join(tmpdir(), 'cutroom-sandbox-plain-'));
+    const plainDir = await mkdtemp(join(tmpdir(), 'cutwright-sandbox-plain-'));
     sandboxes.push({ dir: plainDir } as AgentSandbox);
     await expect(disposeSandbox({ ...sandbox, dir: plainDir })).rejects.toBeInstanceOf(
-      CutroomError,
+      CutwrightError,
     );
     expect(existsSync(plainDir)).toBe(true);
 
@@ -383,7 +385,7 @@ describe('agent sandbox (P12.03)', () => {
   });
 
   it('does not copy a sensitive file even when edit.yaml references it', async () => {
-    const referencedSource = await mkdtemp(join(tmpdir(), 'cutroom-sandbox-ref-'));
+    const referencedSource = await mkdtemp(join(tmpdir(), 'cutwright-sandbox-ref-'));
     sandboxes.push({ dir: referencedSource } as AgentSandbox);
     try {
       await writeFile(
@@ -412,7 +414,7 @@ describe('agent sandbox (P12.03)', () => {
   });
 
   it('does not copy an arbitrary text file named by an edit reference', async () => {
-    const referencedSource = await mkdtemp(join(tmpdir(), 'cutroom-sandbox-arbitrary-ref-'));
+    const referencedSource = await mkdtemp(join(tmpdir(), 'cutwright-sandbox-arbitrary-ref-'));
     sandboxes.push({ dir: referencedSource } as AgentSandbox);
     try {
       await writeFile(
@@ -448,7 +450,7 @@ describe('agent sandbox (P12.03)', () => {
   });
 
   it('counts folders, symlinks and special entries against the tree limit', async () => {
-    const tree = await mkdtemp(join(tmpdir(), 'cutroom-sandbox-tree-limit-'));
+    const tree = await mkdtemp(join(tmpdir(), 'cutwright-sandbox-tree-limit-'));
     try {
       await mkdir(join(tree, 'folder-a'));
       await symlink(join(outsideDir, 'secret.yaml'), join(tree, 'link-a.yaml'));
@@ -463,7 +465,7 @@ describe('agent sandbox (P12.03)', () => {
 
   it('refuses a forged dev:ino record for a folder createSandbox did not create', async () => {
     const sandbox = await makeSandbox();
-    const forgedDir = await mkdtemp(join(tmpdir(), 'cutroom-sandbox-forged-'));
+    const forgedDir = await mkdtemp(join(tmpdir(), 'cutwright-sandbox-forged-'));
     sandboxes.push({ dir: forgedDir } as AgentSandbox);
     await writeFile(join(forgedDir, 'keep.txt'), 'keep\n', 'utf8');
     const forgedStat = await lstat(forgedDir);
@@ -473,7 +475,7 @@ describe('agent sandbox (P12.03)', () => {
         dir: forgedDir,
         dirIdentity: `${String(forgedStat.dev)}:${String(forgedStat.ino)}`,
       }),
-    ).rejects.toBeInstanceOf(CutroomError);
+    ).rejects.toBeInstanceOf(CutwrightError);
     expect(existsSync(join(forgedDir, 'keep.txt'))).toBe(true);
   });
 

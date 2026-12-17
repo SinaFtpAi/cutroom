@@ -23,7 +23,7 @@ import type {
 } from '../src/index.js';
 import {
   ContentStore,
-  CutroomError,
+  CutwrightError,
   EDIT_RUNNING_CODE,
   EXECUTOR_ARGUMENT_CODE,
   EXECUTOR_INTERRUPTED_CODE,
@@ -45,7 +45,7 @@ import {
 /** Repository root, resolved from this test file (`packages/core/test/`). */
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
-/** `@cutroom/core` package root, the working directory for the kill child. */
+/** `@cutwright/core` package root, the working directory for the kill child. */
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Vitest CLI of the root workspace, used to spawn the kill child. */
@@ -121,19 +121,19 @@ async function waitForFile(filePath: string, label: string): Promise<void> {
 /**
  * Runs an async call expected to fail and returns the thrown error.
  *
- * @param run - The call expected to throw a {@link CutroomError}.
+ * @param run - The call expected to throw a {@link CutwrightError}.
  * @returns The caught error, typed for assertions on its finding code.
  */
-async function catchCutroomError(run: () => unknown): Promise<CutroomError> {
+async function catchCutwrightError(run: () => unknown): Promise<CutwrightError> {
   let caughtError: unknown = null;
   try {
     await run();
   } catch (error) {
     caughtError = error;
   }
-  expect(caughtError).toBeInstanceOf(CutroomError);
-  if (!(caughtError instanceof CutroomError)) {
-    throw new Error('expected a CutroomError');
+  expect(caughtError).toBeInstanceOf(CutwrightError);
+  if (!(caughtError instanceof CutwrightError)) {
+    throw new Error('expected a CutwrightError');
   }
   return caughtError;
 }
@@ -351,7 +351,7 @@ describe('executor resource guards (P1.10)', () => {
   let workDirectory = '';
 
   beforeEach(async () => {
-    testDirectory = await mkdtemp(join(tmpdir(), 'cutroom-executor-test-'));
+    testDirectory = await mkdtemp(join(tmpdir(), 'cutwright-executor-test-'));
     editDirectory = join(testDirectory, 'edit');
     workDirectory = join(testDirectory, 'work');
     await mkdir(editDirectory, { recursive: true });
@@ -1037,7 +1037,7 @@ describe('executor resource guards (P1.10)', () => {
       { externalAssets: [externalSource] },
     );
 
-    const error = await catchCutroomError(() =>
+    const error = await catchCutwrightError(() =>
       executePlan(plan, {
         registry,
         editDir: editDirectory,
@@ -1053,7 +1053,7 @@ describe('executor resource guards (P1.10)', () => {
     );
     expect(error.finding.code).toBe(EXECUTOR_NODE_FAILED_CODE);
     const persistedState = JSON.parse(
-      await readFile(join(editDirectory, '.cutroom', 'runs', 'fail-run', 'state.json'), 'utf8'),
+      await readFile(join(editDirectory, '.cutwright', 'runs', 'fail-run', 'state.json'), 'utf8'),
     ) as RunState;
     expect(persistedState.nodes['failing-node']?.status).toBe('failed');
   });
@@ -1381,12 +1381,12 @@ describe('executor resource guards (P1.10)', () => {
       inputAssets: externalInputAssets,
       signal: controller.signal,
     });
-    const interruptedAssertion = expect(runPromise).rejects.toBeInstanceOf(CutroomError);
+    const interruptedAssertion = expect(runPromise).rejects.toBeInstanceOf(CutwrightError);
     // Wait until the persisted state itself shows the chain's first node
     // done and the second running, then abort: the second resets to
     // pending. Polling the state file (not a sleep) keeps this exact
     // under load, so the abort can only land mid-second-node.
-    const resumeStatePath = join(editDirectory, '.cutroom', 'runs', 'resume-run', 'state.json');
+    const resumeStatePath = join(editDirectory, '.cutwright', 'runs', 'resume-run', 'state.json');
     await waitFor(() => {
       try {
         const persistedState = JSON.parse(readFileSync(resumeStatePath, 'utf8')) as RunState;
@@ -1402,7 +1402,7 @@ describe('executor resource guards (P1.10)', () => {
     await interruptedAssertion;
 
     const interruptedState = JSON.parse(
-      await readFile(join(editDirectory, '.cutroom', 'runs', 'resume-run', 'state.json'), 'utf8'),
+      await readFile(join(editDirectory, '.cutwright', 'runs', 'resume-run', 'state.json'), 'utf8'),
     ) as RunState;
     expect(interruptedState.nodes['first-node']?.status).toBe('done');
     expect(interruptedState.nodes['second-node']?.status).toBe('pending');
@@ -1458,7 +1458,7 @@ describe('executor resource guards (P1.10)', () => {
       { externalAssets: [externalSource] },
     );
 
-    const error = await catchCutroomError(() =>
+    const error = await catchCutwrightError(() =>
       executePlan(plan, {
         registry,
         editDir: editDirectory,
@@ -1495,7 +1495,7 @@ describe('executor resource guards (P1.10)', () => {
       { externalAssets: [externalSource] },
     );
 
-    const error = await catchCutroomError(() =>
+    const error = await catchCutwrightError(() =>
       executePlan(plan, {
         registry,
         editDir: editDirectory,
@@ -1518,7 +1518,7 @@ describe('edit run lock (P1.10)', () => {
   let workDirectory = '';
 
   beforeEach(async () => {
-    testDirectory = await mkdtemp(join(tmpdir(), 'cutroom-lock-test-'));
+    testDirectory = await mkdtemp(join(tmpdir(), 'cutwright-lock-test-'));
     editDirectory = join(testDirectory, 'edit');
     workDirectory = join(testDirectory, 'work');
     await mkdir(editDirectory, { recursive: true });
@@ -1555,7 +1555,7 @@ describe('edit run lock (P1.10)', () => {
     const heldLocks = new FileLocks();
     const heldHandle = await heldLocks.acquireRunLock(editDirectory, new AbortController().signal);
     try {
-      const error = await catchCutroomError(() =>
+      const error = await catchCutwrightError(() =>
         executePlan(plan, {
           registry,
           editDir: editDirectory,
@@ -1595,10 +1595,10 @@ describe('edit run lock (P1.10)', () => {
       registry,
       { externalAssets: [externalSource] },
     );
-    const cutroomDirectory = join(editDirectory, '.cutroom');
-    await mkdir(cutroomDirectory, { recursive: true });
+    const cutwrightDirectory = join(editDirectory, '.cutwright');
+    await mkdir(cutwrightDirectory, { recursive: true });
     await writeFile(
-      join(cutroomDirectory, 'lock'),
+      join(cutwrightDirectory, 'lock'),
       `${JSON.stringify({ pid: 2_147_483_647, host: hostname() })}\n`,
       'utf8',
     );
@@ -1628,7 +1628,7 @@ describe('run state persistence (P1.10)', () => {
   let workDirectory = '';
 
   beforeEach(async () => {
-    testDirectory = await mkdtemp(join(tmpdir(), 'cutroom-state-test-'));
+    testDirectory = await mkdtemp(join(tmpdir(), 'cutwright-state-test-'));
     editDirectory = join(testDirectory, 'edit');
     workDirectory = join(testDirectory, 'work');
     await mkdir(editDirectory, { recursive: true });
@@ -1674,7 +1674,7 @@ describe('run state persistence (P1.10)', () => {
     });
     expect(outcome.exitCode).toBe(0);
 
-    const statePath = join(editDirectory, '.cutroom', 'runs', 'state-run', 'state.json');
+    const statePath = join(editDirectory, '.cutwright', 'runs', 'state-run', 'state.json');
     const persisted = JSON.parse(await readFile(statePath, 'utf8')) as RunState;
     expect(persisted.nodes['state-node']?.status).toBe('done');
     expect(persisted.nodes['state-node']?.updatedAt).toBe(FIXED_NOW);
@@ -1704,11 +1704,11 @@ describe('run state persistence (P1.10)', () => {
       registry,
       { externalAssets: [externalSource] },
     );
-    const runDirectory = join(editDirectory, '.cutroom', 'runs', 'broken-run');
+    const runDirectory = join(editDirectory, '.cutwright', 'runs', 'broken-run');
     await mkdir(runDirectory, { recursive: true });
     await writeFile(join(runDirectory, 'state.json'), 'not json', 'utf8');
 
-    const error = await catchCutroomError(() =>
+    const error = await catchCutwrightError(() =>
       executePlan(plan, {
         registry,
         editDir: editDirectory,
@@ -1785,7 +1785,7 @@ describe('kill and resume (P1.10)', () => {
   let testDirectory = '';
 
   beforeEach(async () => {
-    testDirectory = await mkdtemp(join(tmpdir(), 'cutroom-kill-test-'));
+    testDirectory = await mkdtemp(join(tmpdir(), 'cutwright-kill-test-'));
   });
 
   afterEach(async () => {
@@ -1805,7 +1805,7 @@ describe('kill and resume (P1.10)', () => {
         cwd: packageRoot,
         env: {
           ...process.env,
-          CUTROOM_KILL_CHILD_DIR: harnessDirectory,
+          CUTWRIGHT_KILL_CHILD_DIR: harnessDirectory,
           COVERAGE_ENFORCE: '0',
         },
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -1842,7 +1842,7 @@ describe('kill and resume (P1.10)', () => {
     expect(existsSync(join(workDirectory, 'second-video.bin'))).toBe(false);
 
     const interruptedState = JSON.parse(
-      await readFile(join(editDirectory, '.cutroom', 'runs', 'kill-run', 'state.json'), 'utf8'),
+      await readFile(join(editDirectory, '.cutwright', 'runs', 'kill-run', 'state.json'), 'utf8'),
     ) as RunState;
     expect(interruptedState.nodes.first?.status).toBe('done');
     expect(interruptedState.nodes.second?.status).toBe('pending');
@@ -1859,7 +1859,7 @@ describe('kill and resume (P1.10)', () => {
         cwd: packageRoot,
         env: {
           ...process.env,
-          CUTROOM_KILL_CHILD_DIR: harnessDirectory,
+          CUTWRIGHT_KILL_CHILD_DIR: harnessDirectory,
           COVERAGE_ENFORCE: '0',
         },
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -1891,7 +1891,7 @@ describe('executor optional inputs', () => {
   let workDirectory = '';
 
   beforeEach(async () => {
-    testDirectory = await mkdtemp(join(tmpdir(), 'cutroom-executor-optional-'));
+    testDirectory = await mkdtemp(join(tmpdir(), 'cutwright-executor-optional-'));
     editDirectory = join(testDirectory, 'edit');
     workDirectory = join(testDirectory, 'work');
     await mkdir(editDirectory, { recursive: true });
@@ -2096,7 +2096,7 @@ describe('executor optional socket names in cache keys', () => {
   let workDirectory = '';
 
   beforeEach(async () => {
-    testDirectory = await mkdtemp(join(tmpdir(), 'cutroom-executor-sockets-'));
+    testDirectory = await mkdtemp(join(tmpdir(), 'cutwright-executor-sockets-'));
     editDirectory = join(testDirectory, 'edit');
     workDirectory = join(testDirectory, 'work');
     await mkdir(editDirectory, { recursive: true });
@@ -2228,7 +2228,7 @@ describe('executor validation (P1.10)', () => {
   let workDirectory = '';
 
   beforeEach(async () => {
-    testDirectory = await mkdtemp(join(tmpdir(), 'cutroom-executor-validation-'));
+    testDirectory = await mkdtemp(join(tmpdir(), 'cutwright-executor-validation-'));
     editDirectory = join(testDirectory, 'edit');
     workDirectory = join(testDirectory, 'work');
     await mkdir(editDirectory, { recursive: true });
@@ -2272,7 +2272,7 @@ describe('executor validation (P1.10)', () => {
 
   it('refuses a non-positive memory budget', async () => {
     const { registry, plan } = plainPlan();
-    const error = await catchCutroomError(() =>
+    const error = await catchCutwrightError(() =>
       executePlan(plan, {
         registry,
         editDir: editDirectory,
@@ -2290,7 +2290,7 @@ describe('executor validation (P1.10)', () => {
 
   it('refuses an unsafe run id', async () => {
     const { registry, plan } = plainPlan();
-    const error = await catchCutroomError(() =>
+    const error = await catchCutwrightError(() =>
       executePlan(plan, {
         registry,
         editDir: editDirectory,
@@ -2311,7 +2311,7 @@ describe('executor validation (P1.10)', () => {
     const { registry, plan } = plainPlan();
     const controller = new AbortController();
     controller.abort(new Error('already interrupted'));
-    const error = await catchCutroomError(() =>
+    const error = await catchCutwrightError(() =>
       executePlan(plan, {
         registry,
         editDir: editDirectory,
@@ -2330,7 +2330,7 @@ describe('executor validation (P1.10)', () => {
 
   it('refuses a node kind the registry does not know', async () => {
     const registry = new NodeKindRegistry([]);
-    const error = await catchCutroomError(() =>
+    const error = await catchCutwrightError(() =>
       executePlan(
         {
           nodes: [{ id: 'ghost-node', kind: 'ghost-kind', params: {}, inputs: {} }],
@@ -2355,7 +2355,7 @@ describe('executor validation (P1.10)', () => {
 
   it('refuses a previous state naming a node outside the plan', async () => {
     const { registry, plan } = plainPlan();
-    const error = await catchCutroomError(() =>
+    const error = await catchCutwrightError(() =>
       executePlan(plan, {
         registry,
         editDir: editDirectory,
@@ -2374,7 +2374,7 @@ describe('executor validation (P1.10)', () => {
 
   it('refuses a node input nobody supplied an asset for', async () => {
     const { registry, plan } = plainPlan();
-    const error = await catchCutroomError(() =>
+    const error = await catchCutwrightError(() =>
       executePlan(plan, {
         registry,
         editDir: editDirectory,
@@ -2396,7 +2396,7 @@ describe('cache miss handling (P1.10)', () => {
   let workDirectory = '';
 
   beforeEach(async () => {
-    testDirectory = await mkdtemp(join(tmpdir(), 'cutroom-cache-miss-'));
+    testDirectory = await mkdtemp(join(tmpdir(), 'cutwright-cache-miss-'));
     editDirectory = join(testDirectory, 'edit');
     workDirectory = join(testDirectory, 'work');
     await mkdir(editDirectory, { recursive: true });
@@ -2550,7 +2550,7 @@ describe('node contract failures (P1.10)', () => {
   let workDirectory = '';
 
   beforeEach(async () => {
-    testDirectory = await mkdtemp(join(tmpdir(), 'cutroom-contract-'));
+    testDirectory = await mkdtemp(join(tmpdir(), 'cutwright-contract-'));
     editDirectory = join(testDirectory, 'edit');
     workDirectory = join(testDirectory, 'work');
     await mkdir(editDirectory, { recursive: true });
@@ -2579,7 +2579,7 @@ describe('node contract failures (P1.10)', () => {
       registry,
       { externalAssets: [externalSource] },
     );
-    const error = await catchCutroomError(() =>
+    const error = await catchCutwrightError(() =>
       executePlan(plan, {
         registry,
         editDir: editDirectory,
@@ -2625,7 +2625,7 @@ describe('node contract failures (P1.10)', () => {
       registry,
       { externalAssets: [externalSource] },
     );
-    const error = await catchCutroomError(() =>
+    const error = await catchCutwrightError(() =>
       executePlan(plan, {
         registry,
         editDir: editDirectory,
@@ -2777,7 +2777,7 @@ describe('run state persistence helpers (P1.10)', () => {
   let editDirectory = '';
 
   beforeEach(async () => {
-    testDirectory = await mkdtemp(join(tmpdir(), 'cutroom-runstate-'));
+    testDirectory = await mkdtemp(join(tmpdir(), 'cutwright-runstate-'));
     editDirectory = join(testDirectory, 'edit');
     await mkdir(editDirectory, { recursive: true });
   });
@@ -2808,28 +2808,28 @@ describe('run state persistence helpers (P1.10)', () => {
   });
 
   it('rejects a state file with the wrong shape', async () => {
-    const runDirectory = join(editDirectory, '.cutroom', 'runs', 'bad-shape');
+    const runDirectory = join(editDirectory, '.cutwright', 'runs', 'bad-shape');
     await mkdir(runDirectory, { recursive: true });
     await writeFile(
       join(runDirectory, 'state.json'),
       '{"nodes":{"x":{"status":"bogus"}}}\n',
       'utf8',
     );
-    const error = await catchCutroomError(() => loadRunState(editDirectory, 'bad-shape'));
+    const error = await catchCutwrightError(() => loadRunState(editDirectory, 'bad-shape'));
     expect(error.finding.code).toBe(RUNSTATE_CORRUPT_CODE);
   });
 
   it('reports a state path that is a directory as an io failure', async () => {
-    await mkdir(join(editDirectory, '.cutroom', 'runs', 'dir-state', 'state.json'), {
+    await mkdir(join(editDirectory, '.cutwright', 'runs', 'dir-state', 'state.json'), {
       recursive: true,
     });
-    const error = await catchCutroomError(() => loadRunState(editDirectory, 'dir-state'));
+    const error = await catchCutwrightError(() => loadRunState(editDirectory, 'dir-state'));
     expect(error.finding.code).toBe('CR-E4303');
   });
 
   it('reports a save under a blocked runs directory as an io failure', async () => {
-    await writeFile(join(editDirectory, '.cutroom'), 'not a directory', 'utf8');
-    const error = await catchCutroomError(() =>
+    await writeFile(join(editDirectory, '.cutwright'), 'not a directory', 'utf8');
+    const error = await catchCutwrightError(() =>
       saveRunState(editDirectory, 'blocked-run', { nodes: {} }),
     );
     expect(error.finding.code).toBe('CR-E4303');
@@ -2842,7 +2842,7 @@ describe('file lock edge cases (P1.10)', () => {
   let workDirectory = '';
 
   beforeEach(async () => {
-    testDirectory = await mkdtemp(join(tmpdir(), 'cutroom-locks-'));
+    testDirectory = await mkdtemp(join(tmpdir(), 'cutwright-locks-'));
     editDirectory = join(testDirectory, 'edit');
     workDirectory = join(testDirectory, 'work');
     await mkdir(editDirectory, { recursive: true });
@@ -2886,10 +2886,10 @@ describe('file lock edge cases (P1.10)', () => {
 
   it('takes over corrupt run lock files with an info finding', async () => {
     const { registry, plan } = lockPlan();
-    const cutroomDirectory = join(editDirectory, '.cutroom');
-    await mkdir(cutroomDirectory, { recursive: true });
+    const cutwrightDirectory = join(editDirectory, '.cutwright');
+    await mkdir(cutwrightDirectory, { recursive: true });
     for (const corruptBody of ['not json', '{}']) {
-      await writeFile(join(cutroomDirectory, 'lock'), `${corruptBody}\n`, 'utf8');
+      await writeFile(join(cutwrightDirectory, 'lock'), `${corruptBody}\n`, 'utf8');
       const outcome = await executePlan(plan, {
         registry,
         editDir: editDirectory,
@@ -2908,10 +2908,10 @@ describe('file lock edge cases (P1.10)', () => {
 
   it('takes over a run lock held on another host', async () => {
     const { registry, plan } = lockPlan();
-    const cutroomDirectory = join(editDirectory, '.cutroom');
-    await mkdir(cutroomDirectory, { recursive: true });
+    const cutwrightDirectory = join(editDirectory, '.cutwright');
+    await mkdir(cutwrightDirectory, { recursive: true });
     await writeFile(
-      join(cutroomDirectory, 'lock'),
+      join(cutwrightDirectory, 'lock'),
       `${JSON.stringify({ pid: process.pid, host: 'other-host' })}\n`,
       'utf8',
     );
@@ -2934,7 +2934,7 @@ describe('file lock edge cases (P1.10)', () => {
     const directoryLockPath = join(testDirectory, 'heavy-dir.lock');
     await mkdir(directoryLockPath, { recursive: true });
     const directoryLocks = new FileLocks({ heavyLockPath: directoryLockPath });
-    const directoryError = await catchCutroomError(() =>
+    const directoryError = await catchCutwrightError(() =>
       directoryLocks.acquireHeavy(new AbortController().signal),
     );
     expect(directoryError.finding.code).toBe(LOCK_IO_CODE);
@@ -2943,7 +2943,7 @@ describe('file lock edge cases (P1.10)', () => {
     const blockedLocks = new FileLocks({
       heavyLockPath: join(testDirectory, 'blocker', 'heavy.lock'),
     });
-    const blockedError = await catchCutroomError(() =>
+    const blockedError = await catchCutwrightError(() =>
       blockedLocks.acquireHeavy(new AbortController().signal),
     );
     expect(blockedError.finding.code).toBe(LOCK_IO_CODE);
@@ -2955,7 +2955,7 @@ describe('file lock edge cases (P1.10)', () => {
     const heldHandle = await waitingLocks.acquireHeavy(new AbortController().signal);
     const abortedController = new AbortController();
     abortedController.abort(new Error('already interrupted'));
-    const abortedError = await catchCutroomError(() =>
+    const abortedError = await catchCutwrightError(() =>
       waitingLocks.acquireHeavy(abortedController.signal),
     );
     expect(abortedError.finding.code).toBe(LOCK_IO_CODE);
@@ -3015,7 +3015,7 @@ describe('R5b P1 executor regressions', () => {
   let workDirectory = '';
 
   beforeEach(async () => {
-    testDirectory = await mkdtemp(join(tmpdir(), 'cutroom-r5b-executor-'));
+    testDirectory = await mkdtemp(join(tmpdir(), 'cutwright-r5b-executor-'));
     editDirectory = join(testDirectory, 'edit');
     workDirectory = join(testDirectory, 'work');
     await mkdir(editDirectory, { recursive: true });
@@ -3257,7 +3257,7 @@ describe('R5b P1 executor regressions', () => {
       registry,
       { externalAssets: [externalSource] },
     );
-    const error = await catchCutroomError(() =>
+    const error = await catchCutwrightError(() =>
       executePlan(badPlan, {
         registry,
         editDir: editDirectory,
@@ -3372,7 +3372,7 @@ describe('R5b P1 executor regressions', () => {
       registry,
       { externalAssets: [externalSource] },
     );
-    await catchCutroomError(() =>
+    await catchCutwrightError(() =>
       executePlan(plan, {
         registry,
         editDir: editDirectory,
@@ -3470,12 +3470,12 @@ describe('R5b P1 executor regressions', () => {
   it('admits exactly one concurrent run-lock holder and never unlinks the lock file', async () => {
     const locks = new FileLocks();
     const heldHandle = await locks.acquireRunLock(editDirectory, new AbortController().signal);
-    const error = await catchCutroomError(() =>
+    const error = await catchCutwrightError(() =>
       locks.acquireRunLock(editDirectory, new AbortController().signal),
     );
     expect(error.finding.code).toBe(EDIT_RUNNING_CODE);
     await heldHandle.release();
-    const lockPath = join(editDirectory, '.cutroom', 'lock');
+    const lockPath = join(editDirectory, '.cutwright', 'lock');
     expect(existsSync(lockPath)).toBe(true);
     const reacquired = await locks.acquireRunLock(editDirectory, new AbortController().signal);
     await reacquired.release();
@@ -3489,7 +3489,7 @@ describe('codex review fixes (P3.09)', () => {
   let workDirectory = '';
 
   beforeEach(async () => {
-    testDirectory = await mkdtemp(join(tmpdir(), 'cutroom-executor-codex-'));
+    testDirectory = await mkdtemp(join(tmpdir(), 'cutwright-executor-codex-'));
     editDirectory = join(testDirectory, 'edit');
     workDirectory = join(testDirectory, 'work');
     await mkdir(editDirectory, { recursive: true });

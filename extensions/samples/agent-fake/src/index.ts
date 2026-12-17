@@ -1,11 +1,11 @@
-import { CutroomError, EXTENSION_CONFIG_INVALID_CODE, finding } from '@cutroom/extension-api';
+import { CutwrightError, EXTENSION_CONFIG_INVALID_CODE, finding } from '@cutwright/extension-api';
 import type {
   AgentAdapter,
   AgentJob,
   AgentResult,
-  CutroomExtension,
+  CutwrightExtension,
   IssueEventInput,
-} from '@cutroom/extension-api';
+} from '@cutwright/extension-api';
 
 /**
  * Sample `agent` extension (P14.09d, fix round): a fake `AgentAdapter`
@@ -61,7 +61,7 @@ function isIssueEventInput(value: unknown): value is IssueEventInput {
  *
  * @param config - The extension config block.
  * @returns The validated script.
- * @throws {CutroomError} `CR-E9901` for a malformed script block.
+ * @throws {CutwrightError} `CR-E9901` for a malformed script block.
  */
 export function fakeScriptFromConfig(config: Readonly<Record<string, unknown>>): FakeAgentScript {
   const fallback: FakeAgentScript = {
@@ -75,7 +75,7 @@ export function fakeScriptFromConfig(config: Readonly<Record<string, unknown>>):
     return fallback;
   }
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(EXTENSION_CONFIG_INVALID_CODE, {
         message: 'The agent fake sample script must be an object.',
         hint: 'Set script: {outcome, changedFiles, summary, reportEvents} in the extension config.',
@@ -85,7 +85,7 @@ export function fakeScriptFromConfig(config: Readonly<Record<string, unknown>>):
   const record = raw as Record<string, unknown>;
   const outcome = record.outcome;
   if (outcome !== 'changed' && outcome !== 'no-change' && outcome !== 'failed') {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(EXTENSION_CONFIG_INVALID_CODE, {
         message: 'The agent fake sample script outcome must be changed, no-change or failed.',
         hint: 'Fix the script outcome in the extension config.',
@@ -97,7 +97,7 @@ export function fakeScriptFromConfig(config: Readonly<Record<string, unknown>>):
     !Array.isArray(changedFiles) ||
     !changedFiles.every((file): file is string => typeof file === 'string')
   ) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(EXTENSION_CONFIG_INVALID_CODE, {
         message: 'The agent fake sample script changedFiles must be a list of paths.',
         hint: 'List sandbox-relative changed paths under script.changedFiles.',
@@ -106,7 +106,7 @@ export function fakeScriptFromConfig(config: Readonly<Record<string, unknown>>):
   }
   const reportEvents = record.reportEvents ?? [];
   if (!Array.isArray(reportEvents) || !reportEvents.every(isIssueEventInput)) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(EXTENSION_CONFIG_INVALID_CODE, {
         message: 'The agent fake sample script reportEvents must carry kind and text.',
         hint: 'Give each report event a kind and a text under script.reportEvents.',
@@ -158,8 +158,8 @@ export function createFakeAgentAdapter(script: FakeAgentScript): AgentAdapter {
 /**
  * The extension module shape the loader imports.
  */
-export const extension: CutroomExtension = {
-  name: '@cutroom/sample-agent-fake',
+export const extension: CutwrightExtension = {
+  name: '@cutwright/sample-agent-fake',
   points: ['agent'],
   register(api) {
     api.register('agent', createFakeAgentAdapter(fakeScriptFromConfig(api.context.config)));

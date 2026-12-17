@@ -1,4 +1,4 @@
-import type { FrameRange } from '@cutroom/core';
+import type { FrameRange } from '@cutwright/core';
 import type { DirectChange, StationHold } from '../contracts/stations.js';
 import type {
   Actor,
@@ -7,7 +7,7 @@ import type {
   StationKind,
   StationName,
   StationState,
-} from '@cutroom/schema';
+} from '@cutwright/schema';
 
 /**
  * One edit known to the station service (P9.09): the project it belongs

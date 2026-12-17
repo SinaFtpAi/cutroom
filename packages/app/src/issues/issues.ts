@@ -1,5 +1,5 @@
-import type { IssueReportKind, ProjectRole } from '@cutroom/schema';
-import { ISSUE_REPORT_KINDS } from '@cutroom/schema';
+import type { IssueReportKind, ProjectRole } from '@cutwright/schema';
+import { ISSUE_REPORT_KINDS } from '@cutwright/schema';
 
 import { formatDate, formatNumber } from '../i18n/messages.js';
 import type { AppLanguage } from '../i18n/messages.js';
@@ -77,7 +77,7 @@ export function verdictLabelKey(verdict: IssueVerdict): IssuesMessageKey {
 
 /**
  * The short fingerprint form shown in a row and kept a Latin island: the
- * first 12 hex characters, the same prefix `cutroom issues list` prints.
+ * first 12 hex characters, the same prefix `cutwright issues list` prints.
  *
  * @param fingerprint - Full SHA-256 fingerprint.
  * @returns Its 12-character prefix.

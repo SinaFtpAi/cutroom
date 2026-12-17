@@ -5,8 +5,8 @@ import {
   expandScriptLines,
   loadYamlWithSchema,
   normalizeScriptEntries,
-} from '@cutroom/schema';
-import type { ScriptLine } from '@cutroom/schema';
+} from '@cutwright/schema';
+import type { ScriptLine } from '@cutwright/schema';
 import { z } from 'zod';
 
 import { inputError } from './finding.js';
@@ -63,7 +63,7 @@ const TranscriptDocumentSchema = z.looseObject({
  *
  * @param value - The parsed JSON document, untrusted at this boundary.
  * @returns The timed words in spoken order, blank texts dropped.
- * @throws {CutroomError} `CR-E3701` when the document shape or a word time is wrong.
+ * @throws {CutwrightError} `CR-E3701` when the document shape or a word time is wrong.
  */
 export function parseAlignedWords(value: unknown): TimedWord[] {
   const parsed = TranscriptDocumentSchema.safeParse(value);
@@ -106,7 +106,7 @@ export function parseAlignedWords(value: unknown): TimedWord[] {
  *
  * @param transcriptPath - Absolute transcript path.
  * @returns The timed words.
- * @throws {CutroomError} `CR-E3701` naming the transcript file.
+ * @throws {CutwrightError} `CR-E3701` naming the transcript file.
  */
 export async function readTranscriptWordsFile(transcriptPath: string): Promise<TimedWord[]> {
   let text: string;
@@ -117,7 +117,7 @@ export async function readTranscriptWordsFile(transcriptPath: string): Promise<T
       `The transcript ${transcriptPath} could not be read.`,
       { path: transcriptPath, detail: error instanceof Error ? error.message : 'unknown error' },
       error,
-      'Regenerate the transcript named in takes.yaml, then run cutroom picks --open again.',
+      'Regenerate the transcript named in takes.yaml, then run cutwright picks --open again.',
     );
   }
   let parsed: unknown;
@@ -128,7 +128,7 @@ export async function readTranscriptWordsFile(transcriptPath: string): Promise<T
       `The transcript ${transcriptPath} is not valid JSON.`,
       { path: transcriptPath },
       error,
-      'Regenerate the transcript named in takes.yaml, then run cutroom picks --open again.',
+      'Regenerate the transcript named in takes.yaml, then run cutwright picks --open again.',
     );
   }
   try {
@@ -138,14 +138,14 @@ export async function readTranscriptWordsFile(transcriptPath: string): Promise<T
       `The transcript ${transcriptPath} does not hold aligned words.`,
       { path: transcriptPath },
       error,
-      'Regenerate the transcript named in takes.yaml, then run cutroom picks --open again.',
+      'Regenerate the transcript named in takes.yaml, then run cutwright picks --open again.',
     );
   }
 }
 
 /**
  * Reads and expands a `script.yaml` file text through the shared
- * schema loader (`loadYamlWithSchema`, the same one `cutroom lint`
+ * schema loader (`loadYamlWithSchema`, the same one `cutwright lint`
  * uses), so a script fails here with the loader's file, line, column
  * and key-path locations and unknown-key suggestions instead of a
  * bare schema verdict; string entries are then given positional ids
@@ -155,7 +155,7 @@ export async function readTranscriptWordsFile(transcriptPath: string): Promise<T
  * @param text - The script file content.
  * @param fileName - File name recorded in loader finding locations.
  * @returns The flat script lines matching works on.
- * @throws {CutroomError} `CR-E3701` for invalid YAML or schema violations,
+ * @throws {CutwrightError} `CR-E3701` for invalid YAML or schema violations,
  *   with the loader findings (code, line, column, key path, hint) in its data.
  */
 export function parseScriptYaml(text: string, fileName?: string): ScriptLine[] {

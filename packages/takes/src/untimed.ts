@@ -107,7 +107,7 @@ function wordlessPiecesOfBurst(
  * @param bursts - Raw speech bursts from the audio level, any order.
  * @param preparedWords - Prepared aligned words.
  * @returns The untimed ranges in time order.
- * @throws {CutroomError} `CR-E3701` for a burst with impossible times:
+ * @throws {CutwrightError} `CR-E3701` for a burst with impossible times:
  *   bursts cross the audio-measure boundary, so a non-finite, negative
  *   or collapsed burst is a broken input to name, not silence to drop
  *   (the same rule aligned words follow in `prepareWords`).

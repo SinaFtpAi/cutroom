@@ -11,7 +11,7 @@
  *
  * The frame map is built from per-frame content hashes the caller
  * measured under its decoder cap; this module only reads and validates
- * them, so `@cutroom/qa` keeps its single `@cutroom/core` dependency and
+ * them, so `@cutwright/qa` keeps its single `@cutwright/core` dependency and
  * never spawns media programs itself. The review-pack node copies the
  * resulting notes JSON into the pack; it does not re-measure frames.
  *

@@ -12,11 +12,11 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
-import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutroom/core';
-import { CutroomError } from '@cutroom/core';
-import type { MediaProbe, run } from '@cutroom/media';
-import { MattePresetSchema } from '@cutroom/schema';
+import type { BridgeResponse, RunBridgeOptions } from '@cutwright/bridge';
+import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutwright/core';
+import { CutwrightError } from '@cutwright/core';
+import type { MediaProbe, run } from '@cutwright/media';
+import { MattePresetSchema } from '@cutwright/schema';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { MatteBridgeRunner, MatteParams } from '../src/matte.js';
@@ -40,7 +40,7 @@ import {
 let tempDirectory = '';
 
 beforeEach(() => {
-  tempDirectory = mkdtempSync(join(tmpdir(), 'cutroom-matte-'));
+  tempDirectory = mkdtempSync(join(tmpdir(), 'cutwright-matte-'));
 });
 
 afterEach(() => {
@@ -122,17 +122,17 @@ function fakeInputAsset(fps = '30', frames = 180): Asset {
  * Runs one matte execution expected to fail and returns the error.
  *
  * @param run - The execution promise expected to reject.
- * @returns The rejection as a CutroomError, asserted by the caller.
+ * @returns The rejection as a CutwrightError, asserted by the caller.
  */
-async function matteFailure(run: Promise<unknown>): Promise<CutroomError> {
+async function matteFailure(run: Promise<unknown>): Promise<CutwrightError> {
   let caughtError: unknown = null;
   try {
     await run;
   } catch (error) {
     caughtError = error;
   }
-  expect(caughtError).toBeInstanceOf(CutroomError);
-  return caughtError as CutroomError;
+  expect(caughtError).toBeInstanceOf(CutwrightError);
+  return caughtError as CutwrightError;
 }
 
 /**
@@ -399,9 +399,9 @@ describe('assertMatteFrameCount', () => {
     } catch (error) {
       caught = error;
     }
-    expect(caught).toBeInstanceOf(CutroomError);
-    expect((caught as CutroomError).finding.code).toBe('CR-E3501');
-    expect((caught as CutroomError).finding.data).toMatchObject({
+    expect(caught).toBeInstanceOf(CutwrightError);
+    expect((caught as CutwrightError).finding.code).toBe('CR-E3501');
+    expect((caught as CutwrightError).finding.data).toMatchObject({
       startFrame: 10,
       endFrame: 52,
       expectedFrames: 42,
@@ -551,7 +551,7 @@ describe('matte node kind', () => {
       });
     const node = createMatteNode(runner);
     const { context, findings } = fakeContext(validParams(), { video: fakeInputAsset() });
-    await expect(node.execute(context)).rejects.toBeInstanceOf(CutroomError);
+    await expect(node.execute(context)).rejects.toBeInstanceOf(CutwrightError);
     // The source probe finding (CR-I3001) forwards first; the tool's
     // own error finding must still reach the sink among them.
     expect(findings.map((item) => item.code)).toContain('CR-E2113');
@@ -621,6 +621,6 @@ describe('matte node kind', () => {
   it('refuses to run without a video input', async () => {
     const node = createMatteNode(() => Promise.reject(new Error('runner must not be called')));
     const { context } = fakeContext(validParams(), {});
-    await expect(node.execute(context)).rejects.toBeInstanceOf(CutroomError);
+    await expect(node.execute(context)).rejects.toBeInstanceOf(CutwrightError);
   });
 });

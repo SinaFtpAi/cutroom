@@ -1,6 +1,6 @@
-import { CutroomError, finding } from '@cutroom/core';
-import { ActorSchema, ProjectRoleSchema } from '@cutroom/schema';
-import type { ProjectRole } from '@cutroom/schema';
+import { CutwrightError, finding } from '@cutwright/core';
+import { ActorSchema, ProjectRoleSchema } from '@cutwright/schema';
+import type { ProjectRole } from '@cutwright/schema';
 
 import {
   ACTION_AGENT_FORBIDDEN_CODE,
@@ -14,7 +14,7 @@ import type { ActionActor, ActionDefinition } from './types.js';
 /**
  * Boundary validation shared by the action engine (P12.08): action name
  * lookup, actor and role parsing, strict input parsing and the agent and
- * role gates. Every refusal throws a `CutroomError` with a registered
+ * role gates. Every refusal throws a `CutwrightError` with a registered
  * CR-E935x finding before an action row is created or a handler runs.
  */
 
@@ -32,8 +32,8 @@ export function actionError(
   message: string,
   hint: string,
   data?: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(
+): CutwrightError {
+  return new CutwrightError(
     finding(code, {
       message,
       hint,
@@ -47,7 +47,7 @@ export function actionError(
  *
  * @param name - Registry action name from a request or plan step.
  * @returns The matching definition.
- * @throws {CutroomError} `CR-E9350` when the name is not in the registry.
+ * @throws {CutwrightError} `CR-E9350` when the name is not in the registry.
  */
 export function requireDefinition(name: string): ActionDefinition {
   const definition = getActionDefinition(name);
@@ -55,7 +55,7 @@ export function requireDefinition(name: string): ActionDefinition {
     throw actionError(
       ACTION_UNKNOWN_CODE,
       `Unknown action '${name}'.`,
-      'List the registry actions with cutroom action or GET /api/actions.',
+      'List the registry actions with cutwright action or GET /api/actions.',
       { action: name },
     );
   }
@@ -68,7 +68,7 @@ export function requireDefinition(name: string): ActionDefinition {
  *
  * @param actor - Raw actor string from the request.
  * @returns A `user:<id>` or `agent:<run id>` actor.
- * @throws {CutroomError} `CR-E9351` when the actor is malformed or not a
+ * @throws {CutwrightError} `CR-E9351` when the actor is malformed or not a
  *   person or agent.
  */
 export function parseActionActor(actor: string): ActionActor {
@@ -103,7 +103,7 @@ export function parseActionActor(actor: string): ActionActor {
  *
  * @param role - Raw role string from the request.
  * @returns The matching project role.
- * @throws {CutroomError} `CR-E9351` when the role is unknown.
+ * @throws {CutwrightError} `CR-E9351` when the role is unknown.
  */
 export function parseActionRole(role: string): ProjectRole {
   const parsed = ProjectRoleSchema.safeParse(role);
@@ -133,7 +133,7 @@ export function isAgentActor(actor: ActionActor): boolean {
  *
  * @param definition - Action definition being called.
  * @param actor - Parsed actor.
- * @throws {CutroomError} `CR-E9353` when an agent calls an action marked
+ * @throws {CutwrightError} `CR-E9353` when an agent calls an action marked
  *   not allowed to agents.
  */
 export function enforceAgentAllowed(definition: ActionDefinition, actor: ActionActor): void {
@@ -152,7 +152,7 @@ export function enforceAgentAllowed(definition: ActionDefinition, actor: ActionA
  *
  * @param definition - Action definition being called.
  * @param role - Parsed project role of the actor.
- * @throws {CutroomError} `CR-E9352` when the role is too low.
+ * @throws {CutwrightError} `CR-E9352` when the role is too low.
  */
 export function enforceMinimumRole(definition: ActionDefinition, role: ProjectRole): void {
   if (!roleMeetsMinimum(role, definition.minimumRole)) {
@@ -172,7 +172,7 @@ export function enforceMinimumRole(definition: ActionDefinition, role: ProjectRo
  * @param definition - Action definition holding the schema.
  * @param input - Raw input from the request (defaults to `{}`).
  * @returns The parsed input as a plain record.
- * @throws {CutroomError} `CR-E9351` with the first schema issue path.
+ * @throws {CutwrightError} `CR-E9351` with the first schema issue path.
  */
 export function parseActionInput(
   definition: ActionDefinition,

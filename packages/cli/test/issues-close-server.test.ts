@@ -16,9 +16,9 @@ import {
   runWithFetch,
 } from './issues-server-helpers.js';
 
-describe('cutroom issues close (server mode, P13.03)', () => {
+describe('cutwright issues close (server mode, P13.03)', () => {
   it('posts a verdict to the server and returns the updated issue', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-close-server-');
+    const workspaceDirectory = makeTempDir('cutwright-close-server-');
     try {
       const calls: { url: string; init: RequestInit | undefined }[] = [];
       const fakeFetch: typeof fetch = (input, init) => {
@@ -52,7 +52,7 @@ describe('cutroom issues close (server mode, P13.03)', () => {
         ],
         workspaceDirectory,
         fakeFetch,
-        { CUTROOM_TOKEN: TEST_TOKEN },
+        { CUTWRIGHT_TOKEN: TEST_TOKEN },
       );
       expect(exitCode).toBe(0);
       expect(calls).toHaveLength(1);
@@ -71,7 +71,7 @@ describe('cutroom issues close (server mode, P13.03)', () => {
   });
 
   it('refuses incomplete verdicts before calling the server', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-close-invalid-');
+    const workspaceDirectory = makeTempDir('cutwright-close-invalid-');
     try {
       let called = false;
       const fakeFetch: typeof fetch = () => {
@@ -82,7 +82,7 @@ describe('cutroom issues close (server mode, P13.03)', () => {
         ['issues', 'close', 'issue-1', '--verdict', 'wontfix', '--server', SERVER_URL, '--json'],
         workspaceDirectory,
         fakeFetch,
-        { CUTROOM_TOKEN: TEST_TOKEN },
+        { CUTWRIGHT_TOKEN: TEST_TOKEN },
       );
       expect(missingReason.exitCode).toBe(1);
       expect(parseEnvelopeJson(missingReason.captured.stdoutText()).findings[0]?.code).toBe(
@@ -93,7 +93,7 @@ describe('cutroom issues close (server mode, P13.03)', () => {
         ['issues', 'close', 'issue-1', '--verdict', 'duplicate', '--server', SERVER_URL, '--json'],
         workspaceDirectory,
         fakeFetch,
-        { CUTROOM_TOKEN: TEST_TOKEN },
+        { CUTWRIGHT_TOKEN: TEST_TOKEN },
       );
       expect(missingPrimary.exitCode).toBe(1);
 
@@ -112,7 +112,7 @@ describe('cutroom issues close (server mode, P13.03)', () => {
         ],
         workspaceDirectory,
         fakeFetch,
-        { CUTROOM_TOKEN: TEST_TOKEN },
+        { CUTWRIGHT_TOKEN: TEST_TOKEN },
       );
       expect(missingFixTest.exitCode).toBe(1);
       expect(called).toBe(false);
@@ -122,7 +122,7 @@ describe('cutroom issues close (server mode, P13.03)', () => {
   });
 
   it('posts duplicate and fixed verdicts with their required extras', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-close-extras-');
+    const workspaceDirectory = makeTempDir('cutwright-close-extras-');
     try {
       const bodies: unknown[] = [];
       const fakeFetch: typeof fetch = (_input, init) => {
@@ -156,7 +156,7 @@ describe('cutroom issues close (server mode, P13.03)', () => {
         ],
         workspaceDirectory,
         fakeFetch,
-        { CUTROOM_TOKEN: TEST_TOKEN },
+        { CUTWRIGHT_TOKEN: TEST_TOKEN },
       );
       expect(duplicate.exitCode).toBe(0);
       expect(bodies[0]).toEqual({ verdict: 'duplicate', duplicateOf: 'issue-2' });
@@ -178,7 +178,7 @@ describe('cutroom issues close (server mode, P13.03)', () => {
         ],
         workspaceDirectory,
         fakeFetch,
-        { CUTROOM_TOKEN: TEST_TOKEN },
+        { CUTWRIGHT_TOKEN: TEST_TOKEN },
       );
       expect(fixed.exitCode).toBe(0);
       expect(bodies[1]).toEqual({
@@ -192,7 +192,7 @@ describe('cutroom issues close (server mode, P13.03)', () => {
   });
 
   it('returns server findings from a 400 answer with the status as context', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-close-400-');
+    const workspaceDirectory = makeTempDir('cutwright-close-400-');
     try {
       const { exitCode, captured } = await runWithFetch(
         [
@@ -225,7 +225,7 @@ describe('cutroom issues close (server mode, P13.03)', () => {
               400,
             ),
           ),
-        { CUTROOM_TOKEN: TEST_TOKEN },
+        { CUTWRIGHT_TOKEN: TEST_TOKEN },
       );
       expect(exitCode).toBe(1);
       const envelope = parseEnvelopeJson(captured.stdoutText());
@@ -241,13 +241,13 @@ describe('cutroom issues close (server mode, P13.03)', () => {
   });
 
   it('maps close transport, refusal and bad-answer failures to findings', async () => {
-    const workspaceDirectory = makeTempDir('cutroom-close-failures-');
+    const workspaceDirectory = makeTempDir('cutwright-close-failures-');
     try {
       const noServer = await runWithFetch(
         ['issues', 'close', 'issue-1', '--verdict', 'fix', '--json'],
         workspaceDirectory,
         () => Promise.reject(new Error('must not be called')),
-        { CUTROOM_TOKEN: TEST_TOKEN },
+        { CUTWRIGHT_TOKEN: TEST_TOKEN },
       );
       expect(noServer.exitCode).toBe(1);
       expect(parseEnvelopeJson(noServer.captured.stdoutText()).findings[0]?.code).toBe(
@@ -258,7 +258,7 @@ describe('cutroom issues close (server mode, P13.03)', () => {
         ['issues', 'close', 'issue-1', '--verdict', 'fix', '--server', SERVER_URL, '--json'],
         workspaceDirectory,
         () => Promise.reject(new Error('network down')),
-        { CUTROOM_TOKEN: TEST_TOKEN },
+        { CUTWRIGHT_TOKEN: TEST_TOKEN },
       );
       expect(unreachable.exitCode).toBe(1);
       expect(parseEnvelopeJson(unreachable.captured.stdoutText()).findings[0]?.code).toBe(
@@ -269,7 +269,7 @@ describe('cutroom issues close (server mode, P13.03)', () => {
         ['issues', 'close', 'issue-1', '--verdict', 'fix', '--server', SERVER_URL, '--json'],
         workspaceDirectory,
         () => Promise.resolve(jsonResponse({ ok: true, command: 'issues.verdict', result: {} })),
-        { CUTROOM_TOKEN: TEST_TOKEN },
+        { CUTWRIGHT_TOKEN: TEST_TOKEN },
       );
       expect(badAnswer.exitCode).toBe(1);
       expect(parseEnvelopeJson(badAnswer.captured.stdoutText()).findings[0]?.code).toBe(
@@ -286,7 +286,7 @@ describe('cutroom issues close (server mode, P13.03)', () => {
               findings: [{ code: 'CR-E9809', message: 'An idea needs the owner.' }],
             }),
           ),
-        { CUTROOM_TOKEN: TEST_TOKEN },
+        { CUTWRIGHT_TOKEN: TEST_TOKEN },
       );
       expect(refused.exitCode).toBe(1);
       expect(parseEnvelopeJson(refused.captured.stdoutText()).findings[0]?.code).toBe('CR-E9809');

@@ -16,29 +16,29 @@ import type { Database } from '../src/index.js';
 
 /**
  * Live Postgres tests for the migrations (P9.02 contract). They need a
- * throwaway database: `CUTROOM_TEST_DATABASE_URL` (P9.01's
+ * throwaway database: `CUTWRIGHT_TEST_DATABASE_URL` (P9.01's
  * `scripts/test-db.sh` prints one). Without it they skip, and the skipped
  * suite's name says how to run them; with
- * `CUTROOM_REQUIRE_TEST_DATABASE=1` a missing database fails instead, for
+ * `CUTWRIGHT_REQUIRE_TEST_DATABASE=1` a missing database fails instead, for
  * CI runs that must not skip. Each run works in its own `test_<random>`
  * schema and drops it afterwards, so runs never see each other's rows.
  */
-const databaseUrl = process.env.CUTROOM_TEST_DATABASE_URL;
-const databaseRequired = process.env.CUTROOM_REQUIRE_TEST_DATABASE === '1';
+const databaseUrl = process.env.CUTWRIGHT_TEST_DATABASE_URL;
+const databaseRequired = process.env.CUTWRIGHT_REQUIRE_TEST_DATABASE === '1';
 
 describe('test database guard', () => {
   it.runIf(databaseRequired && databaseUrl === undefined)(
-    'fails because CUTROOM_REQUIRE_TEST_DATABASE=1 and CUTROOM_TEST_DATABASE_URL is unset',
+    'fails because CUTWRIGHT_REQUIRE_TEST_DATABASE=1 and CUTWRIGHT_TEST_DATABASE_URL is unset',
     () => {
       expect.fail(
-        'Set CUTROOM_TEST_DATABASE_URL to a throwaway PostgreSQL 15+ database (scripts/test-db.sh).',
+        'Set CUTWRIGHT_TEST_DATABASE_URL to a throwaway PostgreSQL 15+ database (scripts/test-db.sh).',
       );
     },
   );
 });
 
 describe.skipIf(databaseUrl === undefined)(
-  'migrations on a live PostgreSQL (skipped unless CUTROOM_TEST_DATABASE_URL is set)',
+  'migrations on a live PostgreSQL (skipped unless CUTWRIGHT_TEST_DATABASE_URL is set)',
   () => {
     const schema = `test_${randomBytes(6).toString('hex')}`;
     let client: pg.Client;
@@ -191,7 +191,7 @@ describe.skipIf(databaseUrl === undefined)(
 );
 
 describe.skipIf(databaseUrl === undefined)(
-  'migration runner on a live PostgreSQL (skipped unless CUTROOM_TEST_DATABASE_URL is set)',
+  'migration runner on a live PostgreSQL (skipped unless CUTWRIGHT_TEST_DATABASE_URL is set)',
   () => {
     const schema = `test_${randomBytes(6).toString('hex')}`;
     let client: pg.Client;
@@ -275,7 +275,7 @@ async function createSchemaDatabase(
 }
 
 describe.skipIf(databaseUrl === undefined)(
-  'migration safety on a live PostgreSQL (skipped unless CUTROOM_TEST_DATABASE_URL is set)',
+  'migration safety on a live PostgreSQL (skipped unless CUTWRIGHT_TEST_DATABASE_URL is set)',
   () => {
     const connectionString = databaseUrl ?? '';
     let admin: pg.Client;
@@ -329,12 +329,12 @@ describe.skipIf(databaseUrl === undefined)(
         expect(before.pending.map((migration) => migration.version)).toEqual([1, 2, 3]);
 
         const role = `app_${randomBytes(6).toString('hex')}`;
-        await admin.query(`CREATE ROLE "${role}" LOGIN PASSWORD 'cutroom-test-password'`);
+        await admin.query(`CREATE ROLE "${role}" LOGIN PASSWORD 'cutwright-test-password'`);
         roles.push(role);
         await admin.query(`GRANT USAGE ON SCHEMA "${schema}" TO "${role}"`);
         const restrictedUrl = new URL(connectionString);
         restrictedUrl.username = role;
-        restrictedUrl.password = 'cutroom-test-password';
+        restrictedUrl.password = 'cutwright-test-password';
         const appDatabase = databaseFor(schema, restrictedUrl.toString());
         try {
           const appStatus = await migrationStatus(appDatabase);
@@ -426,7 +426,7 @@ describe.skipIf(databaseUrl === undefined)(
 );
 
 describe.skipIf(databaseUrl === undefined)(
-  'database connection timeouts on a live PostgreSQL (skipped unless CUTROOM_TEST_DATABASE_URL is set)',
+  'database connection timeouts on a live PostgreSQL (skipped unless CUTWRIGHT_TEST_DATABASE_URL is set)',
   () => {
     it('leaves query timeouts disabled by default and enforces them when opted in', async () => {
       const connectionString = databaseUrl ?? '';

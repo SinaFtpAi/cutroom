@@ -1,11 +1,11 @@
 /**
- * Stable name of the `@cutroom/agents` package: the agent runner, CLI
+ * Stable name of the `@cutwright/agents` package: the agent runner, CLI
  * adapters, ladder, budgets and sandbox (P12; `plan/architecture.md`
  * section 14).
  *
  * Exported so workspace wiring and smoke tests can verify this package loaded.
  */
-export const packageName = '@cutroom/agents' as const;
+export const packageName = '@cutwright/agents' as const;
 
 export {
   AGENT_ADAPTER_NAMES,

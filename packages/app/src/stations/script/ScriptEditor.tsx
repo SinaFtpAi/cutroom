@@ -1,4 +1,4 @@
-import type { ScriptLine } from '@cutroom/schema';
+import type { ScriptLine } from '@cutwright/schema';
 
 import { formatNumber } from '../../i18n/messages.js';
 import type { AppLanguage } from '../../i18n/messages.js';

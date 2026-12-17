@@ -1,4 +1,4 @@
-import { CutroomError, finding } from '../findings.js';
+import { CutwrightError, finding } from '../findings.js';
 import { assertValidTimeline } from './validate.js';
 import { flatten, rangeOf } from './ops.js';
 import type { Clip, Stack, Timeline, Track, TrackChild } from './model.js';
@@ -46,8 +46,8 @@ export function interchangeWriteError(
   message: string,
   hint: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(
+): CutwrightError {
+  return new CutwrightError(
     finding(INTERCHANGE_WRITE_CODE, {
       message,
       hint,
@@ -270,8 +270,8 @@ function collectEdlEvents(timeline: Timeline): EdlEvent[] {
  *
  * @param timeline - Timeline to write.
  * @returns The EDL text, ending with a newline.
- * @throws {CutroomError} CR-E4102 when the timeline is invalid.
- * @throws {CutroomError} CR-E8301 when the timeline has more than 999
+ * @throws {CutwrightError} CR-E4102 when the timeline is invalid.
+ * @throws {CutwrightError} CR-E8301 when the timeline has more than 999
  *   events, because CMX 3600 numbers events with three digits.
  */
 export function writeEdl(timeline: Timeline): string {

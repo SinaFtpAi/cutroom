@@ -171,9 +171,7 @@ def _spectral_flux(samples: NDArray[np.float32]) -> NDArray[np.float64]:
             flux[block_start] = float(np.sum(boundary))
         if len(log_magnitudes) > 1:
             differences = np.diff(log_magnitudes, axis=0)
-            flux[block_start + 1 : block_end] = np.sum(
-                np.maximum(differences, 0.0), axis=1
-            )
+            flux[block_start + 1 : block_end] = np.sum(np.maximum(differences, 0.0), axis=1)
         previous_log_magnitudes = log_magnitudes[-1]
     return flux
 

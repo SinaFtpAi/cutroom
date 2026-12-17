@@ -7,8 +7,8 @@ import {
   validateBenchReport,
   writeBenchMarkdownFile,
   writeBenchReportFile,
-} from '@cutroom/core';
-import type { BenchRunReport } from '@cutroom/core';
+} from '@cutwright/core';
+import type { BenchRunReport } from '@cutwright/core';
 
 /**
  * Merged bench report writing (task P8.02): reads the host report

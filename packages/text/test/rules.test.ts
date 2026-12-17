@@ -1,7 +1,7 @@
-import { FINDINGS } from '@cutroom/core';
+import { FINDINGS } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 
-import type { Finding } from '@cutroom/core';
+import type { Finding } from '@cutwright/core';
 
 import {
   EM_EN_DASH_CODE,

@@ -161,13 +161,9 @@ def test_apply_look_warm_skin_on_saturated_colour_clips_cleanly() -> None:
     post-saturation luma outside the range can never invert the
     weight into a negative (cooling) tint.
     """
-    red = apply_look(
-        np.array([[1.0, 0.0, 0.0]]), saturation=3.0, s_curve_gain=1.0, warm_skin=1.0
-    )
+    red = apply_look(np.array([[1.0, 0.0, 0.0]]), saturation=3.0, s_curve_gain=1.0, warm_skin=1.0)
     assert red[0] == pytest.approx([1.0, 0.0, 0.0], abs=1e-9)
-    green = apply_look(
-        np.array([[0.0, 1.0, 0.0]]), saturation=3.0, s_curve_gain=1.0, warm_skin=1.0
-    )
+    green = apply_look(np.array([[0.0, 1.0, 0.0]]), saturation=3.0, s_curve_gain=1.0, warm_skin=1.0)
     assert green[0] == pytest.approx([0.0, 1.0, 0.0], abs=1e-9)
 
 
@@ -205,12 +201,17 @@ def test_bake_lut_rec709_cube_rows_follow_red_fastest_order(tmp_path: Path) -> N
 
 def test_bake_lut_apple_log_lifts_with_exposure(tmp_path: Path) -> None:
     """More exposure stops bake a brighter Apple Log LUT at mid grey."""
+
     def middle_value(stops: float) -> float:
         """Read the R output at the cube centre for one exposure."""
         path = tmp_path / f"apple_{stops}.cube"
         bake_lut(
-            path, "apple-log", exposure_stops=stops,
-            saturation=1.0, s_curve_gain=1.0, warm_skin=0.0,
+            path,
+            "apple-log",
+            exposure_stops=stops,
+            saturation=1.0,
+            s_curve_gain=1.0,
+            warm_skin=0.0,
         )
         rows = path.read_text(encoding="utf-8").splitlines()[2:]
         centre = rows[len(rows) // 2]
@@ -221,6 +222,7 @@ def test_bake_lut_apple_log_lifts_with_exposure(tmp_path: Path) -> None:
 
 def test_bake_lut_hlg_low_exposure_darkens_mid_grey(tmp_path: Path) -> None:
     """Negative exposure stops darken the HLG technical LUT (long shoulder)."""
+
     def middle_value(stops: float) -> float:
         """Read the R output at the cube centre for one exposure."""
         path = tmp_path / f"hlg_{stops}.cube"

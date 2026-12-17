@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { resolveGpuLockPath } from '@cutroom/core';
+import { resolveGpuLockPath } from '@cutwright/core';
 import { z } from 'zod';
 
 import {
@@ -34,7 +34,7 @@ import {
 } from './types.js';
 
 /**
- * Orchestration for `cutroom doctor` (task P2.11): resolves the real
+ * Orchestration for `cutwright doctor` (task P2.11): resolves the real
  * probes and policy (tool minimums and install hints from
  * `scripts/versions.json` when present, the HyperFrames pin from
  * `packages/render/package.json`), runs every check, and folds the

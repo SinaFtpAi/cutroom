@@ -10,12 +10,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { CacheKeyInput } from '../src/index.js';
 import { writeAllToFileHandle } from '../src/cache.js';
-import { ContentStore, CutroomError, cacheKey, frameRangeDigest } from '../src/index.js';
+import { ContentStore, CutwrightError, cacheKey, frameRangeDigest } from '../src/index.js';
 
 /** Repository root, resolved from this test file (`packages/core/test/`). */
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
-/** `@cutroom/core` package root, the working directory for writer children. */
+/** `@cutwright/core` package root, the working directory for writer children. */
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Vitest CLI of the root workspace, used to spawn writer child processes. */
@@ -45,19 +45,19 @@ function sha256Hex(data: Uint8Array | string): string {
 /**
  * Runs an async call expected to fail and returns the thrown error.
  *
- * @param run - The call expected to throw a {@link CutroomError}.
+ * @param run - The call expected to throw a {@link CutwrightError}.
  * @returns The caught error, typed for assertions on its finding code.
  */
-async function catchCutroomError(run: () => unknown): Promise<CutroomError> {
+async function catchCutwrightError(run: () => unknown): Promise<CutwrightError> {
   let caughtError: unknown = null;
   try {
     await run();
   } catch (error) {
     caughtError = error;
   }
-  expect(caughtError).toBeInstanceOf(CutroomError);
-  if (!(caughtError instanceof CutroomError)) {
-    throw new Error('expected a CutroomError');
+  expect(caughtError).toBeInstanceOf(CutwrightError);
+  if (!(caughtError instanceof CutwrightError)) {
+    throw new Error('expected a CutwrightError');
   }
   return caughtError;
 }
@@ -113,8 +113,8 @@ function spawnWriterChild(rootDirectory: string, childTag: string): Promise<Chil
         cwd: packageRoot,
         env: {
           ...process.env,
-          CUTROOM_CACHE_CHILD_ROOT: rootDirectory,
-          CUTROOM_CACHE_CHILD_TAG: childTag,
+          CUTWRIGHT_CACHE_CHILD_ROOT: rootDirectory,
+          CUTWRIGHT_CACHE_CHILD_TAG: childTag,
           // The child must not inherit the parent coverage gate: it only
           // exercises a slice of the store, so coverage thresholds would
           // fail it for the wrong reason.
@@ -147,7 +147,7 @@ describe('content store (P1.08)', () => {
   let store: ContentStore;
 
   beforeEach(async () => {
-    rootDirectory = await mkdtemp(join(tmpdir(), 'cutroom-cache-test-'));
+    rootDirectory = await mkdtemp(join(tmpdir(), 'cutwright-cache-test-'));
     store = new ContentStore(rootDirectory);
   });
 
@@ -225,7 +225,7 @@ describe('content store (P1.08)', () => {
     });
 
     it('rejects params canonical JSON cannot represent', async () => {
-      const error = await catchCutroomError(() =>
+      const error = await catchCutwrightError(() =>
         cacheKey({ ...sampleCacheKeyInput, params: { gain: Number.NaN } }),
       );
       expect(error.finding.code).toBe('CR-E4501');
@@ -243,7 +243,7 @@ describe('content store (P1.08)', () => {
         { num: 30, den: 0 },
         { num: 1.5, den: 1 },
       ]) {
-        const error = await catchCutroomError(() =>
+        const error = await catchCutwrightError(() =>
           cacheKey({ ...sampleCacheKeyInput, rate: badRate }),
         );
         expect(error.finding.code).toBe('CR-E4504');
@@ -258,7 +258,7 @@ describe('content store (P1.08)', () => {
       expect(blobRef.sha256).toBe(expectedSha256);
       expect(blobRef.bytes).toBe(11);
       expect(blobRef.path).toBe(
-        join(rootDirectory, '.cutroom', 'cache', expectedSha256.slice(0, 2), expectedSha256),
+        join(rootDirectory, '.cutwright', 'cache', expectedSha256.slice(0, 2), expectedSha256),
       );
       expect(await readFile(blobRef.path, 'utf8')).toBe('hello cache');
       expect(await store.getBlob(expectedSha256)).toEqual(blobRef);
@@ -288,7 +288,7 @@ describe('content store (P1.08)', () => {
       expect(await store.readBlob(missingSha256)).toBeNull();
       expect(await store.hasBlob(missingSha256)).toBe(false);
       for (const malformedHash of ['', 'xyz', 'A'.repeat(64), '../escape', 'g'.repeat(64)]) {
-        const error = await catchCutroomError(async () => store.getBlob(malformedHash));
+        const error = await catchCutwrightError(async () => store.getBlob(malformedHash));
         expect(error.finding.code, malformedHash).toBe('CR-E4504');
       }
     });
@@ -317,7 +317,7 @@ describe('content store (P1.08)', () => {
     });
 
     it('refuses a directory as a file blob with CR-E4503 and stores nothing', async () => {
-      const error = await catchCutroomError(async () => store.putBlobFromFile(rootDirectory));
+      const error = await catchCutwrightError(async () => store.putBlobFromFile(rootDirectory));
       expect(error.finding.code).toBe('CR-E4503');
       expect((await store.verify()).blobsChecked).toBe(0);
     });
@@ -333,7 +333,7 @@ describe('content store (P1.08)', () => {
         yield new TextEncoder().encode('partial-');
         throw new Error('simulated crash mid-write');
       }
-      const error = await catchCutroomError(async () => store.putBlobStream(failingChunks()));
+      const error = await catchCutwrightError(async () => store.putBlobStream(failingChunks()));
       expect(error.finding.code).toBe('CR-E4503');
       expect(error.cause).toBeInstanceOf(Error);
       expect((error.cause as Error).message).toBe('simulated crash mid-write');
@@ -351,7 +351,7 @@ describe('content store (P1.08)', () => {
         await Promise.resolve();
         yield new TextEncoder().encode('aborted content');
       }
-      const error = await catchCutroomError(async () =>
+      const error = await catchCutwrightError(async () =>
         store.putBlobStream(chunks(), { signal: abortController.signal }),
       );
       expect(error.finding.code).toBe('CR-E4503');
@@ -398,23 +398,23 @@ describe('content store (P1.08)', () => {
     it('refuses malformed keys, malformed output hashes and missing blobs', async () => {
       const blobRef = await store.putBlob('present');
       const key = cacheKey(sampleCacheKeyInput);
-      const malformedKeyError = await catchCutroomError(async () =>
+      const malformedKeyError = await catchCutwrightError(async () =>
         store.putAction('../escape', { out: blobRef.sha256 }),
       );
       expect(malformedKeyError.finding.code).toBe('CR-E4504');
 
-      const malformedHashError = await catchCutroomError(async () =>
+      const malformedHashError = await catchCutwrightError(async () =>
         store.putAction(key, { out: 'not-a-hash' }),
       );
       expect(malformedHashError.finding.code).toBe('CR-E4504');
 
-      const missingBlobError = await catchCutroomError(async () =>
+      const missingBlobError = await catchCutwrightError(async () =>
         store.putAction(key, { out: sha256Hex('never written') }),
       );
       expect(missingBlobError.finding.code).toBe('CR-E4504');
       expect(missingBlobError.finding.message).toContain(sha256Hex('never written'));
 
-      const getMalformedError = await catchCutroomError(async () => store.getAction('nope'));
+      const getMalformedError = await catchCutwrightError(async () => store.getAction('nope'));
       expect(getMalformedError.finding.code).toBe('CR-E4504');
     });
 
@@ -424,14 +424,14 @@ describe('content store (P1.08)', () => {
       await store.putAction(key, { out: blobRef.sha256 });
 
       await writeFile(store.actionPath(key), 'this is not json');
-      const garbageError = await catchCutroomError(async () => store.getAction(key));
+      const garbageError = await catchCutwrightError(async () => store.getAction(key));
       expect(garbageError.finding.code).toBe('CR-E4502');
 
       await writeFile(
         store.actionPath(key),
         JSON.stringify({ key: 'f'.repeat(64), outputs: { out: blobRef.sha256 } }),
       );
-      const mismatchedKeyError = await catchCutroomError(async () => store.getAction(key));
+      const mismatchedKeyError = await catchCutwrightError(async () => store.getAction(key));
       expect(mismatchedKeyError.finding.code).toBe('CR-E4502');
     });
   });
@@ -553,7 +553,7 @@ describe('content store (P1.08)', () => {
 
     it('rejects a negative, fractional or non-finite budget with CR-E4504', async () => {
       for (const badBudget of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
-        const error = await catchCutroomError(async () => store.prune(badBudget));
+        const error = await catchCutwrightError(async () => store.prune(badBudget));
         expect(error.finding.code, String(badBudget)).toBe('CR-E4504');
       }
     });
@@ -606,7 +606,7 @@ describe('content store (P1.08)', () => {
       const fakeHandle = {
         write: (buffer: Uint8Array) => Promise.resolve({ bytesWritten: 0, buffer }),
       };
-      const error = await catchCutroomError(() =>
+      const error = await catchCutwrightError(() =>
         writeAllToFileHandle(
           fakeHandle as unknown as Parameters<typeof writeAllToFileHandle>[0],
           Buffer.from('data', 'utf8'),
@@ -694,7 +694,7 @@ describe('frameRangeDigest (P8.13 range keys)', () => {
       try {
         run();
       } catch (error) {
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           return error.finding.code;
         }
         throw error;

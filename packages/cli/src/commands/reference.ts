@@ -2,9 +2,9 @@ import { existsSync } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import { runToolBridge } from '@cutroom/nodes';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import { runToolBridge } from '@cutwright/nodes';
 import { z } from 'zod';
 
 import type { CommandContext, CommandOutcome, ToolBridgeRunner } from '../render.js';
@@ -19,7 +19,7 @@ import {
 } from '../render.js';
 
 /**
- * `cutroom reference fetch <url>` and `cutroom reference measure <file>`
+ * `cutwright reference fetch <url>` and `cutwright reference measure <file>`
  * (task P7.12, feature F-69), backed by the Python `reference` bridge
  * tool. Fetch lands one video with its metadata and thumbnail in the
  * workspace `references/` folder, never inside an edit, and refuses to
@@ -161,7 +161,7 @@ function parseCropFlag(
 }
 
 /**
- * Runs `cutroom reference fetch <url> [--name <stem>]
+ * Runs `cutwright reference fetch <url> [--name <stem>]
  * [--max-height <n>]`: downloads one video with its metadata and
  * thumbnail into the workspace `references/` folder. The tool stages
  * the download; this command refuses to overwrite any landed file and
@@ -194,7 +194,7 @@ export async function referenceFetchCommand(
         usageFinding(
           command,
           `Reference link '${args.url}' is not an absolute http or https link.`,
-          'Pass a link such as cutroom reference fetch https://example.com/reel/ABC123.',
+          'Pass a link such as cutwright reference fetch https://example.com/reel/ABC123.',
           { url: args.url },
         ),
       ],
@@ -254,7 +254,7 @@ export async function referenceFetchCommand(
       ...(maxHeight !== undefined ? { maxHeight } : {}),
     },
     {},
-    'cutroom-reference-',
+    'cutwright-reference-',
   );
   if ('findings' in run) {
     return { command, findings: run.findings };
@@ -354,7 +354,7 @@ export async function referenceFetchCommand(
       for (const createdPath of created) {
         await rm(createdPath, { force: true }).catch(() => undefined);
       }
-      if (error instanceof CutroomError) {
+      if (error instanceof CutwrightError) {
         return { command, findings: [error.finding] };
       }
       return {
@@ -398,7 +398,7 @@ export async function referenceFetchCommand(
 }
 
 /**
- * Runs `cutroom reference measure <file> [--labels <file>]
+ * Runs `cutwright reference measure <file> [--labels <file>]
  * [--crop x,y,w,h] [--scene-threshold <n>] [--onset-db <n>]
  * [--window <n>] [--previews <dir>]`: measures cut timing, motion
  * energy, audio onsets and label alignment of one local video for
@@ -428,7 +428,7 @@ export async function referenceMeasureCommand(
         usageFinding(
           command,
           'Measure file is empty.',
-          'Pass a video file, such as cutroom reference measure refs/reel.mp4.',
+          'Pass a video file, such as cutwright reference measure refs/reel.mp4.',
           { file: args.file },
         ),
       ],
@@ -530,7 +530,7 @@ export async function referenceMeasureCommand(
     'measure',
     params,
     inputs,
-    'cutroom-reference-',
+    'cutwright-reference-',
   );
   if ('findings' in run) {
     return { command, findings: run.findings };

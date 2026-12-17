@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { CutroomError, finding, frameToSeconds, toFrame } from '@cutroom/core';
-import type { Rate } from '@cutroom/core';
-import { probeMedia, run } from '@cutroom/media';
+import { CutwrightError, finding, frameToSeconds, toFrame } from '@cutwright/core';
+import type { Rate } from '@cutwright/core';
+import { probeMedia, run } from '@cutwright/media';
 
 import { ChunkCache } from './cache.js';
 import { buildChunkEncodeArgs, seamFramesForChunks } from './encode.js';
@@ -54,7 +54,7 @@ export interface BuildConcatListOptions {
  *
  * @param options - Chunk files in timeline order.
  * @returns The ffconcat list text.
- * @throws {CutroomError} CR-E4102 when no chunk path is given.
+ * @throws {CutwrightError} CR-E4102 when no chunk path is given.
  */
 export function buildConcatList(options: BuildConcatListOptions): string {
   if (options.chunkPaths.length === 0) {
@@ -94,7 +94,7 @@ export interface BuildSpliceArgsOptions {
  *
  * @param options - Concat list, audio, output and timeline duration.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} CR-E4102 when the duration is not positive.
+ * @throws {CutwrightError} CR-E4102 when the duration is not positive.
  */
 export function buildSpliceArgs(options: BuildSpliceArgsOptions): string[] {
   if (!Number.isFinite(options.durationSeconds) || options.durationSeconds <= 0) {
@@ -176,7 +176,7 @@ export interface RenderChunkedOptions {
   audioPath: string;
   /** Final output path. */
   outputPath: string;
-  /** The workspace's `.cutroom/cache` directory. */
+  /** The workspace's `.cutwright/cache` directory. */
   cacheDirectory: string;
   /** Render profile id that names the chunk cache folder. */
   profile: string;
@@ -229,8 +229,8 @@ function isAborted(signal: AbortSignal | undefined): boolean {
  * @param data - Structured detail for the finding.
  * @returns The error to throw.
  */
-function abortedError(stage: string, data: Record<string, unknown>): CutroomError {
-  return new CutroomError(
+function abortedError(stage: string, data: Record<string, unknown>): CutwrightError {
+  return new CutwrightError(
     finding(CHUNK_ABORTED_CODE, {
       message: `The chunked render was interrupted while it ${stage}.`,
       hint: 'Run the render again; finished chunks are reused from the cache.',
@@ -245,7 +245,7 @@ function abortedError(stage: string, data: Record<string, unknown>): CutroomErro
  * @param argv - ffmpeg arguments (no executable).
  * @param memoryMb - Memory cap in megabytes.
  * @param signal - Optional cancellation signal.
- * @throws {CutroomError} CR-E4306 when the run was aborted, else the
+ * @throws {CutwrightError} CR-E4306 when the run was aborted, else the
  *   media runner's own code (CR-E2001 for a failed process, CR-E9101
  *   for a cap kill).
  */
@@ -274,7 +274,7 @@ async function runFfmpeg(
  * @param outputPath - Final output to probe.
  * @param frameCount - Expected timeline frames.
  * @param durationSeconds - Expected timeline duration.
- * @throws {CutroomError} CR-E3101 when the frame count, video duration
+ * @throws {CutwrightError} CR-E3101 when the frame count, video duration
  *   or audio duration does not match.
  */
 async function verifySplicedOutput(
@@ -285,7 +285,7 @@ async function verifySplicedOutput(
   const probe = await probeMedia(outputPath);
   const video = probe.video;
   if (video === null) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(CHUNK_MISMATCH_CODE, {
         message: `Spliced output ${outputPath} has no video stream.`,
         hint: 'Re-encode the chunks, then splice again.',
@@ -296,7 +296,7 @@ async function verifySplicedOutput(
   }
   const actualFrames = Number(video.durationFrames);
   if (actualFrames !== frameCount) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(CHUNK_MISMATCH_CODE, {
         message: `Encoded frame count mismatch for ${outputPath}: expected ${String(frameCount)}, got ${String(actualFrames)}.`,
         hint: 'Re-encode the chunks with the exact frame count the timeline expects.',
@@ -310,7 +310,7 @@ async function verifySplicedOutput(
     videoSeconds === null ||
     Math.abs(videoSeconds - durationSeconds) > DURATION_TOLERANCE_SECONDS
   ) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(CHUNK_MISMATCH_CODE, {
         message: `Spliced video duration mismatch for ${outputPath}: expected ${durationSeconds.toFixed(3)} s, got ${String(videoSeconds)} s.`,
         hint: 'Check the source intermediate and the chunk frame ranges, then run again.',
@@ -321,7 +321,7 @@ async function verifySplicedOutput(
   }
   const audioSeconds = probe.audio?.durationSeconds ?? null;
   if (probe.audio === null || audioSeconds === null) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(CHUNK_MISMATCH_CODE, {
         message: `Spliced output ${outputPath} has no measurable audio stream.`,
         hint: 'Encode the mixed audio before the splice, then run again.',
@@ -331,7 +331,7 @@ async function verifySplicedOutput(
     );
   }
   if (Math.abs(audioSeconds - durationSeconds) > DURATION_TOLERANCE_SECONDS) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(CHUNK_MISMATCH_CODE, {
         message: `Spliced audio duration mismatch for ${outputPath}: expected ${durationSeconds.toFixed(3)} s, got ${audioSeconds.toFixed(3)} s.`,
         hint: 'Check that the mixed audio covers the whole timeline, then run again.',
@@ -357,7 +357,7 @@ async function writeConcatList(outputPath: string, content: string): Promise<str
   try {
     await writeFile(listPath, content, 'utf8');
   } catch (error) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(CHUNK_FILE_FAILED_CODE, {
         message: `Could not write the chunk concat list: ${listPath}.`,
         hint: 'Check that the output directory exists, is writable and has free space.',
@@ -378,7 +378,7 @@ async function writeConcatList(outputPath: string, content: string): Promise<str
  * @param options - Source, audio, output, cache, profile, hashes, tools
  *   and memory cap.
  * @returns The final path and which chunks were rebuilt or reused.
- * @throws {CutroomError} CR-E4102 when a planner or key input is
+ * @throws {CutwrightError} CR-E4102 when a planner or key input is
  *   malformed; CR-E4306 when the signal aborts; CR-E2001 when ffmpeg
  *   fails; CR-E3101 when the spliced output does not match; CR-E4303
  *   when the output or concat list cannot be written.
@@ -475,13 +475,13 @@ export async function renderChunked(options: RenderChunkedOptions): Promise<Chun
       await rm(listPath, { force: true }).catch(() => undefined);
     }
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       throw error;
     }
     if (isAborted(options.signal)) {
       throw abortedError('assembled the output', { outputPath: options.outputPath });
     }
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(CHUNK_FILE_FAILED_CODE, {
         message: `Could not assemble the chunked render at ${options.outputPath}.`,
         hint: 'Check that the output directory exists, is writable and has free space.',

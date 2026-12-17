@@ -1,11 +1,11 @@
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 
-import type { CaptionOverrideGroup, CaptionsOverrides } from '@cutroom/schema';
+import type { CaptionOverrideGroup, CaptionsOverrides } from '@cutwright/schema';
 
 import { CAPTION_OVERRIDE_CODE, captionFinding } from './rules.js';
 import { normalizePersianText } from './normalize.js';
 
-export type { CaptionOverrideGroup, CaptionsOverrides } from '@cutroom/schema';
+export type { CaptionOverrideGroup, CaptionsOverrides } from '@cutwright/schema';
 
 /**
  * Caption grouping by a small dynamic program (task P3.04, feature F-40).
@@ -315,8 +315,8 @@ function overrideError(
   segmentId: string,
   message: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(
+): CutwrightError {
+  return new CutwrightError(
     captionFinding(CAPTION_OVERRIDE_CODE, {
       message,
       location: { keyPath: `captions.overrides.${segmentId}` },
@@ -336,7 +336,7 @@ function overrideError(
  * @param segment - Segment the overrides replace groups for.
  * @param overrides - Replacement groups in spoken order.
  * @returns Groups tiling the segment words exactly once, in order.
- * @throws {CutroomError} CR-E5301 when a count is not positive, when the
+ * @throws {CutwrightError} CR-E5301 when a count is not positive, when the
  *   counts do not add up to the segment word count, or when a
  *   highlighted phrase is not inside its group text.
  */
@@ -395,7 +395,7 @@ export function groupsFromOverrides(
  * @param segments - Segments in timeline order.
  * @param options - Word range, terms, phrases and per-segment overrides.
  * @returns All groups, segment by segment in input order.
- * @throws {CutroomError} CR-E5301 when an override fails validation.
+ * @throws {CutwrightError} CR-E5301 when an override fails validation.
  */
 export function chunkCaptions(
   segments: readonly CaptionSegmentInput[],

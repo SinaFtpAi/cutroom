@@ -1,4 +1,4 @@
-# Cutroom architecture
+# Cutwright architecture
 
 The frozen shape of the system. Task P1.01 writes the types below as compiling stubs before any feature work, so
 every lane builds against the same interfaces. Changing anything marked **frozen** needs a root ruling recorded in
@@ -26,12 +26,12 @@ every lane builds against the same interfaces. Changing anything marked **frozen
 | Database (P9) | PostgreSQL 17, `pg` driver, Kysely query builder, forward-only SQL migrations | D-18, D-19 |
 | Passwords (P9) | argon2id (`@node-rs/argon2`) | |
 | App (P10) | React, Vite, the HyperFrames player for compositions, Playwright journeys | D-20, D-29 |
-| CPU inference (P8) | ONNX Runtime (MIT) by default; OpenVINO (Apache-2.0) only where `cutroom bench` shows a win | D-21 |
+| CPU inference (P8) | ONNX Runtime (MIT) by default; OpenVINO (Apache-2.0) only where `cutwright bench` shows a win | D-21 |
 
 ## 2. Repo layout (frozen)
 
 ```
-cutroom/
+cutwright/
   package.json  pnpm-workspace.yaml  tsconfig.base.json  eslint.config.js  .prettierrc
   setup.sh                      # one-command setup (F-13)
   packages/
@@ -45,7 +45,7 @@ cutroom/
     qa/           export QA, cue QA, frame compare, stills, contact sheets, review notes
     takes/        take matching, picks gate, picks app server
     nodes/        the built-in node kinds (thin: call into the packages above)
-    cli/          the `cutroom` binary
+    cli/          the `cutwright` binary
     mcp/          the MCP server
     db/           (P9) Postgres schema, migrations, typed queries, the job queue primitives
     agents/       (P12) agent runner, CLI adapters (opencode, codex, claude, agy, fake), ladder, budgets, sandbox
@@ -54,7 +54,7 @@ cutroom/
     extension-api/ (P14.09) the published, semver-versioned interfaces extensions import (re-exported from `core`)
     app/          (P10) the factory web app (was `preview/`, D-27); English and Persian, themes; talks to the server API only
   py/                           # uv workspace
-    cutroom_py/                 # shared: protocol models, runner entry, logging
+    cutwright_py/                 # shared: protocol models, runner entry, logging
     tools/<name>/               # transcribe, align, takepick, mattehq, matte, voiceclean, voiceenhance, segment, depth, grade, music, compose,
                                 # openverse, reference, broll, clips, echo (test)
   blocks/                       # built-in graphics blocks (HyperFrames compositions + block.yaml)
@@ -65,9 +65,9 @@ cutroom/
   assets/fonts/                 # fetched OFL fonts (Vazirmatn)
   schemas/                      # generated JSON Schemas from packages/schema
   examples/                     # small complete edits used by docs and tests
-  skills/                       # agent skills shipped with Cutroom (skills.md)
+  skills/                       # agent skills shipped with Cutwright (skills.md)
   tests/fixtures/{valid,invalid,faulty,media}/  # small synthetic fixtures only (< 5 MB each)
-  fixtures.manifest.yaml        # real-world fixtures: id, path under $CUTROOM_FIXTURES, sha256, what it tests
+  fixtures.manifest.yaml        # real-world fixtures: id, path under $CUTWRIGHT_FIXTURES, sha256, what it tests
   docs/
   plan/                         # this plan, kept live (orchestration.md)
 ```
@@ -80,13 +80,13 @@ P9.01 updates the ESLint rule and `scripts/test/direction.test.ts` for the new p
 
 ## 3. Files users write (frozen shapes; full zod in `packages/schema`)
 
-### 3.1 Workspace `cutroom.workspace.yaml`
+### 3.1 Workspace `cutwright.workspace.yaml`
 Examples in this file use the build machine's own workspace and creators; shipped docs, `examples/` and tests use
 the neutral demo workspace (F-84, C17).
 ```yaml
 version: 1
 name: studio
-fixtures: ${CUTROOM_FIXTURES}        # env expansion allowed only in this key and in paths
+fixtures: ${CUTWRIGHT_FIXTURES}        # env expansion allowed only in this key and in paths
 creators: [sina, sepehr, siavash]
 paths: {presets: presets, blocks: blocks}
 ```
@@ -158,7 +158,7 @@ variables:
 safe_zone: true
 sounds: [{id: whoosh, gain_db: -12}]   # the block's <audio> elements, placed in the mix at the cue's time (F-58)
 composition: index.html            # a plain HyperFrames composition; variables arrive natively (data-variable-values),
-                                   # window.__CUTROOM__ adds words, segments, markers and camera (P5.02)
+                                   # window.__CUTWRIGHT__ adds words, segments, markers and camera (P5.02)
 ```
 
 ## 4. Core interfaces (frozen; TypeScript)
@@ -186,7 +186,7 @@ export interface Finding {
   docs?: string;           // docs/findings/<code>.md
   data?: Record<string, unknown>;
 }
-export class CutroomError extends Error { constructor(readonly finding: Finding, options?: { cause?: unknown }) }
+export class CutwrightError extends Error { constructor(readonly finding: Finding, options?: { cause?: unknown }) }
 export const FINDINGS: Record<string, { severity: Severity; title: string; hint: string }>;   // the registry
 
 // packages/core/src/envelope.ts  (every --json output)
@@ -248,7 +248,7 @@ the preset turns them on. Stories finish with `audio-chain` then `encode-final` 
 
 A Python node runs as:
 ```
-uv run --frozen --project py/tools/<tool> python -m <package>.cutroom_node <operation>
+uv run --frozen --project py/tools/<tool> python -m <package>.cutwright_node <operation>
 ```
 - **stdin:** one JSON object `{"protocol": 1, "operation": str, "params": {...}, "inputs": {name: path},
   "out_dir": str, "tmp_dir": str}`.
@@ -264,50 +264,50 @@ uv run --frozen --project py/tools/<tool> python -m <package>.cutroom_node <oper
 ## 7. CLI (frozen command names and core flags)
 
 ```
-cutroom init [dir]                       create a workspace
-cutroom new <reel|story> <creator> <slug>
-cutroom doctor [--fix]                   check and (with --fix) repair the local setup
-cutroom lint [path]                      static: schema, references, safe zones, Persian rules; < 1 s
-cutroom check [path] [--at <t>...] [--snapshots]   lint + one browser session runtime audits
-cutroom plan [path] [--explain] [--target <node|asset>]
-cutroom run [path] [--until <node>] [--from <node>] [--force <node>] [--jobs N] [--no-cache]
-cutroom render [path] [--layer back|front|wall|full] [--frames a-b]
-cutroom picks [path] [--open|--read|--status]
-cutroom review [path] [--open|--status|--stop]
-cutroom preview [path] [--status|--stop|--list]
-cutroom stills [path] --at <time|frame|cut|anchor>...
-cutroom preset explain <creator>/<kind> [--key <keyPath>]
-cutroom schema <workspace|preset|edit|block|cues>
-cutroom blocks list|search "<query>"|add <registry-name>|lint|check|new <name>|dev <name> [--snapshot]
-cutroom sound search "<query>" [--licence cc0,by] | fetch <id>
-cutroom reference fetch <url> | measure <file>
-cutroom broll index <folders> | search "<query>"
-cutroom skills install [--agent claude|codex|opencode|cursor|agy|all] [--scope user|project] [--with-hyperframes] | check | list
-cutroom cache stats|prune [--max-size 20G] [--yes]|verify
-cutroom qa [path]                        run export QA and cue QA checks
-cutroom export-timeline [path] [--format otio|edl|fcpxml]
-cutroom migrate <old-edit-dir>
-cutroom mcp                              start the MCP server on stdio
-cutroom report <kind> "<text>" [--edit <path>] [--at <time>]   add an issue event (kinds: slowed wrong missing conflict dead-weight idea crash)
-cutroom issues list|show <id>|audit|close <id> --verdict fix|wontfix|duplicate|needs-info [--ref <commit|issue>]
-cutroom sync push|pull --server <url>    send local issue and feedback events to a server; pull formats
-cutroom bench [--node <kind>] [--engine <name>] [--fixture <id>]
+cutwright init [dir]                       create a workspace
+cutwright new <reel|story> <creator> <slug>
+cutwright doctor [--fix]                   check and (with --fix) repair the local setup
+cutwright lint [path]                      static: schema, references, safe zones, Persian rules; < 1 s
+cutwright check [path] [--at <t>...] [--snapshots]   lint + one browser session runtime audits
+cutwright plan [path] [--explain] [--target <node|asset>]
+cutwright run [path] [--until <node>] [--from <node>] [--force <node>] [--jobs N] [--no-cache]
+cutwright render [path] [--layer back|front|wall|full] [--frames a-b]
+cutwright picks [path] [--open|--read|--status]
+cutwright review [path] [--open|--status|--stop]
+cutwright preview [path] [--status|--stop|--list]
+cutwright stills [path] --at <time|frame|cut|anchor>...
+cutwright preset explain <creator>/<kind> [--key <keyPath>]
+cutwright schema <workspace|preset|edit|block|cues>
+cutwright blocks list|search "<query>"|add <registry-name>|lint|check|new <name>|dev <name> [--snapshot]
+cutwright sound search "<query>" [--licence cc0,by] | fetch <id>
+cutwright reference fetch <url> | measure <file>
+cutwright broll index <folders> | search "<query>"
+cutwright skills install [--agent claude|codex|opencode|cursor|agy|all] [--scope user|project] [--with-hyperframes] | check | list
+cutwright cache stats|prune [--max-size 20G] [--yes]|verify
+cutwright qa [path]                        run export QA and cue QA checks
+cutwright export-timeline [path] [--format otio|edl|fcpxml]
+cutwright migrate <old-edit-dir>
+cutwright mcp                              start the MCP server on stdio
+cutwright report <kind> "<text>" [--edit <path>] [--at <time>]   add an issue event (kinds: slowed wrong missing conflict dead-weight idea crash)
+cutwright issues list|show <id>|audit|close <id> --verdict fix|wontfix|duplicate|needs-info [--ref <commit|issue>]
+cutwright sync push|pull --server <url>    send local issue and feedback events to a server; pull formats
+cutwright bench [--node <kind>] [--engine <name>] [--fixture <id>]
 --- server mode (P9 to P13) ---
-cutroom serve [--local|--server] [--config factory.yaml] [--dev]   HTTP API and the app
-cutroom worker --pool heavy|render|light [--slots N]   take jobs from a pool
-cutroom agents [--slots N]                             run agent jobs
-cutroom db migrate|status [--dry-run]
-cutroom project new <name>|list|members <project> [--add <user> --role owner|approver|operator|viewer]
-cutroom station status <edit>|approve <edit> <station>|note <edit> <station> --range a-b "<text>"
-cutroom user add <name>|list|password <name>
-cutroom pull <edit-id> [dir] | push [dir]              move an edit between the database and a standalone folder
-cutroom export [--dir <path>] | import --formats <dir> | import <source> --with <importer> [--dry-run]
+cutwright serve [--local|--server] [--config factory.yaml] [--dev]   HTTP API and the app
+cutwright worker --pool heavy|render|light [--slots N]   take jobs from a pool
+cutwright agents [--slots N]                             run agent jobs
+cutwright db migrate|status [--dry-run]
+cutwright project new <name>|list|members <project> [--add <user> --role owner|approver|operator|viewer]
+cutwright station status <edit>|approve <edit> <station>|note <edit> <station> --range a-b "<text>"
+cutwright user add <name>|list|password <name>
+cutwright pull <edit-id> [dir] | push [dir]              move an edit between the database and a standalone folder
+cutwright export [--dir <path>] | import --formats <dir> | import <source> --with <importer> [--dry-run]
 Global: --json  --quiet  --debug  --no-color  --workspace <dir>  --server <url> (talk to a server instead of files)
 ```
-Local mode (D-53): `cutroom serve --local` (the default for a fresh install with no `factory.yaml` or
+Local mode (D-53): `cutwright serve --local` (the default for a fresh install with no `factory.yaml` or
 PostgreSQL URL configured) runs the same routes and stations with one operator, no login and no
 PostgreSQL. The same server storage and auth interfaces are backed by files under
-`<workspace>/.cutroom/local/` (`accounts.json`, `projects.json`, `stations.json`, `versions.json`,
+`<workspace>/.cutwright/local/` (`accounts.json`, `projects.json`, `stations.json`, `versions.json`,
 `events.json`, `notifications.json` and `media/`), and every request runs as the fixed local owner
 `AuthenticatedSession` behind the normal role gates. Local mode serves the same web app and uses the
 local GPU when present under the same machine locks as the CLI. Server mode stays selected by
@@ -319,8 +319,8 @@ Exit codes (frozen): 0 success; 1 findings with an error, or a failed run; 2 usa
 ## 8. Run state and files inside an edit
 
 ```
-<edit>/.cutroom/
-  cache/                content-addressed blobs (also shared per workspace: <workspace>/.cutroom/cache)
+<edit>/.cutwright/
+  cache/                content-addressed blobs (also shared per workspace: <workspace>/.cutwright/cache)
   runs/<run-id>/        plan.json, state.json (node statuses), log.jsonl
   lock                  run lock with pid and host
 <edit>/edit/            human-facing generated files: words.json, takes.yaml, choices.json, segments.yaml, timeline.json, review_notes.json
@@ -334,14 +334,14 @@ once-encoded audio. A chunk's key is the hash of every input frame range and par
 
 Standalone improvement records (F-66, F-67), one JSON object per line, append-only, in the shapes of §11:
 ```
-<workspace>/.cutroom/issues.jsonl     issue events not yet pushed (pushed ones keep a `pushedAt`)
-<workspace>/.cutroom/feedback.jsonl   feedback events from picks, review and preview notes
+<workspace>/.cutwright/issues.jsonl     issue events not yet pushed (pushed ones keep a `pushedAt`)
+<workspace>/.cutwright/feedback.jsonl   feedback events from picks, review and preview notes
 ```
 
 ## 9. Machine guards
 
-- Heavy lock: `~/.cache/cutroom/heavy.lock` (one heavy node at a time across the machine).
-- GPU lock: path from the `CUTROOM_GPU_LOCK_PATH` environment variable (default `~/.cache/cutroom/gpu.lock`; an
+- Heavy lock: `~/.cache/cutwright/heavy.lock` (one heavy node at a time across the machine).
+- GPU lock: path from the `CUTWRIGHT_GPU_LOCK_PATH` environment variable (default `~/.cache/cutwright/gpu.lock`; an
   instance may point it at a lock its other tools share, as the build machine does with the old Studio tools).
 - Memory cap: each child process runs as `systemd-run --user --scope -p MemoryMax=<node.memoryMb>M
   -p MemorySwapMax=0`, falling back to `prlimit --as` when systemd user scopes are unavailable (doctor reports which).
@@ -353,10 +353,10 @@ Standalone improvement records (F-66, F-67), one JSON object per line, append-on
 
 ## 10. Migration from the old Studio tools (what moved where during P0 to P6)
 
-This table records where the old Studio tools' logic went while Cutroom was built. Company-specific rows (series kit,
-old cut format, creator profiles) leave Cutroom in P14.08 for Studio's block pack and importer (`studio.md` S2).
+This table records where the old Studio tools' logic went while Cutwright was built. Company-specific rows (series kit,
+old cut format, creator profiles) leave Cutwright in P14.08 for Studio's block pack and importer (`studio.md` S2).
 
-| Studio today | Cutroom |
+| Studio today | Cutwright |
 |---|---|
 | `system/tools/<tool>` (Python) | `py/tools/<tool>` behind the bridge; their CLIs stay usable |
 | `system/studio/tools/*.py` (export_qa, compare_frames, cues, review_notes, grade_check, measure_reference, shortlist, insights_map, fetch_ref, batch) | TypeScript in `packages/qa` (export_qa, cues, review_notes, compare_frames) or Python tools behind the bridge (grade_check, measure_reference); `batch` is replaced by the executor; `fetch_ref`, `shortlist`, `insights_map` move as Python tools |
@@ -440,7 +440,7 @@ rate?, etaSeconds?, layer?}`; a job's end sends `{type: "job", job, state}`.
 - Pressure: every 10 s the scheduler reads `/proc/pressure/{cpu,memory,io}`; while any `some avg10` is above its
   `factory.yaml` → `pressure` threshold it claims no `heavy` or background job (running jobs continue) and shows the
   reason on the Queue page.
-- Slots: derived from `cutroom.slice`'s current size (day or night) and `factory.yaml` → `pools.<name>.slots`; `heavy` defaults to `floor(cores / 8)` capped by `RAM /
+- Slots: derived from `cutwright.slice`'s current size (day or night) and `factory.yaml` → `pools.<name>.slots`; `heavy` defaults to `floor(cores / 8)` capped by `RAM /
   max(node.memoryMb)`; background jobs run only when no non-background job is queued in that pool.
 - ETA: `eta_seconds` = sum of estimates of jobs ahead in the pool divided by slots, each estimate from
   `bench/<host>.json` scaled by input duration, corrected by the median ratio of actual to estimate for that node
@@ -461,7 +461,7 @@ export interface AgentJob {
   sandboxDir: string;                // temp copy of the edit's text files; the only writable place
   bundle: { skill: string; playbook: string; preset: string; examples: string[]; notes: Note[]; stills: string[];
             transcript?: string; findings: Finding[] };
-  mcp: { command: string; args: string[] };   // `cutroom mcp --edit <path> --scope <station>`
+  mcp: { command: string; args: string[] };   // `cutwright mcp --edit <path> --scope <station>`
   model: string; account: string; maxSeconds: number;
 }
 export interface AgentResult { outcome: 'changed' | 'no-change' | 'failed'; changedFiles: string[]; summary: string;
@@ -496,13 +496,13 @@ data, at, pushedAt?}`; the same shape is a line of `issues.jsonl` and a row of `
 ```yaml
 version: 1
 instance: {name: demo, language: en, theme: default}   # D-42; an instance repo sets its own
-database: {url_env: CUTROOM_DATABASE_URL, migrator_url_env: CUTROOM_MIGRATOR_URL, pool_size: 8, listen: direct}   # external or bundled, D-34
+database: {url_env: CUTWRIGHT_DATABASE_URL, migrator_url_env: CUTWRIGHT_MIGRATOR_URL, pool_size: 8, listen: direct}   # external or bundled, D-34
 slice: {day: {cpu: 8, memory_gb: 16}, night: null}            # D-35; optional night: {cpu, memory_gb, from, to}
-# Shared GPU lock: CUTROOM_GPU_LOCK_PATH in the environment (default ~/.cache/cutroom/gpu.lock).
-extensions: [{package: "@cutroom/storage-s3", config: {bucket_env: CUTROOM_S3_BUCKET}}]   # D-43, optional
+# Shared GPU lock: CUTWRIGHT_GPU_LOCK_PATH in the environment (default ~/.cache/cutwright/gpu.lock).
+extensions: [{package: "@cutwright/storage-s3", config: {bucket_env: CUTWRIGHT_S3_BUCKET}}]   # D-43, optional
 pressure: {cpu_some_avg10: 40, memory_some_avg10: 10, io_some_avg10: 30}   # PSI thresholds above which heavy and background claims stop
-media_root: /srv/cutroom/media
-export: {dir: /srv/cutroom/export, git_mirror: null}   # nightly plain-file export of formats and edits (D-33)
+media_root: /srv/cutwright/media
+export: {dir: /srv/cutwright/export, git_mirror: null}   # nightly plain-file export of formats and edits (D-33)
 pools: {heavy: {slots: 2}, render: {slots: 6}, light: {slots: 8}, agent: {slots: 4}}
 disk_reserve_gb: 50
 agents:
@@ -516,15 +516,15 @@ learning: {every_events: 20, schedule: "weekly sun 03:00", replay_edits: 5}
 ## 18. Server layout (P9.10; the compose file of P14.02 maps the same folders to volumes)
 
 ```
-/srv/cutroom/
-  app/            the installed Cutroom release (one folder per version, `current` symlink)
+/srv/cutwright/
+  app/            the installed Cutwright release (one folder per version, `current` symlink)
   export/         nightly plain-file export of every format and edit (optionally pushed to a read-only git mirror)
   media/          content-addressed media store (sha256/aa/bb/…)
   cache/          node cache shared by every edit
-  backups/        nightly pg_dump files of Cutroom's database and the media backup log
-/etc/cutroom/factory.yaml, /etc/cutroom/env (secrets, mode 0600)
-systemd: cutroom.slice (CPU, memory and IO limits; the night size applied by cutroom-night.timer), cutroom-serve.service,
-  cutroom-worker@heavy|render|light.service, cutroom-agents.service, cutroom-export.timer, cutroom-backup.timer
+  backups/        nightly pg_dump files of Cutwright's database and the media backup log
+/etc/cutwright/factory.yaml, /etc/cutwright/env (secrets, mode 0600)
+systemd: cutwright.slice (CPU, memory and IO limits; the night size applied by cutwright-night.timer), cutwright-serve.service,
+  cutwright-worker@heavy|render|light.service, cutwright-agents.service, cutwright-export.timer, cutwright-backup.timer
 ```
 
 ## 19. Extension points (P14.09, D-43)
@@ -538,7 +538,7 @@ the interface it implements, never the database or another extension.
 | storage | `StorageBackend`: put, get, has, list, delete for content-addressed objects, used to mirror originals and backups | local disk; S3-compatible (generic) | round trip, missing object, partial upload |
 | auth | `AuthProvider`: verify, list users, roles mapping | local accounts | sign in, disabled user, role mapping |
 | agent | `AgentAdapter` (§14) | opencode, codex, claude, agy, fake | §14 contract |
-| importer | `Importer`: scan a source, plan rows, write through the action registry as versions | files in the export layout (`cutroom import --formats`) | dry run equals write; idempotent |
+| importer | `Importer`: scan a source, plan rows, write through the action registry as versions | files in the export layout (`cutwright import --formats`) | dry run equals write; idempotent |
 | theme | `Theme`: tokens, fonts, logo, default language | default light and dark | contrast and RTL checks |
 | blocks | block pack: a folder of blocks with `block.yaml` (§4) | the built-in generic blocks | block lint and golden still |
 | publish (reserved, D-26) | `PublishTarget`: prepare, publish, fetch metrics | none | reserved |
@@ -553,9 +553,9 @@ with no folder.
 
 **Boundaries** (dependency-cruiser, MIT, in `pnpm structure`):
 - The package direction of §2 and no cycles, at package and at file level.
-- Imports between packages only through a package's `exports`; no `@cutroom/x/src/...` deep imports.
+- Imports between packages only through a package's `exports`; no `@cutwright/x/src/...` deep imports.
 - `app` imports only `schema`; Python tools are reached only through `bridge`; extensions import only
-  `@cutroom/extension-api` (the published subset of `core/src/extensions`); only `db` holds SQL.
+  `@cutwright/extension-api` (the published subset of `core/src/extensions`); only `db` holds SQL.
 - No folder named `utils`, `helpers`, `misc`, `common` or `shared` inside a package: code lives with the feature it
   serves, or in a package that names what it does.
 
@@ -568,7 +568,7 @@ beside the code (`*.test.ts`); one concept per file.
 **Dead code and dependencies.** knip (ISC) fails on unused files, exports and dependencies. Every third-party
 dependency has a line in `docs/dependencies.md` (why, licence) and one version across the workspace (pnpm catalog).
 
-**Public surfaces are versioned.** Spec files (`version:` plus a `cutroom migrate` step for every bump), the CLI JSON
+**Public surfaces are versioned.** Spec files (`version:` plus a `cutwright migrate` step for every bump), the CLI JSON
 envelope, the HTTP API (OpenAPI diff in CI: a breaking change fails unless the API major version moves with an ADR),
 the extension API (semver; its contract tests are the compatibility promise), the MCP tools, and the database
 (forward-only migrations, each tested). Nothing public is removed without a deprecation warning (a finding) for at
@@ -581,6 +581,6 @@ C18. `plan/decisions.md` keeps the build-run rulings; an ADR is the lasting reco
 budget exceptions and churn hot spots; the lane reviewer reads it at every phase gate and the root files a
 structure task for anything growing the wrong way.
 
-**Naming.** Packages `@cutroom/<noun>`; CLI commands `cutroom <noun> <verb>`; finding codes by package range;
+**Naming.** Packages `@cutwright/<noun>`; CLI commands `cutwright <noun> <verb>`; finding codes by package range;
 tables plural snake case; API routes plural nouns; events `<noun>.<past-verb>`; config keys snake case. One name per
 concept across code, API, database, docs and app (the glossary of P11.11 is the source).

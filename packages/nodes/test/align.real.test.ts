@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -26,14 +26,14 @@ import type { AlignParams } from '../src/align.js';
  * assertion is therefore the reproduction rate (at least 99% within
  * 20 ms, aligned flags in full agreement), not a per-word cliff: a
  * wholesale backend regression still fails it loudly. Outputs land under
- * `~/.cache/cutroom/real/align/` and are removed after the comparison;
+ * `~/.cache/cutwright/real/align/` and are removed after the comparison;
  * fixtures are never copied into the repo.
  */
 
 /** Repository root, resolved from this test file (`packages/nodes/test/`). */
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-/** Fixtures root: `$CUTROOM_FIXTURES`, defaulting to the studio checkout. */
-const fixturesRoot = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+/** Fixtures root: `$CUTWRIGHT_FIXTURES`, defaulting to the studio checkout. */
+const fixturesRoot = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 /** Reel 15 folder under the fixtures root. */
 const reel15Dir = join(fixturesRoot, 'creators/sina/reels/15-twenty-times-faster');
 /** The voice take the stored alignment was made from. */
@@ -46,7 +46,7 @@ const storedPath = join(reel15Dir, 'transcripts/R15-aligned.json');
 const fixturesPresent =
   existsSync(audioPath) && existsSync(transcriptPath) && existsSync(storedPath);
 /** Cache folder for real-test outputs. */
-const realCacheDir = join(homedir(), '.cache/cutroom/real/align');
+const realCacheDir = join(homedir(), '.cache/cutwright/real/align');
 /**
  * Two aligned word times may differ by at most this much, in seconds
  * (P2.08). Word times are rounded to milliseconds, so a drift of exactly
@@ -75,7 +75,7 @@ function engineAvailable(): boolean {
       timeout: 240_000,
       env: {
         ...process.env,
-        UV_CACHE_DIR: process.env.UV_CACHE_DIR ?? join(homedir(), '.cache/cutroom/uv-cache'),
+        UV_CACHE_DIR: process.env.UV_CACHE_DIR ?? join(homedir(), '.cache/cutwright/uv-cache'),
       },
     },
   );
@@ -86,7 +86,7 @@ const enginePresent = fixturesPresent && engineAvailable();
 
 /**
  * The stored transcript shape, parsed at this boundary before any field
- * is trusted. The Cutroom `words.json` adds `confidence`, `zero_length`
+ * is trusted. The Cutwright `words.json` adds `confidence`, `zero_length`
  * and `unsupported_segment` per word; the stored file carries `score` and
  * `aligned`. Both sides are read through this one permissive shape.
  */

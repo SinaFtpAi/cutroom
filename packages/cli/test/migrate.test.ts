@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { loadYaml } from '@cutroom/schema';
+import { loadYaml } from '@cutwright/schema';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { migrateCommand } from '../src/commands/migrate.js';
@@ -27,7 +27,7 @@ const tempDirs: string[] = [];
  * @returns The workspace folder.
  */
 function makeFixture(): string {
-  const dir = makeTempDir('cutroom-migrate-cli-');
+  const dir = makeTempDir('cutwright-migrate-cli-');
   tempDirs.push(dir);
   writeWorkspaceFixture(dir);
   writeTextFile(
@@ -68,7 +68,7 @@ afterEach(() => {
   }
 });
 
-describe('cutroom migrate (P4.10)', () => {
+describe('cutwright migrate (P4.10)', () => {
   it('writes edit.yaml at the edit root and a migration report the lint gate accepts', async () => {
     const dir = makeFixture();
     const context: CommandContext = { cwd: dir, env: {}, repoRoot };
@@ -96,7 +96,7 @@ describe('cutroom migrate (P4.10)', () => {
   });
 
   it('migrates a reel folder beside its footage so sources resolve from edit.yaml', async () => {
-    const dir = makeTempDir('cutroom-migrate-cli-');
+    const dir = makeTempDir('cutwright-migrate-cli-');
     tempDirs.push(dir);
     writeWorkspaceFixture(dir);
     const reel = join(dir, 'reel');
@@ -203,7 +203,7 @@ describe('cutroom migrate (P4.10)', () => {
   });
 
   it('migrates captions, sound and scene cues and drops scenes outside the chosen cut', async () => {
-    const dir = makeTempDir('cutroom-migrate-cli-');
+    const dir = makeTempDir('cutwright-migrate-cli-');
     tempDirs.push(dir);
     writeWorkspaceFixture(dir);
     writeTextFile(
@@ -309,7 +309,7 @@ describe('cutroom migrate (P4.10)', () => {
   });
 
   it('returns a path finding for a missing old folder', async () => {
-    const dir = makeTempDir('cutroom-migrate-cli-');
+    const dir = makeTempDir('cutwright-migrate-cli-');
     tempDirs.push(dir);
 
     const outcome = await migrateCommand({ path: 'missing' }, { cwd: dir, env: {}, repoRoot });

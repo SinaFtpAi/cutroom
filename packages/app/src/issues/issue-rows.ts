@@ -1,4 +1,4 @@
-import { IssueEventSourceSchema, IssueReportKindSchema } from '@cutroom/schema';
+import { IssueEventSourceSchema, IssueReportKindSchema } from '@cutwright/schema';
 import { z } from 'zod';
 
 import type { IssueEventView, IssueView, IssueViewPatch } from './types.js';

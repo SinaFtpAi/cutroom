@@ -1,5 +1,5 @@
 /**
- * Frozen cross-phase contracts of `@cutroom/server` (contract freeze,
+ * Frozen cross-phase contracts of `@cutwright/server` (contract freeze,
  * R-21). Other phases build against these before the server implements
  * them.
  */

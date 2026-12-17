@@ -1,6 +1,6 @@
 /**
  * App-side shapes of the script station (task P10.05, F-111). The
- * app may import only `@cutroom/schema` among Cutroom packages
+ * app may import only `@cutwright/schema` among Cutwright packages
  * (`plan/architecture.md` section 2), so the aligned transcript word
  * the server sends after intake is mirrored here as plain numbers:
  * the same `{text, start, end}` seconds shape `packages/takes`

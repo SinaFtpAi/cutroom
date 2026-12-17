@@ -2,7 +2,7 @@
  * Input row shapes for the factory metrics computation (P13.07, F-135;
  * `plan/factory.md` section 10 and `plan/architecture.md` section 11).
  * The rows mirror the database columns the metrics read, in camelCase;
- * `@cutroom/learn` stays dependency-free so a PostgreSQL adapter in the
+ * `@cutwright/learn` stays dependency-free so a PostgreSQL adapter in the
  * server maps query rows into these shapes and a test seeds them directly.
  */
 

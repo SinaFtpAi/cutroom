@@ -1,6 +1,6 @@
-import { suggest } from '@cutroom/schema';
+import { suggest } from '@cutwright/schema';
 
-import { CutroomError, finding } from '../findings.js';
+import { CutwrightError, finding } from '../findings.js';
 
 import {
   GRAPH_CYCLE_CODE,
@@ -147,8 +147,8 @@ export function graphPlanInvalidError(
   hint: string,
   data: Record<string, unknown>,
   nodeId?: string,
-): CutroomError {
-  return new CutroomError(
+): CutwrightError {
+  return new CutwrightError(
     finding(GRAPH_PLAN_INVALID_CODE, {
       message,
       hint,
@@ -172,8 +172,8 @@ export function graphTargetInvalidError(
   message: string,
   hint: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding(GRAPH_TARGET_INVALID_CODE, { message, hint, data }));
+): CutwrightError {
+  return new CutwrightError(finding(GRAPH_TARGET_INVALID_CODE, { message, hint, data }));
 }
 
 /**
@@ -192,10 +192,10 @@ export function unknownNodeKindError(
   kindName: string,
   knownKinds: readonly string[],
   nodeId?: string,
-): CutroomError {
+): CutwrightError {
   const suggestions = suggest(kindName, knownKinds);
   const suggestion = suggestions[0];
-  return new CutroomError(
+  return new CutwrightError(
     finding(GRAPH_KIND_NOT_IMPLEMENTED_CODE, {
       message:
         `Node kind "${kindName}" is not registered.` +
@@ -246,7 +246,7 @@ export function unknownNodeError(
   nodeId: string,
   knownNodeIds: readonly string[],
   origin: string,
-): CutroomError {
+): CutwrightError {
   const suggestions = suggest(nodeId, knownNodeIds);
   const suggestion = suggestions[0];
   return graphTargetInvalidError(
@@ -277,8 +277,8 @@ export function portMismatchError(
   expectedType: PortType,
   gotType: PortType,
   assetKey: string,
-): CutroomError {
-  return new CutroomError(
+): CutwrightError {
+  return new CutwrightError(
     finding(GRAPH_PORT_MISMATCH_CODE, {
       message:
         `Node "${nodeId}" input "${portName}" expects ${expectedType} ` +
@@ -296,8 +296,8 @@ export function portMismatchError(
  * @param cyclePath - Cycle node ids with the first node repeated last.
  * @returns The error to throw.
  */
-export function graphCycleError(cyclePath: readonly string[]): CutroomError {
-  return new CutroomError(
+export function graphCycleError(cyclePath: readonly string[]): CutwrightError {
+  return new CutwrightError(
     finding(GRAPH_CYCLE_CODE, {
       message: `Graph dependency cycle: ${cyclePath.join(' -> ')}.`,
       data: { cycle: [...cyclePath] },

@@ -254,7 +254,7 @@ describe('collectHealthReport', () => {
 
 describe('backupDirectoryProbe', () => {
   it('returns the newest dump time and null for an empty or missing directory', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-backups-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-backups-'));
     expect(await backupDirectoryProbe(directory)()).toBeNull();
     expect(await backupDirectoryProbe(join(directory, 'missing'))()).toBeNull();
 
@@ -278,7 +278,7 @@ describe('backupDirectoryProbe', () => {
   });
 
   it('prefers the completion record over a newer-looking dump, and a corrupt record reads as no backup', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-backups-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-backups-'));
     const dumpPath = join(directory, 'db-20261214T030000Z.dump');
     await writeFile(dumpPath, 'dump');
     await utimes(
@@ -299,7 +299,7 @@ describe('backupDirectoryProbe', () => {
   });
 
   it('never falls back to a published dump while a new-contract run is incomplete', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'cutroom-backups-'));
+    const directory = await mkdtemp(join(tmpdir(), 'cutwright-backups-'));
     const dumpPath = join(directory, 'db-20261214T030000Z.dump');
     await writeFile(dumpPath, 'published-dump-before-crash');
     await utimes(
@@ -343,7 +343,7 @@ describe('GET /api/health', () => {
   });
 
   it('builds the disk section from mediaRoot with the configured reserve by default', async () => {
-    const mediaRoot = await mkdtemp(join(tmpdir(), 'cutroom-health-media-'));
+    const mediaRoot = await mkdtemp(join(tmpdir(), 'cutwright-health-media-'));
     const app = createServerApp({ now: () => NOW, mediaRoot, diskReserveBytes: 12345 });
     const response = await app.inject({ method: 'GET', url: '/api/health' });
     expect(response.statusCode).toBe(200);
@@ -379,7 +379,7 @@ describe('GET /api/health', () => {
   });
 
   it('lets an explicit disk probe win over the mediaRoot default', async () => {
-    const mediaRoot = await mkdtemp(join(tmpdir(), 'cutroom-health-media-'));
+    const mediaRoot = await mkdtemp(join(tmpdir(), 'cutwright-health-media-'));
     const app = createServerApp({
       now: () => NOW,
       mediaRoot,

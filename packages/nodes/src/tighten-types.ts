@@ -1,5 +1,5 @@
-import type { Rate } from '@cutroom/core';
-import { EDGE_LEAD_SECONDS, EDGE_OUT_GUARD_SECONDS } from '@cutroom/media';
+import type { Rate } from '@cutwright/core';
+import { EDGE_LEAD_SECONDS, EDGE_OUT_GUARD_SECONDS } from '@cutwright/media';
 import { z } from 'zod';
 
 /**

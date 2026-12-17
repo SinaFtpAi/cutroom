@@ -2,8 +2,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import { FinalThumbnail, RoughCutChapters, formatChapterTimestamp } from '@cutroom/app';
-import type { FinalThumbnailProps, RoughCutChapter, RoughCutChaptersProps } from '@cutroom/app';
+import { FinalThumbnail, RoughCutChapters, formatChapterTimestamp } from '@cutwright/app';
+import type { FinalThumbnailProps, RoughCutChapter, RoughCutChaptersProps } from '@cutwright/app';
 
 /**
  * Tests for the YouTube station additions (task P14.01, feature

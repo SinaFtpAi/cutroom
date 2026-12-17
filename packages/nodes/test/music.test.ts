@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { BridgeLogLine, BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
-import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutroom/core';
-import { CutroomError } from '@cutroom/core';
+import type { BridgeLogLine, BridgeResponse, RunBridgeOptions } from '@cutwright/bridge';
+import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutwright/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -36,7 +36,7 @@ const fakeLocks: Locks = {
 let tempDirectory = '';
 
 beforeEach(() => {
-  tempDirectory = mkdtempSync(join(tmpdir(), 'cutroom-music-'));
+  tempDirectory = mkdtempSync(join(tmpdir(), 'cutwright-music-'));
 });
 
 afterEach(() => {
@@ -121,21 +121,21 @@ function fakeParams(): MusicParams {
 }
 
 /**
- * Runs a promise expected to reject and returns its CutroomError.
+ * Runs a promise expected to reject and returns its CutwrightError.
  *
  * @param promise - Node execution expected to fail.
- * @returns The CutroomError the execution threw.
+ * @returns The CutwrightError the execution threw.
  */
-async function captureCutroomError(promise: Promise<unknown>): Promise<CutroomError> {
+async function captureCutwrightError(promise: Promise<unknown>): Promise<CutwrightError> {
   let caught: unknown = null;
   try {
     await promise;
   } catch (error) {
     caught = error;
   }
-  expect(caught).toBeInstanceOf(CutroomError);
-  if (!(caught instanceof CutroomError)) {
-    throw new Error('Expected the node execution to throw a CutroomError.');
+  expect(caught).toBeInstanceOf(CutwrightError);
+  if (!(caught instanceof CutwrightError)) {
+    throw new Error('Expected the node execution to throw a CutwrightError.');
   }
   return caught;
 }
@@ -321,7 +321,7 @@ describe('music node kind', () => {
         tool_version: '0.1.0',
       });
 
-    const error = await captureCutroomError(createMusicNode(runner).execute(context));
+    const error = await captureCutwrightError(createMusicNode(runner).execute(context));
 
     expect(error.finding).toEqual(failure);
     // Like the sibling bridge nodes, error findings are thrown, not sunk:
@@ -343,7 +343,7 @@ describe('music node kind', () => {
       });
     };
 
-    const error = await captureCutroomError(createMusicNode(runner).execute(context));
+    const error = await captureCutwrightError(createMusicNode(runner).execute(context));
 
     expect(error.finding.code).toBe('CR-E2001');
     expect(error.finding.message).toContain('audio');
@@ -361,7 +361,9 @@ describe('music node kind', () => {
         findings: [],
         tool_version: '0.1.0',
       });
-    const bedError = await captureCutroomError(createMusicNode(runnerWithoutBed).execute(context));
+    const bedError = await captureCutwrightError(
+      createMusicNode(runnerWithoutBed).execute(context),
+    );
     expect(bedError.finding.code).toBe('CR-E2001');
     expect(bedError.finding.message).toContain('bed');
     expect(existsSync(join(tempDirectory, 'tmp', 'bridge-out', 'bed.wav'))).toBe(false);
@@ -376,7 +378,7 @@ describe('music node kind', () => {
         tool_version: '0.1.0',
       });
     };
-    const hitsError = await captureCutroomError(
+    const hitsError = await captureCutwrightError(
       createMusicNode(runnerWithoutHits).execute(context),
     );
     expect(hitsError.finding.code).toBe('CR-E2001');

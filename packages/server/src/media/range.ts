@@ -1,4 +1,4 @@
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 /** Finding code for a Range header (or media hash) this server cannot parse. */
 export const INVALID_MEDIA_REQUEST_CODE = 'CR-E9612';
@@ -25,8 +25,8 @@ export interface ByteRange {
  * @param header - The offending header or hash value.
  * @returns The error to throw at the HTTP boundary.
  */
-function invalidMediaRequest(detail: string, header: string): CutroomError {
-  return new CutroomError(
+function invalidMediaRequest(detail: string, header: string): CutwrightError {
+  return new CutwrightError(
     finding(INVALID_MEDIA_REQUEST_CODE, {
       message: `Invalid media request: ${detail}.`,
       data: { header },
@@ -42,8 +42,8 @@ function invalidMediaRequest(detail: string, header: string): CutroomError {
  * @param header - The Range header that could not be satisfied.
  * @returns The error to throw at the HTTP boundary.
  */
-function rangeNotSatisfiable(size: number, header: string): CutroomError {
-  return new CutroomError(
+function rangeNotSatisfiable(size: number, header: string): CutwrightError {
+  return new CutwrightError(
     finding(RANGE_NOT_SATISFIABLE_CODE, {
       message: `Range not satisfiable: the object holds ${String(size)} bytes.`,
       data: { bytes: size, header },
@@ -61,7 +61,7 @@ function rangeNotSatisfiable(size: number, header: string): CutroomError {
  * @param header - The Range header value.
  * @param size - The object size in bytes.
  * @returns The satisfiable range to serve.
- * @throws {CutroomError} `CR-E9612` for a malformed or multi-range header,
+ * @throws {CutwrightError} `CR-E9612` for a malformed or multi-range header,
  *   `CR-E9611` for a range that starts at or past the end (or a `-0` suffix).
  */
 export function parseRangeHeader(header: string, size: number): ByteRange {

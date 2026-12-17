@@ -159,7 +159,7 @@ function formatTimeArgument(seconds: number): string {
  * Asserts a measurement input path is usable before spawning.
  *
  * @param inputPath - Caller-supplied media path.
- * @throws {CutroomError} CR-E3003 when the path is empty.
+ * @throws {CutwrightError} CR-E3003 when the path is empty.
  */
 function assertInputPath(inputPath: string): void {
   if (typeof inputPath !== 'string' || inputPath.trim() === '') {
@@ -226,7 +226,7 @@ export function parseSilenceDetectOutput(lines: readonly string[]): SilenceSpan[
  * @param silences - Silence spans as parsed by {@link parseSilenceDetectOutput}.
  * @param durationSeconds - File duration in seconds.
  * @returns Speech spans in file order.
- * @throws {CutroomError} CR-E3003 when the duration is negative or not finite.
+ * @throws {CutwrightError} CR-E3003 when the duration is negative or not finite.
  */
 export function speechSpansFromSilences(
   silences: readonly SilenceSpan[],
@@ -267,7 +267,7 @@ export function speechSpansFromSilences(
  *
  * @param options - Input path and measurement settings.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} CR-E3003 when the path is empty, the noise
+ * @throws {CutwrightError} CR-E3003 when the path is empty, the noise
  *   floor is outside ffmpeg's -150..0 dB range, the duration is not
  *   positive, or the highpass cutoff is negative (the last three via
  *   the shared filter validators).
@@ -326,7 +326,7 @@ export function stripSilenceLogPrefix(line: string): string {
  * @param inputPath - Media file to measure on its raw audio.
  * @param options - Measurement settings and spawn controls.
  * @returns The silence spans, their raw lines and the settings used.
- * @throws {CutroomError} CR-E3003 for invalid measurement settings;
+ * @throws {CutwrightError} CR-E3003 for invalid measurement settings;
  *   CR-E2001 or CR-E9101 from the capped runner when ffmpeg fails,
  *   is aborted, or exceeds its memory cap.
  */
@@ -370,7 +370,7 @@ export async function measureSilences(
  *
  * @param options - Input path and window bounds.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} CR-E3003 when the path is empty, a bound is
+ * @throws {CutwrightError} CR-E3003 when the path is empty, a bound is
  *   negative or not finite, or the window end is not after its start.
  */
 export function buildRmsMeasureArgs(options: BuildRmsMeasureArgsOptions): string[] {
@@ -432,7 +432,7 @@ export function parseRmsLevelDb(lines: readonly string[]): number | null {
  * @param inputPath - Media file to measure on its raw audio.
  * @param options - Window bounds and spawn controls.
  * @returns The window RMS level in dB, or null when the window is silent.
- * @throws {CutroomError} CR-E3003 for an invalid window; CR-E2001 or
+ * @throws {CutwrightError} CR-E3003 for an invalid window; CR-E2001 or
  *   CR-E9101 from the capped runner when ffmpeg fails, is aborted, or
  *   exceeds its memory cap.
  */

@@ -53,7 +53,7 @@ export interface FactoryAgentsConfig {
  *
  * @param value - The parsed `agents.ladders` block.
  * @returns The validated ladders, roles omitted where unset.
- * @throws {CutroomError} CR-E1101 to CR-E1104 at the offending key path.
+ * @throws {CutwrightError} CR-E1101 to CR-E1104 at the offending key path.
  */
 export function parseAgentLadders(value: unknown): AgentLadders {
   const record = asConfigRecord(value, 'agents.ladders');
@@ -83,7 +83,7 @@ export function parseAgentLadders(value: unknown): AgentLadders {
  *
  * @param value - The parsed `agents` block.
  * @returns The validated ladders and budgets.
- * @throws {CutroomError} CR-E1101 to CR-E1104 at the offending key path.
+ * @throws {CutwrightError} CR-E1101 to CR-E1104 at the offending key path.
  */
 export function parseFactoryAgents(value: unknown): FactoryAgentsConfig {
   const record = asConfigRecord(value, 'agents');

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
 import { describe, expect, it } from 'vitest';
 
 import { IngestParamsSchema, SourcesFileSchema, ingestNode } from '../src/ingest.js';
@@ -17,16 +17,16 @@ import type { IngestParams } from '../src/ingest.js';
  * proven equal to the sum of the parts both against that stored join
  * and through a re-timed multipart ingest of trimmed re-encodes of real
  * reel 15 footage, which exercises the `setpts` concat path on those
- * trims. Outputs land under `~/.cache/cutroom/real/ingest/` and are
+ * trims. Outputs land under `~/.cache/cutwright/real/ingest/` and are
  * removed after each check (plan/testing.md section 5).
  */
 
-/** Fixtures root: `$CUTROOM_FIXTURES`, defaulting to the studio checkout. */
-const fixturesRoot = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+/** Fixtures root: `$CUTWRIGHT_FIXTURES`, defaulting to the studio checkout. */
+const fixturesRoot = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 /** Reel 15 folder under the fixtures root. */
 const reel15Dir = join(fixturesRoot, 'creators/sina/reels/15-twenty-times-faster/footage');
 /** Cache folder for real-test clips and outputs. */
-const realCacheDir = join(homedir(), '.cache/cutroom/real/ingest');
+const realCacheDir = join(homedir(), '.cache/cutwright/real/ingest');
 
 /**
  * One RW fixture's declared edit source, as the manifest records it.

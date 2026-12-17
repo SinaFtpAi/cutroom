@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
-import { finding } from '@cutroom/core';
-import { suggest } from '@cutroom/schema';
+import { finding } from '@cutwright/core';
+import { suggest } from '@cutwright/schema';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { findWorkspace } from './preset.js';
@@ -27,7 +27,7 @@ const CREATOR_PATTERN = /^[a-z][a-z0-9_-]*$/;
  * `packages/cli/templates/` below the checkout root, the same folder
  * the binary ships with.
  *
- * @param repoRoot - Absolute Cutroom checkout root.
+ * @param repoRoot - Absolute Cutwright checkout root.
  * @param templateName - Template file base name, such as `edit-story.yaml`.
  * @returns The template text, or undefined when it cannot be read.
  */
@@ -86,7 +86,7 @@ function writeFileAtomic(path: string, content: string): void {
 }
 
 /**
- * Runs `cutroom new <reel|story> <creator> <slug>`: creates the edit
+ * Runs `cutwright new <reel|story> <creator> <slug>`: creates the edit
  * folder layout under the workspace (`creators/<creator>/<kind>s/
  * <slug>/` with `footage/`, `edit/` and `renders/` folders), an
  * `edit.yaml` from the kind template that passes `lint`, a starter
@@ -96,7 +96,7 @@ function writeFileAtomic(path: string, content: string): void {
  * non-empty list refuses an unlisted creator with a did-you-mean hint
  * before anything is written, while an empty list means no roster is
  * declared yet and accepts any valid creator; this command never
- * rewrites `cutroom.workspace.yaml`. This function runs long on purpose:
+ * rewrites `cutwright.workspace.yaml`. This function runs long on purpose:
  * validation, the atomic temp-folder build and the preset rollback share
  * one flow, so splitting them would thread the same cleanup state through
  * every helper.
@@ -116,7 +116,7 @@ export function newCommand(
       findings: [
         finding(USAGE_FINDING_CODE, {
           message: `Unknown edit kind '${args.kind}': expected reel or story.`,
-          hint: 'Run cutroom new reel <creator> <slug> or cutroom new story <creator> <slug>.',
+          hint: 'Run cutwright new reel <creator> <slug> or cutwright new story <creator> <slug>.',
           data: { kind: args.kind },
         }),
       ],
@@ -186,7 +186,7 @@ export function newCommand(
       findings: [
         finding(EDIT_EXISTS_CODE, {
           message: `An edit already exists at ${editDir}.`,
-          hint: 'Choose another slug, or run cutroom lint in the folder that already has the edit.',
+          hint: 'Choose another slug, or run cutwright lint in the folder that already has the edit.',
           location: { file: editDir },
           data: { path: editDir },
         }),
@@ -211,7 +211,7 @@ export function newCommand(
       findings: [
         finding(FILE_IO_CODE, {
           message: `A scaffold template is missing from ${join(context.repoRoot, 'packages/cli/templates')}.`,
-          hint: 'Reinstall Cutroom so its templates folder is complete, then run cutroom new again.',
+          hint: 'Reinstall Cutwright so its templates folder is complete, then run cutwright new again.',
           location: { file: join(context.repoRoot, 'packages/cli/templates') },
           data: { path: join(context.repoRoot, 'packages/cli/templates') },
         }),
@@ -271,7 +271,7 @@ export function newCommand(
       findings: [
         finding(FILE_IO_CODE, {
           message: `Cannot create the edit in ${editDir}: ${detail}`,
-          hint: 'Check the workspace path and its permissions, then run cutroom new again.',
+          hint: 'Check the workspace path and its permissions, then run cutwright new again.',
           location: { file: editFile },
           data: { path: editFile },
         }),
@@ -294,8 +294,8 @@ export function newCommand(
     humanLines: [
       `Created ${args.kind} edit at ${editDir}`,
       `Preset: ${presetName}${presetCreated ? ' (created)' : ''}`,
-      `Next: cutroom lint ${editDir}`,
-      `Then: cutroom run ${editDir}`,
+      `Next: cutwright lint ${editDir}`,
+      `Then: cutwright run ${editDir}`,
     ],
   };
 }

@@ -20,25 +20,25 @@ import type { Database, JobPool } from '../src/index.js';
 
 /**
  * Live PostgreSQL tests for the job queue (P9.04). They need a throwaway
- * database in `CUTROOM_TEST_DATABASE_URL` (see `live.test.ts`); without
+ * database in `CUTWRIGHT_TEST_DATABASE_URL` (see `live.test.ts`); without
  * one the suite skips and says so. Each run uses its own schema.
  */
-const databaseUrl = process.env.CUTROOM_TEST_DATABASE_URL;
-const databaseRequired = process.env.CUTROOM_REQUIRE_TEST_DATABASE === '1';
+const databaseUrl = process.env.CUTWRIGHT_TEST_DATABASE_URL;
+const databaseRequired = process.env.CUTWRIGHT_REQUIRE_TEST_DATABASE === '1';
 
 describe('queue test database guard', () => {
   it.runIf(databaseRequired && databaseUrl === undefined)(
-    'fails because CUTROOM_REQUIRE_TEST_DATABASE=1 and CUTROOM_TEST_DATABASE_URL is unset',
+    'fails because CUTWRIGHT_REQUIRE_TEST_DATABASE=1 and CUTWRIGHT_TEST_DATABASE_URL is unset',
     () => {
       expect.fail(
-        'Set CUTROOM_TEST_DATABASE_URL to a throwaway PostgreSQL 15+ database (scripts/test-db.sh).',
+        'Set CUTWRIGHT_TEST_DATABASE_URL to a throwaway PostgreSQL 15+ database (scripts/test-db.sh).',
       );
     },
   );
 });
 
 describe.skipIf(databaseUrl === undefined)(
-  'job queue on a live PostgreSQL (skipped unless CUTROOM_TEST_DATABASE_URL is set)',
+  'job queue on a live PostgreSQL (skipped unless CUTWRIGHT_TEST_DATABASE_URL is set)',
   () => {
     const schema = `test_${randomBytes(6).toString('hex')}`;
     let client: pg.Client;

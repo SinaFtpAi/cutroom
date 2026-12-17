@@ -3,10 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { packageName } from '../src/index.js';
 
 /**
- * Skeleton test for the `@cutroom/schema` package.
+ * Skeleton test for the `@cutwright/schema` package.
  */
-describe('@cutroom/schema', () => {
+describe('@cutwright/schema', () => {
   it('exports its package name', () => {
-    expect(packageName).toBe('@cutroom/schema');
+    expect(packageName).toBe('@cutwright/schema');
   });
 });

@@ -21,7 +21,7 @@ One format is one folder, `formats/<creator>/<kind>/`:
 | `formats/<creator>/<kind>/golden.yaml` | no       | Approved edits that set the bar, each with a line of why               |
 | `formats/<creator>/<kind>/examples/`   | no       | Short approved extracts that station agents read as worked examples    |
 
-\* `cutroom import --formats` accepts either `formats/<creator>/<kind>/preset.yaml` (the demo
+\* `cutwright import --formats` accepts either `formats/<creator>/<kind>/preset.yaml` (the demo
 layout) or the export layout `presets/<creator>/<kind>.yaml`. The export command writes the
 preset to `presets/<creator>/<kind>.yaml` and the words to `formats/<creator>/<kind>/`.
 
@@ -35,9 +35,9 @@ Folder names are exact:
 - `<kind>` is one of `reel`, `story` or `youtube`. Any other folder name fails import.
 - The preset's `creator.id` must equal the creator folder name.
 
-For a new creator in a workspace, add the creator slug to `creators` in `cutroom.workspace.yaml`.
-For the demo workspace, also add it to `creators` in `demo/cutroom.workspace.yaml` so
-`cutroom init --demo` includes it.
+For a new creator in a workspace, add the creator slug to `creators` in `cutwright.workspace.yaml`.
+For the demo workspace, also add it to `creators` in `demo/cutwright.workspace.yaml` so
+`cutwright init --demo` includes it.
 
 ## Preset
 
@@ -99,14 +99,14 @@ caption or card text.
 
 ### Schema and explanation
 
-- `cutroom schema preset --json` prints the full JSON Schema for a preset.
-- `cutroom preset explain <creator>/<kind> --key <keyPath>` shows each effective key and the
+- `cutwright schema preset --json` prints the full JSON Schema for a preset.
+- `cutwright preset explain <creator>/<kind> --key <keyPath>` shows each effective key and the
   layer that set it. The preset must be findable where a workspace keeps presets, normally
   `presets/<creator>/<kind>.yaml`.
-- `cutroom lint <preset file or workspace>` checks the preset schema, its `extends` chain and
-  engine choices. `cutroom lint` does not classify `formats/<creator>/<kind>/preset.yaml` as a
+- `cutwright lint <preset file or workspace>` checks the preset schema, its `extends` chain and
+  engine choices. `cutwright lint` does not classify `formats/<creator>/<kind>/preset.yaml` as a
   preset file by itself; run it on the workspace copy under `presets/`, or validate the format
-  folder with `cutroom import --formats <dir> --dry-run` as shown below.
+  folder with `cutwright import --formats <dir> --dry-run` as shown below.
 
 ## Playbook
 
@@ -249,8 +249,8 @@ preserves it.
 
 ## Validate, load and export
 
-Run these from the repository root. The examples use `./packages/cli/bin/cutroom`; an installed
-`cutroom` command works the same way. Every command accepts `--json`; exit code 0 is ok, 1 means
+Run these from the repository root. The examples use `./packages/cli/bin/cutwright`; an installed
+`cutwright` command works the same way. Every command accepts `--json`; exit code 0 is ok, 1 means
 findings, 2 is a usage error.
 
 1. **Check the playbook and rubric shape.**
@@ -265,7 +265,7 @@ findings, 2 is a usage error.
 2. **Validate and plan the import without writing.**
 
    ```bash
-   ./packages/cli/bin/cutroom import --formats demo --dry-run --json
+   ./packages/cli/bin/cutwright import --formats demo --dry-run --json
    ```
 
    This reads every `formats/<creator>/<kind>/` folder and checks the preset schema, creator id,
@@ -276,7 +276,7 @@ findings, 2 is a usage error.
 3. **Load the formats.**
 
    ```bash
-   ./packages/cli/bin/cutroom import --formats demo --json
+   ./packages/cli/bin/cutwright import --formats demo --json
    ```
 
    This writes each creator and format as a first version with author `import`. A second run over
@@ -287,25 +287,25 @@ findings, 2 is a usage error.
 
 4. **Lint and explain the preset.**
 
-   `cutroom lint` and `cutroom preset explain` read presets from a workspace's `presets/` folder.
-   For the demo, materialize a workspace first (`cutroom init <dir> --demo` copies each demo
+   `cutwright lint` and `cutwright preset explain` read presets from a workspace's `presets/` folder.
+   For the demo, materialize a workspace first (`cutwright init <dir> --demo` copies each demo
    preset to `presets/<creator>/<kind>.yaml`), then run:
 
    ```bash
-   ./packages/cli/bin/cutroom lint <workspace> --json
-   ./packages/cli/bin/cutroom preset explain <creator>/<kind> --workspace <workspace> --json
+   ./packages/cli/bin/cutwright lint <workspace> --json
+   ./packages/cli/bin/cutwright preset explain <creator>/<kind> --workspace <workspace> --json
    ```
 
-   `cutroom lint` must report no findings and `preset explain` lists each effective key with its
+   `cutwright lint` must report no findings and `preset explain` lists each effective key with its
    origin layer.
 
 5. **Export back to files.**
 
    ```bash
-   ./packages/cli/bin/cutroom export --dir <dir> --json
+   ./packages/cli/bin/cutwright export --dir <dir> --json
    ```
 
-   Export writes `cutroom.workspace.yaml`, `presets/<creator>/<kind>.yaml` and
+   Export writes `cutwright.workspace.yaml`, `presets/<creator>/<kind>.yaml` and
    `formats/<creator>/<kind>/{playbook.md,rubric.md,golden.yaml}` for every format, plus edits.
    Importing that export into a fresh store reproduces the same preset, playbook, rubric and
    golden content. In server mode, format pages edit versions in the app and the nightly export
@@ -316,7 +316,7 @@ findings, 2 is a usage error.
 To add a third creator's demo format, for example `demo-de/reel`, copy the nearest demo format and
 change its creator and taste. The complete set of files is:
 
-1. Add `demo-de` to `creators` in `demo/cutroom.workspace.yaml` (for a new creator).
+1. Add `demo-de` to `creators` in `demo/cutwright.workspace.yaml` (for a new creator).
 2. Create `demo/formats/demo-de/reel/preset.yaml`:
 
    ```yaml
@@ -357,16 +357,16 @@ Then prove it:
 
 ```bash
 node scripts/test-playbooks.mjs --dir demo
-./packages/cli/bin/cutroom import --formats demo --dry-run --json
+./packages/cli/bin/cutwright import --formats demo --dry-run --json
 ```
 
 The shape check prints `0 errors`, and the dry run lists `demo-de/reel` with action `created` and
 findings `[]`. To check lint and explanation, materialize the demo workspace and lint it:
 
 ```bash
-./packages/cli/bin/cutroom init <new-dir> --demo --json
-./packages/cli/bin/cutroom lint <new-dir> --json
-./packages/cli/bin/cutroom preset explain demo-de/reel --workspace <new-dir> --json
+./packages/cli/bin/cutwright init <new-dir> --demo --json
+./packages/cli/bin/cutwright lint <new-dir> --json
+./packages/cli/bin/cutwright preset explain demo-de/reel --workspace <new-dir> --json
 ```
 
 Lint reports no findings and `preset explain` lists the effective keys with origins. A new kind
@@ -399,7 +399,7 @@ through a proposal with evidence, a replay test and the owner's yes.
    its evidence. Rejection stores the reason so the idea is not proposed again. Nothing changes a
    format without the owner's yes.
 5. **Engine issues go to the engine loop.** An `engine-issue` proposal becomes an issue event for
-   triage and the normal Cutroom fix flow, not a format change. A person still decides the issue
+   triage and the normal Cutwright fix flow, not a format change. A person still decides the issue
    verdict.
 
 To add a golden edit by hand in an exported workspace, add its entry to `golden.yaml` and import
@@ -414,7 +414,7 @@ step with the database.
 | `CR-E9637` | Invalid format import: folder name, preset, creator id or golden list | Rename the folder to a safe slug and kind; fix the preset; write `golden.yaml` as a list |
 | `CR-E9638` | Playbook or rubric shape error                                        | Add the missing station section; add `(source: ...)` to every rule; fix the rubric       |
 
-`cutroom import --formats --dry-run` reports every problem at once with file, line and fix hint.
+`cutwright import --formats --dry-run` reports every problem at once with file, line and fix hint.
 Fix all of them and rerun; an error finding blocks the entire import.
 
 ## Checklist
@@ -431,6 +431,6 @@ Fix all of them and rerun; an error finding blocks the entire import.
   text extracts only.
 - The format is generic: no real person, company, creator, host, private path or secret appears
   in it. No media, render or cache enters git. No em dash or en dash appears in user-visible text.
-- `node scripts/test-playbooks.mjs --dir <dir>`, `cutroom import --formats <dir> --dry-run`,
-  `cutroom lint <workspace>` and `cutroom preset explain <creator>/<kind>` are clean before the
+- `node scripts/test-playbooks.mjs --dir <dir>`, `cutwright import --formats <dir> --dry-run`,
+  `cutwright lint <workspace>` and `cutwright preset explain <creator>/<kind>` are clean before the
   format is loaded.

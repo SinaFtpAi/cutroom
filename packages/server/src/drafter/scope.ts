@@ -1,6 +1,6 @@
-import { CutroomError, finding, frameRange, intersectRanges, toFrame } from '@cutroom/core';
-import type { Frame, FrameRange, IssueEventInput } from '@cutroom/core';
-import type { Note } from '@cutroom/schema';
+import { CutwrightError, finding, frameRange, intersectRanges, toFrame } from '@cutwright/core';
+import type { Frame, FrameRange, IssueEventInput } from '@cutwright/core';
+import type { Note } from '@cutwright/schema';
 
 /**
  * Range-scoped revisions (P12.06; `plan/factory.md` sections 3.1 and
@@ -97,8 +97,8 @@ export interface RevisionScopeReport {
  * @param hint - The exact fix.
  * @returns The error to throw.
  */
-function scopeError(message: string, hint: string): CutroomError {
-  return new CutroomError(finding('CR-E1104', { message, hint }));
+function scopeError(message: string, hint: string): CutwrightError {
+  return new CutwrightError(finding('CR-E1104', { message, hint }));
 }
 
 /**
@@ -109,7 +109,7 @@ function scopeError(message: string, hint: string): CutroomError {
  * @param entries - Hash entries of one draft.
  * @param draftLabel - Human-readable draft name for the message.
  * @returns The entries sorted by range start.
- * @throws {CutroomError} `CR-E1104` when two entries overlap.
+ * @throws {CutwrightError} `CR-E1104` when two entries overlap.
  */
 function sortedHashEntries(
   entries: readonly RangeOutputHash[],
@@ -304,7 +304,7 @@ function formatFrameRanges(ranges: readonly FrameRange[]): string {
  * @param before - Per-range output hashes of the old draft.
  * @param after - Per-range output hashes of the new draft.
  * @returns Changed ranges, sorted and merged.
- * @throws {CutroomError} `CR-E1104` when either draft has overlapping
+ * @throws {CutwrightError} `CR-E1104` when either draft has overlapping
  *   output hash ranges.
  */
 export function changedOutputRanges(
@@ -344,7 +344,7 @@ export function changedOutputRanges(
  *
  * @param input - Notes, old and new hashes, cut ripple and prior count.
  * @returns The scope report for the approver and station store.
- * @throws {CutroomError} `CR-E1104` for overlapping output hashes or a
+ * @throws {CutwrightError} `CR-E1104` for overlapping output hashes or a
  *   negative or fractional prior out-of-range revision count.
  */
 export function assessRevisionScope(input: RevisionScopeInput): RevisionScopeReport {

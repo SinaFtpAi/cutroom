@@ -3,15 +3,15 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import type { Asset, Finding, NodeContext, NodeKind } from '@cutroom/core';
+import type { Asset, Finding, NodeContext, NodeKind } from '@cutwright/core';
 import {
-  CutroomError,
+  CutwrightError,
   NodeKindRegistry,
   buildPlan,
   executePlan,
   outputAssetKey,
-} from '@cutroom/core';
-import { parseTakesYaml } from '@cutroom/takes';
+} from '@cutwright/core';
+import { parseTakesYaml } from '@cutwright/takes';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -24,7 +24,7 @@ import { PICKS_MEMORY_MB, PicksParamsSchema, createPicksNode, picksNode } from '
  * validates the saved `edit/choices.json` against `takes.yaml` and
  * stamps it as the run's choices asset. The proxy duration probe is
  * injected so no ffprobe runs here; the app server and the CLI gate
- * checks are covered in `@cutroom/takes` and `@cutroom/cli`.
+ * checks are covered in `@cutwright/takes` and `@cutwright/cli`.
  */
 
 /** Scratch folders created by one test, removed after it. */
@@ -36,7 +36,7 @@ const scratchDirs: string[] = [];
  * @returns The folder path.
  */
 function scratchDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'cutroom-picks-node-'));
+  const dir = mkdtempSync(join(tmpdir(), 'cutwright-picks-node-'));
   scratchDirs.push(dir);
   return dir;
 }
@@ -180,7 +180,7 @@ function testNode() {
 }
 
 /**
- * Runs a closure expected to reject with a CutroomError and returns its code.
+ * Runs a closure expected to reject with a CutwrightError and returns its code.
  *
  * @param run - The rejecting closure.
  * @returns The thrown finding code.
@@ -189,8 +189,8 @@ async function thrownCode(run: () => Promise<unknown>): Promise<string> {
   try {
     await run();
   } catch (error) {
-    expect(error).toBeInstanceOf(CutroomError);
-    return error instanceof CutroomError ? error.finding.code : 'not-a-cutroom-error';
+    expect(error).toBeInstanceOf(CutwrightError);
+    return error instanceof CutwrightError ? error.finding.code : 'not-a-cutwright-error';
   }
   throw new Error('expected the closure to throw');
 }

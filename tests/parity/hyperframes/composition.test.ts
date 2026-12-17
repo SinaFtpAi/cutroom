@@ -16,7 +16,7 @@ import {
   prepareWorkspaceBlocks,
   REPO_ROOT,
   requireString,
-  runCutroomCli,
+  runCutwrightCli,
   withHeavyProcessGuards,
   withTempDir,
 } from './support.js';
@@ -24,18 +24,18 @@ import {
 /**
  * Parity rows for compositions/sub-compositions with clip timing and
  * paused timelines, and for HyperFrames-native variables carried by a
- * registry-style block through Cutroom's generator. Both render real
+ * registry-style block through Cutwright's generator. Both render real
  * stills and measure pixel colour instead of asserting markup alone.
  */
 
 describe('hyperframes parity: composition and native variables', () => {
-  it('renders a block with a timed sub-composition through Cutroom blocks dev', async () => {
+  it('renders a block with a timed sub-composition through Cutwright blocks dev', async () => {
     await withTempDir(async (workspaceDir) => {
       prepareWorkspaceBlocks(workspaceDir, ['parity/composition']);
       await withHeavyProcessGuards(async (runGuarded) => {
         // The CLI launches HyperFrames snapshot in-process, so the
         // heavy lock must be held around the CLI call itself (C9).
-        const outcome = await runCutroomCli(
+        const outcome = await runCutwrightCli(
           ['blocks', 'dev', 'parity/composition', '--snapshot', '--json'],
           workspaceDir,
         );

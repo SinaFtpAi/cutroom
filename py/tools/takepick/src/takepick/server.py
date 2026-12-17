@@ -53,9 +53,7 @@ class PicksRequestHandler(BaseHTTPRequestHandler):
         elif route in PAGE_ROUTES:
             self._send_file(self._picks_server.config.page_path, HTML_TYPE, None)
         elif route in ASSET_TYPES:
-            self._send_file(
-                PAGE_DIR / route.removeprefix("/"), ASSET_TYPES[route], None
-            )
+            self._send_file(PAGE_DIR / route.removeprefix("/"), ASSET_TYPES[route], None)
         elif route.startswith(CLIPS_URL_PREFIX):
             self._send_clip(route.removeprefix(CLIPS_URL_PREFIX))
         else:
@@ -108,14 +106,10 @@ class PicksRequestHandler(BaseHTTPRequestHandler):
             return
         clip = self._picks_server.config.clips_dir / name
         content_type = CLIP_TYPES.get(clip.suffix, "application/octet-stream")
-        range_header = (
-            self.headers.get("Range") if clip.suffix == VIDEO_SUFFIX else None
-        )
+        range_header = self.headers.get("Range") if clip.suffix == VIDEO_SUFFIX else None
         self._send_file(clip, content_type, range_header)
 
-    def _send_file(
-        self, path: Path, content_type: str, range_header: str | None
-    ) -> None:
+    def _send_file(self, path: Path, content_type: str, range_header: str | None) -> None:
         """Send a file, or the byte range that a Range header asks for.
 
         Args:
@@ -127,11 +121,7 @@ class PicksRequestHandler(BaseHTTPRequestHandler):
             self.send_error(HTTPStatus.NOT_FOUND)
             return
         size = path.stat().st_size
-        match = (
-            RANGE_PATTERN.fullmatch(range_header.strip())
-            if range_header is not None
-            else None
-        )
+        match = RANGE_PATTERN.fullmatch(range_header.strip()) if range_header is not None else None
         if match is None:
             self._send_whole(path, content_type, size)
             return
@@ -164,9 +154,7 @@ class PicksRequestHandler(BaseHTTPRequestHandler):
         with path.open("rb") as handle:
             self._copy(handle, size)
 
-    def _send_part(
-        self, path: Path, content_type: str, start: int, end: int, size: int
-    ) -> None:
+    def _send_part(self, path: Path, content_type: str, start: int, end: int, size: int) -> None:
         """Send one byte range of a file with status 206.
 
         Args:
@@ -225,9 +213,7 @@ class PicksRequestHandler(BaseHTTPRequestHandler):
         """
         length = self._declared_length()
         if length is None or length > MAXIMUM_BODY_BYTES:
-            self._reject(
-                f"body must declare a length of at most {MAXIMUM_BODY_BYTES} bytes"
-            )
+            self._reject(f"body must declare a length of at most {MAXIMUM_BODY_BYTES} bytes")
             return None
         body = self.rfile.read(length)
         try:
@@ -271,9 +257,7 @@ class PicksServer(ThreadingHTTPServer):
         address: The host and port to bind.
     """
 
-    def __init__(
-        self, config: TakesConfig, manifest: Manifest, address: tuple[str, int]
-    ) -> None:
+    def __init__(self, config: TakesConfig, manifest: Manifest, address: tuple[str, int]) -> None:
         """Create the store and the validator, then bind the socket.
 
         Args:

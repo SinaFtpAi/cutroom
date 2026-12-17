@@ -1,5 +1,5 @@
-import { CutroomError, finding } from '@cutroom/core';
-import type { JobPool } from '@cutroom/db';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { JobPool } from '@cutwright/db';
 
 /**
  * Pool slot derivation (P9.04, section 13; factory section 4a): slots
@@ -22,13 +22,13 @@ export const SCHEDULER_CONFIG_CODE = 'CR-E9602' as const;
  * @param message - What is wrong, naming the setting.
  * @returns The error to throw.
  */
-function configError(message: string): CutroomError {
-  return new CutroomError(
+function configError(message: string): CutwrightError {
+  return new CutwrightError(
     finding(SCHEDULER_CONFIG_CODE, {
       // The finding title leads the message so logs that print only the
       // error text still name the problem class (CR-E9602).
       message: `Scheduler configuration is invalid: ${message}`,
-      hint: 'Fix the named value in factory.yaml (pools, pressure or bench data), then restart cutroom serve.',
+      hint: 'Fix the named value in factory.yaml (pools, pressure or bench data), then restart cutwright serve.',
     }),
   );
 }
@@ -37,7 +37,7 @@ function configError(message: string): CutroomError {
  * Throws the scheduler-configuration error.
  *
  * @param message - What is wrong, naming the setting.
- * @throws {CutroomError} Always, with code CR-E9602.
+ * @throws {CutwrightError} Always, with code CR-E9602.
  */
 export function throwSchedulerConfigError(message: string): never {
   throw configError(message);
@@ -66,7 +66,7 @@ export interface MachineCapacity {
  *
  * @param pool - Pool the setting belongs to.
  * @param configuredSlots - The configured value.
- * @throws {CutroomError} CR-E9602 when it is not a positive integer.
+ * @throws {CutwrightError} CR-E9602 when it is not a positive integer.
  */
 function assertValidConfiguredSlots(pool: string, configuredSlots: number): void {
   if (!Number.isInteger(configuredSlots) || configuredSlots < 1) {
@@ -84,7 +84,7 @@ function assertValidConfiguredSlots(pool: string, configuredSlots: number): void
  *
  * @param capacity - The machine facts to derive from.
  * @returns The heavy slot count (at least 1 when a node fits in memory).
- * @throws {CutroomError} CR-E9602 when cores or a memory fact is
+ * @throws {CutwrightError} CR-E9602 when cores or a memory fact is
  *   negative or non-finite, or configured slots are invalid.
  */
 export function deriveHeavySlots(capacity: MachineCapacity): number {
@@ -124,7 +124,7 @@ export function deriveHeavySlots(capacity: MachineCapacity): number {
  * @param pool - The pool to size.
  * @param capacity - The machine facts to derive from.
  * @returns The slot count.
- * @throws {CutroomError} CR-E9602 for a non-positive configured value.
+ * @throws {CutwrightError} CR-E9602 for a non-positive configured value.
  */
 export function derivePoolSlots(pool: JobPool, capacity: MachineCapacity): number {
   if (pool === 'heavy') {

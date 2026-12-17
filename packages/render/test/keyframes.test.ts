@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CutroomError } from '../../core/src/index.js';
+import { CutwrightError } from '../../core/src/index.js';
 import { holdRunsForKeyframes, keyframeForFrame, planFrontKeyframes } from '../src/keyframes.js';
 
 /**
@@ -36,25 +36,25 @@ describe('planFrontKeyframes', () => {
   });
 
   it('rejects a non-positive timeline and reversed word ranges', () => {
-    expect(() => planFrontKeyframes({ totalFrames: 0 })).toThrow(CutroomError);
+    expect(() => planFrontKeyframes({ totalFrames: 0 })).toThrow(CutwrightError);
     expect(() =>
       planFrontKeyframes({
         totalFrames: 100,
         words: [{ startFrame: 50, endFrame: 40 }],
       }),
-    ).toThrow(CutroomError);
+    ).toThrow(CutwrightError);
     expect(() =>
       planFrontKeyframes({
         totalFrames: 100,
         words: [{ startFrame: -1, endFrame: 10 }],
       }),
-    ).toThrow(CutroomError);
+    ).toThrow(CutwrightError);
     expect(() =>
       planFrontKeyframes({
         totalFrames: 100,
         words: [{ startFrame: 10.5, endFrame: 20 }],
       }),
-    ).toThrow(CutroomError);
+    ).toThrow(CutwrightError);
   });
 });
 
@@ -80,12 +80,12 @@ describe('holdRunsForKeyframes and keyframeForFrame', () => {
   });
 
   it('rejects empty, unsorted, or out-of-timeline keyframe plans', () => {
-    expect(() => holdRunsForKeyframes([], 100)).toThrow(CutroomError);
-    expect(() => holdRunsForKeyframes([30, 0], 100)).toThrow(CutroomError);
-    expect(() => holdRunsForKeyframes([0, 0], 100)).toThrow(CutroomError);
-    expect(() => holdRunsForKeyframes([0, 100], 100)).toThrow(CutroomError);
-    expect(() => holdRunsForKeyframes([0], 0)).toThrow(CutroomError);
-    expect(() => keyframeForFrame([], 10)).toThrow(CutroomError);
-    expect(() => keyframeForFrame([10, 20], 5)).toThrow(CutroomError);
+    expect(() => holdRunsForKeyframes([], 100)).toThrow(CutwrightError);
+    expect(() => holdRunsForKeyframes([30, 0], 100)).toThrow(CutwrightError);
+    expect(() => holdRunsForKeyframes([0, 0], 100)).toThrow(CutwrightError);
+    expect(() => holdRunsForKeyframes([0, 100], 100)).toThrow(CutwrightError);
+    expect(() => holdRunsForKeyframes([0], 0)).toThrow(CutwrightError);
+    expect(() => keyframeForFrame([], 10)).toThrow(CutwrightError);
+    expect(() => keyframeForFrame([10, 20], 5)).toThrow(CutwrightError);
   });
 });

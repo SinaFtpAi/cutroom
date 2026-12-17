@@ -3,7 +3,7 @@
  * generator (task P5.04) builds these from the alignment output;
  * `wordFrame` resolves cue anchors against them.
  */
-export interface CutroomWord {
+export interface CutwrightWord {
   /** Segment the word was spoken in, such as `L04`. */
   segmentId: string;
   /** Word text exactly as aligned (Persian text stays as written). */
@@ -17,7 +17,7 @@ export interface CutroomWord {
 /**
  * One kept segment of the reel timeline, in integer frames.
  */
-export interface CutroomSegment {
+export interface CutwrightSegment {
   /** Segment id referenced by words and cues, such as `L04`. */
   id: string;
   /** First frame of the segment, inclusive. */
@@ -32,7 +32,7 @@ export interface CutroomSegment {
  * The camera state for one output frame, as the series engine
  * records it (source pixels visible through the crop window).
  */
-export interface CutroomCameraFrame {
+export interface CutwrightCameraFrame {
   /** Scale from source pixels to output pixels. */
   scale: number;
   /** Left edge of the visible source window, in source pixels. */
@@ -46,7 +46,7 @@ export interface CutroomCameraFrame {
 /**
  * One named time marker on the reel timeline, in integer frames.
  */
-export interface CutroomMarker {
+export interface CutwrightMarker {
   /** Marker name cues anchor to, such as `punch`. */
   name: string;
   /** Frame the marker sits on. */
@@ -54,16 +54,16 @@ export interface CutroomMarker {
 }
 
 /**
- * The `window.__CUTROOM__` context a layer page installs: the timing
+ * The `window.__CUTWRIGHT__` context a layer page installs: the timing
  * data a composition needs to draw one frame from the frame number
  * alone. `seek` updates `frame`; every other field is fixed at
  * install. Cue variables are deliberately absent (task P5.14): they
  * reach a block only through HyperFrames' native mechanism (host
  * `data-variable-values`, `data-var-*` bindings, `var(--id)` reads,
  * read back with `getVariables()`), so any registry block works
- * unchanged and Cutroom's runtime helpers stay optional.
+ * unchanged and Cutwright's runtime helpers stay optional.
  */
-export interface CutroomContext {
+export interface CutwrightContext {
   /** Current frame, set by `seek`. Starts at frame 0. */
   frame: number;
   /** Frames per second of the timeline (a plain number at this edge). */
@@ -73,24 +73,24 @@ export interface CutroomContext {
   /** Output frame height in pixels. */
   height: number;
   /** Aligned words on the reel timeline. */
-  words: readonly CutroomWord[];
+  words: readonly CutwrightWord[];
   /** Kept segments of the reel timeline. */
-  segments: readonly CutroomSegment[];
+  segments: readonly CutwrightSegment[];
   /** Per-frame camera states, one entry per output frame. */
-  camera: readonly CutroomCameraFrame[];
+  camera: readonly CutwrightCameraFrame[];
   /** Named colours from the creator preset, such as `brand`. */
   palette: Readonly<Record<string, string>>;
   /** Named time markers cues can anchor to. */
-  markers: readonly CutroomMarker[];
+  markers: readonly CutwrightMarker[];
 }
 
 /**
- * Caller-provided context data for {@link createCutroomContext} and
- * {@link installCutroomRuntime}: every field is optional and falls
+ * Caller-provided context data for {@link createCutwrightContext} and
+ * {@link installCutwrightRuntime}: every field is optional and falls
  * back to the reel defaults, so a page that only needs timing can
  * install an almost-empty context.
  */
-export interface CutroomContextInit {
+export interface CutwrightContextInit {
   /** Starting frame; defaults to 0. Must be a whole frame in range. */
   frame?: number;
   /** Frames per second; defaults to 30. Must be positive and finite. */
@@ -100,13 +100,13 @@ export interface CutroomContextInit {
   /** Output height in pixels; defaults to 1920. Must be positive. */
   height?: number;
   /** Aligned words; defaults to none. */
-  words?: readonly CutroomWord[];
+  words?: readonly CutwrightWord[];
   /** Kept segments; defaults to none. */
-  segments?: readonly CutroomSegment[];
+  segments?: readonly CutwrightSegment[];
   /** Per-frame camera states; defaults to none. */
-  camera?: readonly CutroomCameraFrame[];
+  camera?: readonly CutwrightCameraFrame[];
   /** Preset colours; defaults to an empty record. */
   palette?: Readonly<Record<string, string>>;
   /** Named markers; defaults to none. */
-  markers?: readonly CutroomMarker[];
+  markers?: readonly CutwrightMarker[];
 }

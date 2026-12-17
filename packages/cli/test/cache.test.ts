@@ -10,7 +10,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 
-import { ContentStore } from '@cutroom/core';
+import { ContentStore } from '@cutwright/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { runCli } from '../src/index.js';
@@ -26,7 +26,7 @@ import {
 } from './support.js';
 
 /**
- * Tests for `cutroom cache stats|prune|verify` (task P7.08, feature
+ * Tests for `cutwright cache stats|prune|verify` (task P7.08, feature
  * F-04): the commands expose the workspace content-addressed cache,
  * refuse a destructive prune without `--yes`, parse the size limit,
  * and report corrupt or missing entries as `CR-E4502` findings.
@@ -36,7 +36,7 @@ import {
 let workspaceDir = '';
 
 beforeEach(() => {
-  workspaceDir = makeTempDir('cutroom-cache-cli-');
+  workspaceDir = makeTempDir('cutwright-cache-cli-');
   writeWorkspaceFixture(workspaceDir);
 });
 
@@ -138,14 +138,14 @@ async function runCacheJson(
   return { exitCode, envelope, result };
 }
 
-describe('cutroom cache (P7.08)', () => {
+describe('cutwright cache (P7.08)', () => {
   it('reports zero counts for a fresh workspace cache and names its folder', async () => {
     const { exitCode, envelope, result } = await runCacheJson(['stats']);
     expect(exitCode).toBe(0);
     expect(envelope.ok).toBe(true);
     expect(envelope.command).toBe('cache stats');
     expect(result).toEqual({
-      cacheDir: join(workspaceDir, '.cutroom', 'cache'),
+      cacheDir: join(workspaceDir, '.cutwright', 'cache'),
       blobs: 0,
       blobBytes: 0,
       actions: 0,
@@ -184,7 +184,7 @@ describe('cutroom cache (P7.08)', () => {
   });
 
   it('requires a workspace and accepts an explicit --workspace folder', async () => {
-    const outsideDir = makeTempDir('cutroom-cache-outside-');
+    const outsideDir = makeTempDir('cutwright-cache-outside-');
     try {
       const missing = await runCacheJson(['stats'], outsideDir);
       expect(missing.exitCode).toBe(1);
@@ -198,7 +198,7 @@ describe('cutroom cache (P7.08)', () => {
       );
       expect(exitCode).toBe(0);
       const envelope = parseEnvelopeJson(captured.stdoutText());
-      expect(resultRecord(envelope).cacheDir).toBe(join(workspaceDir, '.cutroom', 'cache'));
+      expect(resultRecord(envelope).cacheDir).toBe(join(workspaceDir, '.cutwright', 'cache'));
     } finally {
       removeTempDir(outsideDir);
     }
@@ -388,7 +388,7 @@ describe('cutroom cache (P7.08)', () => {
   it('prints human stats and prune summaries without JSON', async () => {
     const statsCapture = captureCli({ cwd: workspaceDir });
     expect(await runCli(['cache', 'stats'], statsCapture.io)).toBe(0);
-    expect(statsCapture.stdoutText()).toContain(join(workspaceDir, '.cutroom', 'cache'));
+    expect(statsCapture.stdoutText()).toContain(join(workspaceDir, '.cutwright', 'cache'));
     expect(statsCapture.stdoutText()).toContain('Blobs: 0');
     expect(statsCapture.stdoutText()).toContain('cache stats: ok');
 
@@ -399,13 +399,13 @@ describe('cutroom cache (P7.08)', () => {
   });
 
   it('reports an unreadable cache folder for all three subcommands', async () => {
-    // A regular file where the `.cutroom` folder belongs makes cache
+    // A regular file where the `.cutwright` folder belongs makes cache
     // access fail with a non-ENOENT filesystem error: stats reports
     // CR-E4503, while prune and verify take the cache lock first and
     // report the lock IO code CR-E4303.
-    writeFileSync(join(workspaceDir, '.cutroom'), 'not a folder');
+    writeFileSync(join(workspaceDir, '.cutwright'), 'not a folder');
 
-    const cachePath = join(workspaceDir, '.cutroom', 'cache');
+    const cachePath = join(workspaceDir, '.cutwright', 'cache');
     const stats = await runCacheJson(['stats']);
     expect(stats.exitCode).toBe(1);
     const statsFinding = stats.envelope.findings.find((item) => item.code === 'CR-E4503');

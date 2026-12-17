@@ -19,7 +19,7 @@ describe('source file size guard (D-49 / P15.02)', () => {
   });
 
   it('flags a source file that exceeds the configured line limit', () => {
-    const root = mkdtempSync(join(tmpdir(), 'cutroom-size-guard-'));
+    const root = mkdtempSync(join(tmpdir(), 'cutwright-size-guard-'));
     try {
       const srcDir = join(root, 'packages', 'demo', 'src');
       mkdirSync(srcDir, { recursive: true });

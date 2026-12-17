@@ -6,10 +6,10 @@ import {
   frameToSeconds,
   secondsToFrame,
   toFrame,
-} from '@cutroom/core';
-import type { Rate, Timeline } from '@cutroom/core';
-import { speechSpansFromSilences } from '@cutroom/media';
-import type { SilenceSpan } from '@cutroom/media';
+} from '@cutwright/core';
+import type { Rate, Timeline } from '@cutwright/core';
+import { speechSpansFromSilences } from '@cutwright/media';
+import type { SilenceSpan } from '@cutwright/media';
 
 import type {
   CutPlanSegmentInput,
@@ -37,7 +37,7 @@ import {
  * @param handles - Onset/offset handles in seconds, applied before
  *   the final frame floor/ceil.
  * @returns The planned segment with its final (measured or pinned) edges.
- * @throws {CutroomError} CR-E3201 when no speech sits in the window or
+ * @throws {CutwrightError} CR-E3201 when no speech sits in the window or
  *   a final edge falls outside its expected range or point frames;
  *   CR-E3003 for an invalid window, skip, handle, expect range,
  *   expectFrames span or pin;
@@ -291,7 +291,7 @@ export function planSegmentEdges(
  * @param rate - Timeline frame rate.
  * @param handles - Onset/offset handles in frames.
  * @returns The planned segments in input order.
- * @throws {CutroomError} Whatever {@link planSegmentEdges} throws, plus
+ * @throws {CutwrightError} Whatever {@link planSegmentEdges} throws, plus
  *   CR-E3003 when a segment's source file was never measured.
  */
 export function planCutEdges(
@@ -323,7 +323,7 @@ export function planCutEdges(
  * @param segments - Planned segments in timeline order.
  * @param rate - Timeline frame rate.
  * @returns The timeline document the node writes as `timeline.json`.
- * @throws {CutroomError} CR-E1001 when a segment frame is not a whole
+ * @throws {CutwrightError} CR-E1001 when a segment frame is not a whole
  *   non-negative count (from `toFrame`/`frameRange` validation).
  */
 export function buildCutTimeline(segments: readonly PlannedSegment[], rate: Rate): Timeline {

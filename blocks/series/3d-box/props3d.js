@@ -163,7 +163,7 @@
    */
   function runtimeError(code, message, hint) {
     const error = new Error(message);
-    error.name = 'CutroomRuntimeError';
+    error.name = 'CutwrightRuntimeError';
     error.code = code;
     error.finding = {
       code,

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { CutroomError, finding } from '../findings.js';
+import { CutwrightError, finding } from '../findings.js';
 import { GRAPH_KIND_NOT_IMPLEMENTED_CODE } from '../graph.js';
 import { CompletePresetSchema } from '../preset.js';
 import { RATE_23_976, RATE_29_97, RATE_59_94 } from '../time.js';
@@ -30,8 +30,8 @@ export function compileError(
   hint: string,
   keyPath: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(
+): CutwrightError {
+  return new CutwrightError(
     finding(COMPILE_ERROR_CODE, { message, hint, data, location: { keyPath } }),
   );
 }
@@ -44,8 +44,8 @@ export function compileError(
  * @param kind - Node kind name that is planned but not implemented.
  * @returns The error to throw.
  */
-export function plannedKindError(kind: string): CutroomError {
-  return new CutroomError(
+export function plannedKindError(kind: string): CutwrightError {
+  return new CutwrightError(
     finding(GRAPH_KIND_NOT_IMPLEMENTED_CODE, {
       message: `Node kind "${kind}" is planned but not implemented yet.`,
       hint: `Implement node kind "${kind}" in its own task before running this plan.`,
@@ -87,7 +87,7 @@ function joinKeyPath(segments: readonly PropertyKey[]): string {
  *
  * @param value - Resolved preset value to guard.
  * @returns The complete preset.
- * @throws {CutroomError} `CR-E4601` when the preset is incomplete or
+ * @throws {CutwrightError} `CR-E4601` when the preset is incomplete or
  *   invalid, or carries no creator identity.
  */
 export function requireCompletePreset(value: unknown): CompletePreset {
@@ -139,7 +139,7 @@ export function requireCompletePreset(value: unknown): CompletePreset {
  *
  * @param fps - Frame rate from the complete preset, in frames per second.
  * @returns The rational frame rate.
- * @throws {CutroomError} `CR-E4601` at `format.fps` when fps is unusable.
+ * @throws {CutwrightError} `CR-E4601` at `format.fps` when fps is unusable.
  */
 export function rateFromFps(fps: number): Rate {
   const ntscAliases: readonly { thousandths: number; rate: Rate }[] = [

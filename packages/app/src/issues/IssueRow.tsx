@@ -1,4 +1,4 @@
-import type { ProjectRole } from '@cutroom/schema';
+import type { ProjectRole } from '@cutwright/schema';
 
 import type { AppLanguage } from '../i18n/messages.js';
 

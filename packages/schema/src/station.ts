@@ -4,7 +4,7 @@ import { z } from 'zod';
  * Station vocabulary shared by the server, the agents, the database rows
  * and the app (`plan/factory.md` sections 3 to 3.2, `plan/architecture.md`
  * sections 11 and 14). Frozen by the contract freeze ahead of P9.09: the
- * server's state machine (`@cutroom/server` `contracts/stations.ts`) and
+ * server's state machine (`@cutwright/server` `contracts/stations.ts`) and
  * the agent job (`AgentJob.station`, `AgentJob.bundle.notes`) build on
  * these names, so changing one needs a root ruling in `plan/decisions.md`.
  *
@@ -16,7 +16,7 @@ import { z } from 'zod';
  * The seven stations of the line, in their default order
  * (`plan/factory.md` section 3). A format lists the ones it uses in its
  * preset `stations:` key; stories skip `takes` and `look` by default. The
- * names match the station skills `skills/cutroom-station-<name>/`.
+ * names match the station skills `skills/cutwright-station-<name>/`.
  */
 export const STATION_NAMES = [
   'script',
@@ -67,7 +67,7 @@ export type StationState = z.infer<typeof StationStateSchema>;
 /**
  * What moves a station from one state to the next (the `event` column of
  * `station_events`). The vocabulary is frozen here; the allowed moves are
- * `STATION_TRANSITIONS` in `@cutroom/server` (`contracts/stations.ts`),
+ * `STATION_TRANSITIONS` in `@cutwright/server` (`contracts/stations.ts`),
  * which documents each event.
  */
 export const STATION_EVENT_KINDS = [

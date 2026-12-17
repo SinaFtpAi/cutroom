@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
-from segment.cutroom_node import (
+from segment.cutwright_node import (
     LONG_BEAT_CODE,
     PROMPT_OUTSIDE_RANGES_CODE,
     TRACK_MISSING_CODE,
@@ -20,7 +20,7 @@ from segment.cutroom_node import (
 )
 from segment.segment import SAM_ENGINES
 
-from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest
+from cutwright_py.protocol import PROTOCOL_VERSION, BridgeRequest
 
 
 def _request(tmp_path: Path, inputs: dict[str, str] | None = None) -> BridgeRequest:
@@ -52,26 +52,26 @@ def _fake_setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """
     sam2_dir = tmp_path / "sam2"
     sam2_dir.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setattr("segment.cutroom_node.SAM2_DIR", sam2_dir)
+    monkeypatch.setattr("segment.cutwright_node.SAM2_DIR", sam2_dir)
     for attr, filename in (
         ("TINY_CHECKPOINT_PATH", "sam2.1_hiera_tiny.pt"),
         ("CHECKPOINT_PATH", "sam2.1_hiera_large.pt"),
     ):
         checkpoint = tmp_path / filename
         checkpoint.write_bytes(b"fake-checkpoint")
-        monkeypatch.setattr(f"segment.cutroom_node.{attr}", checkpoint)
+        monkeypatch.setattr(f"segment.cutwright_node.{attr}", checkpoint)
     monkeypatch.setattr(
-        "segment.cutroom_node.EXPECTED_TINY_CHECKPOINT_SHA256",
+        "segment.cutwright_node.EXPECTED_TINY_CHECKPOINT_SHA256",
         hashlib.sha256(b"fake-checkpoint").hexdigest(),
     )
     monkeypatch.setattr(
-        "segment.cutroom_node.EXPECTED_CHECKPOINT_SHA256",
+        "segment.cutwright_node.EXPECTED_CHECKPOINT_SHA256",
         hashlib.sha256(b"fake-checkpoint").hexdigest(),
     )
     # Pin the bench away: handler estimates must read as planning rates
     # on every machine, whatever bench/<host>.json exists here.
-    monkeypatch.setattr("segment.cutroom_node.find_bench_dir", lambda: None)
-    monkeypatch.delenv("CUTROOM_BENCH_DIR", raising=False)
+    monkeypatch.setattr("segment.cutwright_node.find_bench_dir", lambda: None)
+    monkeypatch.delenv("CUTWRIGHT_BENCH_DIR", raising=False)
     monkeypatch.chdir(tmp_path)
 
 
@@ -128,9 +128,7 @@ def _recording_run_track(calls: list[dict[str, object]]) -> Callable[..., TrackR
     return fake_run_track
 
 
-def _fake_trim(
-    source: Path, out: Path, *, start_frame: int, frame_count: int, fps: float
-) -> Path:
+def _fake_trim(source: Path, out: Path, *, start_frame: int, frame_count: int, fps: float) -> Path:
     """Fake the ffmpeg trim: write a placeholder clip.
 
     Args:
@@ -168,9 +166,7 @@ def test_sam_engines_name_the_tiny_config_and_checkpoint() -> None:
 def test_track_request_rejects_an_unknown_engine() -> None:
     """Only the tiny and large SAM 2.1 engines are accepted."""
     with pytest.raises(ValidationError):
-        TrackRequest.model_validate(
-            {"points": [{"x": 1, "y": 2}], "engine": "sam21-base"}
-        )
+        TrackRequest.model_validate({"points": [{"x": 1, "y": 2}], "engine": "sam21-base"})
 
 
 def test_beat_cost_estimate_uses_the_tiny_planning_rate() -> None:
@@ -196,7 +192,7 @@ def test_beat_cost_estimate_reads_a_canonical_cpu_bench_entry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A canonical CPU bench entry for this host sets the per-frame cost."""
-    monkeypatch.setattr("segment.cutroom_node._bench_host_key", lambda: "test-host")
+    monkeypatch.setattr("segment.cutwright_node._bench_host_key", lambda: "test-host")
     bench_dir = tmp_path / "bench"
     _write_bench(
         bench_dir,
@@ -241,7 +237,7 @@ def test_beat_cost_estimate_rejects_unusable_bench_entries(
         monkeypatch: Pytest fixture pinning this host's bench key.
         entry: Bench entry fields under test.
     """
-    monkeypatch.setattr("segment.cutroom_node._bench_host_key", lambda: "test-host")
+    monkeypatch.setattr("segment.cutwright_node._bench_host_key", lambda: "test-host")
     bench_dir = tmp_path / "bench"
     _write_bench(
         bench_dir,
@@ -261,7 +257,7 @@ def test_beat_cost_estimate_ignores_another_hosts_report(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A report measured on another host never prices this host's beats."""
-    monkeypatch.setattr("segment.cutroom_node._bench_host_key", lambda: "test-host")
+    monkeypatch.setattr("segment.cutwright_node._bench_host_key", lambda: "test-host")
     bench_dir = tmp_path / "bench"
     _write_bench(
         bench_dir,
@@ -297,8 +293,8 @@ def test_handler_tracks_only_inside_the_cue_range_with_a_shifted_prompt(
     """
     _fake_setup(tmp_path, monkeypatch)
     calls: list[dict[str, object]] = []
-    monkeypatch.setattr("segment.cutroom_node._run_track", _recording_run_track(calls))
-    monkeypatch.setattr("segment.cutroom_node._trim_clip", _fake_trim)
+    monkeypatch.setattr("segment.cutwright_node._run_track", _recording_run_track(calls))
+    monkeypatch.setattr("segment.cutwright_node._trim_clip", _fake_trim)
     params = TrackRequest(
         points=[ClickPoint(x=10, y=20)],
         frame=150,
@@ -355,8 +351,8 @@ def test_handler_refuses_a_prompt_missing_from_one_of_several_ranges(
     """
     _fake_setup(tmp_path, monkeypatch)
     calls: list[dict[str, object]] = []
-    monkeypatch.setattr("segment.cutroom_node._run_track", _recording_run_track(calls))
-    monkeypatch.setattr("segment.cutroom_node._trim_clip", _fake_trim)
+    monkeypatch.setattr("segment.cutwright_node._run_track", _recording_run_track(calls))
+    monkeypatch.setattr("segment.cutwright_node._trim_clip", _fake_trim)
     params = TrackRequest(
         points=[ClickPoint(x=10, y=20)],
         frame=30,
@@ -433,8 +429,8 @@ def test_handler_failure_on_second_range_leaves_out_dir_empty(
             config=config,
         )
 
-    monkeypatch.setattr("segment.cutroom_node._run_track", flaky_run_track)
-    monkeypatch.setattr("segment.cutroom_node._trim_clip", _fake_trim)
+    monkeypatch.setattr("segment.cutwright_node._run_track", flaky_run_track)
+    monkeypatch.setattr("segment.cutwright_node._trim_clip", _fake_trim)
     # Overlapping ranges both hold the prompt, so only the failure stops it.
     params = TrackRequest(
         points=[ClickPoint(x=10, y=20)],
@@ -463,8 +459,8 @@ def test_long_beat_warns_with_the_cost_estimate(
         monkeypatch: Pytest fixture for patching the runner, trimmer and setup.
     """
     _fake_setup(tmp_path, monkeypatch)
-    monkeypatch.setattr("segment.cutroom_node._run_track", _recording_run_track([]))
-    monkeypatch.setattr("segment.cutroom_node._trim_clip", _fake_trim)
+    monkeypatch.setattr("segment.cutwright_node._run_track", _recording_run_track([]))
+    monkeypatch.setattr("segment.cutwright_node._trim_clip", _fake_trim)
     params = TrackRequest(
         points=[ClickPoint(x=10, y=20)],
         frame=30,

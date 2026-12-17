@@ -1,10 +1,10 @@
 import type { ChildProcess } from 'node:child_process';
 import { mkdir, rename } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { CutroomError, finding } from '@cutroom/core';
-import type { Asset, NodeContext, NodeKind, Rate } from '@cutroom/core';
-import { detectMemoryCapKind, isFourKInput, probeMedia } from '@cutroom/media';
-import type { MemoryCapKind } from '@cutroom/media';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Asset, NodeContext, NodeKind, Rate } from '@cutwright/core';
+import { detectMemoryCapKind, isFourKInput, probeMedia } from '@cutwright/media';
+import type { MemoryCapKind } from '@cutwright/media';
 import { z } from 'zod';
 import { CameraDocumentSchema } from './camera.js';
 import { executeProfileEncode, resolveProfileTargetSize } from './encode.js';
@@ -468,7 +468,7 @@ export function createBaseNode(options: CreateBaseNodeOptions = {}): BaseNodeKin
           'the encoder closed its stdin before all frames were written';
         throw processFailure(
           `Base encode failed: ${detail}.`,
-          'Check the base output folder is writable and ffmpeg is installed (cutroom doctor).',
+          'Check the base output folder is writable and ffmpeg is installed (cutwright doctor).',
           { reason: 'encode-failed', detail },
           encoderWriteError ?? undefined,
         );
@@ -610,7 +610,7 @@ export function createBaseNode(options: CreateBaseNodeOptions = {}): BaseNodeKin
           if (stdin === null) {
             throw processFailure(
               'Base encoder stdin is not available.',
-              'Re-run the base node; if it repeats, check the ffmpeg installation with cutroom doctor.',
+              'Re-run the base node; if it repeats, check the ffmpeg installation with cutwright doctor.',
               { reason: 'encoder-stdin-missing' },
             );
           }
@@ -643,19 +643,19 @@ export function createBaseNode(options: CreateBaseNodeOptions = {}): BaseNodeKin
         label: 'decode',
         capMb: BASE_DECODER_MEMORY_MB,
         reason: 'decode-failed',
-        hint: 'Check the input video decodes cleanly, for example with cutroom doctor.',
+        hint: 'Check the input video decodes cleanly, for example with cutwright doctor.',
       };
       const alphaFailureOptions: BaseChildFailureOptions = {
         label: 'alpha decode',
         capMb: BASE_ALPHA_DECODER_MEMORY_MB,
         reason: 'alpha-decode-failed',
-        hint: 'Check the alpha video decodes cleanly, for example with cutroom doctor.',
+        hint: 'Check the alpha video decodes cleanly, for example with cutwright doctor.',
       };
       const encodeFailureOptions: BaseChildFailureOptions = {
         label: 'encode',
         capMb: BASE_ENCODER_MEMORY_MB,
         reason: 'encode-failed',
-        hint: 'Check the base output folder is writable and ffmpeg is installed (cutroom doctor).',
+        hint: 'Check the base output folder is writable and ffmpeg is installed (cutwright doctor).',
       };
 
       if (failure !== undefined) {
@@ -675,7 +675,7 @@ export function createBaseNode(options: CreateBaseNodeOptions = {}): BaseNodeKin
         // applies to an encoder stdin failure caused by a cap kill
         // or a spawn failure, which outranks the generic EPIPE.
         const failureReason =
-          failure instanceof CutroomError ? failure.finding.data?.reason : undefined;
+          failure instanceof CutwrightError ? failure.finding.data?.reason : undefined;
         if (failureReason === 'short-decode') {
           const mapped = baseChildFailure(failureDecodeOutcome, decodeFailureOptions);
           if (mapped !== null) {
@@ -697,10 +697,10 @@ export function createBaseNode(options: CreateBaseNodeOptions = {}): BaseNodeKin
             throw mapped;
           }
         }
-        if (failure instanceof CutroomError) {
+        if (failure instanceof CutwrightError) {
           throw failure;
         }
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E3503', {
             message: 'The base render failed unexpectedly.',
             hint: 'Re-run the base node; if it repeats, run with --debug and report what you ran.',

@@ -1,5 +1,5 @@
-import { CutroomError, finding } from '@cutroom/core';
-import type { Rate } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
+import type { Rate } from '@cutwright/core';
 import { z } from 'zod';
 import type { CameraDocument } from './camera.js';
 import { X264_PRESET_NAMES } from './encode.js';
@@ -319,8 +319,8 @@ export function baseFailure(
   message: string,
   hint: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding('CR-E3503', { message, hint, data }));
+): CutwrightError {
+  return new CutwrightError(finding('CR-E3503', { message, hint, data }));
 }
 
 /**
@@ -333,7 +333,7 @@ export function baseFailure(
  * desynchronise picture and framing; it refuses instead.
  *
  * @param document - Parsed P4.06 camera document.
- * @throws {CutroomError} CR-E3503 for any of the faults above, and
+ * @throws {CutwrightError} CR-E3503 for any of the faults above, and
  *   for an empty document.
  */
 export function validateBaseCameraRows(document: CameraDocument): void {

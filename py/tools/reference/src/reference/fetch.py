@@ -184,10 +184,7 @@ def build_command(
     Returns:
         The command and its arguments.
     """
-    selector = (
-        f"bv*[ext=mp4][height<={max_height}]+ba[ext=m4a]"
-        f"/b[ext=mp4][height<={max_height}]/b"
-    )
+    selector = f"bv*[ext=mp4][height<={max_height}]+ba[ext=m4a]/b[ext=mp4][height<={max_height}]/b"
     command = [
         "yt-dlp",
         "--no-progress",
@@ -277,9 +274,7 @@ def fetch_reference(
     # More than one distinct video path breaks the one-video contract (a
     # playlist link slipped past --no-playlist), so refuse instead of
     # silently keeping the last entry under the requested name.
-    printed = [
-        Path(line.strip()).resolve() for line in result.stdout.splitlines() if line.strip()
-    ]
+    printed = [Path(line.strip()).resolve() for line in result.stdout.splitlines() if line.strip()]
     printed_videos: list[Path] = []
     for candidate in printed:
         if (

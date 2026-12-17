@@ -11,5 +11,5 @@
 **/node_modules
 assets/fonts/*.ttf
 py/.venv
-.cutroom-agent
-**/.cutroom-agent
+.cutwright-agent
+**/.cutwright-agent

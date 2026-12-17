@@ -2,9 +2,9 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { FileLocks } from '@cutroom/core';
-import { probeMedia } from '@cutroom/media';
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
+import { FileLocks } from '@cutwright/core';
+import { probeMedia } from '@cutwright/media';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -26,11 +26,11 @@ import type { ReframeParams } from '../src/reframe.js';
  * reframe node plans the feed 4:5 and 3:4 windows. Every tracked face
  * point must sit inside both crops and clear of the right-hand button
  * column, with no CR-W3601. Scratch files stay under
- * `~/.cache/cutroom/real/p4-09-reframe/`.
+ * `~/.cache/cutwright/real/p4-09-reframe/`.
  */
 
-/** Fixtures root: `$CUTROOM_FIXTURES`, defaulting to the studio checkout. */
-const fixturesRoot = process.env.CUTROOM_FIXTURES ?? '/home/sina/projects/studio';
+/** Fixtures root: `$CUTWRIGHT_FIXTURES`, defaulting to the studio checkout. */
+const fixturesRoot = process.env.CUTWRIGHT_FIXTURES ?? '/home/sina/projects/studio';
 /** Reel 15's assembled take, the reframe source picture. */
 const takesPath = join(
   fixturesRoot,
@@ -42,7 +42,7 @@ const studioHeadPath = join(
   'creators/sina/reels/15-twenty-times-faster/tmp/matte/head.json',
 );
 /** Cache folder for this suite's scratch files. */
-const outputRoot = join(homedir(), '.cache/cutroom/real/p4-09-reframe');
+const outputRoot = join(homedir(), '.cache/cutwright/real/p4-09-reframe');
 const locks = new FileLocks();
 const jobTimeoutMs = 10 * 60_000;
 

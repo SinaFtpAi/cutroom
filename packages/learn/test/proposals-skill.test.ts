@@ -9,9 +9,9 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 
 describe('learning skill (P13.05)', () => {
   it('ships the generic learning skill with evidence and rejected-proposal rules', () => {
-    const skillPath = join(repoRoot, 'skills', 'cutroom-learn', 'SKILL.md');
+    const skillPath = join(repoRoot, 'skills', 'cutwright-learn', 'SKILL.md');
     const text = readFileSync(skillPath, 'utf8');
-    expect(text).toMatch(/^---\nname: cutroom-learn\n/u);
+    expect(text).toMatch(/^---\nname: cutwright-learn\n/u);
     expect(text).toContain('Done when');
     expect(text).toContain('evidenceEventIds');
     expect(text).toContain('rejected');

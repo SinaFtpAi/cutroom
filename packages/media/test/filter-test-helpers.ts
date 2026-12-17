@@ -2,11 +2,11 @@ import { expect } from 'vitest';
 
 /**
  * Runs a filter builder call that must be rejected and asserts it throws a
- * `CutroomError` finding with code `CR-E3003` (the media validation code
+ * `CutwrightError` finding with code `CR-E3003` (the media validation code
  * from task P2.03) plus a non-empty message and hint, per constitution C4.
  *
  * The check is structural (finding shape) rather than an `instanceof` test
- * so this helper does not need a runtime import of `@cutroom/core`.
+ * so this helper does not need a runtime import of `@cutwright/core`.
  *
  * @param run - The builder call expected to throw.
  */

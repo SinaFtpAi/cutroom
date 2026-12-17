@@ -5,8 +5,8 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
+import { finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { buildAgentJob, createFakeAdapter } from '../src/index.js';
@@ -52,7 +52,7 @@ describe('agent sandbox output check (P12.03)', () => {
     issueEvents = [];
     lintFindings = [];
     lintCalls = [];
-    sourceDir = await mkdtemp(join(tmpdir(), 'cutroom-output-source-'));
+    sourceDir = await mkdtemp(join(tmpdir(), 'cutwright-output-source-'));
     await writeFile(
       join(sourceDir, 'edit.yaml'),
       `version: 1\ntitle: Demo\ncaptions:\n  overrides:\n    L01: ${OLD_CAPTION_WORDING}\n`,

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import { CutroomError, finding, flatten, rangeOf, validateTimeline } from '@cutroom/core';
-import type { Rate, Stack, Timeline, Track } from '@cutroom/core';
+import { CutwrightError, finding, flatten, rangeOf, validateTimeline } from '@cutwright/core';
+import type { Rate, Stack, Timeline, Track } from '@cutwright/core';
 
 import type { AudioChainDeclaredShotParams, AudioChainShotParams } from './audio-chain-types.js';
 import { audioChainFailure } from './audio-chain-types.js';
@@ -30,7 +30,7 @@ export interface TimelineSpan {
  * play order (also consumed by the `captions` node, task P3.09, so
  * both nodes place measured clips with one placement semantics),
  * placing every child with the core timeline placement
- * (`flatten` + `rangeOf` in `@cutroom/core`) instead of re-deriving
+ * (`flatten` + `rangeOf` in `@cutwright/core`) instead of re-deriving
  * positions here (task P3.08 review round 2, finding 6): one
  * placement semantics means a disabled clip still occupies its range,
  * a transition straddles the cut without advancing the cursor, an
@@ -111,7 +111,7 @@ export function timelineVideoSpans(timeline: Timeline): TimelineSpan[] {
  *   written at another rate refuses instead of deriving spans that
  *   would put every fade at the wrong audio time (finding 6).
  * @returns Shot spans tiling the measured timeline.
- * @throws {CutroomError} CR-E3003 when the timeline has no video
+ * @throws {CutwrightError} CR-E3003 when the timeline has no video
  *   clips, a declared shot names a segment the timeline lacks, or the
  *   timeline rate disagrees with `expectedRate`.
  */
@@ -199,7 +199,7 @@ export function deriveAudioShotsFromTimeline(
  *
  * @param path - Timeline asset path.
  * @returns The validated timeline document.
- * @throws {CutroomError} CR-E4303 when the file cannot be read;
+ * @throws {CutwrightError} CR-E4303 when the file cannot be read;
  *   CR-E3003 when it is not valid JSON or fails timeline validation.
  */
 export async function readMeasuredTimeline(path: string): Promise<Timeline> {
@@ -207,7 +207,7 @@ export async function readMeasuredTimeline(path: string): Promise<Timeline> {
   try {
     text = await readFile(path, 'utf8');
   } catch (error) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E4303', {
         message: `Could not read the measured timeline file: ${path}.`,
         hint: 'Check that the timeline asset exists and is readable, then run again.',
@@ -224,7 +224,7 @@ export async function readMeasuredTimeline(path: string): Promise<Timeline> {
     // Keep the parse failure as the cause, like the read-error path
     // above, so a `--debug` run shows why the document did not parse
     // (task P3.08 review round 2, finding 12).
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E3003', {
         message: `Measured timeline file is not valid JSON: ${path}.`,
         hint: 'Wire the timeline.json asset the cut-plan node wrote, then run again.',

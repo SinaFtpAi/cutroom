@@ -1,5 +1,5 @@
-import type { FrameRange } from '@cutroom/core';
-import type { Note } from '@cutroom/schema';
+import type { FrameRange } from '@cutwright/core';
+import type { Note } from '@cutwright/schema';
 
 import type { DirectChange } from '../contracts/stations.js';
 import { FeedbackEventTable, buildResponseDiff } from '../../../learn/src/feedback/index.js';
@@ -22,7 +22,7 @@ import type {
  * Station hooks for feedback events (P13.01): the feedback table types
  * the station service uses, the port it writes through, and the small
  * mappers that turn station notes and direct changes into the stored
- * `feedback_events` columns. The concrete table lives in `@cutroom/learn`
+ * `feedback_events` columns. The concrete table lives in `@cutwright/learn`
  * (`plan/architecture.md` section 2: `learn` sits below `server`); this
  * module is the one seam stations depend on.
  */

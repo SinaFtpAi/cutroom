@@ -1,9 +1,9 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import type { Asset, Finding, NodeContext, NodeKind } from '@cutroom/core';
-import { CutroomError, finding, toFrame } from '@cutroom/core';
-import { probeMedia } from '@cutroom/media';
+import type { Asset, Finding, NodeContext, NodeKind } from '@cutwright/core';
+import { CutwrightError, finding, toFrame } from '@cutwright/core';
+import { probeMedia } from '@cutwright/media';
 import { z } from 'zod';
 
 import type { HeadTrackDocument } from './head-track.js';
@@ -295,8 +295,8 @@ export interface ReframePlan {
  * @param data - Machine-readable details attached to the finding.
  * @returns The error to throw.
  */
-function reframeInvalid(message: string, data: Record<string, unknown>): CutroomError {
-  return new CutroomError(
+function reframeInvalid(message: string, data: Record<string, unknown>): CutwrightError {
+  return new CutwrightError(
     finding(REFRAME_INVALID_CODE, {
       message,
       hint: 'Fix the reframe input named in the message, then run the node again.',
@@ -351,7 +351,7 @@ function requireShare(value: number, label: string, data: Record<string, unknown
  * @param totalFrames - Exact source frame count to densify to.
  * @param smoothingRadiusFrames - Moving-average radius; 0 interpolates only.
  * @returns One face point per frame, in frame order, or [] when untracked.
- * @throws {CutroomError} CR-E3601 for a non-positive frame count, a
+ * @throws {CutwrightError} CR-E3601 for a non-positive frame count, a
  *   negative or non-whole radius, a duplicate or malformed track
  *   entry, or a share outside 0 to 1.
  */
@@ -543,7 +543,7 @@ function impossibleFindings(
  *
  * @param options - Source size, frame count, head track and presets.
  * @returns The windows document and the CR-W3601 findings.
- * @throws {CutroomError} CR-E3601 for an invalid source size, frame
+ * @throws {CutwrightError} CR-E3601 for an invalid source size, frame
  *   count, preset list (empty, duplicate ids, bad sizes or button
  *   shares, including a share whose safe deadband on the crop is
  *   below 2 px) or head track entry; CR-E3003 from the punch crop when

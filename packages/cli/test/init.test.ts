@@ -2,7 +2,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { WorkspaceSchema, loadYamlWithSchema } from '@cutroom/schema';
+import { WorkspaceSchema, loadYamlWithSchema } from '@cutwright/schema';
 
 import { runCli } from '../src/index.js';
 
@@ -17,7 +17,7 @@ import {
   writeTextFile,
 } from './support.js';
 
-describe('cutroom init', () => {
+describe('cutwright init', () => {
   it('scaffolds a valid workspace in a new directory and envelopes it', async () => {
     const parentDir = makeTempDir();
     try {
@@ -97,7 +97,7 @@ describe('cutroom init', () => {
       const result = resultRecord(parseEnvelopeJson(captured.stdoutText()));
       expect(result.name).toBe('current-studio');
       expect(result.directory).toBe(cwdDir);
-      expect(pathExists(join(cwdDir, 'cutroom.workspace.yaml'))).toBe(true);
+      expect(pathExists(join(cwdDir, 'cutwright.workspace.yaml'))).toBe(true);
     } finally {
       removeTempDir(parentDir);
     }
@@ -109,7 +109,7 @@ describe('cutroom init', () => {
       const targetDir = join(parentDir, 'taken-studio');
       const sentinel =
         'version: 1\nname: taken-studio\ncreators: []\npaths: {presets: presets, blocks: blocks}\n';
-      writeTextFile(join(targetDir, 'cutroom.workspace.yaml'), sentinel);
+      writeTextFile(join(targetDir, 'cutwright.workspace.yaml'), sentinel);
 
       const captured = captureCli({ cwd: parentDir });
       const exitCode = await runCli(['init', targetDir, '--json'], captured.io);
@@ -118,7 +118,7 @@ describe('cutroom init', () => {
       expect(capturedEnvelope.ok).toBe(false);
       expect(capturedEnvelope.findings.map((item) => item.code)).toEqual(['CR-E8003']);
       // The existing file is untouched: init never clobbers a workspace.
-      expect(readTextFile(join(targetDir, 'cutroom.workspace.yaml'))).toBe(sentinel);
+      expect(readTextFile(join(targetDir, 'cutwright.workspace.yaml'))).toBe(sentinel);
     } finally {
       removeTempDir(parentDir);
     }
@@ -151,7 +151,7 @@ describe('cutroom init', () => {
       const exitCode = await runCli(['init', targetDir], captured.io);
       expect(exitCode).toBe(0);
       expect(captured.stdoutText()).toContain('Created workspace human-studio');
-      expect(captured.stdoutText()).toContain(join(targetDir, 'cutroom.workspace.yaml'));
+      expect(captured.stdoutText()).toContain(join(targetDir, 'cutwright.workspace.yaml'));
       expect(captured.stdoutText()).toContain('init: ok');
     } finally {
       removeTempDir(parentDir);

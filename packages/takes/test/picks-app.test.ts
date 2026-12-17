@@ -4,7 +4,7 @@ import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { PicksManifest, TakesDocument, TimedWord } from '../src/index.js';
@@ -43,7 +43,7 @@ const scratchDirs: string[] = [];
  * @returns The folder path.
  */
 function scratchDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'cutroom-picks-app-'));
+  const dir = mkdtempSync(join(tmpdir(), 'cutwright-picks-app-'));
   scratchDirs.push(dir);
   return dir;
 }
@@ -128,7 +128,7 @@ function validChoices(): Record<string, unknown> {
 }
 
 /**
- * Runs a closure expected to throw a CutroomError and returns its finding,
+ * Runs a closure expected to throw a CutwrightError and returns its finding,
  * so message assertions stay typed.
  *
  * @param run - The throwing closure.
@@ -138,8 +138,8 @@ function thrownFinding(run: () => unknown): { code: string; message: string; hin
   try {
     run();
   } catch (error) {
-    expect(error).toBeInstanceOf(CutroomError);
-    if (error instanceof CutroomError) {
+    expect(error).toBeInstanceOf(CutwrightError);
+    if (error instanceof CutwrightError) {
       return error.finding;
     }
     throw error;
@@ -384,8 +384,8 @@ describe('choices store (P4.02)', () => {
       join(blocker, 'choices.json'),
       validateChoices(validChoices(), testManifest()),
     ).catch((error: unknown) => error);
-    expect(caught).toBeInstanceOf(CutroomError);
-    if (caught instanceof CutroomError) {
+    expect(caught).toBeInstanceOf(CutwrightError);
+    if (caught instanceof CutwrightError) {
       expect(caught.finding.code).toBe('CR-E4303');
       expect(caught.finding.message).toContain('could not be saved');
     }
@@ -394,8 +394,8 @@ describe('choices store (P4.02)', () => {
   it('wraps a read filesystem failure as CR-E4303 instead of a bare Error', async () => {
     const dir = scratchDir();
     const caught = await readChoicesText(dir).catch((error: unknown) => error);
-    expect(caught).toBeInstanceOf(CutroomError);
-    if (caught instanceof CutroomError) {
+    expect(caught).toBeInstanceOf(CutwrightError);
+    if (caught instanceof CutwrightError) {
       expect(caught.finding.code).toBe('CR-E4303');
     }
   });
@@ -481,8 +481,8 @@ describe('clips (P4.02)', () => {
     );
     controller.abort();
     const thrown = await caught;
-    expect(thrown).toBeInstanceOf(CutroomError);
-    if (thrown instanceof CutroomError) {
+    expect(thrown).toBeInstanceOf(CutwrightError);
+    if (thrown instanceof CutwrightError) {
       expect(thrown.finding.code).toBe('CR-E4306');
     }
   });
@@ -490,8 +490,8 @@ describe('clips (P4.02)', () => {
   it('maps a program run past its timeout to CR-E2002, distinct from an abort', async () => {
     const runner = createPicksCommandRunner(100);
     const caught = await runner(['sleep', '10']).catch((error: unknown) => error);
-    expect(caught).toBeInstanceOf(CutroomError);
-    if (caught instanceof CutroomError) {
+    expect(caught).toBeInstanceOf(CutwrightError);
+    if (caught instanceof CutwrightError) {
       expect(caught.finding.code).toBe('CR-E2002');
       expect(caught.finding.message).toContain('timed out');
     }
@@ -516,8 +516,8 @@ describe('clips (P4.02)', () => {
     const caught = await renderPicksClips(manifest, proxyPath, clipsDir, dirRunner).catch(
       (error: unknown) => error,
     );
-    expect(caught).toBeInstanceOf(CutroomError);
-    if (caught instanceof CutroomError) {
+    expect(caught).toBeInstanceOf(CutwrightError);
+    if (caught instanceof CutwrightError) {
       expect(caught.finding.code).toBe('CR-E4303');
     }
     const partPath = join(clipsDir, firstClip.replace(/\.mp4$/, '.part.mp4'));
@@ -525,11 +525,11 @@ describe('clips (P4.02)', () => {
   });
 
   it('wraps a missing real program as CR-E2001 instead of a plain Error', async () => {
-    const caught = await execPicksCommand(['cutroom-no-such-program-p4-02']).catch(
+    const caught = await execPicksCommand(['cutwright-no-such-program-p4-02']).catch(
       (error: unknown) => error,
     );
-    expect(caught).toBeInstanceOf(CutroomError);
-    if (caught instanceof CutroomError) {
+    expect(caught).toBeInstanceOf(CutwrightError);
+    if (caught instanceof CutwrightError) {
       expect(caught.finding.code).toBe('CR-E2001');
       expect(caught.finding.hint).toContain('sudo apt install ffmpeg');
     }
@@ -592,7 +592,7 @@ describe('clips (P4.02)', () => {
   });
 
   it('runs real picker commands through the capped media runner', async () => {
-    // execPicksCommand is the capped @cutroom/media runner at
+    // execPicksCommand is the capped @cutwright/media runner at
     // PICKS_CLIP_MEMORY_MB: a real ffmpeg answers, and a missing
     // program still maps to CR-E2001 (never a bare execFile spawn).
     expect(PICKS_CLIP_MEMORY_MB).toBeGreaterThan(0);
@@ -622,7 +622,7 @@ describe('clips (P4.02)', () => {
       return Promise.resolve('');
     };
     await expect(renderPicksClips(manifest, proxyPath, clipsDir, flakyRunner)).rejects.toThrow(
-      CutroomError,
+      CutwrightError,
     );
     const firstClip = manifest.lines[0]?.takes[0]?.clip_name ?? '';
     const posterPath = join(clipsDir, firstClip.replace(/\.mp4$/, '.jpg'));
@@ -679,8 +679,8 @@ describe('clips (P4.02)', () => {
     const caught = await prunePicksClips(join(dir, 'missing-clips'), testManifest()).catch(
       (error: unknown) => error,
     );
-    expect(caught).toBeInstanceOf(CutroomError);
-    if (caught instanceof CutroomError) {
+    expect(caught).toBeInstanceOf(CutwrightError);
+    if (caught instanceof CutwrightError) {
       expect(caught.finding.code).toBe('CR-E4303');
       expect(caught.finding.message).toContain('missing-clips');
     }
@@ -694,7 +694,7 @@ describe('clips (P4.02)', () => {
  * @returns Its finding code, or a marker when it carries none.
  */
 function thrownAsyncCode(error: unknown): string {
-  return error instanceof CutroomError ? error.finding.code : 'not-a-cutroom-error';
+  return error instanceof CutwrightError ? error.finding.code : 'not-a-cutwright-error';
 }
 
 describe('page script copies (P4.02)', () => {
@@ -875,8 +875,8 @@ describe('picks server (P4.02)', () => {
         choicesPath,
         port: server.port,
       }).catch((error: unknown) => error);
-      expect(secondBind).toBeInstanceOf(CutroomError);
-      if (secondBind instanceof CutroomError) {
+      expect(secondBind).toBeInstanceOf(CutwrightError);
+      if (secondBind instanceof CutwrightError) {
         // The dedicated picks-port code, never the edit-run code CR-E4301:
         // one code, one meaning (quality section 3.5).
         expect(secondBind.finding.code).toBe('CR-E4308');
@@ -970,7 +970,7 @@ describe('picks server (P4.02)', () => {
         body: JSON.stringify(body),
       });
     const feedbackLines = (): Record<string, unknown>[] => {
-      const path = join(workspaceDir, '.cutroom', 'feedback.jsonl');
+      const path = join(workspaceDir, '.cutwright', 'feedback.jsonl');
       return existsSync(path)
         ? readFileSync(path, 'utf8')
             .split('\n')

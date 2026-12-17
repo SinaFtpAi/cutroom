@@ -1,4 +1,4 @@
-# Cutroom glossary
+# Cutwright glossary
 
 See [docs/README.md](README.md) for the documentation index and
 [reference/README.md](reference/README.md) for the generated references.
@@ -25,7 +25,7 @@ docstrings and technical identifiers such as paths, reason codes and the OTIO
 | **block**     | One reusable graphics composition with a `block.yaml` manifest, such as `series/counter`.                                                          |
 | **layer**     | One compositing plane of the picture: `back`, `front`, `wall` or `full`.                                                                           |
 | **preset**    | One creator's YAML defaults for a kind, resolving through its `extends` chain over a base preset.                                                  |
-| **workspace** | One folder holding `cutroom.workspace.yaml`, its presets, blocks, creators and edits.                                                              |
+| **workspace** | One folder holding `cutwright.workspace.yaml`, its presets, blocks, creators and edits.                                                            |
 
 ## Related words
 
@@ -63,13 +63,13 @@ branch, so the table is all pass.
 
 | Rule                           | Verdict | Evidence                                                                                                                                                                                                                                                |
 | ------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1. Lint before work            | pass    | `cutroom lint` reports every finding at once, sorted by file and line (`sortFindings` in `packages/cli/src/render.ts`, applied in `lint.ts`).                                                                                                           |
+| 1. Lint before work            | pass    | `cutwright lint` reports every finding at once, sorted by file and line (`sortFindings` in `packages/cli/src/render.ts`, applied in `lint.ts`).                                                                                                         |
 | 2. Every finding is actionable | pass    | Usage errors print `error CR-E8001: <mistake>` plus an exact `Hint:` line in human mode too (P7.07, `packages/cli/src/main.ts`); registry hints name the exact fix.                                                                                     |
 | 3. Suggestions                 | pass    | `suggest()` backs unknown keys, node kinds and ids, engines and presets; block names (P7.07, `blocks.ts`) and creators (P7.07, `new.ts`) now suggest the nearest valid name.                                                                            |
 | 4. No surprises                | pass    | `run` prints the plan summary, including estimated time, before any node starts (P7.07, `run.ts`). Destructive `cache prune` refuses to run without `--yes` (P7.08, `packages/cli/src/commands/cache.ts`, pinned in `packages/cli/test/cache.test.ts`). |
 | 5. Progress                    | pass    | Human progress repaints one updating line with frames done, total and ETA (P7.07, `run.ts`); `--json` streams progress events as JSON lines on stderr.                                                                                                  |
 | 6. Resumable and atomic        | pass    | Outputs publish by temp file plus rename (`publishFileAtomic` in `run.ts`); the executor cache and resume behaviour is pinned by core tests.                                                                                                            |
-| 7. Helpful defaults            | pass    | An edit created by `cutroom new` passes `lint` untouched (pinned in `packages/cli/test/new.test.ts`).                                                                                                                                                   |
+| 7. Helpful defaults            | pass    | An edit created by `cutwright new` passes `lint` untouched (pinned in `packages/cli/test/new.test.ts`).                                                                                                                                                 |
 | 8. Same words everywhere       | pass    | This glossary and `scripts/check-glossary.mjs`, which scans docs, package text and Python tool strings (CLI strings, finding messages and schema descriptions), wired into `scripts/ci.sh` (P7.07).                                                     |
 | 9. Performance budgets         | pass    | `bench/lint.bench.ts` (median under 1000 ms), `bench/plan.bench.ts` (under 2000 ms), `bench/cli-start.bench.ts` (under 300 ms) and `bench/check.bench.ts` (under 20 s) measure every budget of rule 9, and `scripts/ci.sh` runs them (P7.08).           |
-| 10. Doctor knows               | pass    | `cutroom doctor` prints the hint of every failing check (`doctor.ts`), and `setup.sh --check-only` lists the exact install hints.                                                                                                                       |
+| 10. Doctor knows               | pass    | `cutwright doctor` prints the hint of every failing check (`doctor.ts`), and `setup.sh --check-only` lists the exact install hints.                                                                                                                     |

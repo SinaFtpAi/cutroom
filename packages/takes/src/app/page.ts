@@ -74,7 +74,7 @@ export function renderPicksPage(manifest: PicksManifest): string {
  * `/choices`; the styles are the dark takepick sheet.
  *
  * @returns The script and style texts.
- * @throws {CutroomError} `CR-E4303` when a page asset cannot be read.
+ * @throws {CutwrightError} `CR-E4303` when a page asset cannot be read.
  */
 export async function readPicksPageAssets(): Promise<{ js: string; css: string }> {
   try {

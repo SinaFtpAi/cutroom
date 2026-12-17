@@ -1,17 +1,17 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { runBridgeNode, type BridgeResponse, type RunBridgeOptions } from '@cutroom/bridge';
+import { runBridgeNode, type BridgeResponse, type RunBridgeOptions } from '@cutwright/bridge';
 import {
-  CutroomError,
+  CutwrightError,
   finding,
   type Asset,
   type FindingSink,
   type Logger,
   type NodeContext,
   type NodeKind,
-} from '@cutroom/core';
-import { probeMedia } from '@cutroom/media';
+} from '@cutwright/core';
+import { probeMedia } from '@cutwright/media';
 import { z } from 'zod';
 
 import {
@@ -253,7 +253,7 @@ export function headTrackDocumentFromMatteHead(
  * Asserts the head JSON measured every input frame.
  *
  * @param options - Input path, probed input frame count and head rows.
- * @throws {CutroomError} CR-E3501 when the head track is short or long.
+ * @throws {CutwrightError} CR-E3501 when the head track is short or long.
  */
 export function assertHeadFrameCount(options: {
   inputPath: string;
@@ -261,7 +261,7 @@ export function assertHeadFrameCount(options: {
   headFrames: number;
 }): void {
   if (options.headFrames !== options.inputFrames) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E3501', {
         message: `Head track frame count mismatch: ${options.inputPath} has ${String(options.inputFrames)} frames, head.json has ${String(options.headFrames)}.`,
         data: {
@@ -313,14 +313,14 @@ export interface HeadTrackRunOptions {
  * @param message - One sentence naming what went wrong.
  * @param hint - What the user can change.
  * @param data - Structured detail for the finding, when there is any.
- * @returns A CutroomError carrying the registered bridge finding.
+ * @returns A CutwrightError carrying the registered bridge finding.
  */
 function headTrackFailure(
   message: string,
   hint: string,
   data?: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(
+): CutwrightError {
+  return new CutwrightError(
     finding('CR-E2110', { message, hint, ...(data === undefined ? {} : { data }) }),
   );
 }
@@ -335,7 +335,7 @@ function headTrackFailure(
  *
  * @param options - Params, input asset, folders and sinks.
  * @returns The head JSON path inside the tool's out folder.
- * @throws {CutroomError} The first error finding on tool failure, or
+ * @throws {CutwrightError} The first error finding on tool failure, or
  *   `CR-E2110` when the response names no head output.
  */
 export async function runHeadTrackOperation(options: HeadTrackRunOptions): Promise<string> {
@@ -385,7 +385,7 @@ export async function runHeadTrackOperation(options: HeadTrackRunOptions): Promi
  * @param headPath - Head JSON written by the tool.
  * @param engine - Engine that wrote it, named in the error.
  * @returns The parsed document.
- * @throws {CutroomError} `CR-E2110` when the file is unreadable or not a
+ * @throws {CutwrightError} `CR-E2110` when the file is unreadable or not a
  *   head document.
  */
 async function readHeadDocument(headPath: string, engine: string): Promise<MatteHeadDocument> {

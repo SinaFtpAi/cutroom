@@ -1,9 +1,9 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { CutroomError, finding, frameToSeconds } from '@cutroom/core';
-import type { Frame, Rate } from '@cutroom/core';
-import { subtitles as subtitlesFilter } from '@cutroom/media';
-import type { MediaProbe } from '@cutroom/media';
+import { CutwrightError, finding, frameToSeconds } from '@cutwright/core';
+import type { Frame, Rate } from '@cutwright/core';
+import { subtitles as subtitlesFilter } from '@cutwright/media';
+import type { MediaProbe } from '@cutwright/media';
 import { z } from 'zod';
 import { DURATION_DECIMALS } from './internal/media-helpers.js';
 
@@ -119,8 +119,8 @@ export function encodeFinalFailure(
   message: string,
   hint: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding(code, { message, hint, data }));
+): CutwrightError {
+  return new CutwrightError(finding(code, { message, hint, data }));
 }
 
 /**
@@ -133,7 +133,7 @@ export function encodeFinalFailure(
  *
  * @param options - Input, output, params and probed streams.
  * @returns ffmpeg arguments in spawn order.
- * @throws {CutroomError} CR-E3003 when the ASS path or fonts directory
+ * @throws {CutwrightError} CR-E3003 when the ASS path or fonts directory
  *   is missing or empty, or the frame rate is invalid (from the filter
  *   builder); CR-E3101 for a zero frame count.
  */
@@ -238,7 +238,7 @@ export interface AssertEncodeFinalOutputOptions {
  * disagree, so tests drive this guard directly.
  *
  * @param options - Output, source, expectations and the probed output.
- * @throws {CutroomError} CR-E3101 when frames, codec, size or audio disagree.
+ * @throws {CutwrightError} CR-E3101 when frames, codec, size or audio disagree.
  */
 export function assertEncodeFinalOutput(options: AssertEncodeFinalOutputOptions): void {
   const actualFrames = Number(options.outputProbe.durationFrames);

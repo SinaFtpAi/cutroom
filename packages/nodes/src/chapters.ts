@@ -1,10 +1,10 @@
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { CutroomError, finding, frameToSeconds, toFrame } from '@cutroom/core';
-import type { Asset, Frame, NodeContext, NodeKind, Rate } from '@cutroom/core';
-import { probeMedia, run } from '@cutroom/media';
-import type { MediaProbe } from '@cutroom/media';
+import { CutwrightError, finding, frameToSeconds, toFrame } from '@cutwright/core';
+import type { Asset, Frame, NodeContext, NodeKind, Rate } from '@cutwright/core';
+import { probeMedia, run } from '@cutwright/media';
+import type { MediaProbe } from '@cutwright/media';
 import { z } from 'zod';
 
 import { hashFileSha256, tempSiblingPath } from './internal/media-helpers.js';
@@ -99,8 +99,8 @@ function chaptersFailure(
   message: string,
   hint: string,
   data: Record<string, unknown>,
-): CutroomError {
-  return new CutroomError(finding(code, { message, hint, data }));
+): CutwrightError {
+  return new CutwrightError(finding(code, { message, hint, data }));
 }
 
 /**
@@ -129,7 +129,7 @@ function escapeMetadataTitle(title: string): string {
  *
  * @param chapters - Chapter params in timeline order.
  * @param durationFrames - Probed frame count of the finished video.
- * @throws {CutroomError} CR-E3003 on any broken bound.
+ * @throws {CutwrightError} CR-E3003 on any broken bound.
  */
 function assertValidChapterBounds(
   chapters: readonly ChapterParams[],
@@ -191,7 +191,7 @@ function assertValidChapterBounds(
  * @param durationFrames - Probed frame count of the finished video.
  * @param frameRate - Timeline rate the frames belong to.
  * @returns The ffmetadata document text.
- * @throws {CutroomError} CR-E3003 on a broken chapter bound.
+ * @throws {CutwrightError} CR-E3003 on a broken chapter bound.
  */
 export function buildChaptersMetadata(
   chapters: readonly ChapterParams[],
@@ -293,7 +293,7 @@ export interface AssertChaptersOutputOptions {
  * is.
  *
  * @param options - Output, source, expectation and the probed output.
- * @throws {CutroomError} CR-E3101 when the frame count disagrees.
+ * @throws {CutwrightError} CR-E3101 when the frame count disagrees.
  */
 export function assertChaptersOutput(options: AssertChaptersOutputOptions): void {
   const actualFrameCount = Number(options.outputProbe.durationFrames);
@@ -439,10 +439,10 @@ export function createChaptersNode(): NodeKind<
         await rm(tempPath, { force: true }).catch(() => undefined);
         await rm(outputPath, { force: true }).catch(() => undefined);
         await rm(chaptersPath, { force: true }).catch(() => undefined);
-        if (error instanceof CutroomError) {
+        if (error instanceof CutwrightError) {
           throw error;
         }
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not write the chaptered output file: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',
@@ -459,7 +459,7 @@ export function createChaptersNode(): NodeKind<
         videoHash = await hashFileSha256(outputPath);
         chaptersHash = await hashFileSha256(chaptersPath);
       } catch (error) {
-        throw new CutroomError(
+        throw new CutwrightError(
           finding('CR-E4303', {
             message: `Could not read the finished chaptered output: ${outputPath}.`,
             hint: 'Check that the output directory exists, is writable and has enough free space.',

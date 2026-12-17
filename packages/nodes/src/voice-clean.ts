@@ -1,8 +1,8 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { runBridgeNode } from '@cutroom/bridge';
-import type { Asset, FindingSink, Logger, NodeContext, NodeKind } from '@cutroom/core';
+import { runBridgeNode } from '@cutwright/bridge';
+import type { Asset, FindingSink, Logger, NodeContext, NodeKind } from '@cutwright/core';
 import { z } from 'zod';
 
 import type { BridgeRunner } from './internal/bridge-helpers.js';
@@ -106,7 +106,7 @@ export interface AudioBridgeRunOptions {
  *
  * @param options - Tool, operation, params, folders and sinks.
  * @returns The single produced audio asset, keyed by its SHA-256.
- * @throws {CutroomError} The first error finding on tool failure, or
+ * @throws {CutwrightError} The first error finding on tool failure, or
  *   `CR-E2001` when a successful response names no output file.
  */
 export async function runAudioBridgeOperation(options: AudioBridgeRunOptions): Promise<Asset> {

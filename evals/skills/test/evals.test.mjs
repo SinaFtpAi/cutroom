@@ -26,10 +26,10 @@ import {
 } from '../harness/metrics.mjs';
 import { applyReferenceSolution, REFERENCE_SOLUTIONS } from '../harness/reference.mjs';
 import { loadTasks, materializeBaseWorkspace } from '../harness/run.mjs';
-import { CUTROOM_BIN, prepareTaskWorkspace, writeWorkspaceFile } from '../harness/setup.mjs';
+import { CUTWRIGHT_BIN, prepareTaskWorkspace, writeWorkspaceFile } from '../harness/setup.mjs';
 
 /**
- * Tests for task P14.11: the four last Cutroom skills, the skill eval
+ * Tests for task P14.11: the four last Cutwright skills, the skill eval
  * harness, twelve demo tasks, result-only graders, metrics and baseline
  * comparison. The suite proves every grader fails without its solution
  * and passes after it, and pins the skill graph and command tester.
@@ -43,10 +43,10 @@ const runScript = join(repoRoot, 'evals', 'skills', 'harness', 'run.mjs');
 
 /** The four skills this task owns. */
 const NEW_SKILLS = [
-  'cutroom-edit-youtube',
-  'cutroom-clips',
-  'cutroom-self-host',
-  'cutroom-extensions',
+  'cutwright-edit-youtube',
+  'cutwright-clips',
+  'cutwright-self-host',
+  'cutwright-extensions',
 ];
 
 /** Every required coverage tag the twelve tasks must include. */
@@ -113,10 +113,10 @@ test('the four skills are short, connected, generic and taught by live commands'
     assert.ok(lines.length < 150, `${skill} must stay under 150 lines, got ${lines.length}`);
     assert.match(text, new RegExp(`^name: ${skill}$`, 'mu'));
     assert.match(text, /^description: Use when /mu);
-    assert.match(text, /^cutroom-version: '>=0\.1\.0'$/mu);
+    assert.match(text, /^cutwright-version: '>=0\.1\.0'$/mu);
     assert.match(text, /^## Next$/mu);
     assert.match(text, /^## Related$/mu);
-    assert.match(text, /\.\.\/cutroom\/SKILL\.md/u);
+    assert.match(text, /\.\.\/cutwright\/SKILL\.md/u);
     assert.ok(!/[—–]/u.test(text), `${skill} has an em or en dash`);
     assert.ok(!/Sina|Siavash|\/home\//i.test(text), `${skill} must stay generic`);
   }
@@ -138,21 +138,21 @@ test('the four skills are short, connected, generic and taught by live commands'
 });
 
 test('every fenced command in the four new skills works from examples', () => {
-  const bin = join(repoRoot, 'packages', 'cli', 'bin', 'cutroom');
+  const bin = join(repoRoot, 'packages', 'cli', 'bin', 'cutwright');
   for (const skill of NEW_SKILLS) {
     const markdown = readFileSync(join(repoRoot, 'skills', skill, 'SKILL.md'), 'utf8');
     const fenced = [...markdown.matchAll(/```bash\n([\s\S]*?)```/gu)].flatMap((block) =>
       (block[1] ?? '')
         .split(/\r?\n/u)
         .map((line) => line.trim())
-        .filter((line) => line.startsWith('cutroom ')),
+        .filter((line) => line.startsWith('cutwright ')),
     );
     for (const command of fenced) {
       assert.ok(
         !command.includes('check reel-min'),
         `${skill} should not depend on a built runtime`,
       );
-      const result = spawnSync('bash', ['-c', command.replace(/^cutroom/u, `"${bin}" --json`)], {
+      const result = spawnSync('bash', ['-c', command.replace(/^cutwright/u, `"${bin}" --json`)], {
         cwd: join(repoRoot, 'examples'),
         encoding: 'utf8',
         timeout: 120_000,
@@ -164,8 +164,8 @@ test('every fenced command in the four new skills works from examples', () => {
 
 test('metrics count commands, distinct findings and compare baselines', () => {
   const transcript = [
-    '{"type":"tool","command":"cutroom lint foo"}',
-    '{"type":"tool","command":"cutroom plan foo","output":"CR-E1101 CR-E1101"}',
+    '{"type":"tool","command":"cutwright lint foo"}',
+    '{"type":"tool","command":"cutwright plan foo","output":"CR-E1101 CR-E1101"}',
     '{"type":"result","text":"Fixed CR-E5202"}',
   ].join('\n');
   assert.equal(countCommands(transcript), 2);
@@ -278,8 +278,8 @@ test('fresh agent adapters build one command per supported CLI', () => {
   assert.deepEqual(agySettings.trustedWorkspaces, [workspace]);
 });
 
-test('fresh agent child resolves cutroom from the checkout bin on PATH', () => {
-  const root = mkdtempSync(join(tmpdir(), 'cutroom-eval-path-'));
+test('fresh agent child resolves cutwright from the checkout bin on PATH', () => {
+  const root = mkdtempSync(join(tmpdir(), 'cutwright-eval-path-'));
   const workspace = join(root, 'workspace');
   mkdirSync(workspace, { recursive: true });
   const fakeBinary = join(root, 'fake-agent.mjs');
@@ -288,7 +288,7 @@ test('fresh agent child resolves cutroom from the checkout bin on PATH', () => {
     [
       '#!/usr/bin/env node',
       "import { spawnSync } from 'node:child_process';",
-      "const resolved = spawnSync('sh', ['-c', 'command -v cutroom'], { encoding: 'utf8' });",
+      "const resolved = spawnSync('sh', ['-c', 'command -v cutwright'], { encoding: 'utf8' });",
       "process.stdout.write(`${process.env.PATH?.split(':')[0] ?? ''}\\n${resolved.stdout ?? ''}`);",
       '',
     ].join('\n'),
@@ -305,8 +305,8 @@ test('fresh agent child resolves cutroom from the checkout bin on PATH', () => {
     });
     assert.equal(result.exitCode, 0, result.error === '' ? result.stderr : result.error);
     const [firstPath, resolved] = result.stdout.trim().split('\n');
-    assert.equal(firstPath, dirname(CUTROOM_BIN));
-    assert.equal(resolved, CUTROOM_BIN);
+    assert.equal(firstPath, dirname(CUTWRIGHT_BIN));
+    assert.equal(resolved, CUTWRIGHT_BIN);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -339,7 +339,7 @@ test('every grader fails on its seeded workspace and passes after the reference 
 });
 
 test('a grader fails an empty workspace instead of passing by absence', () => {
-  const empty = mkdtempSync(join(tmpdir(), 'cutroom-eval-empty-'));
+  const empty = mkdtempSync(join(tmpdir(), 'cutwright-eval-empty-'));
   try {
     const grade = gradeTask('edit-reel', empty);
     assert.equal(grade.ok, false);
@@ -350,7 +350,7 @@ test('a grader fails an empty workspace instead of passing by absence', () => {
 });
 
 test('sample theme reference matches Theme contract and grader rejects invalid fields or failing test', () => {
-  const root = mkdtempSync(join(tmpdir(), 'cutroom-eval-theme-'));
+  const root = mkdtempSync(join(tmpdir(), 'cutwright-eval-theme-'));
   const packageRoot = join(root, 'extensions/sample-theme');
   try {
     applyReferenceSolution('07-sample-extension', root);
@@ -370,8 +370,8 @@ test('sample theme reference matches Theme contract and grader rejects invalid f
     assert.equal(solved.ok, true, JSON.stringify(solved.checks));
 
     const invalidThemeSource = [
-      "import { validateTheme } from '@cutroom/extension-api';",
-      "import type { CutroomExtension, Theme } from '@cutroom/extension-api';",
+      "import { validateTheme } from '@cutwright/extension-api';",
+      "import type { CutwrightExtension, Theme } from '@cutwright/extension-api';",
       'const theme: Theme = {',
       "  name: 'acme-light',",
       '  tokens: {',
@@ -383,8 +383,8 @@ test('sample theme reference matches Theme contract and grader rejects invalid f
       "  language: 'fa',",
       "  layout: { direction: 'rtl' },",
       '};',
-      'export const extension: CutroomExtension = {',
-      "  name: '@acme/cutroom-sample-theme',",
+      'export const extension: CutwrightExtension = {',
+      "  name: '@acme/cutwright-sample-theme',",
       "  points: ['theme'],",
       '  register(api) {',
       '    validateTheme(theme);',
@@ -407,7 +407,7 @@ test('sample theme reference matches Theme contract and grader rejects invalid f
       testPath,
       [
         "import { describe, expect, it } from 'vitest';",
-        "import { validateTheme } from '@cutroom/extension-api';",
+        "import { validateTheme } from '@cutwright/extension-api';",
         "describe('sample theme', () => {",
         "  it('passes validateTheme', () => {",
         '    expect(validateTheme({})).toEqual({ ok: true, findings: [] });',
@@ -429,12 +429,12 @@ test('sample theme reference matches Theme contract and grader rejects invalid f
 });
 
 test('theme grader resolves tokens and fonts referenced from consts', () => {
-  const root = mkdtempSync(join(tmpdir(), 'cutroom-eval-theme-consts-'));
+  const root = mkdtempSync(join(tmpdir(), 'cutwright-eval-theme-consts-'));
   const packageRoot = join(root, 'extensions/sample-theme');
   const buildSource = ({ tokensConst, fontsConst, tokensProp, fontsProp }) =>
     [
-      "import { validateTheme } from '@cutroom/extension-api';",
-      "import type { CutroomExtension, Theme } from '@cutroom/extension-api';",
+      "import { validateTheme } from '@cutwright/extension-api';",
+      "import type { CutwrightExtension, Theme } from '@cutwright/extension-api';",
       `const ${tokensConst} = {`,
       "  'color.surface': '#ffffff',",
       "  'color.text': '#111111',",
@@ -451,8 +451,8 @@ test('theme grader resolves tokens and fonts referenced from consts', () => {
       `  ${fontsProp},`,
       "  defaultLanguage: 'fa',",
       '};',
-      'export const extension: CutroomExtension = {',
-      "  name: '@acme/cutroom-sample-theme',",
+      'export const extension: CutwrightExtension = {',
+      "  name: '@acme/cutwright-sample-theme',",
       "  points: ['theme'],",
       '  register(api) {',
       '    validateTheme(theme);',
@@ -500,7 +500,7 @@ test('theme grader resolves tokens and fonts referenced from consts', () => {
 });
 
 test('clips skill gives a fixture-manifest path when no clip command exists', () => {
-  const skill = readFileSync(join(repoRoot, 'skills/cutroom-clips/SKILL.md'), 'utf8');
+  const skill = readFileSync(join(repoRoot, 'skills/cutwright-clips/SKILL.md'), 'utf8');
   assert.ok(skill.includes('clip-fixtures/transcript.json'));
   assert.ok(skill.includes('clip-candidates.json'));
   assert.ok(skill.includes('clips/<candidate-id>/edit.yaml'));
@@ -512,7 +512,7 @@ test('clips skill gives a fixture-manifest path when no clip command exists', ()
 });
 
 test('task 05 grader requires one ordered segment per candidate sentence span', () => {
-  const root = mkdtempSync(join(tmpdir(), 'cutroom-eval-clips-'));
+  const root = mkdtempSync(join(tmpdir(), 'cutwright-eval-clips-'));
   try {
     const sentences = Array.from({ length: 10 }, (_, index) => ({
       index,
@@ -594,38 +594,38 @@ test('task 05 grader requires one ordered segment per candidate sentence span', 
 });
 
 test('self-host task is solvable from installed skills and uses the real doctor command', () => {
-  const skill = readFileSync(join(repoRoot, 'skills/cutroom-self-host/SKILL.md'), 'utf8');
+  const skill = readFileSync(join(repoRoot, 'skills/cutwright-self-host/SKILL.md'), 'utf8');
   const installReference = readFileSync(
-    join(repoRoot, 'skills/cutroom-self-host/references/server-install.md'),
+    join(repoRoot, 'skills/cutwright-self-host/references/server-install.md'),
     'utf8',
   );
   const lifecycleReference = readFileSync(
-    join(repoRoot, 'skills/cutroom-self-host/references/server-lifecycle.md'),
+    join(repoRoot, 'skills/cutwright-self-host/references/server-lifecycle.md'),
     'utf8',
   );
   const installed = `${skill}\n${installReference}\n${lifecycleReference}`;
   for (const token of [
-    'cutroom_app',
-    'cutroom_migrator',
+    'cutwright_app',
+    'cutwright_migrator',
     'CREATE ROLE',
     'GRANT SELECT, INSERT, UPDATE, DELETE',
     'deploy/Containerfile',
     '--profile bundled-db',
-    'cutroom doctor',
+    'cutwright doctor',
     '/api/health',
     'pg_dump',
     'media-backup.log',
     'POSTGRES_PASSWORD',
-    'CUTROOM_DATABASE_URL',
-    'CUTROOM_MIGRATOR_URL',
+    'CUTWRIGHT_DATABASE_URL',
+    'CUTWRIGHT_MIGRATOR_URL',
   ]) {
     assert.ok(installed.includes(token), `self-host skill missing ${token}`);
   }
-  const root = mkdtempSync(join(tmpdir(), 'cutroom-eval-self-host-'));
+  const root = mkdtempSync(join(tmpdir(), 'cutwright-eval-self-host-'));
   try {
     applyReferenceSolution('12-self-host-plan', root);
     const plan = readFileSync(join(root, 'self-host-plan.md'), 'utf8');
-    assert.match(plan, /\bcutroom doctor\b/u);
+    assert.match(plan, /\bcutwright doctor\b/u);
     assert.doesNotMatch(plan, /doctor --instance/u);
     const solved = gradeTask('self-host-plan', root);
     assert.equal(solved.ok, true, JSON.stringify(solved.checks));
@@ -635,9 +635,9 @@ test('self-host task is solvable from installed skills and uses the real doctor 
 });
 
 test('extensions skill describes factory.yaml loader and the workspace wiring gap', () => {
-  const skill = readFileSync(join(repoRoot, 'skills/cutroom-extensions/SKILL.md'), 'utf8');
+  const skill = readFileSync(join(repoRoot, 'skills/cutwright-extensions/SKILL.md'), 'utf8');
   const reference = readFileSync(
-    join(repoRoot, 'skills/cutroom-extensions/references/extension-points.md'),
+    join(repoRoot, 'skills/cutwright-extensions/references/extension-points.md'),
     'utf8',
   );
   for (const text of [skill, reference]) {
@@ -668,7 +668,7 @@ test('the committed baseline names the fresh-agent gap until runs are recorded',
 });
 
 test('materializing a base workspace and applying a setup is isolated', () => {
-  const root = join(process.env.TMPDIR ?? '/tmp', `cutroom-eval-test-${String(process.pid)}`);
+  const root = join(process.env.TMPDIR ?? '/tmp', `cutwright-eval-test-${String(process.pid)}`);
   const base = materializeBaseWorkspace(root);
   const workspace = join(root, 'task-workspace');
   prepareTaskWorkspace(base, workspace, 'caption-range');

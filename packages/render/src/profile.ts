@@ -18,9 +18,9 @@
  * they are identical in both profiles; only pixel positions scale.
  * {@link mapTimelineMarksAtProfile} spells that rule in one place.
  *
- * This module is pure and dependency-free on purpose: `@cutroom/render`
+ * This module is pure and dependency-free on purpose: `@cutwright/render`
  * declares no workspace dependencies yet, so the preset shapes below
- * mirror `RenderPresetSchema` in `@cutroom/schema` structurally (keep
+ * mirror `RenderPresetSchema` in `@cutwright/schema` structurally (keep
  * in step with it, the same pattern the grade skin region types use
  * across packages); the zod schema at the preset boundary is what
  * guarantees these values, and every function here trusts its typed
@@ -94,7 +94,7 @@ export interface RenderFormatSize {
  * The `render.draft:` section of a preset, structurally: every key
  * optional, filled from the draft defaults by
  * {@link resolveRenderProfile}. Mirrors `DraftRenderPreset` in
- * `@cutroom/schema`; keep in step with it.
+ * `@cutwright/schema`; keep in step with it.
  */
 export interface DraftRenderProfilePreset {
   /** Draft height in pixels; unset means {@link DRAFT_DEFAULT_HEIGHT_PX}. */
@@ -106,7 +106,7 @@ export interface DraftRenderProfilePreset {
 /**
  * The `render.final:` section of a preset, structurally: only the
  * encode preset, because the final picture always keeps the preset
- * format size. Mirrors `FinalRenderPreset` in `@cutroom/schema`;
+ * format size. Mirrors `FinalRenderPreset` in `@cutwright/schema`;
  * keep in step with it.
  */
 export interface FinalRenderProfilePreset {
@@ -116,7 +116,7 @@ export interface FinalRenderProfilePreset {
 
 /**
  * The `render:` section of a preset, structurally. Mirrors
- * `RenderPreset` in `@cutroom/schema`; keep in step with it.
+ * `RenderPreset` in `@cutwright/schema`; keep in step with it.
  */
 export interface RenderProfilePreset {
   /** Draft profile settings; unset means the draft defaults. */

@@ -1,6 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 import { FONT_FILE_PATTERN, encodeFinalFailure } from './encode-final-args.js';
 
@@ -198,7 +198,7 @@ export function normalizeFontFamily(family: string): string {
  * @param assPath - ASS script path from the captionsAss input.
  * @param fontsDir - Folder the burn resolves caption fonts from.
  * @returns Resolved font file paths satisfying the script.
- * @throws {CutroomError} CR-E3003 for an empty folder or a missing
+ * @throws {CutwrightError} CR-E3003 for an empty folder or a missing
  *   family; CR-E4303 when the script cannot be read.
  */
 export async function resolveAssFontFiles(assPath: string, fontsDir: string): Promise<string[]> {
@@ -213,7 +213,7 @@ export async function resolveAssFontFiles(assPath: string, fontsDir: string): Pr
     throw encodeFinalFailure(
       'CR-E3003',
       `Caption burn-in fonts directory holds no font files: ${fontsDir}.`,
-      'Run bash setup.sh in the Cutroom checkout to fetch the pinned caption fonts into assets/fonts, or pass a fontsDir holding font files.',
+      'Run bash setup.sh in the Cutwright checkout to fetch the pinned caption fonts into assets/fonts, or pass a fontsDir holding font files.',
       { field: 'fontsDir', fontsDir, reason: 'fonts-dir-empty' },
     );
   }
@@ -221,7 +221,7 @@ export async function resolveAssFontFiles(assPath: string, fontsDir: string): Pr
   try {
     assText = await readFile(assPath, 'utf8');
   } catch (error) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding('CR-E4303', {
         message: `Could not read the ASS caption script: ${assPath}.`,
         hint: 'Check that the captionsAss asset exists and is readable, then run again.',
@@ -254,7 +254,7 @@ export async function resolveAssFontFiles(assPath: string, fontsDir: string): Pr
     throw encodeFinalFailure(
       'CR-E3003',
       `Caption burn-in fonts directory ${fontsDir} has no font for required family ${missingFamilies.join(', ')} (required: ${requiredFamilies.join(', ')}).`,
-      'Run bash setup.sh in the Cutroom checkout to fetch the pinned caption fonts into assets/fonts, or pass a fontsDir holding the ASS script font family.',
+      'Run bash setup.sh in the Cutwright checkout to fetch the pinned caption fonts into assets/fonts, or pass a fontsDir holding the ASS script font family.',
       {
         field: 'fontsDir',
         fontsDir,

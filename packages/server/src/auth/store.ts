@@ -5,9 +5,9 @@ import { dirname, resolve } from 'node:path';
 
 import { z } from 'zod';
 
-import { CutroomError, finding } from '@cutroom/core';
-import { ProjectRoleSchema } from '@cutroom/schema';
-import type { ProjectRole } from '@cutroom/schema';
+import { CutwrightError, finding } from '@cutwright/core';
+import { ProjectRoleSchema } from '@cutwright/schema';
+import type { ProjectRole } from '@cutwright/schema';
 
 /**
  * Reads the `code` property of a Node filesystem error, when present.
@@ -42,13 +42,13 @@ export const ACCOUNT_STORE_LOCK_TIMEOUT_CODE = 'CR-E9511';
  * @param cause - The underlying parse, validation or read error.
  * @returns The error to throw at the store boundary.
  */
-function accountsFileError(filePath: string, detail: string, cause?: unknown): CutroomError {
+function accountsFileError(filePath: string, detail: string, cause?: unknown): CutwrightError {
   const built = finding(ACCOUNT_STORE_CORRUPT_CODE, {
     message: `The accounts file at ${filePath} ${detail}.`,
-    hint: `Fix or remove the accounts file at ${filePath}, then recreate accounts with cutroom user add.`,
+    hint: `Fix or remove the accounts file at ${filePath}, then recreate accounts with cutwright user add.`,
     data: { filePath },
   });
-  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+  return cause === undefined ? new CutwrightError(built) : new CutwrightError(built, { cause });
 }
 
 /**
@@ -61,8 +61,8 @@ function accountsFileError(filePath: string, detail: string, cause?: unknown): C
  * @param filePath - Path of the accounts file the lock guards.
  * @returns The error to throw at the store boundary.
  */
-function accountsLockTimeoutError(lockPath: string, filePath: string): CutroomError {
-  return new CutroomError(
+function accountsLockTimeoutError(lockPath: string, filePath: string): CutwrightError {
+  return new CutwrightError(
     finding(ACCOUNT_STORE_LOCK_TIMEOUT_CODE, {
       message: `Timed out waiting for the accounts file lock at ${lockPath} for the accounts file at ${filePath}; another process may be stuck.`,
       hint: `Stop the process holding the lock at ${lockPath}, or remove that lock file if the process is gone, then run again. The accounts file is ${filePath}.`,
@@ -81,8 +81,8 @@ function accountsLockTimeoutError(lockPath: string, filePath: string): CutroomEr
  * @param name - Sign-in name that is already taken.
  * @returns The error to throw at the store boundary.
  */
-function userExistsError(name: string): CutroomError {
-  return new CutroomError(
+function userExistsError(name: string): CutwrightError {
+  return new CutwrightError(
     finding(USER_EXISTS_CODE, {
       message: `User ${name} already exists.`,
       data: { name },
@@ -262,7 +262,7 @@ export interface SessionRecord {
  *
  * P9.02's typed queries will implement this interface over PostgreSQL;
  * until then the in-memory store serves tests and the file store serves
- * `cutroom serve --dev` plus `cutroom user`.
+ * `cutwright serve --dev` plus `cutwright user`.
  */
 export interface AccountStore {
   /**
@@ -270,7 +270,7 @@ export interface AccountStore {
    * refuse a duplicate sign-in name atomically, at the moment of the
    * insert, rather than trusting a caller's earlier check.
    *
-   * @throws {CutroomError} `CR-E9508` when the name is taken.
+   * @throws {CutwrightError} `CR-E9508` when the name is taken.
    */
   createUser(user: UserRecord): Promise<UserRecord>;
   /** Finds one account by its unique sign-in name. */
@@ -314,7 +314,7 @@ export class InMemoryAccountStore implements AccountStore {
    *
    * @param user - The record to store.
    * @returns The stored record, or a rejection for a duplicate name.
-   * @throws {CutroomError} `CR-E9508` when another account has the name.
+   * @throws {CutwrightError} `CR-E9508` when another account has the name.
    */
   createUser(user: UserRecord): Promise<UserRecord> {
     for (const storedUser of this.#usersById.values()) {
@@ -558,8 +558,8 @@ function deserializeSession(record: SerializedSessionRecord): SessionRecord {
 }
 
 /**
- * JSON-file account store for `cutroom serve --dev` and `cutroom user`:
- * one small file (default `<workspace>/.cutroom/accounts.json`, which
+ * JSON-file account store for `cutwright serve --dev` and `cutwright user`:
+ * one small file (default `<workspace>/.cutwright/accounts.json`, which
  * the repo gitignores) rewritten atomically on every mutation, so the
  * dev server and the user command share accounts across processes.
  * Development only: P9.02's PostgreSQL queries replace it in
@@ -586,7 +586,7 @@ export class FileAccountStore implements AccountStore {
 
   /**
    * Reads the whole store; a missing file reads as an empty store, so
-   * the first `cutroom user add` needs no setup step.
+   * the first `cutwright user add` needs no setup step.
    *
    * @returns Every user and session currently on disk.
    */
@@ -712,8 +712,8 @@ export class FileAccountStore implements AccountStore {
   /**
    * Takes the cross-process lock for this accounts file by creating
    * `${filePath}.lock` exclusively, retrying while another process
-   * holds it. This covers `cutroom serve` running beside a separate
-   * `cutroom user` process, which the in-process queue cannot see.
+   * holds it. This covers `cutwright serve` running beside a separate
+   * `cutwright user` process, which the in-process queue cannot see.
    * A lock from a dead holder is taken over only after the snapshot
    * that proved it dead is re-verified unchanged just before the
    * unlink, and the fresh lock is verified to still name this
@@ -850,7 +850,7 @@ export class FileAccountStore implements AccountStore {
    *
    * @param user - The record to store.
    * @returns The stored record.
-   * @throws {CutroomError} `CR-E9508` when another account has the name.
+   * @throws {CutwrightError} `CR-E9508` when another account has the name.
    */
   async createUser(user: UserRecord): Promise<UserRecord> {
     return this.#withMutationLock(async () => {

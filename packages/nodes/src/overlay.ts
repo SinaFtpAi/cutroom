@@ -11,7 +11,7 @@
  *
  * Timing uses the frame number (`between(n,...)`) rather than seconds so
  * the window is exact at any rate, as constitution C3 requires, and the
- * end frame is exclusive, the timeline convention used across Cutroom
+ * end frame is exclusive, the timeline convention used across Cutwright
  * (a shot ending at frame 45 is not on frame 45). The card input is
  * looped at the timeline rate and re-timed with `setpts`, so card frame
  * numbers line up with video frame numbers. The output is an

@@ -1,6 +1,6 @@
 /**
  * Local accounts, password hashing, sessions, CSRF and the login rate
- * limit (P9.03): the `auth` feature of `@cutroom/server`.
+ * limit (P9.03): the `auth` feature of `@cutwright/server`.
  */
 export { hashPassword, verifyPassword } from './password.js';
 export {

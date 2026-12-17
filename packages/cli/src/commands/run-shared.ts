@@ -39,7 +39,7 @@ export const PASS_THROUGH_REQUESTED_CODE = 'CR-E4401';
 export const INTERNAL_ERROR_CODE = 'CR-E0003';
 
 /**
- * Stable run id: one resumed run per edit, under `.cutroom/runs/`.
+ * Stable run id: one resumed run per edit, under `.cutwright/runs/`.
  * Reuse stays safe across invocations because the executor only
  * reuses a done node whose recomputed cache key (params, input
  * hashes, tool versions) equals the recorded key, and `--no-cache`

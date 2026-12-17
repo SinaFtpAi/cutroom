@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { finding } from '@cutroom/core';
-import { WorkspaceSchema, loadYamlWithSchema } from '@cutroom/schema';
+import { finding } from '@cutwright/core';
+import { WorkspaceSchema, loadYamlWithSchema } from '@cutwright/schema';
 
 import { exitCodeForFindings, runCli } from '../src/index.js';
-import type { Finding } from '@cutroom/core';
+import type { Finding } from '@cutwright/core';
 
 import {
   asRecord,
@@ -17,7 +17,7 @@ import {
   removeTempDir,
   repoRoot,
   resultRecord,
-  runCutroomBin,
+  runCutwrightBin,
   writeWorkspaceFixture,
 } from './support.js';
 
@@ -63,7 +63,7 @@ describe('CLI shell: help, usage errors and exit codes', () => {
     expect(exitCode).toBe(0);
     const capturedEnvelope = parseEnvelopeJson(captured.stdoutText());
     expect(capturedEnvelope.ok).toBe(true);
-    expect(capturedEnvelope.command).toBe('cutroom');
+    expect(capturedEnvelope.command).toBe('cutwright');
     expect(capturedEnvelope.findings).toEqual([]);
     const result = resultRecord(capturedEnvelope);
     expect(result.help).toBeTypeOf('string');
@@ -76,7 +76,7 @@ describe('CLI shell: help, usage errors and exit codes', () => {
     expect(exitCode).toBe(0);
     const capturedEnvelope = parseEnvelopeJson(captured.stdoutText());
     expect(capturedEnvelope.ok).toBe(true);
-    expect(capturedEnvelope.command).toBe('cutroom');
+    expect(capturedEnvelope.command).toBe('cutwright');
     const result = resultRecord(capturedEnvelope);
     expect(result.version).toBeTypeOf('string');
     expect(result.version).toMatch(/^\d+\.\d+\.\d+/);
@@ -144,7 +144,7 @@ describe('CLI shell: help, usage errors and exit codes', () => {
     expect(exitCode).toBe(2);
     const capturedEnvelope = parseEnvelopeJson(captured.stdoutText());
     expect(capturedEnvelope.ok).toBe(false);
-    expect(capturedEnvelope.command).toBe('cutroom');
+    expect(capturedEnvelope.command).toBe('cutwright');
     expect(capturedEnvelope.findings[0]?.code).toBe('CR-E8001');
   });
 
@@ -175,19 +175,19 @@ describe('CLI shell: help, usage errors and exit codes', () => {
   });
 
   it('answers --version from the spawned bin without extra output', async () => {
-    const run = await runCutroomBin(['--version'], repoRoot);
+    const run = await runCutwrightBin(['--version'], repoRoot);
     expect(run.exitCode, run.stderr).toBe(0);
     expect(run.stderr).toBe('');
     expect(run.stdout.trim()).toMatch(/^\d+\.\d+\.\d+/);
   });
 
   it('answers --json --version from the spawned bin with an envelope', async () => {
-    const run = await runCutroomBin(['--json', '--version'], repoRoot);
+    const run = await runCutwrightBin(['--json', '--version'], repoRoot);
     expect(run.exitCode, run.stderr).toBe(0);
     expect(run.stderr).toBe('');
     const capturedEnvelope = parseEnvelopeJson(run.stdout);
     expect(capturedEnvelope.ok).toBe(true);
-    expect(capturedEnvelope.command).toBe('cutroom');
+    expect(capturedEnvelope.command).toBe('cutwright');
     expect(capturedEnvelope.findings).toEqual([]);
     expect(resultRecord(capturedEnvelope).version).toMatch(/^\d+\.\d+\.\d+/);
   });
@@ -197,16 +197,16 @@ describe('CLI shell: help, usage errors and exit codes', () => {
     // so its shared arguments have to pass loader registration, main.ts
     // and commander construction. A version fast path would print only
     // the version and never build this help text.
-    const run = await runCutroomBin(cliStartArgs, repoRoot);
+    const run = await runCutwrightBin(cliStartArgs, repoRoot);
     expect(run.exitCode, run.stderr).toBe(0);
     expect(run.stderr).toBe('');
-    expect(run.stdout).toContain('Usage: cutroom');
+    expect(run.stdout).toContain('Usage: cutwright');
     expect(run.stdout).toContain('--workspace <dir>');
     expect(run.stdout).toContain('doctor');
   });
 
   it('runs the real bin executable end to end', async () => {
-    const run = await runCutroomBin(['schema', 'workspace', '--json'], process.cwd());
+    const run = await runCutwrightBin(['schema', 'workspace', '--json'], process.cwd());
     expect(run.exitCode, run.stderr).toBe(0);
     const capturedEnvelope = parseEnvelopeJson(run.stdout);
     expect(capturedEnvelope.command).toBe('schema');

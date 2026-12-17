@@ -17,7 +17,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 
 import {
   AuthService,
@@ -33,7 +33,7 @@ const tempDirs: string[] = [];
 
 /** Creates one temp directory and tracks it for cleanup. */
 function tempDir(): string {
-  const directory = mkdtempSync(join(tmpdir(), 'cutroom-auth-'));
+  const directory = mkdtempSync(join(tmpdir(), 'cutwright-auth-'));
   tempDirs.push(directory);
   return directory;
 }
@@ -119,7 +119,7 @@ describe('AuthService over an in-memory store', () => {
     );
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
     const codes = results.map((result) =>
-      result.status === 'rejected' && result.reason instanceof CutroomError
+      result.status === 'rejected' && result.reason instanceof CutwrightError
         ? result.reason.finding.code
         : 'not-a-duplicate-name-failure',
     );
@@ -138,7 +138,7 @@ describe('AuthService over an in-memory store', () => {
     );
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
     const codes = results.map((result) =>
-      result.status === 'rejected' && result.reason instanceof CutroomError
+      result.status === 'rejected' && result.reason instanceof CutwrightError
         ? result.reason.finding.code
         : 'not-a-duplicate-name-failure',
     );
@@ -207,7 +207,7 @@ describe('AuthService over an in-memory store', () => {
       ),
     );
     const codes = results.map((result) =>
-      result.status === 'rejected' && result.reason instanceof CutroomError
+      result.status === 'rejected' && result.reason instanceof CutwrightError
         ? result.reason.finding.code
         : 'not-a-login-failure',
     );
@@ -246,7 +246,7 @@ async function sha256Hex(value: string): Promise<string> {
   return createHash('sha256').update(value).digest('hex');
 }
 
-describe('FileAccountStore (cutroom serve --dev and cutroom user)', () => {
+describe('FileAccountStore (cutwright serve --dev and cutwright user)', () => {
   it('persists users across instances without the plaintext password', async () => {
     const filePath = join(tempDir(), 'accounts.json');
     const first = new AuthService(new FileAccountStore(filePath));
@@ -425,7 +425,7 @@ describe('FileAccountStore (cutroom serve --dev and cutroom user)', () => {
     );
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
     const codes = results.map((result) =>
-      result.status === 'rejected' && result.reason instanceof CutroomError
+      result.status === 'rejected' && result.reason instanceof CutwrightError
         ? result.reason.finding.code
         : 'not-a-duplicate-name-failure',
     );
@@ -502,8 +502,8 @@ describe('FileAccountStore (cutroom serve --dev and cutroom user)', () => {
       } catch (error) {
         caught = error;
       }
-      expect(caught).toBeInstanceOf(CutroomError);
-      if (caught instanceof CutroomError) {
+      expect(caught).toBeInstanceOf(CutwrightError);
+      if (caught instanceof CutwrightError) {
         expect(caught.finding.code).toBe('CR-E9511');
         expect(caught.finding.message).toContain(lockPath);
         expect(caught.finding.message).toContain(filePath);
@@ -609,8 +609,8 @@ async function expectAccountsFileError(
   } catch (error) {
     caught = error;
   }
-  expect(caught).toBeInstanceOf(CutroomError);
-  if (caught instanceof CutroomError) {
+  expect(caught).toBeInstanceOf(CutwrightError);
+  if (caught instanceof CutwrightError) {
     expect(caught.finding.code).toBe('CR-E9510');
     expect(caught.finding.message).toContain(filePath);
     expect(caught.finding.hint).toContain(filePath);
@@ -619,11 +619,11 @@ async function expectAccountsFileError(
 
 /**
  * Writes the spawned lock-writer child script into `directory`. The
- * child mirrors the loader of `packages/cli/bin/cutroom` (Node 22
+ * child mirrors the loader of `packages/cli/bin/cutwright` (Node 22
  * cannot resolve the `.js` specifiers in workspace TypeScript sources
  * to their `.ts` twins), then imports the file store directly and
  * creates sequentially numbered users, so two children exercise the
- * cross-process lock exactly as two `cutroom user` processes would.
+ * cross-process lock exactly as two `cutwright user` processes would.
  *
  * @param directory - Directory to write the child script into.
  * @returns The absolute path of the written script.

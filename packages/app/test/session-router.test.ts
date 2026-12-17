@@ -74,9 +74,9 @@ describe('session storage', () => {
 
   it('treats corrupt stored data as no session', () => {
     const storage = memoryStorage();
-    storage.setItem('cutroom.session', 'not json');
+    storage.setItem('cutwright.session', 'not json');
     expect(loadSession(storage)).toBeUndefined();
-    storage.setItem('cutroom.session', JSON.stringify({ id: 3 }));
+    storage.setItem('cutwright.session', JSON.stringify({ id: 3 }));
     expect(loadSession(storage)).toBeUndefined();
   });
 });

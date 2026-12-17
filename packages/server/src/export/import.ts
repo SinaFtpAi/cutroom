@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 
 import { importFormats } from '../import/formats.js';
 import type { VersionService } from '../versions/service.js';
@@ -27,7 +27,7 @@ export interface ImportSummary {
  * @param versions - Target version service.
  * @param directory - Export folder to read.
  * @returns How many formats and edits were imported.
- * @throws {CutroomError} When the export folder is malformed or the
+ * @throws {CutwrightError} When the export folder is malformed or the
  *   format importer reports an error finding.
  */
 export async function importExportDirectory(
@@ -46,7 +46,7 @@ export async function importExportDirectory(
         });
   const formatError = formatSummary?.findings.find((item) => item.severity === 'error');
   if (formatError !== undefined) {
-    throw new CutroomError(formatError);
+    throw new CutwrightError(formatError);
   }
   const formatIds = new Map<string, string>();
   for (const outcome of formatSummary?.formats ?? []) {

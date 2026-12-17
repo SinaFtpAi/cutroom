@@ -1,9 +1,9 @@
 /**
- * Stable name of the `@cutroom/schema` package.
+ * Stable name of the `@cutwright/schema` package.
  *
  * Exported so workspace wiring and smoke tests can verify this package loaded.
  */
-export const packageName = '@cutroom/schema' as const;
+export const packageName = '@cutwright/schema' as const;
 
 export {
   IdSchema,

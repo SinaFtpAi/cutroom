@@ -1,4 +1,4 @@
-import { CutroomError, finding } from './findings.js';
+import { CutwrightError, finding } from './findings.js';
 import { isPlainRecord } from './plain-record.js';
 
 /**
@@ -31,7 +31,7 @@ export const CANONICAL_JSON_CODE = 'CR-E4501' as const;
  *
  * @param value - Plain JSON data to serialise.
  * @returns The canonical JSON text for `value`.
- * @throws {CutroomError} CR-E4501 when any part of `value` is not plain
+ * @throws {CutwrightError} CR-E4501 when any part of `value` is not plain
  *   JSON data with finite numbers.
  */
 export function canonicalJson(value: unknown): string {
@@ -83,8 +83,8 @@ function rejectedValueKind(value: unknown): string {
  * @param rejectedValue - The rejected value, recorded by kind only.
  * @returns The error to throw.
  */
-function canonicalJsonError(message: string, rejectedValue: unknown): CutroomError {
-  return new CutroomError(
+function canonicalJsonError(message: string, rejectedValue: unknown): CutwrightError {
+  return new CutwrightError(
     finding(CANONICAL_JSON_CODE, {
       message,
       data: { rejectedKind: rejectedValueKind(rejectedValue) },
@@ -101,7 +101,7 @@ function canonicalJsonError(message: string, rejectedValue: unknown): CutroomErr
  * @param value - Value to canonicalise.
  * @param ancestors - Containers currently being canonicalised above this one.
  * @returns The canonical JSON text for `value`.
- * @throws {CutroomError} CR-E4501 when `value` or anything inside it is
+ * @throws {CutwrightError} CR-E4501 when `value` or anything inside it is
  *   not plain JSON data with finite numbers.
  */
 function canonicalizeValue(value: unknown, ancestors: ReadonlySet<object>): string {

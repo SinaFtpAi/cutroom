@@ -1,5 +1,5 @@
-import type { Finding } from '@cutroom/core';
-import type { BlockManifest, BlockVariable } from '@cutroom/schema';
+import type { Finding } from '@cutwright/core';
+import type { BlockManifest, BlockVariable } from '@cutwright/schema';
 
 /** Finding codes reused from the registry ranges (see manifest.ts). */
 export const INVALID_BLOCK_NAME_CODE = 'CR-E8001';
@@ -92,7 +92,7 @@ export interface BlockSummary {
 
 /**
  * One finding from a `hyperframes lint --json` run, narrowed to the
- * fields the block lint converts into Cutroom findings.
+ * fields the block lint converts into Cutwright findings.
  */
 export interface HyperframesLintFinding {
   /** HyperFrames severity word, such as `error` or `warning`. */
@@ -150,7 +150,7 @@ export type RegistryAdder = (
 
 /**
  * One finding from a `hyperframes check --json` run, narrowed to the
- * fields the block check maps into Cutroom findings. Real check
+ * fields the block check maps into Cutwright findings. Real check
  * reports group findings by pass (`lint`, `runtime`, `layout`,
  * `motion`, `contrast`, `craft`); the CLI runner flattens them and
  * records the pass name in `section`.
@@ -195,7 +195,7 @@ export type HyperframesCheckRunner = (
 
 /**
  * One item the HyperFrames catalog search returned, narrowed to what
- * `cutroom blocks search` prints and an agent needs to pick an item
+ * `cutwright blocks search` prints and an agent needs to pick an item
  * for `blocks add`.
  */
 export interface CatalogItem {

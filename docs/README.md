@@ -1,6 +1,6 @@
-# Cutroom documentation
+# Cutwright documentation
 
-Cutroom turns a short spec file and a creator preset into finished reels,
+Cutwright turns a short spec file and a creator preset into finished reels,
 stories and YouTube edits through one deterministic pipeline, with lint,
 check and QA gates before heavy work starts.
 
@@ -22,7 +22,7 @@ check and QA gates before heavy work starts.
   benchmark evidence shows.
 - [Extensions](extensions.md): storage, auth, agent, importer, theme and
   block-pack extension points.
-- [Cutroom in Claude Code](claude-code.md): the app in the browser pane and
+- [Cutwright in Claude Code](claude-code.md): the app in the browser pane and
   the server-mode MCP connection.
 
 ## Generated references
@@ -35,7 +35,7 @@ check and QA gates before heavy work starts.
 
 ## Running a server
 
-- [Cutroom server runbook](runbook-server.md): installing, upgrading,
+- [Cutwright server runbook](runbook-server.md): installing, upgrading,
   rolling back, backing up, restoring and rotating secrets on one Linux host
   running the factory server.
 

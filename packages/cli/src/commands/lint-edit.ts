@@ -13,10 +13,10 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 
-import { finding } from '@cutroom/core';
-import type { Finding } from '@cutroom/core';
-import { EditSchema, SegmentsFileSchema, loadYamlWithSchema } from '@cutroom/schema';
-import type { Edit, YamlSourceLocation } from '@cutroom/schema';
+import { finding } from '@cutwright/core';
+import type { Finding } from '@cutwright/core';
+import { EditSchema, SegmentsFileSchema, loadYamlWithSchema } from '@cutwright/schema';
+import type { Edit, YamlSourceLocation } from '@cutwright/schema';
 
 import { readTextFileOrFinding, toCoreFindings } from './preset.js';
 
@@ -53,7 +53,7 @@ export function installFontsFinding(fontsDir: string): Finding | undefined {
   }
   return finding(INSTALL_FONTS_MISSING_CODE, {
     message: `The install fonts folder holds no font files: ${fontsDir}.`,
-    hint: 'Run bash setup.sh in the Cutroom checkout to fetch the pinned caption fonts into assets/fonts, then lint or plan again.',
+    hint: 'Run bash setup.sh in the Cutwright checkout to fetch the pinned caption fonts into assets/fonts, then lint or plan again.',
     location: { file: fontsDir },
     data: { fontsDir, reason: 'fonts-dir-empty' },
   });

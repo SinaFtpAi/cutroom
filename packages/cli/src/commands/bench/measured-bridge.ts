@@ -1,11 +1,11 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { bridgeToolCommand, runBridgeNode } from '@cutroom/bridge';
-import type { BridgeCommand, BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
+import { bridgeToolCommand, runBridgeNode } from '@cutwright/bridge';
+import type { BridgeCommand, BridgeResponse, RunBridgeOptions } from '@cutwright/bridge';
 
 /**
- * The measured bridge runner of `cutroom bench` (task P8.02): runs
+ * The measured bridge runner of `cutwright bench` (task P8.02): runs
  * the frozen bridge command under `/usr/bin/time -v` by delegating
  * to {@link runBridgeNode} with a command override, so a bench run
  * keeps every frozen bridge behaviour — an exit-1 tool failure

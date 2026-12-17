@@ -1,6 +1,6 @@
-import { frameToSeconds, toFrame } from '@cutroom/core';
-import type { Rate } from '@cutroom/core';
-import { JOIN_FADE_SECONDS, buildJoinFadeFilter } from '@cutroom/media';
+import { frameToSeconds, toFrame } from '@cutwright/core';
+import type { Rate } from '@cutwright/core';
+import { JOIN_FADE_SECONDS, buildJoinFadeFilter } from '@cutwright/media';
 import { secondsText } from './internal/media-helpers.js';
 
 import type {

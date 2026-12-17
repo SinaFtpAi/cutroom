@@ -5,8 +5,8 @@ download, or real footage. Set both variables and install the ``ml``
 extra in this tool's project (or run under a Python that already has
 torch, transformers, and opencv), then run just this file:
 
-    CUTROOM_REAL_MATTE_SOURCE=/path/to/reel15-source.mp4 \\
-    CUTROOM_REAL_MATTE_STORED_ALPHA=/path/to/stored-alpha.mp4 \\
+    CUTWRIGHT_REAL_MATTE_SOURCE=/path/to/reel15-source.mp4 \\
+    CUTWRIGHT_REAL_MATTE_STORED_ALPHA=/path/to/stored-alpha.mp4 \\
     pytest py/tools/mattehq/tests/test_mattehq_real.py -q
 
 The first 300 frames (10 s at 30 fps) of the source are matted through
@@ -25,11 +25,11 @@ from typing import Any
 
 import numpy as np
 import pytest
-from mattehq.cutroom_node import MatteRequest, matte_handler
+from mattehq.cutwright_node import MatteRequest, matte_handler
 from mattehq.mattehq import probe
 from numpy.typing import NDArray
 
-from cutroom_py.protocol import PROTOCOL_VERSION, BridgeRequest
+from cutwright_py.protocol import PROTOCOL_VERSION, BridgeRequest
 
 FRAMES_TO_COMPARE: int = 300
 """Frames of the Done-when check: 10 seconds at 30 fps."""
@@ -113,11 +113,11 @@ def test_300_frame_matte_matches_the_stored_alpha(tmp_path: Path) -> None:
     Args:
         tmp_path: Pytest temp directory for the handler out and tmp folders.
     """
-    source_value = os.environ.get("CUTROOM_REAL_MATTE_SOURCE", "")
-    stored_value = os.environ.get("CUTROOM_REAL_MATTE_STORED_ALPHA", "")
+    source_value = os.environ.get("CUTWRIGHT_REAL_MATTE_SOURCE", "")
+    stored_value = os.environ.get("CUTWRIGHT_REAL_MATTE_STORED_ALPHA", "")
     if not source_value or not stored_value:
         pytest.skip(
-            "set CUTROOM_REAL_MATTE_SOURCE and CUTROOM_REAL_MATTE_STORED_ALPHA "
+            "set CUTWRIGHT_REAL_MATTE_SOURCE and CUTWRIGHT_REAL_MATTE_STORED_ALPHA "
             "to the reel 15 source and its stored alpha to run this check"
         )
     pytest.importorskip("torch", reason="the ml extra is not installed in this venv")
@@ -170,7 +170,7 @@ def test_lite_alpha_matches_full_birefnet_on_20_sampled_frames(tmp_path: Path) -
     """Lite ONNX alpha agrees with full BiRefNet at IoU >= 0.95 (task P8.07).
 
     Env-guarded like the stored-alpha check above: set
-    ``CUTROOM_REAL_MATTE_SOURCE`` to a reel 15 source clip and install the
+    ``CUTWRIGHT_REAL_MATTE_SOURCE`` to a reel 15 source clip and install the
     ``ml`` extra. Both engines matte the same span (20 sampled frames,
     evenly spread); the lite engine runs its real settings (512 px,
     keyframe every 3, guided refine on) on the CPU, the full engine runs
@@ -179,10 +179,10 @@ def test_lite_alpha_matches_full_birefnet_on_20_sampled_frames(tmp_path: Path) -
     Args:
         tmp_path: Pytest temp directory for the two alpha outputs.
     """
-    source_value = os.environ.get("CUTROOM_REAL_MATTE_SOURCE", "")
+    source_value = os.environ.get("CUTWRIGHT_REAL_MATTE_SOURCE", "")
     if not source_value:
         pytest.skip(
-            "set CUTROOM_REAL_MATTE_SOURCE to the reel 15 source to run the lite IoU check"
+            "set CUTWRIGHT_REAL_MATTE_SOURCE to the reel 15 source to run the lite IoU check"
         )
     pytest.importorskip("torch", reason="the ml extra is not installed in this venv")
     pytest.importorskip("transformers", reason="the ml extra is not installed in this venv")
@@ -197,6 +197,7 @@ def test_lite_alpha_matches_full_birefnet_on_20_sampled_frames(tmp_path: Path) -
     span_seconds = LITE_SAMPLES / float(info.fps) + 1.0
     full_alpha = tmp_path / "full-alpha.mp4"
     lite_alpha = tmp_path / "lite-alpha.mp4"
+
     def quiet(_message: str) -> None:
         """Discard runner progress lines inside the real check.
 
@@ -223,12 +224,12 @@ def test_lite_alpha_matches_full_birefnet_on_20_sampled_frames(tmp_path: Path) -
 def test_real_check_is_env_guarded() -> None:
     """Skip cleanly when the real-source env vars are unset.
 
-    Calling the check without CUTROOM_REAL_MATTE_SOURCE must skip, not
+    Calling the check without CUTWRIGHT_REAL_MATTE_SOURCE must skip, not
     fail, so plain `pytest` stays green on machines without the footage.
     """
-    if os.environ.get("CUTROOM_REAL_MATTE_SOURCE"):
+    if os.environ.get("CUTWRIGHT_REAL_MATTE_SOURCE"):
         pytest.skip("env vars are set; the guarded path is covered by the main test")
-    tmp = Path(os.environ.get("TMPDIR", "/tmp")) / "cutroom-real-guard"
+    tmp = Path(os.environ.get("TMPDIR", "/tmp")) / "cutwright-real-guard"
     tmp.mkdir(parents=True, exist_ok=True)
     with pytest.raises(pytest.skip.Exception):
         test_300_frame_matte_matches_the_stored_alpha(tmp)

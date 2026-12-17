@@ -1,4 +1,4 @@
-import type { ProjectPriority } from '@cutroom/schema';
+import type { ProjectPriority } from '@cutwright/schema';
 
 import type { InboxItem } from '../api/client.js';
 import { formatDate, formatNumber, translate } from '../i18n/messages.js';
@@ -15,7 +15,7 @@ import type { AppLanguage } from '../i18n/messages.js';
 
 /**
  * The rank of one project priority, most urgent highest. The values
- * match `PROJECT_PRIORITY_RANK` in `@cutroom/db`, so the app and the
+ * match `PROJECT_PRIORITY_RANK` in `@cutwright/db`, so the app and the
  * job queue sort the same way.
  */
 const PRIORITY_RANKS: Readonly<Record<ProjectPriority, number>> = {

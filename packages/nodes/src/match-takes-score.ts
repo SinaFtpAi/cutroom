@@ -1,10 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type { BridgeResponse, RunBridgeOptions } from '@cutroom/bridge';
-import type { Asset, NodeContext } from '@cutroom/core';
-import { applyBridgeScores } from '@cutroom/takes';
-import type { BridgeScoreRow, MatchedLine } from '@cutroom/takes';
+import type { BridgeResponse, RunBridgeOptions } from '@cutwright/bridge';
+import type { Asset, NodeContext } from '@cutwright/core';
+import { applyBridgeScores } from '@cutwright/takes';
+import type { BridgeScoreRow, MatchedLine } from '@cutwright/takes';
 import { z } from 'zod';
 
 import {
@@ -63,7 +63,7 @@ const ScoresFileSchema = z.strictObject({
  * @param wordsAsset - The words input asset, sent as the bridge words input.
  * @param matchedLines - Lines with discovery candidates.
  * @returns The scored lines and the scores file path.
- * @throws {CutroomError} From the bridge tool, or `CR-E3701`/`CR-E2001` for unreadable scores.
+ * @throws {CutwrightError} From the bridge tool, or `CR-E3701`/`CR-E2001` for unreadable scores.
  */
 export async function scoreCandidates(
   ctx: NodeContext<MatchTakesParams>,

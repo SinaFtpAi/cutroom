@@ -4,7 +4,7 @@ import { dirname, resolve } from 'node:path';
 
 import type { z } from 'zod';
 
-import { CutroomError, finding } from '@cutroom/core';
+import { CutwrightError, finding } from '@cutwright/core';
 
 import { EXPORT_IO_CODE } from '../versions/codes.js';
 
@@ -93,15 +93,15 @@ export class JsonFileStore<T> {
    *
    * @param detail - What failed.
    * @param cause - Underlying error.
-   * @returns The CutroomError carrying the finding.
+   * @returns The CutwrightError carrying the finding.
    */
-  #fileError(detail: string, cause?: unknown): CutroomError {
+  #fileError(detail: string, cause?: unknown): CutwrightError {
     const built = finding(this.#code, {
       message: `The local store data file at ${this.#filePath} ${detail}.`,
-      hint: `Fix or remove the data file at ${this.#filePath}, then restart cutroom serve.`,
+      hint: `Fix or remove the data file at ${this.#filePath}, then restart cutwright serve.`,
       data: { filePath: this.#filePath },
     });
-    return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+    return cause === undefined ? new CutwrightError(built) : new CutwrightError(built, { cause });
   }
 
   /**

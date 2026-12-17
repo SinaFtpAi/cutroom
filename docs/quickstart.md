@@ -1,17 +1,17 @@
 # Quickstart: a clean machine to a first story
 
-This guide takes a Linux machine from a fresh Cutroom checkout to a rendered
+This guide takes a Linux machine from a fresh Cutwright checkout to a rendered
 and checked first story. It uses one placeholder creator id, `alex`; replace
 it with any valid lowercase creator id.
 
 ## 1. Prepare the checkout
 
-Cutroom runs on Ubuntu Linux (including WSL2 Ubuntu). From the root of a
-Cutroom checkout, run the one-command setup:
+Cutwright runs on Ubuntu Linux (including WSL2 Ubuntu). From the root of a
+Cutwright checkout, run the one-command setup:
 
 ```bash
 bash setup.sh
-./packages/cli/bin/cutroom doctor
+./packages/cli/bin/cutwright doctor
 ```
 
 `setup.sh` checks the required tools, asks before installing any missing
@@ -20,13 +20,13 @@ pinned caption fonts with SHA-256 verification. It never installs anything
 silently. See [setup](setup.md) for the exact tool minimums, install hints and
 troubleshooting.
 
-`cutroom doctor` reports every tool, the headless browser, fonts, the
+`cutwright doctor` reports every tool, the headless browser, fonts, the
 memory-cap mechanism, free disk space, lock directories and optional GPU
-support. A missing GPU is a warning, not a failure: Cutroom falls back to the
+support. A missing GPU is a warning, not a failure: Cutwright falls back to the
 CPU. If the report names a project-local dependency or font, run:
 
 ```bash
-./packages/cli/bin/cutroom doctor --fix
+./packages/cli/bin/cutwright doctor --fix
 ```
 
 The fix command prints system install commands for you to run yourself and
@@ -34,21 +34,21 @@ never runs them. Keep the binary path in a variable so the later commands
 work from any folder:
 
 ```bash
-export CUTROOM_CLI="$PWD/packages/cli/bin/cutroom"
+export CUTWRIGHT_CLI="$PWD/packages/cli/bin/cutwright"
 ```
 
 ## 2. Create a workspace and a story edit
 
-A workspace is one folder holding `cutroom.workspace.yaml`, its presets,
+A workspace is one folder holding `cutwright.workspace.yaml`, its presets,
 blocks, creators and edits. Create one and scaffold a story inside it:
 
 ```bash
-export WS="$HOME/cutroom-workspaces/first"
-"$CUTROOM_CLI" init "$WS"
-"$CUTROOM_CLI" --workspace "$WS" new story alex first-story
+export WS="$HOME/cutwright-workspaces/first"
+"$CUTWRIGHT_CLI" init "$WS"
+"$CUTWRIGHT_CLI" --workspace "$WS" new story alex first-story
 ```
 
-`init` writes `cutroom.workspace.yaml` plus the `presets/` and `blocks/`
+`init` writes `cutwright.workspace.yaml` plus the `presets/` and `blocks/`
 folders. `new story` creates:
 
 - `presets/alex/story.yaml`, which extends the built-in `base/story` preset
@@ -79,7 +79,7 @@ To see the resolved preset values, including anything inherited from
 `base/story`, run:
 
 ```bash
-"$CUTROOM_CLI" preset explain alex/story
+"$CUTWRIGHT_CLI" preset explain alex/story
 ```
 
 ## 4. Check before rendering
@@ -87,7 +87,7 @@ To see the resolved preset values, including anything inherited from
 Run lint on the edit folder:
 
 ```bash
-"$CUTROOM_CLI" lint .
+"$CUTWRIGHT_CLI" lint .
 ```
 
 Lint reports every problem at once as a finding with a code, location and
@@ -96,7 +96,7 @@ reference](reference/findings.md) explains every code. To see the work a run
 would do without starting it, run:
 
 ```bash
-"$CUTROOM_CLI" plan .
+"$CUTWRIGHT_CLI" plan .
 ```
 
 `plan` prints the edit path and one line per node with its id and kind.
@@ -108,7 +108,7 @@ previous run state, so every node reports that it has no cached result.
 Run the pipeline:
 
 ```bash
-"$CUTROOM_CLI" run .
+"$CUTWRIGHT_CLI" run .
 ```
 
 `run` executes the plan under the machine locks and memory caps, and prints
@@ -123,7 +123,7 @@ final video node finishes, `run` publishes it under
 Check the published final:
 
 ```bash
-"$CUTROOM_CLI" qa .
+"$CUTWRIGHT_CLI" qa .
 ```
 
 `qa .` checks the current final against the preset's width, height, frame

@@ -2,8 +2,8 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
-import { CutroomError, finding } from '@cutroom/core';
-import { renderChoicesTable, validateChoices } from '@cutroom/takes';
+import { CutwrightError, finding } from '@cutwright/core';
+import { renderChoicesTable, validateChoices } from '@cutwright/takes';
 
 import type { CommandContext, CommandOutcome } from '../render.js';
 import { loadPicksFixture, resolvePicksPaths } from './picks-serve.js';
@@ -47,12 +47,12 @@ export type {
 } from './picks-server.js';
 
 /**
- * `cutroom picks` (task P4.02): the human gate command.
+ * `cutwright picks` (task P4.02): the human gate command.
  *
  * `--open` starts the managed picks server (a detached child serving
  * the page on loopback, spawned through the non-CLI
- * `bin/cutroom-picks-serve` entry, never a hidden CLI flag), records
- * it in `.cutroom/picks-server.json`, and prints its URL; `--status`
+ * `bin/cutwright-picks-serve` entry, never a hidden CLI flag), records
+ * it in `.cutwright/picks-server.json`, and prints its URL; `--status`
  * reads that state back; `--read` validates the saved
  * `edit/choices.json` against `takes.yaml` and prints the choices
  * table. Exactly one mode is required.
@@ -98,7 +98,7 @@ export interface PicksCommandDeps {
 }
 
 /**
- * Arguments of `cutroom picks`.
+ * Arguments of `cutwright picks`.
  */
 export interface PicksCommandArgs {
   /** Edit folder, edit folder's `edit` subfolder, or takes.yaml (defaults to the cwd). */
@@ -206,7 +206,7 @@ async function statusOutcome(paths: PicksPaths, deps: PicksCommandDeps): Promise
   const starting = inspection.verdict === 'starting';
   const choicesSaved = existsSync(paths.choicesPath);
   const choicesLine = choicesSaved
-    ? 'Choices are saved; run cutroom picks --read to validate them.'
+    ? 'Choices are saved; run cutwright picks --read to validate them.'
     : 'No choices saved yet.';
   let firstLine = 'Picks server is not running.';
   if (running) {
@@ -297,7 +297,7 @@ async function openOutcome(
       await waitForManagedPicksServer({
         reelDir: paths.reelDir,
         childPid: startingPid,
-        logPath: join(paths.reelDir, '.cutroom', 'picks-server.log'),
+        logPath: join(paths.reelDir, '.cutwright', 'picks-server.log'),
         isChildAlive: () => isAlive(startingPid),
         ...(inspection.state.instanceId === undefined
           ? {}
@@ -387,7 +387,7 @@ async function readOutcome(
       findings: [
         finding(CHOICES_INPUT_CODE, {
           message: 'No choices saved yet for this reel.',
-          hint: 'Run cutroom picks --open, pick one take per line and save, then run cutroom picks --read.',
+          hint: 'Run cutwright picks --open, pick one take per line and save, then run cutwright picks --read.',
           location: { file: paths.choicesPath },
           data: { choicesPath: paths.choicesPath },
         }),
@@ -400,10 +400,10 @@ async function readOutcome(
   try {
     parsed = JSON.parse(await readFile(paths.choicesPath, 'utf8')) as unknown;
   } catch (error) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(CHOICES_INPUT_CODE, {
         message: `The saved choices in ${paths.choicesPath} are not valid JSON.`,
-        hint: 'Save the choices again on the picks page, or fix the JSON, then run cutroom picks --read.',
+        hint: 'Save the choices again on the picks page, or fix the JSON, then run cutwright picks --read.',
         location: { file: paths.choicesPath },
         data: { choicesPath: paths.choicesPath },
       }),
@@ -424,7 +424,7 @@ async function readOutcome(
 }
 
 /**
- * Runs `cutroom picks [path] [--open|--read|--status]`: `--open`
+ * Runs `cutwright picks [path] [--open|--read|--status]`: `--open`
  * starts (or reuses) the managed picks server and prints its URL,
  * `--status` reports the server and the gate, and `--read` validates
  * the saved choices against `takes.yaml` and prints them. Exactly
@@ -463,7 +463,7 @@ export async function picksCommand(
         findings: [
           finding(USAGE_CODE, {
             message: 'Pass exactly one of --open, --read or --status.',
-            hint: 'Run cutroom picks --help for the exact arguments and flags.',
+            hint: 'Run cutwright picks --help for the exact arguments and flags.',
           }),
         ],
       };
@@ -476,7 +476,7 @@ export async function picksCommand(
     }
     return await openOutcome(paths, deps, context.signal);
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return { command: 'picks', findings: [error.finding] };
     }
     throw error;

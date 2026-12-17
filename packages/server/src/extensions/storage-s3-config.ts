@@ -1,5 +1,5 @@
-import { CutroomError, STORAGE_OPERATION_CODE, finding } from '@cutroom/core';
-import type { CutroomExtension } from '@cutroom/core';
+import { CutwrightError, STORAGE_OPERATION_CODE, finding } from '@cutwright/core';
+import type { CutwrightExtension } from '@cutwright/core';
 
 import { S3StorageBackend } from './storage-s3.js';
 
@@ -47,7 +47,7 @@ function configString(
  * @param config - The extension config block.
  * @param env - Environment reader for the named secrets.
  * @returns The configured backend.
- * @throws {CutroomError} `CR-E9903` when a required value is missing.
+ * @throws {CutwrightError} `CR-E9903` when a required value is missing.
  */
 export function s3StorageFromConfig(
   config: Readonly<Record<string, unknown>>,
@@ -70,7 +70,7 @@ export function s3StorageFromConfig(
     accessKeyId === undefined ||
     secretAccessKey === undefined
   ) {
-    throw new CutroomError(
+    throw new CutwrightError(
       finding(STORAGE_OPERATION_CODE, {
         message: `The S3 storage config is missing ${missing.join(', ')}.`,
         hint: 'Set the S3 bucket, endpoint and credential env names in the storage-s3 extension config of factory.yaml.',
@@ -89,14 +89,14 @@ export function s3StorageFromConfig(
 
 /**
  * Builds the config-driven S3 extension (the stock
- * `@cutroom/storage-s3` of factory.yaml): bucket and credentials come
+ * `@cutwright/storage-s3` of factory.yaml): bucket and credentials come
  * from the env names in its config block.
  *
  * @returns The extension shape reading `api.context`.
  */
-export function createS3StorageConfigExtension(): CutroomExtension {
+export function createS3StorageConfigExtension(): CutwrightExtension {
   return {
-    name: '@cutroom/storage-s3',
+    name: '@cutwright/storage-s3',
     points: ['storage'],
     register(api) {
       api.register(

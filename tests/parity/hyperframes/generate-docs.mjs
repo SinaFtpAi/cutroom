@@ -27,7 +27,7 @@ function buildDocs() {
   // their widest cell, so the generator pads the same way: a generated
   // file that is not already padded would fail `prettier --check`, and a
   // padded file would fail this generator's own `--check` comparison.
-  const header = ['Row', 'Capability', 'Cutroom home', 'Test', 'Fixture', 'Evidence'];
+  const header = ['Row', 'Capability', 'Cutwright home', 'Test', 'Fixture', 'Evidence'];
   const body = manifest.rows.map((row) =>
     [row.id, row.capability, row.home, row.test, row.fixture, row.evidence].map((cell) =>
       String(cell).replaceAll('|', '\\|'),
@@ -45,7 +45,7 @@ function buildDocs() {
     '`tests/parity/hyperframes/suite.json`; edit the manifest or tests, not this file.',
     '',
     'The suite proves that every HyperFrames capability marked **suite** in',
-    '`plan/parity.md` stays reachable through Cutroom: each row has a small fixture',
+    '`plan/parity.md` stays reachable through Cutwright: each row has a small fixture',
     'and a test that renders and compares a golden still or a measured value. Run it',
     'with:',
     '',

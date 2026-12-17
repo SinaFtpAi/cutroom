@@ -36,7 +36,7 @@ function emptyNotificationState(): NotificationFileState {
 
 /**
  * JSON-file {@link NotificationStore} for local mode: unread and read
- * notifications persist under `.cutroom/local/` across restarts.
+ * notifications persist under `.cutwright/local/` across restarts.
  */
 export class FileNotificationStore implements NotificationStore {
   /** Validated whole-file state behind the queue. */

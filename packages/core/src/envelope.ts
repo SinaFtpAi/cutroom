@@ -5,14 +5,14 @@ import { FindingSchema } from './findings.js';
 
 /**
  * Version stamped on every envelope (architecture section 4). It mirrors
- * the `@cutroom/core` package version in `packages/core/package.json`;
+ * the `@cutwright/core` package version in `packages/core/package.json`;
  * bump both together when the package version changes.
  */
 export const ENVELOPE_VERSION = '0.1.0' as const;
 
 /**
- * The single JSON shape every `cutroom --json` command prints (architecture
- * section 4): success flag, the command that ran, the Cutroom version, how
+ * The single JSON shape every `cutwright --json` command prints (architecture
+ * section 4): success flag, the command that ran, the Cutwright version, how
  * long it took in milliseconds, an optional typed `result`, and every
  * finding raised on the way. The `result` stays absent on failure paths
  * that produce no value, rather than being present-but-empty.
@@ -27,7 +27,7 @@ export interface Envelope<T> {
 }
 
 /**
- * Builds the envelope one `cutroom --json` command prints.
+ * Builds the envelope one `cutwright --json` command prints.
  *
  * `ok` is false exactly when a finding is an error, so warnings and info
  * findings never fail a command on their own. The findings list is
@@ -81,7 +81,7 @@ export function makeEnvelopeSchema<T>(resultSchema: z.ZodType<T>) {
 
 /**
  * Boundary schema for an envelope of any command, with the result left
- * untyped (`unknown`): the shape every `cutroom --json` output must
+ * untyped (`unknown`): the shape every `cutwright --json` output must
  * have before a consumer trusts its findings. Commands with a typed
  * result validate with {@link makeEnvelopeSchema} instead.
  */

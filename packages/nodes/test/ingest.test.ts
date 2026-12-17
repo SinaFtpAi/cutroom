@@ -12,9 +12,9 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, Finding, NodeContext } from '@cutroom/core';
-import { CutroomError, toFrame } from '@cutroom/core';
-import { probeMedia } from '@cutroom/media';
+import type { Asset, Finding, NodeContext } from '@cutwright/core';
+import { CutwrightError, toFrame } from '@cutwright/core';
+import { probeMedia } from '@cutwright/media';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -213,14 +213,14 @@ function fileAsset(path: string): Asset {
 /**
  * Runs a builder expected to throw and returns its finding code.
  *
- * @param run - Builder call expected to throw a `CutroomError`.
+ * @param run - Builder call expected to throw a `CutwrightError`.
  * @returns The finding code on the thrown error.
  */
 function thrownFindingCode(run: () => unknown): string {
   try {
     run();
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error.finding.code;
     }
     throw error;
@@ -239,7 +239,7 @@ function makeContext(
   params: IngestParams,
   inputs: Record<string, Asset>,
 ): { ctx: NodeContext<IngestParams>; findings: Finding[]; tmpDir: string; outDir: string } {
-  const root = mkdtempSync(join(tmpdir(), 'cutroom-ingest-ctx-'));
+  const root = mkdtempSync(join(tmpdir(), 'cutwright-ingest-ctx-'));
   const tmpDir = join(root, 'tmp');
   const outDir = join(root, 'out');
   mkdirSync(tmpDir, { recursive: true });
@@ -280,7 +280,7 @@ function readSources(tmpDir: string) {
 }
 
 beforeAll(() => {
-  scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-ingest-'));
+  scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-ingest-'));
   const bt709 = 'setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709';
   partA = join(scratchDir, 'part-a.mp4');
   generateClip(
@@ -967,8 +967,8 @@ describe('ingest node kind (P2.12)', () => {
     const { ctx, tmpDir, outDir } = makeContext(params, { source: fileAsset(partA) });
 
     const error = await ingestNode.execute(ctx).catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(CutroomError);
-    const failure = (error as CutroomError).finding;
+    expect(error).toBeInstanceOf(CutwrightError);
+    const failure = (error as CutwrightError).finding;
     expect(failure.code).toBe('CR-E3002');
     expect(failure.message).toContain('30/1');
     expect(failure.message).toContain('24/1');
@@ -986,8 +986,8 @@ describe('ingest node kind (P2.12)', () => {
     const { ctx, tmpDir } = makeContext(params, { source: fileAsset(partA) });
 
     const error = await ingestNode.execute(ctx).catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(CutroomError);
-    const failure = (error as CutroomError).finding;
+    expect(error).toBeInstanceOf(CutwrightError);
+    const failure = (error as CutwrightError).finding;
     expect(failure.code).toBe('CR-E3002');
     expect(failure.message).toContain('30/1');
     expect(failure.message).toContain('24/1');
@@ -1010,8 +1010,8 @@ describe('ingest node kind (P2.12)', () => {
     } catch (caught) {
       error = caught;
     }
-    expect(error).toBeInstanceOf(CutroomError);
-    const failure = (error as CutroomError).finding;
+    expect(error).toBeInstanceOf(CutwrightError);
+    const failure = (error as CutwrightError).finding;
     expect(failure.code).toBe('CR-E3101');
     expect(failure.message).toContain('expected 75 frames');
     expect(failure.message).toContain('got 74');
@@ -1034,9 +1034,9 @@ describe('ingest node kind (P2.12)', () => {
       } catch (caught) {
         error = caught;
       }
-      expect(error).toBeInstanceOf(CutroomError);
-      expect((error as CutroomError).finding.code).toBe('CR-E3101');
-      expect((error as CutroomError).finding.data).toMatchObject({
+      expect(error).toBeInstanceOf(CutwrightError);
+      expect((error as CutwrightError).finding.code).toBe('CR-E3101');
+      expect((error as CutwrightError).finding.data).toMatchObject({
         outputPath: '/media/video.mov',
         expectedDurationSeconds: 2.5,
         actualDurationSeconds: actual,

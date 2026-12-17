@@ -1,5 +1,5 @@
-import { secondsToFrame } from '@cutroom/core';
-import type { Rate } from '@cutroom/core';
+import { secondsToFrame } from '@cutwright/core';
+import type { Rate } from '@cutwright/core';
 
 import { malformedTimelineError } from './errors.js';
 
@@ -61,7 +61,7 @@ function secondsToFrameCount(seconds: number, frameRate: Rate): number {
  * Validates the planner boundary values before any frame is placed.
  *
  * @param options - Planner options to validate.
- * @throws {CutroomError} CR-E4102 when the frame count or rate is not a
+ * @throws {CutwrightError} CR-E4102 when the frame count or rate is not a
  *   positive whole number, or a duration is negative or not finite.
  */
 function assertPlannerOptions(options: PlanRenderChunksOptions): void {
@@ -142,7 +142,7 @@ function snapStartToCut(
  * @param options - Frame count, rate, cuts and chunk targets.
  * @returns Contiguous chunks in timeline order; each is at least one
  *   frame, and the ranges together cover exactly `frameCount`.
- * @throws {CutroomError} CR-E4102 when an option is not a valid value.
+ * @throws {CutwrightError} CR-E4102 when an option is not a valid value.
  */
 export function planRenderChunks(options: PlanRenderChunksOptions): ChunkRange[] {
   assertPlannerOptions(options);

@@ -84,7 +84,7 @@ export function planAdjacency(plan: Plan): {
  * @param plan - The full plan to select from.
  * @param options - The `--until`, `--from` and `--force` choices.
  * @returns The selected sub-plan and its forced node ids.
- * @throws {CutroomError} CR-E4202 on a cyclic plan; CR-E4203 on a
+ * @throws {CutwrightError} CR-E4202 on a cyclic plan; CR-E4203 on a
  *   malformed plan; CR-E4204 on an unknown selector node, unsatisfied
  *   `--from` ancestors, an empty `--from`/`--until` slice, or a
  *   `--force` node outside the selection.

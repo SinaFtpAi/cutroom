@@ -41,7 +41,7 @@ import type {
 } from './types.js';
 
 /**
- * Content-addressed store at `<root>/.cutroom/cache/` (task P1.08):
+ * Content-addressed store at `<root>/.cutwright/cache/` (task P1.08):
  * blobs under the first two hex digits of their SHA-256
  * (`{ab}/{hash}`), action results as `index/<key>.json` mapping output
  * names to blob hashes.
@@ -66,7 +66,7 @@ import type {
  * losing its blob between lookup and copy (R5b P1 major 3).
  */
 export class ContentStore {
-  /** Directory that owns `.cutroom/cache`, usually a workspace or edit. */
+  /** Directory that owns `.cutwright/cache`, usually a workspace or edit. */
   readonly rootDirectory: string;
 
   /** Absolute path of the cache directory holding blobs and the index. */
@@ -84,11 +84,11 @@ export class ContentStore {
    * disk until the first write.
    *
    * @param rootDirectory - Workspace or edit directory; the store lives
-   *   at `<rootDirectory>/.cutroom/cache`.
+   *   at `<rootDirectory>/.cutwright/cache`.
    */
   constructor(rootDirectory: string) {
     this.rootDirectory = resolve(rootDirectory);
-    this.cacheDirectory = join(this.rootDirectory, '.cutroom', 'cache');
+    this.cacheDirectory = join(this.rootDirectory, '.cutwright', 'cache');
   }
 
   /** Persistent lock file every cache lease flocks; never unlinked. */
@@ -107,7 +107,7 @@ export class ContentStore {
    * @param operation - Work to run while holding the lock.
    * @param options - Optional abort signal for the lock wait.
    * @returns Whatever the operation returns.
-   * @throws {CutroomError} CR-E4503 when the wait is aborted or the
+   * @throws {CutwrightError} CR-E4503 when the wait is aborted or the
    *   lock cannot be taken; the operation's own errors pass through.
    */
   async withExclusiveLock<T>(
@@ -163,7 +163,7 @@ export class ContentStore {
    *
    * @param sha256 - Lowercase hex SHA-256 of the blob content.
    * @returns `<cache>/<first two hex digits>/<sha256>`.
-   * @throws {CutroomError} CR-E4504 when `sha256` is malformed.
+   * @throws {CutwrightError} CR-E4504 when `sha256` is malformed.
    */
   blobPath(sha256: string): string {
     assertValidSha256(sha256, 'Blob hash');
@@ -175,7 +175,7 @@ export class ContentStore {
    *
    * @param key - Cache key from {@link cacheKey}.
    * @returns `<cache>/index/<key>.json`.
-   * @throws {CutroomError} CR-E4504 when `key` is malformed.
+   * @throws {CutwrightError} CR-E4504 when `key` is malformed.
    */
   actionPath(key: string): string {
     assertValidSha256(key, 'Cache key');
@@ -190,7 +190,7 @@ export class ContentStore {
    * @param data - Bytes or UTF-8 text to store.
    * @param options - Optional abort signal for the write.
    * @returns The blob digest, byte count and final path.
-   * @throws {CutroomError} CR-E4503 when the write or an abort fails.
+   * @throws {CutwrightError} CR-E4503 when the write or an abort fails.
    */
   async putBlob(data: Uint8Array | string, options?: CacheOperationOptions): Promise<BlobRef> {
     const singleChunk = typeof data === 'string' ? Buffer.from(data, 'utf8') : data;
@@ -207,7 +207,7 @@ export class ContentStore {
    *   or an asynchronous stream.
    * @param options - Optional abort signal checked between chunks.
    * @returns The blob digest, byte count and final path.
-   * @throws {CutroomError} CR-E4503 when reading, writing or an abort
+   * @throws {CutwrightError} CR-E4503 when reading, writing or an abort
    *   fails; the underlying error is kept as the cause.
    */
   async putBlobStream(
@@ -250,7 +250,7 @@ export class ContentStore {
    * @param sourcePath - File to store (for example a node output file).
    * @param options - Optional abort signal checked between chunks.
    * @returns The blob digest, byte count and final path.
-   * @throws {CutroomError} CR-E4503 when the source cannot be read, the
+   * @throws {CutwrightError} CR-E4503 when the source cannot be read, the
    *   write fails, or the operation is aborted.
    */
   async putBlobFromFile(sourcePath: string, options?: CacheOperationOptions): Promise<BlobRef> {
@@ -262,7 +262,7 @@ export class ContentStore {
    *
    * @param sha256 - Lowercase hex SHA-256 of the wanted content.
    * @returns The blob reference, or null when the store has no such blob.
-   * @throws {CutroomError} CR-E4504 when `sha256` is malformed;
+   * @throws {CutwrightError} CR-E4504 when `sha256` is malformed;
    *   CR-E4502 when something that is not a file sits at the blob path;
    *   CR-E4503 when the lookup itself fails.
    */
@@ -288,7 +288,7 @@ export class ContentStore {
    *
    * @param sha256 - Lowercase hex SHA-256 of the wanted content.
    * @returns True when the blob file exists.
-   * @throws {CutroomError} CR-E4504 when `sha256` is malformed.
+   * @throws {CutwrightError} CR-E4504 when `sha256` is malformed.
    */
   async hasBlob(sha256: string): Promise<boolean> {
     return (await this.getBlob(sha256)) !== null;
@@ -301,7 +301,7 @@ export class ContentStore {
    *
    * @param sha256 - Lowercase hex SHA-256 of the wanted content.
    * @returns The blob bytes, or null when the store has no such blob.
-   * @throws {CutroomError} CR-E4504 when `sha256` is malformed;
+   * @throws {CutwrightError} CR-E4504 when `sha256` is malformed;
    *   CR-E4503 when reading fails for another reason.
    */
   async readBlob(sha256: string): Promise<Buffer | null> {
@@ -329,7 +329,7 @@ export class ContentStore {
    *   later cache hit replays them (fix round, finding 1). Entries stored
    *   without findings replay none, exactly as before this option existed.
    * @returns The stored entry.
-   * @throws {CutroomError} CR-E4504 when the key or an output hash is
+   * @throws {CutwrightError} CR-E4504 when the key or an output hash is
    *   malformed, an output name is empty, or a referenced blob is
    *   missing; CR-E4503 when writing the index fails.
    */
@@ -391,7 +391,7 @@ export class ContentStore {
    *
    * @param key - Cache key from {@link cacheKey}.
    * @returns The stored entry, or null when nothing is cached under it.
-   * @throws {CutroomError} CR-E4504 when `key` is malformed; CR-E4502
+   * @throws {CutwrightError} CR-E4504 when `key` is malformed; CR-E4502
    *   when the index entry exists but is corrupt; CR-E4503 when reading
    *   or refreshing it fails.
    */
@@ -426,7 +426,7 @@ export class ContentStore {
    *
    * @param options - Optional abort signal checked between entries.
    * @returns The verification report with sorted failure lists.
-   * @throws {CutroomError} CR-E4503 when an entry cannot be read for a
+   * @throws {CutwrightError} CR-E4503 when an entry cannot be read for a
    *   reason other than corruption, or the operation is aborted.
    */
   async verify(options?: CacheOperationOptions): Promise<VerifyReport> {
@@ -492,7 +492,7 @@ export class ContentStore {
    *   non-negative whole number.
    * @param options - Optional abort signal checked between entries.
    * @returns Which actions and blobs were removed and the byte totals.
-   * @throws {CutroomError} CR-E4504 when `maxBytes` is negative,
+   * @throws {CutwrightError} CR-E4504 when `maxBytes` is negative,
    *   fractional or non-finite; CR-E4503 when reading or deleting
    *   entries fails, or the operation is aborted.
    */
@@ -637,7 +637,7 @@ export class ContentStore {
    *
    * @param directory - Directory to create.
    * @param failureMessage - Message for a CR-E4503 on failure.
-   * @throws {CutroomError} CR-E4503 when the directory cannot be created.
+   * @throws {CutwrightError} CR-E4503 when the directory cannot be created.
    */
   private async ensureDirectory(directory: string, failureMessage: string): Promise<void> {
     try {
@@ -684,7 +684,7 @@ export class ContentStore {
    * @param sha256 - Digest computed while writing the temporary.
    * @param bytesWritten - Blob size in bytes.
    * @returns The published blob reference.
-   * @throws {CutroomError} CR-E4503 when publishing fails.
+   * @throws {CutwrightError} CR-E4503 when publishing fails.
    */
   private async publishBlob(
     temporaryPath: string,
@@ -722,7 +722,7 @@ export class ContentStore {
    *
    * @param destinationPath - Final file path.
    * @param text - Whole file content.
-   * @throws {CutroomError} CR-E4503 when writing or publishing fails.
+   * @throws {CutwrightError} CR-E4503 when writing or publishing fails.
    */
   private async writeTextAtomically(destinationPath: string, text: string): Promise<void> {
     const destinationDirectory = dirname(destinationPath);
@@ -751,7 +751,7 @@ export class ContentStore {
    *
    * @param filePath - File to delete.
    * @param failureMessage - Message for a CR-E4503 on failure.
-   * @throws {CutroomError} CR-E4503 when deletion fails for another reason.
+   * @throws {CutwrightError} CR-E4503 when deletion fails for another reason.
    */
   private async deleteStoreFile(filePath: string, failureMessage: string): Promise<void> {
     try {
@@ -769,7 +769,7 @@ export class ContentStore {
    * action entries and are ignored.
    *
    * @returns Sorted action keys, empty for an untouched store.
-   * @throws {CutroomError} CR-E4503 when the index directory cannot be read.
+   * @throws {CutwrightError} CR-E4503 when the index directory cannot be read.
    */
   private async listActionKeys(): Promise<string[]> {
     let entries;
@@ -797,7 +797,7 @@ export class ContentStore {
    * count as blobs; the `index` and `tmp` directories never do.
    *
    * @returns Sorted blob hashes, empty for an untouched store.
-   * @throws {CutroomError} CR-E4503 when a shard cannot be read.
+   * @throws {CutwrightError} CR-E4503 when a shard cannot be read.
    */
   private async listBlobHashes(): Promise<string[]> {
     let shardEntries;
@@ -845,7 +845,7 @@ export class ContentStore {
    *
    * @param key - Cache key of the entry.
    * @returns The listed entry, or null when no index file exists.
-   * @throws {CutroomError} CR-E4503 when the entry cannot be read.
+   * @throws {CutwrightError} CR-E4503 when the entry cannot be read.
    */
   private async readIndexEntry(key: string): Promise<ListedAction | null> {
     const indexPath = this.actionPath(key);
@@ -876,7 +876,7 @@ export class ContentStore {
    * @param sha256 - Expected content hash, used to find the file.
    * @returns The actual hash of the stored bytes, or null when the
    *   blob vanished mid-verification.
-   * @throws {CutroomError} CR-E4503 when the blob cannot be read.
+   * @throws {CutwrightError} CR-E4503 when the blob cannot be read.
    */
   private async hashBlobFile(sha256: string): Promise<string | null> {
     const hash = createHash('sha256');

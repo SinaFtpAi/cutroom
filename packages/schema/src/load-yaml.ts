@@ -33,7 +33,7 @@ export const ENV_EXPANSION_CODE = 'CR-E1106';
 /**
  * Key path prefixes where `${VAR}` expansion is allowed by default: the
  * `fixtures` key and everything below `paths` in
- * `cutroom.workspace.yaml` (architecture section 3.1).
+ * `cutwright.workspace.yaml` (architecture section 3.1).
  */
 const DEFAULT_ENV_ALLOWED_KEY_PATHS: readonly string[] = ['fixtures', 'paths'];
 

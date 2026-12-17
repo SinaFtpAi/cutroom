@@ -17,8 +17,8 @@ import { fileURLToPath } from 'node:url';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
-// `@cutroom/render` declares no workspace dependencies, so the corpus
-// YAML parser and the DOM helpers are reached through `@cutroom/text`
+// `@cutwright/render` declares no workspace dependencies, so the corpus
+// YAML parser and the DOM helpers are reached through `@cutwright/text`
 // by relative path, exactly as `story-captions.test.ts` does.
 import { captionLineToHtml, captionLinesToHtml } from '../../text/src/index.js';
 import { parse as parseYaml } from '../../text/node_modules/yaml/dist/index.js';
@@ -28,7 +28,7 @@ import { parse as parseYaml } from '../../text/node_modules/yaml/dist/index.js';
  * five reel caption styles (task P5.05, feature F-41): `highlight`,
  * `karaoke-box`, `pop`, `bold-stack` and `minimal`. Each style is a
  * caption block under `blocks/captions/<style>/` that mounts caption
- * group lines built by `@cutroom/text` (`captionLinesToHtml` output as
+ * group lines built by `@cutwright/text` (`captionLinesToHtml` output as
  * the native `lines_html` variable), colours preset highlight tones
  * through colour variables, and advances word-level emphasis from the
  * `words_json` variable (word start and end times in seconds relative
@@ -40,7 +40,7 @@ import { parse as parseYaml } from '../../text/node_modules/yaml/dist/index.js';
  * spread evenly over the clip so the middle word is active at the
  * capture instant) and compared at PSNR at least 45 dB
  * (`plan/testing.md` section 3, browser path). Regenerate the goldens
- * with `CUTROOM_UPDATE_GOLDEN=1` on the test command, and say why in
+ * with `CUTWRIGHT_UPDATE_GOLDEN=1` on the test command, and say why in
  * the ledger. One mounted still per style additionally captures the
  * shipped block unmodified through a host mount whose
  * `data-variable-values` carries `captionLinesToHtml` output plus
@@ -84,7 +84,7 @@ const HIGHLIGHT_TONE_VARS: readonly { id: string; tone: string; defaultColor: st
 const GOLDEN_DIR = join(REPO_ROOT, 'tests', 'golden', 'caption-styles');
 
 /**
- * The pinned HyperFrames CLI entry point inside `@cutroom/render`.
+ * The pinned HyperFrames CLI entry point inside `@cutwright/render`.
  */
 const HYPERFRAMES_BIN = join(
   REPO_ROOT,
@@ -602,10 +602,10 @@ function expectStillMatchesGolden(golden: string, rendered: string, update: bool
 /**
  * Whether this run should regenerate goldens instead of comparing them.
  *
- * @returns True when CUTROOM_UPDATE_GOLDEN=1 or --update-golden was passed.
+ * @returns True when CUTWRIGHT_UPDATE_GOLDEN=1 or --update-golden was passed.
  */
 function updateGoldensRequested(): boolean {
-  return process.env.CUTROOM_UPDATE_GOLDEN === '1' || process.argv.includes('--update-golden');
+  return process.env.CUTWRIGHT_UPDATE_GOLDEN === '1' || process.argv.includes('--update-golden');
 }
 
 /**
@@ -622,7 +622,7 @@ const scratchHolder: { root: string | undefined } = { root: undefined };
  * @returns The scratch folder path.
  */
 function ensureScratchRoot(): string {
-  scratchHolder.root ??= mkdtempSync(join(tmpdir(), 'cutroom-caption-styles-'));
+  scratchHolder.root ??= mkdtempSync(join(tmpdir(), 'cutwright-caption-styles-'));
   return scratchHolder.root;
 }
 
@@ -758,7 +758,7 @@ describe('caption style blocks (P5.05)', () => {
       expect(indexHtml, style.slug).toContain('getVariables');
       expect(indexHtml, style.slug).toContain('words_json');
       expect(indexHtml, style.slug).toContain('lines_html');
-      expect(indexHtml, style.slug).not.toContain('__CUTROOM__.vars');
+      expect(indexHtml, style.slug).not.toContain('__CUTWRIGHT__.vars');
       expect(indexHtml, style.slug).toContain('<!-- caption-clips:start -->');
       expect(indexHtml, style.slug).not.toMatch(/[\u2013\u2014]/);
       expect(styleCss, style.slug).not.toMatch(/[\u2013\u2014]/);
@@ -780,7 +780,7 @@ describe('caption style blocks (P5.05)', () => {
 
   it('keeps one logical word index across a bidi split and settles pop at 1', () => {
     // Cheap pins beside the goldens, which regenerate under
-    // CUTROOM_UPDATE_GOLDEN=1: the tokenizer must carry its in-word
+    // CUTWRIGHT_UPDATE_GOLDEN=1: the tokenizer must carry its in-word
     // state across text nodes inside one line (so a Latin word with a
     // Persian suffix is one logical word for words_json), seek must
     // resolve timings through that stamped index, the lines container

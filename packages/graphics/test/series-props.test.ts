@@ -31,11 +31,11 @@ import { withHeavyProcessGuards } from './support.js';
  * its reel-global camera and page-install state, and each series
  * block (`paper-sheet`, `counter`, `bar-compare`, `stream`, `gear`,
  * `spark`, `server`, `chip`, `browser`, `db`) must discover and lint
- * clean at the Cutroom manifest level, pass `hyperframes lint` with
+ * clean at the Cutwright manifest level, pass `hyperframes lint` with
  * no errors, and render to its golden still in
  * `tests/golden/series-props/` at PSNR at least 45 dB (browser path,
  * `plan/testing.md` section 3). Regenerate goldens with
- * `CUTROOM_UPDATE_GOLDEN=1` on the test command. The golden batch
+ * `CUTWRIGHT_UPDATE_GOLDEN=1` on the test command. The golden batch
  * mounts every block with non-default cue variables
  * (`GOLDEN_CUE_VALUES`, fix-round finding 3), so a wrong variable id
  * or type renders the declared default instead of the cue value and
@@ -51,7 +51,7 @@ const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const SERIES_LIB_DIR = join(REPO_ROOT, 'blocks', 'series', '_lib');
 /** Golden stills for this suite, one per series block. */
 const GOLDEN_DIR = join(REPO_ROOT, 'tests', 'golden', 'series-props');
-/** The pinned HyperFrames CLI entry point inside `@cutroom/render`. */
+/** The pinned HyperFrames CLI entry point inside `@cutwright/render`. */
 const HYPERFRAMES_BIN = join(
   REPO_ROOT,
   'packages',
@@ -767,7 +767,7 @@ let renderedStills: Map<string, string> | undefined;
  * @throws When a block folder is missing or the snapshot fails.
  */
 async function captureGoldenStills(): Promise<Map<string, string>> {
-  scratchRoot = mkdtempSync(join(tmpdir(), 'cutroom-series-props-'));
+  scratchRoot = mkdtempSync(join(tmpdir(), 'cutwright-series-props-'));
   const projectDir = join(scratchRoot, 'project');
   mkdirSync(join(projectDir, 'blocks'), { recursive: true });
   cpSync(join(REPO_ROOT, 'blocks', 'series'), join(projectDir, 'blocks', 'series'), {
@@ -949,10 +949,10 @@ async function expectStillMatchesGolden(
 /**
  * Whether this run should regenerate goldens instead of comparing them.
  *
- * @returns True when CUTROOM_UPDATE_GOLDEN=1 or --update-golden was passed.
+ * @returns True when CUTWRIGHT_UPDATE_GOLDEN=1 or --update-golden was passed.
  */
 function updateGoldensRequested(): boolean {
-  return process.env.CUTROOM_UPDATE_GOLDEN === '1' || process.argv.includes('--update-golden');
+  return process.env.CUTWRIGHT_UPDATE_GOLDEN === '1' || process.argv.includes('--update-golden');
 }
 
 describe('series props library (blocks/series/_lib/props.js)', () => {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs Cutroom on a Linux host as release folders plus systemd units
+# Installs Cutwright on a Linux host as release folders plus systemd units
 # (task P9.10, plan/architecture.md section 18) and prints every step.
 #
 # Safety contract, pinned by packages/server/test/ops-deploy.test.ts:
@@ -8,28 +8,28 @@
 #   which an operator does only when the instance owner asks (C16).
 # - Secrets are read by env var name only; this script never prints one.
 # A real run needs root for the user, directories and unit files, and it
-# never overwrites an existing /etc/cutroom/factory.yaml or env file.
+# never overwrites an existing /etc/cutwright/factory.yaml or env file.
 set -euo pipefail
 
 usage() {
   cat <<'EOF'
 Usage: deploy/install.sh [--dry-run] [--migrate] [--config <file>] [--prefix <dir>] [--help]
 
-Installs one Cutroom release and its systemd units.
+Installs one Cutwright release and its systemd units.
 
   --dry-run          Print every step and change nothing.
-  --migrate          Also run cutroom db migrate (only when the
+  --migrate          Also run cutwright db migrate (only when the
                      instance owner asks; see docs/runbook-server.md).
-  --config <file>    Factory config path (default /etc/cutroom/factory.yaml).
-  --prefix <dir>     Install prefix (default /srv/cutroom).
+  --config <file>    Factory config path (default /etc/cutwright/factory.yaml).
+  --prefix <dir>     Install prefix (default /srv/cutwright).
   --help             Show this text.
 EOF
 }
 
 DRY_RUN=0
 MIGRATE=0
-CONFIG_PATH=/etc/cutroom/factory.yaml
-PREFIX=/srv/cutroom
+CONFIG_PATH=/etc/cutwright/factory.yaml
+PREFIX=/srv/cutwright
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -67,8 +67,8 @@ esac
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SOURCE_DIR=$(cd "$SCRIPT_DIR/.." && pwd)
-ETC_CUTROOM_DIR=$(dirname "$CONFIG_PATH")
-SYSTEMD_DIR=${CUTROOM_SYSTEMD_DIR:-/etc/systemd/system}
+ETC_CUTWRIGHT_DIR=$(dirname "$CONFIG_PATH")
+SYSTEMD_DIR=${CUTWRIGHT_SYSTEMD_DIR:-/etc/systemd/system}
 
 # Reads one key two levels below a top-level section (slice.day.cpu).
 # The host is not promised a YAML parser, and the shipped example config
@@ -210,7 +210,7 @@ move_legacy_migrator_assignment() {
         exit 1
       fi
       local first_assignment="${legacy_lines%%$'\n'*}"
-      temp_path=$(mktemp "${migrator_file}.cutroom.XXXXXX")
+      temp_path=$(mktemp "${migrator_file}.cutwright.XXXXXX")
       chmod 0600 "$temp_path"
       if [ -f "$migrator_file" ]; then
         cat "$migrator_file" >"$temp_path"
@@ -219,7 +219,7 @@ move_legacy_migrator_assignment() {
       mv -f -- "$temp_path" "$migrator_file"
       temp_path=""
     fi
-    temp_path=$(mktemp "${env_file}.cutroom.XXXXXX")
+    temp_path=$(mktemp "${env_file}.cutwright.XXXXXX")
     chmod 0600 "$temp_path"
     grep_status=0
     grep -vE "$pattern" "$env_file" >"$temp_path" || grep_status=$?
@@ -232,22 +232,22 @@ move_legacy_migrator_assignment() {
   )
 }
 
-RELEASE_ID=${CUTROOM_RELEASE:-$(git -C "$SOURCE_DIR" rev-parse --short HEAD 2>/dev/null || echo dev)}
+RELEASE_ID=${CUTWRIGHT_RELEASE:-$(git -C "$SOURCE_DIR" rev-parse --short HEAD 2>/dev/null || echo dev)}
 RELEASE_DIR="$PREFIX/app/$RELEASE_ID"
 CURRENT_LINK="$PREFIX/app/current"
 # Root-run migration executes the release it just copied and chowned,
 # never a path through the service-visible `current` symlink.
-RELEASE_BIN="$RELEASE_DIR/packages/cli/bin/cutroom"
+RELEASE_BIN="$RELEASE_DIR/packages/cli/bin/cutwright"
 
-printf 'Cutroom install plan (release %s, prefix %s, config %s)\n' "$RELEASE_ID" "$PREFIX" "$CONFIG_PATH"
+printf 'Cutwright install plan (release %s, prefix %s, config %s)\n' "$RELEASE_ID" "$PREFIX" "$CONFIG_PATH"
 
-# 1. The cutroom system user every unit runs as.
+# 1. The cutwright system user every unit runs as.
 if [ "$DRY_RUN" -eq 1 ]; then
-  note_step "create system user cutroom if missing: useradd --system --user-group --home-dir $PREFIX --no-create-home cutroom"
-elif ! id cutroom >/dev/null 2>&1; then
-  step useradd --system --user-group --home-dir "$PREFIX" --no-create-home cutroom
+  note_step "create system user cutwright if missing: useradd --system --user-group --home-dir $PREFIX --no-create-home cutwright"
+elif ! id cutwright >/dev/null 2>&1; then
+  step useradd --system --user-group --home-dir "$PREFIX" --no-create-home cutwright
 else
-  note_step "system user cutroom already exists; keeping it"
+  note_step "system user cutwright already exists; keeping it"
 fi
 
 # 2. The section 18 layout: app releases, export, media, cache,
@@ -255,14 +255,14 @@ fi
 # service account must never own code that services execute, so the
 # app directory, every release folder and the `current` symlink stay
 # root-owned, while the data directories the services write stay
-# cutroom-owned. An upgrade from an older install can find `app`
-# itself cutroom-owned, so reclaim the whole tree (without following
+# cutwright-owned. An upgrade from an older install can find `app`
+# itself cutwright-owned, so reclaim the whole tree (without following
 # symlinks) before touching or pointing `current`. Backups and state
 # hold secrets and dumps, so they are additionally mode 0700.
-step mkdir -p "$PREFIX/app" "$PREFIX/export" "$PREFIX/media" "$PREFIX/cache" "$PREFIX/backups" "$PREFIX/state" "$ETC_CUTROOM_DIR"
+step mkdir -p "$PREFIX/app" "$PREFIX/export" "$PREFIX/media" "$PREFIX/cache" "$PREFIX/backups" "$PREFIX/state" "$ETC_CUTWRIGHT_DIR"
 step chown -R -h root:root "$PREFIX/app"
 step chmod 0755 "$PREFIX/app"
-step chown cutroom:cutroom "$PREFIX/export" "$PREFIX/media" "$PREFIX/cache" "$PREFIX/backups" "$PREFIX/state"
+step chown cutwright:cutwright "$PREFIX/export" "$PREFIX/media" "$PREFIX/cache" "$PREFIX/backups" "$PREFIX/state"
 step chmod 0700 "$PREFIX/backups" "$PREFIX/state"
 
 # 3. Config and the secrets file exist after the install; neither is ever
@@ -272,12 +272,12 @@ if [ -f "$CONFIG_PATH" ]; then
 else
   step cp "$SOURCE_DIR/deploy/factory.example.yaml" "$CONFIG_PATH"
 fi
-ENV_FILE="$ETC_CUTROOM_DIR/env"
+ENV_FILE="$ETC_CUTWRIGHT_DIR/env"
 if [ -f "$ENV_FILE" ]; then
   note_step "keep existing secrets file $ENV_FILE (values by env var name only, never printed)"
 else
   if [ "$DRY_RUN" -eq 1 ]; then
-    note_step "create empty secrets file $ENV_FILE with mode 0600; the operator adds values such as CUTROOM_DATABASE_URL by hand"
+    note_step "create empty secrets file $ENV_FILE with mode 0600; the operator adds values such as CUTWRIGHT_DATABASE_URL by hand"
   else
     step install -m 0600 /dev/null "$ENV_FILE"
   fi
@@ -287,12 +287,12 @@ fi
 # credential there would be handed to all of them. It lives in its
 # own root-only file, read only by an owner-requested migration run
 # and by root during a restore.
-MIGRATOR_ENV_FILE="$ETC_CUTROOM_DIR/migrator.env"
+MIGRATOR_ENV_FILE="$ETC_CUTWRIGHT_DIR/migrator.env"
 if [ -f "$MIGRATOR_ENV_FILE" ]; then
   note_step "keep existing migrator file $MIGRATOR_ENV_FILE (root-only, values by env var name only, never printed)"
 else
   if [ "$DRY_RUN" -eq 1 ]; then
-    note_step "create empty migrator file $MIGRATOR_ENV_FILE with mode 0600 root-only; the operator adds CUTROOM_MIGRATOR_URL by hand; the service env file never carries it"
+    note_step "create empty migrator file $MIGRATOR_ENV_FILE with mode 0600 root-only; the operator adds CUTWRIGHT_MIGRATOR_URL by hand; the service env file never carries it"
   else
     step install -m 0600 /dev/null "$MIGRATOR_ENV_FILE"
   fi
@@ -310,7 +310,7 @@ fi
 # into the root-only migrator file and strip it from the service file
 # without ever printing its value.
 MIGRATOR_URL_ENV_VAR=$(section_value database migrator_url_env)
-MIGRATOR_URL_ENV_VAR=${MIGRATOR_URL_ENV_VAR:-CUTROOM_MIGRATOR_URL}
+MIGRATOR_URL_ENV_VAR=${MIGRATOR_URL_ENV_VAR:-CUTWRIGHT_MIGRATOR_URL}
 case "$MIGRATOR_URL_ENV_VAR" in
   '' | [0-9]* | *[!A-Za-z0-9_]*)
     echo "install.sh: database.migrator_url_env must be an env var name in $CONFIG_PATH." >&2
@@ -377,22 +377,22 @@ else
 fi
 
 # 5. The resource slice, sized from factory.yaml, plus the values the
-# night and day services apply later (cutroom-night.sh reads slice.env).
-SLICE_FILE="$SYSTEMD_DIR/cutroom.slice"
-SLICE_ENV_FILE="$ETC_CUTROOM_DIR/slice.env"
+# night and day services apply later (cutwright-night.sh reads slice.env).
+SLICE_FILE="$SYSTEMD_DIR/cutwright.slice"
+SLICE_ENV_FILE="$ETC_CUTWRIGHT_DIR/slice.env"
 note_step "write $SLICE_FILE with CPUQuota=$DAY_CPU_QUOTA MemoryMax=$DAY_MEMORY_MAX (from slice.day in $CONFIG_PATH)"
 if [ "$DRY_RUN" -eq 0 ]; then
   {
-    printf '[Unit]\nDescription=Cutroom factory resource slice\nBefore=slices.target\n\n'
+    printf '[Unit]\nDescription=Cutwright factory resource slice\nBefore=slices.target\n\n'
     printf '[Slice]\nCPUQuota=%s\nMemoryMax=%s\nMemorySwapMax=0\n' "$DAY_CPU_QUOTA" "$DAY_MEMORY_MAX"
   } >"$SLICE_FILE"
 fi
-note_step "write $SLICE_ENV_FILE with CUTROOM_SLICE_DAY_CPU_QUOTA=$DAY_CPU_QUOTA CUTROOM_SLICE_DAY_MEMORY_MAX=$DAY_MEMORY_MAX"
+note_step "write $SLICE_ENV_FILE with CUTWRIGHT_SLICE_DAY_CPU_QUOTA=$DAY_CPU_QUOTA CUTWRIGHT_SLICE_DAY_MEMORY_MAX=$DAY_MEMORY_MAX"
 if [ -n "$NIGHT_CPU" ] && [ -n "$NIGHT_MEMORY_GB" ]; then
   NIGHT_CPU_QUOTA=$(awk -v cpu="$NIGHT_CPU" 'BEGIN { printf "%g%%", cpu * 100 }')
   NIGHT_MEMORY_MAX="${NIGHT_MEMORY_GB}G"
-  note_step "night slice size from slice.night: CPUQuota=$NIGHT_CPU_QUOTA MemoryMax=$NIGHT_MEMORY_MAX (applied by cutroom-night.timer)"
-  note_step "add CUTROOM_SLICE_NIGHT_CPU_QUOTA=$NIGHT_CPU_QUOTA CUTROOM_SLICE_NIGHT_MEMORY_MAX=$NIGHT_MEMORY_MAX to $SLICE_ENV_FILE"
+  note_step "night slice size from slice.night: CPUQuota=$NIGHT_CPU_QUOTA MemoryMax=$NIGHT_MEMORY_MAX (applied by cutwright-night.timer)"
+  note_step "add CUTWRIGHT_SLICE_NIGHT_CPU_QUOTA=$NIGHT_CPU_QUOTA CUTWRIGHT_SLICE_NIGHT_MEMORY_MAX=$NIGHT_MEMORY_MAX to $SLICE_ENV_FILE"
 else
   NIGHT_CPU_QUOTA=""
   NIGHT_MEMORY_MAX=""
@@ -400,11 +400,11 @@ else
 fi
 if [ "$DRY_RUN" -eq 0 ]; then
   {
-    printf 'CUTROOM_SLICE_DAY_CPU_QUOTA=%s\n' "$DAY_CPU_QUOTA"
-    printf 'CUTROOM_SLICE_DAY_MEMORY_MAX=%s\n' "$DAY_MEMORY_MAX"
+    printf 'CUTWRIGHT_SLICE_DAY_CPU_QUOTA=%s\n' "$DAY_CPU_QUOTA"
+    printf 'CUTWRIGHT_SLICE_DAY_MEMORY_MAX=%s\n' "$DAY_MEMORY_MAX"
     if [ -n "$NIGHT_CPU_QUOTA" ]; then
-      printf 'CUTROOM_SLICE_NIGHT_CPU_QUOTA=%s\n' "$NIGHT_CPU_QUOTA"
-      printf 'CUTROOM_SLICE_NIGHT_MEMORY_MAX=%s\n' "$NIGHT_MEMORY_MAX"
+      printf 'CUTWRIGHT_SLICE_NIGHT_CPU_QUOTA=%s\n' "$NIGHT_CPU_QUOTA"
+      printf 'CUTWRIGHT_SLICE_NIGHT_MEMORY_MAX=%s\n' "$NIGHT_MEMORY_MAX"
     fi
   } >"$SLICE_ENV_FILE"
 fi
@@ -416,40 +416,40 @@ fi
 # placed on the host.
 #
 # The slice-size helper is a privileged (root-run) script, so the
-# installer places a root-owned copy in /etc/cutroom and the day and
+# installer places a root-owned copy in /etc/cutwright and the day and
 # night units execute that copy, never a path through `current`
 # (fix round: root must never execute service-account-writable code).
-step cp "$SOURCE_DIR/deploy/systemd/cutroom-night.sh" "$ETC_CUTROOM_DIR/cutroom-night.sh"
-step chmod 0755 "$ETC_CUTROOM_DIR/cutroom-night.sh"
+step cp "$SOURCE_DIR/deploy/systemd/cutwright-night.sh" "$ETC_CUTWRIGHT_DIR/cutwright-night.sh"
+step chmod 0755 "$ETC_CUTWRIGHT_DIR/cutwright-night.sh"
 for unit_name in \
-  cutroom-serve.service \
-  cutroom-worker@.service \
-  cutroom-agents.service \
-  cutroom-backup.service \
-  cutroom-backup.timer \
-  cutroom-export.service \
-  cutroom-export.timer \
-  cutroom-night.service \
-  cutroom-day.service; do
+  cutwright-serve.service \
+  cutwright-worker@.service \
+  cutwright-agents.service \
+  cutwright-backup.service \
+  cutwright-backup.timer \
+  cutwright-export.service \
+  cutwright-export.timer \
+  cutwright-night.service \
+  cutwright-day.service; do
   step cp "$SOURCE_DIR/deploy/systemd/$unit_name" "$SYSTEMD_DIR/$unit_name"
 done
 if [ -n "$NIGHT_FROM" ] && [ -n "$NIGHT_TO" ]; then
-  note_step "write $SYSTEMD_DIR/cutroom-night.timer with OnCalendar=*-*-* ${NIGHT_FROM}:00 (from slice.night.from)"
-  note_step "write $SYSTEMD_DIR/cutroom-day.timer with OnCalendar=*-*-* ${NIGHT_TO}:00 (from slice.night.to)"
+  note_step "write $SYSTEMD_DIR/cutwright-night.timer with OnCalendar=*-*-* ${NIGHT_FROM}:00 (from slice.night.from)"
+  note_step "write $SYSTEMD_DIR/cutwright-day.timer with OnCalendar=*-*-* ${NIGHT_TO}:00 (from slice.night.to)"
   if [ "$DRY_RUN" -eq 0 ]; then
     {
-      printf '[Unit]\nDescription=Apply the Cutroom night slice size\n\n'
-      printf '[Timer]\nOnCalendar=*-*-* %s:00\nPersistent=true\nUnit=cutroom-night.service\n\n' "$NIGHT_FROM"
+      printf '[Unit]\nDescription=Apply the Cutwright night slice size\n\n'
+      printf '[Timer]\nOnCalendar=*-*-* %s:00\nPersistent=true\nUnit=cutwright-night.service\n\n' "$NIGHT_FROM"
       printf '[Install]\nWantedBy=timers.target\n'
-    } >"$SYSTEMD_DIR/cutroom-night.timer"
+    } >"$SYSTEMD_DIR/cutwright-night.timer"
     {
-      printf '[Unit]\nDescription=Restore the Cutroom day slice size\n\n'
-      printf '[Timer]\nOnCalendar=*-*-* %s:00\nPersistent=true\nUnit=cutroom-day.service\n\n' "$NIGHT_TO"
+      printf '[Unit]\nDescription=Restore the Cutwright day slice size\n\n'
+      printf '[Timer]\nOnCalendar=*-*-* %s:00\nPersistent=true\nUnit=cutwright-day.service\n\n' "$NIGHT_TO"
       printf '[Install]\nWantedBy=timers.target\n'
-    } >"$SYSTEMD_DIR/cutroom-day.timer"
+    } >"$SYSTEMD_DIR/cutwright-day.timer"
   fi
 else
-  note_step "no night window configured: cutroom-night.timer and cutroom-day.timer stay disabled"
+  note_step "no night window configured: cutwright-night.timer and cutwright-day.timer stay disabled"
 fi
 
 # 7. Migration is the one step with a live-database side effect, so it
@@ -481,13 +481,13 @@ fi
 # command after reading the health section (runbook).
 step systemctl daemon-reload
 if [ -n "$NIGHT_FROM" ] && [ -n "$NIGHT_TO" ]; then
-  step systemctl enable --now cutroom-night.timer cutroom-day.timer cutroom-backup.timer
+  step systemctl enable --now cutwright-night.timer cutwright-day.timer cutwright-backup.timer
 else
-  step systemctl enable --now cutroom-backup.timer
+  step systemctl enable --now cutwright-backup.timer
 fi
-note_step "leave cutroom-export.timer installed but disabled until cutroom export lands (P9.13)"
-step systemctl enable cutroom-serve.service cutroom-worker@heavy.service cutroom-worker@render.service cutroom-worker@light.service
-note_step "leave cutroom-agents.service installed but disabled until cutroom agents lands (P12)"
-note_step "next: systemctl start cutroom.slice cutroom-serve.service, then check GET /api/health (docs/runbook-server.md); cutroom-backup.timer is already started, while the export timer and agents service stay disabled until their commands land"
+note_step "leave cutwright-export.timer installed but disabled until cutwright export lands (P9.13)"
+step systemctl enable cutwright-serve.service cutwright-worker@heavy.service cutwright-worker@render.service cutwright-worker@light.service
+note_step "leave cutwright-agents.service installed but disabled until cutwright agents lands (P12)"
+note_step "next: systemctl start cutwright.slice cutwright-serve.service, then check GET /api/health (docs/runbook-server.md); cutwright-backup.timer is already started, while the export timer and agents service stay disabled until their commands land"
 
 printf 'install plan complete%s\n' "$([ "$DRY_RUN" -eq 1 ] && echo ' (dry run: nothing was changed)')"

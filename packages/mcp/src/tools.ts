@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 /**
  * One MCP tool as data: its name, the words a client shows, whether it
- * changes anything, its zod input schema and the `cutroom` arguments it
+ * changes anything, its zod input schema and the `cutwright` arguments it
  * builds. Tools mirror the CLI commands (`plan/architecture.md` section 7)
  * so an agent sees exactly the surface a person types, and the server does
  * not grow a second way to do the same work.
@@ -29,10 +29,10 @@ export interface McpToolSpec {
   /** Input keys holding paths that must stay inside the scoped edit. */
   pathKeys: readonly string[];
   /**
-   * Builds the `cutroom` arguments for one validated input.
+   * Builds the `cutwright` arguments for one validated input.
    *
    * @param input - Validated tool input.
-   * @returns Arguments after `cutroom`, without the global `--json`.
+   * @returns Arguments after `cutwright`, without the global `--json`.
    */
   build: (input: Record<string, unknown>) => string[];
 }

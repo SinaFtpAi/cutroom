@@ -1,4 +1,4 @@
-import { PROJECT_ROLES } from '@cutroom/schema';
+import { PROJECT_ROLES } from '@cutwright/schema';
 
 import { ISSUE_VERDICTS } from './commands/issues-vocabulary.js';
 import type { CliCommand } from './commands-types.js';
@@ -61,7 +61,7 @@ export const COMMANDS_LATE: readonly CliCommand[] = [
       },
       {
         name: '--queue',
-        description: 'Queue file to use (default .cutroom/gpu-queue.jsonl)',
+        description: 'Queue file to use (default .cutwright/gpu-queue.jsonl)',
         takesValue: true,
         valueName: '<file>',
       },
@@ -79,7 +79,7 @@ export const COMMANDS_LATE: readonly CliCommand[] = [
     flags: [
       {
         name: '--queue',
-        description: 'Queue file to use (default .cutroom/gpu-queue.jsonl)',
+        description: 'Queue file to use (default .cutwright/gpu-queue.jsonl)',
         takesValue: true,
         valueName: '<file>',
       },
@@ -91,7 +91,7 @@ export const COMMANDS_LATE: readonly CliCommand[] = [
     flags: [
       {
         name: '--queue',
-        description: 'Queue file to use (default .cutroom/gpu-queue.jsonl)',
+        description: 'Queue file to use (default .cutwright/gpu-queue.jsonl)',
         takesValue: true,
         valueName: '<file>',
       },
@@ -149,7 +149,7 @@ export const COMMANDS_LATE: readonly CliCommand[] = [
       { name: '--dev', description: 'Serve with the dev file account store', takesValue: false },
       {
         name: '--local',
-        description: 'Serve locally: no login, no database, state under .cutroom/local',
+        description: 'Serve locally: no login, no database, state under .cutwright/local',
         takesValue: false,
       },
       {
@@ -179,7 +179,7 @@ export const COMMANDS_LATE: readonly CliCommand[] = [
     flags: [
       {
         name: '--server',
-        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        description: 'Server base URL (or CUTWRIGHT_SERVER_URL)',
         takesValue: true,
         valueName: '<url>',
       },
@@ -192,7 +192,7 @@ export const COMMANDS_LATE: readonly CliCommand[] = [
     flags: [
       {
         name: '--server',
-        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        description: 'Server base URL (or CUTWRIGHT_SERVER_URL)',
         takesValue: true,
         valueName: '<url>',
       },
@@ -205,7 +205,7 @@ export const COMMANDS_LATE: readonly CliCommand[] = [
     flags: [
       {
         name: '--server',
-        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        description: 'Server base URL (or CUTWRIGHT_SERVER_URL)',
         takesValue: true,
         valueName: '<url>',
       },
@@ -320,7 +320,7 @@ export const COMMANDS_LATE: readonly CliCommand[] = [
     flags: [
       {
         name: '--server',
-        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        description: 'Server base URL (or CUTWRIGHT_SERVER_URL)',
         takesValue: true,
         valueName: '<url>',
       },
@@ -345,7 +345,7 @@ export const COMMANDS_LATE: readonly CliCommand[] = [
     flags: [
       {
         name: '--server',
-        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        description: 'Server base URL (or CUTWRIGHT_SERVER_URL)',
         takesValue: true,
         valueName: '<url>',
       },
@@ -358,7 +358,7 @@ export const COMMANDS_LATE: readonly CliCommand[] = [
     flags: [
       {
         name: '--server',
-        description: 'Server base URL (or CUTROOM_SERVER_URL)',
+        description: 'Server base URL (or CUTWRIGHT_SERVER_URL)',
         takesValue: true,
         valueName: '<url>',
       },
@@ -387,7 +387,7 @@ export const COMMANDS_LATE: readonly CliCommand[] = [
   //   Commands: skills install, skills check, skills list.
   {
     name: 'skills install',
-    description: 'Install the Cutroom skill pack for one or every agent',
+    description: 'Install the Cutwright skill pack for one or every agent',
     flags: [
       {
         name: '--agent',
@@ -430,7 +430,7 @@ export const COMMANDS_LATE: readonly CliCommand[] = [
       },
     ],
   },
-  { name: 'skills list', description: 'List every skill in the Cutroom pack', flags: [] },
+  { name: 'skills list', description: 'List every skill in the Cutwright pack', flags: [] },
   // <<< P11 end.
 
   // >>> P12 begin: agents.

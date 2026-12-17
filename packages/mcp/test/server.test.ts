@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { EnvelopeSchema, envelope } from '@cutroom/core';
+import { EnvelopeSchema, envelope } from '@cutwright/core';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -36,7 +36,7 @@ let editDir = '';
 let otherEditDir = '';
 
 beforeAll(() => {
-  scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-mcp-'));
+  scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-mcp-'));
   editDir = join(scratchDir, 'edit');
   otherEditDir = join(scratchDir, 'other');
   for (const dir of [editDir, otherEditDir]) {
@@ -94,7 +94,7 @@ function envelopeOf(result: Awaited<ReturnType<Client['callTool']>>): CommandEnv
   return JSON.parse(record.text) as CommandEnvelope;
 }
 
-describe('@cutroom/mcp server', () => {
+describe('@cutwright/mcp server', () => {
   it('lists the ten tools with read-only tools separate from mutating ones', async () => {
     const runner = vi.fn(() => Promise.resolve(okEnvelope('lint')));
     const { client, close } = await connectClient({ cwd: repoRoot, runner });
@@ -129,7 +129,7 @@ describe('@cutroom/mcp server', () => {
   });
 
   it('refuses a scoped lint whose edit references a file outside the edit', async () => {
-    const refScratch = mkdtempSync(join(tmpdir(), 'cutroom-mcp-ref-'));
+    const refScratch = mkdtempSync(join(tmpdir(), 'cutwright-mcp-ref-'));
     try {
       const refEditDir = join(refScratch, 'edit');
       mkdirSync(refEditDir, { recursive: true });
@@ -156,7 +156,7 @@ describe('@cutroom/mcp server', () => {
   });
 
   it('refuses a scoped lint whose edit.yaml is a symlink to outside the edit', async () => {
-    const refScratch = mkdtempSync(join(tmpdir(), 'cutroom-mcp-ref-'));
+    const refScratch = mkdtempSync(join(tmpdir(), 'cutwright-mcp-ref-'));
     try {
       const refEditDir = join(refScratch, 'edit');
       mkdirSync(refEditDir, { recursive: true });
@@ -446,7 +446,7 @@ describe('@cutroom/mcp server', () => {
     }
   });
 
-  it('lets a non-cutroom runner failure propagate as a tool error', async () => {
+  it('lets a non-cutwright runner failure propagate as a tool error', async () => {
     const runner = vi.fn((): Promise<never> => Promise.reject(new Error('boom')));
     const { client, close } = await connectClient({ cwd: repoRoot, runner });
     try {

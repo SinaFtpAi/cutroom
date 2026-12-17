@@ -3,9 +3,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutroom/core';
-import { CutroomError } from '@cutroom/core';
-import { probeMedia } from '@cutroom/media';
+import type { Asset, Finding, Logger, Locks, NodeContext } from '@cutwright/core';
+import { CutwrightError } from '@cutwright/core';
+import { probeMedia } from '@cutwright/media';
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -72,7 +72,7 @@ function generateMedia(args: readonly string[], label: string): void {
 }
 
 beforeAll(() => {
-  scratchDir = mkdtempSync(join(tmpdir(), 'cutroom-sfx-'));
+  scratchDir = mkdtempSync(join(tmpdir(), 'cutwright-sfx-'));
   silentVideo = join(scratchDir, 'silent.mp4');
   generateMedia(
     [
@@ -140,7 +140,7 @@ afterAll(() => {
 let tempDirectory = '';
 
 beforeEach(() => {
-  tempDirectory = mkdtempSync(join(tmpdir(), 'cutroom-sfx-case-'));
+  tempDirectory = mkdtempSync(join(tmpdir(), 'cutwright-sfx-case-'));
 });
 
 afterEach(() => {
@@ -218,16 +218,16 @@ function fakeContext(
 }
 
 /**
- * Runs a closure expected to throw a `CutroomError` and returns it.
+ * Runs a closure expected to throw a `CutwrightError` and returns it.
  *
  * @param run - Call expected to throw, or the rejected promise.
  * @returns The thrown error.
  */
-async function thrownError(run: (() => unknown) | Promise<unknown>): Promise<CutroomError> {
+async function thrownError(run: (() => unknown) | Promise<unknown>): Promise<CutwrightError> {
   try {
     await (typeof run === 'function' ? run() : run);
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error;
     }
     throw error;

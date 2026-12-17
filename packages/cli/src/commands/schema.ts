@@ -1,11 +1,11 @@
-import { finding } from '@cutroom/core';
-import { JSON_SCHEMA_KINDS, jsonSchemaFor, renderJsonSchema } from '@cutroom/schema';
-import type { JsonSchemaKind } from '@cutroom/schema';
+import { finding } from '@cutwright/core';
+import { JSON_SCHEMA_KINDS, jsonSchemaFor, renderJsonSchema } from '@cutwright/schema';
+import type { JsonSchemaKind } from '@cutwright/schema';
 
 import type { CommandOutcome } from '../render.js';
 
 /**
- * Runs `cutroom schema <workspace|preset|edit|block|cues>`: prints the
+ * Runs `cutwright schema <workspace|preset|edit|block|cues>`: prints the
  * JSON Schema of one user file kind, generated from its zod schema so the
  * command, the committed `schemas/` files and editors always agree.
  *

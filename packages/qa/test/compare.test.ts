@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { CutroomError } from '@cutroom/core';
+import { CutwrightError } from '@cutwright/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -86,23 +86,23 @@ function frameHashStdout(digests: readonly string[], timeBase = '1/30', ptsStart
 }
 
 /**
- * Wraps a call expected to throw a CutroomError.
+ * Wraps a call expected to throw a CutwrightError.
  *
  * @param action - Call expected to throw.
- * @returns The thrown CutroomError.
+ * @returns The thrown CutwrightError.
  */
-async function expectCutroomError(
+async function expectCutwrightError(
   action: Promise<unknown> | (() => unknown),
-): Promise<CutroomError> {
+): Promise<CutwrightError> {
   try {
     await (typeof action === 'function' ? action() : action);
   } catch (error) {
-    if (error instanceof CutroomError) {
+    if (error instanceof CutwrightError) {
       return error;
     }
     throw error;
   }
-  throw new Error('expected a CutroomError to be thrown');
+  throw new Error('expected a CutwrightError to be thrown');
 }
 
 let clipA = '';
@@ -143,7 +143,7 @@ describe('probeVideoComparison', () => {
   });
 
   it('throws CR-E3001 for a missing file', async () => {
-    const error = await expectCutroomError(probeVideoComparison(join(scratch, 'missing.mp4')));
+    const error = await expectCutwrightError(probeVideoComparison(join(scratch, 'missing.mp4')));
     expect(error.finding.code).toBe('CR-E3001');
   });
 
@@ -177,21 +177,21 @@ describe('probeVideoComparison', () => {
   });
 
   it('throws CR-E3002 for invalid or empty ffprobe output', async () => {
-    const invalidJson = await expectCutroomError(
+    const invalidJson = await expectCutwrightError(
       probeVideoComparison(clipA, {
         runner: () => Promise.resolve({ stdout: 'not json', stderr: '' }),
       }),
     );
     expect(invalidJson.finding.code).toBe('CR-E3002');
 
-    const noStream = await expectCutroomError(
+    const noStream = await expectCutwrightError(
       probeVideoComparison(clipA, {
         runner: () => Promise.resolve({ stdout: JSON.stringify({ streams: [] }), stderr: '' }),
       }),
     );
     expect(noStream.finding.code).toBe('CR-E3002');
 
-    const noFormat = await expectCutroomError(
+    const noFormat = await expectCutwrightError(
       probeVideoComparison(clipA, {
         runner: () =>
           Promise.resolve({
@@ -270,7 +270,7 @@ describe('compareVideoFrames', () => {
     });
     expect(cropped.ok).toBe(true);
 
-    const outside = await expectCutroomError(
+    const outside = await expectCutwrightError(
       compareVideoFrames({
         baselinePath: clipA,
         candidatePath: clipA,
@@ -280,7 +280,7 @@ describe('compareVideoFrames', () => {
     );
     expect(outside.finding.code).toBe('CR-E3002');
 
-    const misaligned = await expectCutroomError(
+    const misaligned = await expectCutwrightError(
       compareVideoFrames({
         baselinePath: clipA,
         candidatePath: clipA,
@@ -293,7 +293,7 @@ describe('compareVideoFrames', () => {
   });
 
   it('refuses format differences and invalid ranges', async () => {
-    const differing = await expectCutroomError(
+    const differing = await expectCutwrightError(
       compareVideoFrames({
         baselinePath: clipA,
         candidatePath: clipDifferentSize,
@@ -303,17 +303,17 @@ describe('compareVideoFrames', () => {
     expect(differing.finding.code).toBe('CR-E3002');
     expect(differing.finding.message).toContain('Video formats differ');
 
-    const badStart = await expectCutroomError(
+    const badStart = await expectCutwrightError(
       compareVideoFrames({ baselinePath: clipA, candidatePath: clipA, startFrame: -1, frames: 1 }),
     );
     expect(badStart.finding.code).toBe('CR-E3002');
 
-    const badCount = await expectCutroomError(
+    const badCount = await expectCutwrightError(
       compareVideoFrames({ baselinePath: clipA, candidatePath: clipA, frames: 0 }),
     );
     expect(badCount.finding.code).toBe('CR-E3002');
 
-    const tooMany = await expectCutroomError(
+    const tooMany = await expectCutwrightError(
       compareVideoFrames({ baselinePath: clipA, candidatePath: clipA, frames: 500 }),
     );
     expect(tooMany.finding.code).toBe('CR-E3002');
@@ -321,14 +321,14 @@ describe('compareVideoFrames', () => {
 
   it('wraps command failures as CR-E3002 and keeps memory-limit errors', async () => {
     const failing: CompareCommandRunner = () => Promise.reject(new Error('ffprobe exploded'));
-    const wrapped = await expectCutroomError(probeVideoComparison(clipA, { runner: failing }));
+    const wrapped = await expectCutwrightError(probeVideoComparison(clipA, { runner: failing }));
     expect(wrapped.finding.code).toBe('CR-E3002');
 
     const oom: CompareCommandRunner = () =>
       Promise.reject(
-        new CutroomError({ code: 'CR-E9101', severity: 'error', message: 'oom', hint: 'raise' }),
+        new CutwrightError({ code: 'CR-E9101', severity: 'error', message: 'oom', hint: 'raise' }),
       );
-    const kept = await expectCutroomError(probeVideoComparison(clipA, { runner: oom }));
+    const kept = await expectCutwrightError(probeVideoComparison(clipA, { runner: oom }));
     expect(kept.finding.code).toBe('CR-E9101');
   });
 
@@ -347,7 +347,7 @@ describe('compareVideoFrames', () => {
         stdout: command === 'ffprobe' ? probeJson() : '#tb 0: 1/30\n0, 0, not-a-number, 1, 10, aa',
         stderr: '',
       });
-    const error = await expectCutroomError(
+    const error = await expectCutwrightError(
       compareVideoFrames({ baselinePath: clipA, candidatePath: clipA, frames: 1, runner }),
     );
     expect(error.finding.code).toBe('CR-E3002');
@@ -384,7 +384,7 @@ describe('compareImages', () => {
   });
 
   it('refuses missing stills and bad thresholds', async () => {
-    const missing = await expectCutroomError(
+    const missing = await expectCutwrightError(
       compareImages({
         baselinePath: join(scratch, 'missing.png'),
         candidatePath: redPng,
@@ -393,7 +393,7 @@ describe('compareImages', () => {
     );
     expect(missing.finding.code).toBe('CR-E3001');
 
-    const badThreshold = await expectCutroomError(
+    const badThreshold = await expectCutwrightError(
       compareImages({ baselinePath: redPng, candidatePath: redPng, minPsnrDb: Number.NaN }),
     );
     expect(badThreshold.finding.code).toBe('CR-E3002');
@@ -402,7 +402,7 @@ describe('compareImages', () => {
   it('throws CR-E3002 when ffmpeg produces no PSNR summary', async () => {
     const runner: CompareCommandRunner = () =>
       Promise.resolve({ stdout: '', stderr: 'no summary' });
-    const error = await expectCutroomError(
+    const error = await expectCutwrightError(
       compareImages({ baselinePath: redPng, candidatePath: redPng, minPsnrDb: 45, runner }),
     );
     expect(error.finding.code).toBe('CR-E3002');

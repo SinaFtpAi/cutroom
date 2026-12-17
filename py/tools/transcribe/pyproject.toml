@@ -12,7 +12,7 @@ requires-python = ">=3.12"
 # torch brings CUDA 13, so the CUDA 12 cuBLAS wheel comes with it (loaded
 # by transcribe.cudalibs).
 dependencies = [
-  "cutroom-py",
+  "cutwright-py",
   "numpy",
   "pydantic>=2",
   "pyyaml",
@@ -43,7 +43,7 @@ transcribe = "transcribe.cli:main"
 dev = ["ruff", "mypy", "pytest", "pytest-cov", "types-PyYAML", "pandas-stubs"]
 
 # CPU wheels (P8.03): torch comes from the CPU index, so a machine without
-# CUDA pulls no torch CUDA libraries. CUDA opt-in: `CUTROOM_TORCH=cu126 bash
+# CUDA pulls no torch CUDA libraries. CUDA opt-in: `CUTWRIGHT_TORCH=cu126 bash
 # setup.sh` relocks these sources against https://download.pytorch.org/whl/cu126.
 # explicit = true keeps every other package on PyPI.
 [[tool.uv.index]]
@@ -52,7 +52,7 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [tool.uv.sources]
-cutroom-py = { workspace = true }
+cutwright-py = { workspace = true }
 torch = { index = "pytorch-cpu" }
 
 [build-system]
@@ -101,9 +101,9 @@ docstring-code-format = true
 [tool.mypy]
 python_version = "3.12"
 strict = true
-# Pointing mypy at the workspace cutroom_py source (relative to this
+# Pointing mypy at the workspace cutwright_py source (relative to this
 # file) lets the strict run analyze its bridge imports directly.
-mypy_path = ["src", "../../cutroom_py/src"]
+mypy_path = ["src", "../../cutwright_py/src"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]

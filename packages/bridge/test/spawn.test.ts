@@ -14,7 +14,7 @@ import {
 let tempDirectory = '';
 
 beforeEach(() => {
-  tempDirectory = mkdtempSync(join(tmpdir(), 'cutroom-bridge-spawn-'));
+  tempDirectory = mkdtempSync(join(tmpdir(), 'cutwright-bridge-spawn-'));
 });
 
 afterEach(() => {

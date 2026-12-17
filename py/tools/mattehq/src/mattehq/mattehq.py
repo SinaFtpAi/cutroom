@@ -2,7 +2,7 @@
 
 The tool writes a grayscale alpha video (white is the person) at the
 source size and frame rate. Model weights and the remote model code live
-in ``~/.cache/cutroom/models/mattehq``, never in the repo, and are
+in ``~/.cache/cutwright/models/mattehq``, never in the repo, and are
 downloaded on first use with a pinned revision and a SHA-256 check on
 ``model.safetensors``.
 
@@ -62,7 +62,7 @@ MODEL_REVISION: str = "eccde0a8cbdce7ac5fecfeb06340fe7b949e85d9"
 MODEL_SHA256: str = "a9875de5b1e6c8eb5fdaa8c727a82927ce442cdc87ba3abee6a77e6fa46c25bb"
 """SHA-256 of ``model.safetensors`` at the pinned revision (HF LFS hash)."""
 
-DEFAULT_MODELS_DIR: Path = Path.home() / ".cache" / "cutroom" / "models" / "mattehq"
+DEFAULT_MODELS_DIR: Path = Path.home() / ".cache" / "cutwright" / "models" / "mattehq"
 """First-use download cache for the BiRefNet weights and remote model code."""
 
 SIZE: int = 1024
@@ -520,8 +520,10 @@ def resolve_engine_choice(
                 return "birefnet", "cuda", None
             if allow_cpu_fallback:
                 return "birefnet", "cpu", None
-            return "birefnet", "cuda", (
-                "CUDA was requested but no GPU is available on this machine."
+            return (
+                "birefnet",
+                "cuda",
+                ("CUDA was requested but no GPU is available on this machine."),
             )
         return "birefnet", "cuda" if has_gpu else "cpu", None
     # Engine auto: GPU keeps the quality engine, CPU takes the lite default.
@@ -530,9 +532,7 @@ def resolve_engine_choice(
             return "birefnet", "cuda", None
         if allow_cpu_fallback:
             return "birefnet-lite-onnx", "cpu", None
-        return "birefnet", "cuda", (
-            "CUDA was requested but no GPU is available on this machine."
-        )
+        return "birefnet", "cuda", ("CUDA was requested but no GPU is available on this machine.")
     if device == "cpu":
         return "birefnet-lite-onnx", "cpu", None
     return ("birefnet", "cuda", None) if has_gpu else ("birefnet-lite-onnx", "cpu", None)
@@ -719,12 +719,12 @@ def run_matte(
                 rgb = np.frombuffer(raw, dtype=np.uint8).reshape(info.height, info.width, 3)
                 prediction = model(_preprocess(rgb, device))[-1].sigmoid().float()
                 alpha = functional.interpolate(
-                    prediction, size=(info.height, info.width),
-                    mode="bilinear", align_corners=False,
+                    prediction,
+                    size=(info.height, info.width),
+                    mode="bilinear",
+                    align_corners=False,
                 )
-                gray = (
-                    alpha[0, 0].clamp(0, 1) * 255.0
-                ).round().to(torch.uint8).cpu().numpy()
+                gray = (alpha[0, 0].clamp(0, 1) * 255.0).round().to(torch.uint8).cpu().numpy()
                 encoder.stdin.write(np.ascontiguousarray(gray, dtype=np.uint8).tobytes())
                 frames += 1
                 if frames % 60 == 0:
@@ -797,9 +797,7 @@ def _lite_input_size(session: Any, requested: int) -> int:
     return requested
 
 
-def _lite_alpha(
-    session: Any, rgb: Any, *, input_size: int, refine: bool, info: ProbeResult
-) -> Any:
+def _lite_alpha(session: Any, rgb: Any, *, input_size: int, refine: bool, info: ProbeResult) -> Any:
     """Run the lite model on one frame and return its full-size alpha.
 
     The frame is resized to the square model input and ImageNet-normalized
@@ -828,18 +826,14 @@ def _lite_alpha(
     std = np.array(_IMAGENET_STD, dtype=np.float32)
     small = cv2.resize(rgb, (input_size, input_size), interpolation=cv2.INTER_LINEAR)
     normalized = (small.astype(np.float32) / 255.0 - mean) / std
-    tensor = np.ascontiguousarray(
-        normalized.transpose(2, 0, 1)[None, :, :, :], dtype=np.float32
-    )
+    tensor = np.ascontiguousarray(normalized.transpose(2, 0, 1)[None, :, :, :], dtype=np.float32)
     input_name = session.get_inputs()[0].name
     scores = session.run(None, {input_name: tensor})[0]
     # The export returns raw scores [1, 1, S, S]; squeeze to one plane and
     # map through the sigmoid the torch path applies to its last output.
     plane = np.asarray(scores, dtype=np.float32).reshape(scores.shape[-2], scores.shape[-1])
     probability = 1.0 / (1.0 + np.exp(-plane))
-    upscaled = cv2.resize(
-        probability, (info.width, info.height), interpolation=cv2.INTER_LINEAR
-    )
+    upscaled = cv2.resize(probability, (info.width, info.height), interpolation=cv2.INTER_LINEAR)
     gray = np.clip(np.rint(upscaled * 255.0), 0, 255).astype(np.uint8)
     if refine:
         from mattehq.guided import guided_filter_refine
@@ -1017,9 +1011,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--start", type=float, default=0.0, help="seconds to skip before the segment"
     )
-    parser.add_argument(
-        "--duration", type=float, default=None, help="seconds of segment to matte"
-    )
+    parser.add_argument("--duration", type=float, default=None, help="seconds of segment to matte")
     parser.add_argument(
         "--device",
         choices=["auto", "cuda", "cpu"],

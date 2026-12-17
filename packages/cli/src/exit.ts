@@ -1,4 +1,4 @@
-import type { Finding } from '@cutroom/core';
+import type { Finding } from '@cutwright/core';
 
 import { EXIT_CODES } from './commands.js';
 import type { ExitCode } from './commands.js';

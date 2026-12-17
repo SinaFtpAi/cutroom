@@ -1,5 +1,5 @@
-import { CutroomError, finding } from '@cutroom/core';
-import { run } from '@cutroom/media';
+import { CutwrightError, finding } from '@cutwright/core';
+import { run } from '@cutwright/media';
 
 /**
  * Shared capped media-command runner for export QA and sound QA.
@@ -62,7 +62,7 @@ export function mediaToolFailure(
   message: string,
   data: Record<string, unknown> = {},
   cause?: unknown,
-): CutroomError {
+): CutwrightError {
   const sentence = message.endsWith('.') ? message : `${message}.`;
   const text = sentence.startsWith(profile.failurePrefix)
     ? sentence
@@ -72,11 +72,11 @@ export function mediaToolFailure(
     hint: profile.failureHint,
     data,
   });
-  return cause === undefined ? new CutroomError(built) : new CutroomError(built, { cause });
+  return cause === undefined ? new CutwrightError(built) : new CutwrightError(built, { cause });
 }
 
 /**
- * Creates the default capped runner over `@cutroom/media`'s `run`.
+ * Creates the default capped runner over `@cutwright/media`'s `run`.
  * `run` errors pass through unchanged so {@link runCheckedMediaCommand}
  * is the single wrapping point and keeps underlying finding data.
  *
@@ -101,7 +101,7 @@ export function createCappedMediaRunner(profile: MediaRunnerProfile): MediaComma
 
 /**
  * Runs one media command through the given runner and wraps every
- * failure except other Cutroom codes as one QA `CR-E2001`, keeping the
+ * failure except other Cutwright codes as one QA `CR-E2001`, keeping the
  * underlying finding data (stderr tail, argv, exit code) alongside the
  * command name.
  *
@@ -120,16 +120,16 @@ export async function runCheckedMediaCommand(
   try {
     return await runner(command, options);
   } catch (error) {
-    if (error instanceof CutroomError && error.finding.code !== 'CR-E2001') {
+    if (error instanceof CutwrightError && error.finding.code !== 'CR-E2001') {
       throw error;
     }
     const detail =
-      error instanceof CutroomError
+      error instanceof CutwrightError
         ? error.finding.message
         : error instanceof Error
           ? error.message
           : String(error);
-    const underlyingData = error instanceof CutroomError ? error.finding.data : undefined;
+    const underlyingData = error instanceof CutwrightError ? error.finding.data : undefined;
     throw mediaToolFailure(
       profile,
       detail,
